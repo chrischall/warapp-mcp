@@ -35,20 +35,118 @@ describe('readGameRefreshChat', () => {
     ]);
   });
 
-  it("reads 243's message layout: the shared images and the reactions around the text do not shift the fields", () => {
+  it("reads 243's message layout: the shared images and the reactions, reported beside the text (#634)", () => {
     const lines = readGameRefreshChat(
       bundle,
       bytes((w) =>
         writeGameDetailsAndChat(w, [
-          { id: 7, date: at(7), from: BOB, text: 'look', images: ['img-1', 'img-2'], reactions: [11, 12], channel: 4, turn: 3 },
-          { id: 8, date: at(8), from: ANN, text: 'nice', images: [], turn: 3 },
+          {
+            id: 7,
+            date: at(7),
+            from: BOB,
+            text: 'look',
+            images: ['img-1', 'img-2'],
+            reactions: [
+              { by: ANN, name: 'Ann', type: 2 },
+              { by: 99, name: null, type: 0 },
+            ],
+            channel: 4,
+            turn: 3,
+          },
+          { id: 8, date: at(8), from: ANN, text: 'nice', images: [], reactions: [], turn: 3 },
         ]),
       ),
     );
     expect(lines).toEqual([
-      { id: '7', sender: BOB, text: 'look', time: at(7).toISOString(), timeMs: at(7).getTime(), turn: 3, channel: 'team', team: 4 },
+      {
+        id: '7',
+        sender: BOB,
+        text: 'look',
+        time: at(7).toISOString(),
+        timeMs: at(7).getTime(),
+        turn: 3,
+        channel: 'team',
+        team: 4,
+        images: ['img-1', 'img-2'],
+        reactions: [
+          { by: ANN, name: 'Ann', type: 'heart' },
+          { by: 99, name: null, type: 'thumbs-up' },
+        ],
+      },
+      // Empty lists are no field at all.
       { id: '8', sender: ANN, text: 'nice', time: at(8).toISOString(), timeMs: at(8).getTime(), turn: 3, channel: 'public' },
     ]);
+  });
+
+  it('names every reaction kind, and an unknown kind by its code', () => {
+    const lines = readGameRefreshChat(
+      bundle,
+      bytes((w) =>
+        writeGameDetailsAndChat(w, [
+          { id: 1, date: at(1), from: BOB, text: 'x', reactions: [0, 1, 2, 3, 4, 9].map((type) => ({ by: ANN, name: 'Ann', type })) },
+        ]),
+      ),
+    );
+    expect(lines?.[0]?.reactions?.map((r) => [r.type, r.code])).toEqual([
+      ['thumbs-up', undefined],
+      ['thumbs-down', undefined],
+      ['heart', undefined],
+      ['laugh', undefined],
+      ['angry', undefined],
+      ['unknown', 9],
+    ]);
+  });
+
+  it("the details' reactions dict replaces a message's own reactions, as the client shows them", () => {
+    const reactions = new Map([
+      [7, [{ by: ANN, name: 'Ann', type: 3 }]],
+      [8, []],
+      [42, [{ by: ANN, name: 'Ann', type: 1 }]],
+    ]);
+    const lines = readGameRefreshChat(
+      bundle,
+      bytes((w) =>
+        writeGameDetailsAndChat(
+          w,
+          [
+            { id: 7, date: at(7), from: BOB, text: 'a', reactions: [{ by: BOB, name: 'Bob', type: 0 }] },
+            { id: 8, date: at(8), from: BOB, text: 'b', reactions: [{ by: BOB, name: 'Bob', type: 0 }] },
+            { id: 9, date: at(9), from: BOB, text: 'c', reactions: [{ by: BOB, name: 'Bob', type: 4 }] },
+          ],
+          null,
+          {},
+          { reactions },
+        ),
+      ),
+    );
+    expect(lines?.map((l) => l.reactions)).toEqual([[{ by: ANN, name: 'Ann', type: 'laugh' }], undefined, [{ by: BOB, name: 'Bob', type: 'angry' }]]);
+  });
+
+  it("a reaction in another shape drops that message's reactions, never the chat", () => {
+    const odd = new WarappBundle(CHAT_BUNDLE.replace('e.x0=P.Ya(a);e.x1=P.wc(a);', 'e.x0=P.wc(a);e.x1=P.wc(a);'), 'odd');
+    const lines = readGameRefreshChat(
+      odd,
+      bytes((w) => {
+        // The odd reader takes a string where the reactor id was: write one, so the bytes still line up.
+        w.bool(true).bool(true).list([1], (ww) => {
+          ww.bool(true).date(at(1)).bool(true).int32(BOB).bool(false).bool(false).string('1').bool(false).string('x');
+          ww.bool(true).list([1], (x) => x.bool(true).string('77').string('Ann').u8(2));
+          ww.int32(-1).bool(false).bool(false).bool(false);
+        });
+        w.bool(false).string('0').bool(false).bool(false).bool(false).bool(false);
+      }),
+    );
+    expect(lines).toEqual([
+      { id: '1', sender: BOB, text: 'x', time: at(1).toISOString(), timeMs: at(1).getTime(), turn: null, channel: 'public', reactionsUnread: true },
+    ]);
+  });
+
+  it('the SendChat and history replies carry images and reactions too', () => {
+    const lines = readSendChatReply(
+      bundle,
+      bytes((w) => writeSendChatReply(w, [{ id: 3, date: at(3), from: ANN, text: 'pic', images: ['k'], reactions: [{ by: BOB, name: 'Bob', type: 2 }] }])),
+    );
+    expect(lines?.[0]).toMatchObject({ images: ['k'], reactions: [{ by: BOB, name: 'Bob', type: 'heart' }] });
   });
 
   it('a message without a date keeps its place by id and has no time', () => {

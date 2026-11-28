@@ -17,6 +17,7 @@ import {
   readSendChatReply,
   type ChatChannel,
   type ChatLine,
+  type ChatReaction,
 } from '../chat.js';
 import {
   advanceCursor,
@@ -400,6 +401,22 @@ export async function markChatSeen(
 const playerOf = (players: readonly Player[], byInGame: Map<number, Player>, id: number): Player | undefined =>
   byInGame.get(id) ?? players.find((p) => p.id === id);
 
+/**
+ * One reaction as the tools show it: its kind, who reacted (the game's player when the in-game id is one, by
+ * GameFeed id, else the name war.app sent beside it; delimited either way) and whether it is mine.
+ */
+function shownReaction(r: ChatReaction, byInGame: Map<number, Player>, me: ChatMe) {
+  const p = byInGame.get(r.by);
+  const name = p?.name ?? r.name;
+  return {
+    type: r.type,
+    ...(r.code !== undefined ? { code: r.code } : {}),
+    from: name === null ? null : untrustedText(name),
+    fromId: p?.id ?? null,
+    mine: me !== undefined && r.by === me.inGameId,
+  };
+}
+
 /** A line as the tool shows it: players by GameFeed id, names and the text delimited. */
 export function shown(
   line: ChatLine,
@@ -437,6 +454,10 @@ export function shown(
     ...(to ? { to } : {}),
     // #387: a private message addressed to me, so a watcher can flag diplomacy the moment it arrives.
     ...(line.channel === 'private' && me !== undefined && line.to === me.inGameId ? { toMe: true } : {}),
+    // #634: what the sender shared and who reacted, all their own words (delimited).
+    ...(line.images?.length ? { images: line.images.map((k) => untrustedText(k)) } : {}),
+    ...(line.reactions?.length ? { reactions: line.reactions.map((r) => shownReaction(r, byInGame, me)) } : {}),
+    ...(line.reactionsUnread ? { reactionsUnread: true } : {}),
     mine: isMine(line, me),
     new: isNew,
   };

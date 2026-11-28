@@ -61,6 +61,7 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_begin_turn: 'change',
   warapp_uncommit_turn: 'change',
   warapp_send_chat: 'send',
+  warapp_react_to_message: 'send',
   warapp_nudge_player: 'send',
   warapp_mail_inbox: 'whats-new',
   warapp_get_mail_thread: 'lookup',

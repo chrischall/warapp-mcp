@@ -20,6 +20,28 @@ import { asInt } from './scalars.js';
 
 export const GAME_DETAILS_AND_CHAT = 'warlight.shared.GameDetailsAndChat';
 export const GAME_MESSAGE = 'warlight.shared.GameMessage';
+export const MESSAGE_REACTION = 'warlight.shared.MessageReaction';
+
+/**
+ * `warlight.shared.ReactionType`, one byte, by its value (#634): the client's reaction menu lists exactly these five
+ * (its labels "Thumbs up", "Thumbs down", "Heart", "Laugh", "Angry").
+ */
+export const REACTION_TYPES = ['thumbs-up', 'thumbs-down', 'heart', 'laugh', 'angry'] as const;
+export type ReactionType = (typeof REACTION_TYPES)[number];
+
+/** One reaction on a message, as war.app carries it (`MessageReaction`: who, their name, the kind). */
+export interface ChatReaction {
+  /** Who reacted: the in-game id (the client matches it to the signed-in account's id). */
+  by: number;
+  /** Their name as war.app sends it beside the reaction: their own words (untrusted). */
+  name: string | null;
+  type: ReactionType | 'unknown';
+  /** An unknown kind's value. */
+  code?: number;
+}
+
+/** GameDetailsAndChat's reactions (243): a dict of message id → that message's reactions, read by position. */
+const GDC_REACTIONS = 5;
 
 /**
  * GameMessage field positions in read order, and its whole field count (protocol 243: the shared images,
@@ -55,10 +77,49 @@ export interface ChatLine {
   to?: number;
   /** A game-group message's group (web source; its channel is `unknown`). */
   group?: number;
+  /** The shared images' references (web source, 243; absent when none): war.app's image keys, the sender's choice. */
+  images?: string[];
+  /** The reactions on the message (web source, 243; absent when none). */
+  reactions?: ChatReaction[];
+  /** The message's reactions were in a shape this server does not read: they are left out. */
+  reactionsUnread?: true;
 }
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const optInt = (v: unknown): v is number | null => v === null || isInt(v);
+
+/** One decoded MessageReaction; `undefined` when it is not one. */
+function reactionOf(r: unknown): ChatReaction | undefined {
+  if (!isObj(r) || r.$type !== MESSAGE_REACTION) return undefined;
+  const f = fields(r);
+  if (f.length !== 3) return undefined;
+  const [by, name, kind] = f;
+  if (!isInt(by) || !(name === null || typeof name === 'string') || !isInt(kind)) return undefined;
+  const type = REACTION_TYPES[kind];
+  return type ? { by, name, type } : { by, name, type: 'unknown', code: kind };
+}
+
+/** A decoded reaction list (`null` items skipped): the reactions, or `undefined` when any is not one. */
+function reactionsOf(list: readonly unknown[]): ChatReaction[] | undefined {
+  const out: ChatReaction[] = [];
+  for (const r of list) {
+    if (r === null) continue;
+    const reaction = reactionOf(r);
+    if (!reaction) return undefined;
+    out.push(reaction);
+  }
+  return out;
+}
+
+/** Set a line's reactions from a decoded list: none is no field, an unreadable list is `reactionsUnread`. */
+function setReactions(line: ChatLine, list: readonly unknown[] | null): void {
+  delete line.reactions;
+  delete line.reactionsUnread;
+  if (list === null) return;
+  const reactions = reactionsOf(list);
+  if (!reactions) line.reactionsUnread = true;
+  else if (reactions.length) line.reactions = reactions;
+}
 
 /** One decoded GameMessage as a line; `undefined` when a field is not what it should be. */
 function webLine(m: unknown): ChatLine | undefined {
@@ -76,11 +137,13 @@ function webLine(m: unknown): ChatLine | undefined {
   const images = f[GM.images];
   const reactions = f[GM.reactions];
   if (!(date === null || date instanceof Date) || !optInt(sender) || !optInt(group) || !optInt(to) || !optInt(turn)) return undefined;
-  // Not reported, but checked: a field of another type here means the layout is not 243's.
+  // A field of another type here means the layout is not 243's.
   if (!(images === null || Array.isArray(images)) || !(reactions === null || Array.isArray(reactions))) return undefined;
   if (!(id === null || typeof id === 'string' || isInt(id)) || typeof text !== 'string' || !isInt(channel)) return undefined;
   const line: ChatLine = { sender, text, turn, channel: 'unknown' };
   if (id !== null) line.id = String(id);
+  const shared = images === null ? [] : images.filter((s): s is string => typeof s === 'string' && s !== '');
+  if (shared.length) line.images = shared;
   if (date !== null && Number.isFinite(date.getTime())) {
     line.time = date.toISOString();
     line.timeMs = date.getTime();
@@ -99,6 +162,7 @@ function webLine(m: unknown): ChatLine | undefined {
     line.channel = 'team';
     line.team = channel;
   }
+  setReactions(line, reactions);
   return line;
 }
 
@@ -135,10 +199,31 @@ export function readGameRefreshChat(bundle: ClassReader, body: Reader): ChatLine
     if (!body.bool()) return undefined;
     const ret = bundle.readClass(GAME_DETAILS_AND_CHAT, body);
     if (!isObj(ret) || ret.$type !== GAME_DETAILS_AND_CHAT) return undefined;
-    const list = fields(ret)[0];
-    return list === null ? undefined : webLines(list);
+    const rf = fields(ret);
+    const list = rf[0];
+    const lines = list === null ? undefined : webLines(list);
+    if (lines) applyReactionsDict(lines, rf[GDC_REACTIONS]);
+    return lines;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * The details' reactions dict (message id → its reactions), when present and readable: as the client shows a
+ * message, an entry there replaces the message's own list. A dict in another shape is ignored.
+ */
+function applyReactionsDict(lines: ChatLine[], dict: unknown): void {
+  if (!Array.isArray(dict)) return;
+  const byId = new Map<string, readonly unknown[] | null>();
+  for (const pair of dict) {
+    if (!Array.isArray(pair) || pair.length !== 2) return;
+    const [key, list] = pair;
+    if (!(typeof key === 'string' || isInt(key)) || !(list === null || Array.isArray(list))) return;
+    byId.set(String(key), list);
+  }
+  for (const line of lines) {
+    if (line.id !== undefined && byId.has(line.id)) setReactions(line, byId.get(line.id)!);
   }
 }
 
@@ -152,6 +237,20 @@ export function readSendChatReply(bundle: ClassReader, body: Reader): ChatLine[]
     if (!body.bool()) return undefined;
     const list = body.list((r) => (r.bool() ? bundle.readClass(GAME_MESSAGE, r) : null));
     return list === null ? undefined : webLines(list);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The SetReaction reply (#634): a present flag, then the message's reactions now (a list of optional
+ * `MessageReaction`; absent: none). `undefined` when it cannot be read. Never throws.
+ */
+export function readSetReactionReply(bundle: ClassReader, body: Reader): ChatReaction[] | undefined {
+  try {
+    if (!body.bool()) return [];
+    const list = body.list((r) => (r.bool() ? bundle.readClass(MESSAGE_REACTION, r) : null));
+    return list === null ? [] : reactionsOf(list);
   } catch {
     return undefined;
   }

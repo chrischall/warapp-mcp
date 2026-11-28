@@ -65,6 +65,8 @@ export const Method = {
   GetInAppNotifications: 325,
   DeleteInAppNotification: 326,
   AcknowledgeInAppNotifications: 327,
+  /** #634: add or remove my reaction on a message (the bundle's writer; UNVERIFIED live). */
+  SetReaction: 287,
 } as const;
 
 type MethodName = keyof typeof Method;
@@ -706,6 +708,37 @@ export function writeSendChatParams(w: Writer, p: SendChatParams): void {
     .bool(false)
     // Protocol 243 added a last, optional list of strings (the shared images a message carries): absent.
     .bool(false);
+}
+
+/**
+ * `warlight.shared.ReactionTarget`, one byte: what a SetReaction reacts to. The client sends 0 from a game's chat,
+ * 1 from a chat room and 2 from a forum post (its three callers); only a game message is sent here.
+ */
+export const ReactionTarget = { GameMessage: 0 } as const;
+
+/** The SetReaction refusals the client words (its reaction helper): 639 timed out, the rest "can't react". */
+export const REACTION_TIMED_OUT = 639;
+export const REACTION_REFUSED: readonly number[] = [773, 774, 17, 333, 5, 421, 430, 425, 443, 424, 428];
+
+interface SetReactionParams {
+  /** The message id (decimal text), as GameMessage carries it. */
+  messageId: string;
+  /** The reaction kind, a `warlight.shared.ReactionType` value (0 thumbs up … 4 angry). */
+  type: number;
+  /** true: add my reaction of this kind; false: remove it. */
+  add: boolean;
+}
+
+/**
+ * SetReaction(auth, …) — a game chat message's react menu (#634). READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED
+ * LIVE: the target (a byte, {@link ReactionTarget}), the message id (a string of decimal text), an int32 the game chat
+ * sends as 0 (a forum post sends its thread there), the reaction kind (a byte), then the add flag (false removes).
+ * Reply: a present flag, then the message's reactions now (a list of optional `MessageReaction`).
+ */
+export function writeSetReactionParams(w: Writer, p: SetReactionParams): void {
+  if (!MESSAGE_ID_TEXT.test(p.messageId)) throw new RangeError(`not a message id: ${JSON.stringify(p.messageId)}`);
+  if (!Number.isInteger(p.type) || p.type < 0 || p.type > 4) throw new RangeError(`not a reaction kind: ${p.type}`);
+  w.u8(ReactionTarget.GameMessage).string(p.messageId).int32(0).u8(p.type).bool(p.add);
 }
 
 // ---------------------------------------------------------------------------

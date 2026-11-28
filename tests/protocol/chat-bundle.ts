@@ -11,17 +11,23 @@ import { REQUIRED_HELPER_DEFS } from './mini-bundle.js';
 
 export const CHAT_BUNDLE = [
   REQUIRED_HELPER_DEFS,
-  'function Gdc(){}function Gmg(){}function Gwl(){}function Grx(){}',
-  // MessageReaction (243): an id, a reaction name and a nested value; here a plain int stands for the last.
+  'function Gdc(){}function Gmg(){}function Gwl(){}function Grx(){}function Grt(){}',
+  // The reaction kind: an enum written as one byte, read through its own serialization class.
+  'W["warlight.shared.EnumSerialization_ReactionType"]=Grt;Grt.Ha=function(a){return P.uq(a)};',
+  // MessageReaction (243): who reacted (an int id), their name (a string), the reaction kind (the enum above).
   'W["warlight.shared.MessageReaction"]=Grx;Grx.Ha=function(a,b,d){null==d&&(d=244);var e=new Grx;' +
-    'e.x0=P.Ya(a);e.x1=P.wc(a);e.x2=P.Ya(a);return e};',
+    'e.x0=P.Ya(a);e.x1=P.wc(a);e.x2=Grt.Ha(a,d);return e};',
   'W["warlight.shared.GameDetailsAndChat"]=Gdc;',
   'Gdc.Ha=function(a,b,d){null==d&&(d=244);return Gdc.rd(a,d)};',
   'Gdc.rd=function(a,b){var d=new Gdc;' +
     'd.c1=a.Ua()?P.Sd(a,function(){return a.Ua()?Gmg.Ha(a,d,b):null}):null;' +
-    'd.c2=a.Ua()?Gwl.Ha(a,d,b):null;d.c3=P.Ya(a);' +
+    'd.c2=a.Ua()?Gwl.Ha(a,d,b):null;var e=P.wc(a);d.c3=O.fA(e);' +
     // My mod data (a dict of mod id → XML text), fourth as in the real reader.
-    'd.c4=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.wc(a)}):null;return d};',
+    'd.c4=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.wc(a)}):null;' +
+    // A list (absent here), then the reactions (243: a dict of message id → its reactions), then another list (absent).
+    'd.c5=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
+    'd.c6=a.Ua()?P.ef(a,function(){return O.fA(P.wc(a))},function(){return a.Ua()?P.Sd(a,function(){return a.Ua()?Grx.Ha(a,d,b):null}):null}):null;' +
+    'd.c7=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;return d};',
   // GameWL: 14 fields, the players (a dict of in-game id → GamePlayer) eighth (docs/WEB-PROTOCOL.md,
   // "Accepting a surrender"). The other fields are placeholders of this file's own choosing.
   'W["warlight.shared.GameWL"]=Gwl;Gwl.Ha=function(a,b,d){null==d&&(d=244);return Gwl.rd(a,d)};',
@@ -74,8 +80,20 @@ export interface SyntheticMessage {
   turn?: number;
   /** Shared images (243); absent: the list is absent. */
   images?: string[];
-  /** Reactions (243), as reaction ids; absent: the list is absent. */
-  reactions?: number[];
+  /** Reactions (243); absent: the list is absent. */
+  reactions?: SyntheticReaction[];
+}
+
+/** One synthetic MessageReaction: who reacted (in-game id), their name, the kind (0 thumbs up … 4 angry). */
+export interface SyntheticReaction {
+  by: number;
+  name: string | null;
+  type: number;
+}
+
+/** One MessageReaction record (no present flag). */
+export function writeReaction(w: Writer, r: SyntheticReaction): void {
+  w.int32(r.by).string(r.name).u8(r.type);
 }
 
 const optInt = (w: Writer, v: number | undefined) => (v === undefined ? w.bool(false) : w.bool(true).int32(v));
@@ -91,7 +109,7 @@ export function writeGameMessage(w: Writer, m: SyntheticMessage): void {
   else w.bool(true).list(m.images, (ww, s) => ww.string(s));
   w.string(m.text);
   if (m.reactions === undefined) w.bool(false);
-  else w.bool(true).list(m.reactions, (ww, r) => ww.bool(true).int32(r).string('Heart').int32(0));
+  else w.bool(true).list(m.reactions, (ww, r) => writeReaction(ww.bool(true), r));
   w.int32(m.channel ?? -1);
   optInt(w, m.privateTo);
   optInt(w, undefined);
@@ -176,13 +194,23 @@ export function writeGameDetailsAndChat(
   messages: readonly SyntheticMessage[] | null,
   seats: readonly SyntheticSeat[] | null = null,
   mods: { public?: SyntheticModData; mine?: SyntheticModData; endVotes?: readonly number[] } = {},
+  extra: { reactions?: ReadonlyMap<number, readonly SyntheticReaction[] | null> } = {},
 ): void {
   w.bool(true);
   writeMessages(w, messages);
   w.bool(true);
   writeGameWL(w, seats, mods.public, mods.endVotes);
-  w.int32(0);
+  w.string('0');
   writeModData(w, mods.mine);
+  w.bool(false);
+  if (!extra.reactions) w.bool(false);
+  else
+    w.bool(true).list([...extra.reactions], (ww, [id, list]) => {
+      ww.string(String(id));
+      if (list === null) ww.bool(false);
+      else ww.bool(true).list(list, (x, r) => writeReaction(x.bool(true), r));
+    });
+  w.bool(false);
 }
 
 /**
