@@ -998,3 +998,33 @@ describe('targeted and unverified card plays (#296)', () => {
     for (const kind of UNVERIFIED_CARD_PLAYS) expect(TARGETED_CARD_PLAYS.has(kind), kind).toBe(true);
   });
 });
+
+describe('GetFriends (method 0) and Nudge (method 8), #641', () => {
+  it('have the client method-table ids and take the auth block', async () => {
+    const { Method, methodName } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect(Method.GetFriends).toBe(0);
+    expect(Method.Nudge).toBe(8);
+    expect(methodName(0)).toBe('GetFriends');
+    expect(methodName(8)).toBe('Nudge');
+    expect(methodTakesAuth(Method.GetFriends)).toBe(true);
+    expect(methodTakesAuth(Method.Nudge)).toBe(true);
+  });
+
+  // Read from the client's writer (UNVERIFIED live): after the auth block the int32 LE in-game id of
+  // the player nudged, the int32 LE game id, then the int32 LE index of the preset reminder.
+  // Player 0x0001E240 (123456) = 40 E2 01 00; game 0x00BC614E = 4E 61 BC 00.
+  it('writes the player id, the game id, then the message index (golden)', async () => {
+    const { writeNudgeParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeNudgeParams(w, { playerId: 123456, gameId: 0x00bc614e, message: 2 }))).toBe(
+      '40E20100' + '4E61BC00' + '02000000',
+    );
+    expect(hex((w) => writeNudgeParams(w, { playerId: 9, gameId: 7, message: 0 }))).toBe('09000000' + '07000000' + '00000000');
+  });
+
+  it('refuses a message index outside the four presets before writing anything', async () => {
+    const { writeNudgeParams } = await import('../../src/protocol/methods.js');
+    expect(() => hex((w) => writeNudgeParams(w, { playerId: 1, gameId: 1, message: 4 }))).toThrow(/message/);
+    expect(() => hex((w) => writeNudgeParams(w, { playerId: 1, gameId: 1, message: -1 }))).toThrow(/message/);
+  });
+});

@@ -97,8 +97,8 @@ function colorsOfPlayer(p: Obj): AccountColors | undefined {
   return { ...(preferred !== null ? { preferred } : {}), ...(secondary !== null ? { secondary } : {}) };
 }
 
-/** The account colours in one candidate startup string, or `undefined`. */
-function colorsIn(run: string, bundle: ClassReader): AccountColors | undefined {
+/** The InitParameters record one candidate startup string decodes to, or `undefined`. */
+function initParametersOf(run: string, bundle: ClassReader): Obj | undefined {
   const bytes = decodeStartupBytes(run);
   if (!bytes) return undefined;
   let params: unknown;
@@ -107,9 +107,30 @@ function colorsIn(run: string, bundle: ClassReader): AccountColors | undefined {
   } catch {
     return undefined;
   }
-  if (!isObj(params) || params.$type !== INIT_PARAMETERS) return undefined;
-  const player = fields(params).find((v): v is Obj => isObj(v) && v.$type === PLAYER);
-  return player ? colorsOfPlayer(player) : undefined;
+  return isObj(params) && params.$type === INIT_PARAMETERS ? params : undefined;
+}
+
+/** The signed-in Player record the startup parameters carry, or `undefined` (signed out). */
+export const signedInPlayerOf = (params: Obj): Obj | undefined =>
+  fields(params).find((v): v is Obj => isObj(v) && v.$type === PLAYER);
+
+/**
+ * The first candidate startup string on a war.app page whose InitParameters `pick` accepts (longest
+ * candidates first, at most {@link MAX_CANDIDATES}); `undefined` when none does. Never throws.
+ */
+export function fromStartupParameters<T>(html: string, bundle: ClassReader, pick: (params: Obj) => T | undefined): T | undefined {
+  const runs = [...html.matchAll(RUN_RE)].map((m) => m[0]);
+  runs.sort((a, b) => b.length - a.length);
+  for (const run of runs.slice(0, MAX_CANDIDATES)) {
+    // A run can pick up a neighbouring `>` (a tag's end): try it trimmed on either side.
+    const tries = run.length % 2 === 0 ? [run] : [run.slice(1), run.slice(0, -1)];
+    for (const t of tries) {
+      const params = initParametersOf(t, bundle);
+      const got = params ? pick(params) : undefined;
+      if (got !== undefined) return got;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -118,17 +139,10 @@ function colorsIn(run: string, bundle: ClassReader): AccountColors | undefined {
  * that read (signed out, or the client changed). Never throws.
  */
 export function readAccountColors(html: string, bundle: ClassReader): AccountColors | undefined {
-  const runs = [...html.matchAll(RUN_RE)].map((m) => m[0]);
-  runs.sort((a, b) => b.length - a.length);
-  for (const run of runs.slice(0, MAX_CANDIDATES)) {
-    // A run can pick up a neighbouring `>` (a tag's end): try it trimmed on either side.
-    const tries = run.length % 2 === 0 ? [run] : [run.slice(1), run.slice(0, -1)];
-    for (const t of tries) {
-      const colors = colorsIn(t, bundle);
-      if (colors) return colors;
-    }
-  }
-  return undefined;
+  return fromStartupParameters(html, bundle, (params) => {
+    const player = signedInPlayerOf(params);
+    return player ? colorsOfPlayer(player) : undefined;
+  });
 }
 
 type ColorSource = 'requested' | 'preferred' | 'secondary' | 'free';

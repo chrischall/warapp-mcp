@@ -32,9 +32,9 @@ slug: warapp
 # WARAPP_AUTH_TOKEN is deliberately not in `env`: a capture into a host-set
 # variable is refused.
 summary: >-
-  war.app (Warzone) advisor: games waiting on you, maps, scouting, chat and
-  turn plans. Joining, leaving, surrendering or closing out games, accepting
-  surrenders, Begin, picks, turn orders, withdrawals, chat sends, chat read and
+  war.app (Warzone) advisor: games waiting on you, maps, scouting, chat,
+  turn plans. Joining, leaving, surrendering, closing games, accepting
+  surrenders, Begin, picks, turn orders, withdrawals, chat sends, nudges, chat read and
   notification marks, deletes and history imports happen after you confirm.
 examples:
   - prompt: Which of my war.app games are waiting on me?

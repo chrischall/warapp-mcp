@@ -13,7 +13,7 @@ import { REQUIRED_HELPER_DEFS } from './mini-bundle.js';
 
 export const MY_GAMES_BUNDLE = [
   REQUIRED_HELPER_DEFS,
-  'function Mr(){}function Gi(){}function Gp(){}function Sx(){}function Ox(){}function Cl(){}function Pr(){}function Ip(){}',
+  'function Mr(){}function Gi(){}function Gp(){}function Sx(){}function Ox(){}function Cl(){}function Pr(){}function Ip(){}function Ipd(){}',
   'W["warlight.shared.MyGamesReturn"]=Mr;',
   'Mr.Ha=function(a,b,d){null==d&&(d=244);var e=new Mr;' +
     'e.m1=a.Ua()?P.Sd(a,function(){return a.Ua()?Gi.Ha(a,e,d):null}):null;e.m2=P.Ya(a);return e};',
@@ -47,9 +47,12 @@ export const MY_GAMES_BUNDLE = [
       i === 18 || i === 32 ? `e.f${i}=a.Ua()?Cl.Ha(a,e,d):null;` : `e.f${i}=P.Ya(a);`,
     ).join('') +
     'return e};',
+  // InitParameters: an optional product, the blocked players' ids (an optional int list), an auth-like
+  // string, the signed-in Player, a bool, the start-up page.
+  'W["warlight.shared.Product"]=Ipd;Ipd.Ha=function(a,b,d){var e=new Ipd;e.p=P.Ya(a);return e};',
   'W["warlight.shared.InitParameters"]=Ip;',
-  'Ip.Ha=function(a,b,d){var e=new Ip;e.i1=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;e.i2=P.wc(a);' +
-    'e.i3=a.Ua()?Pr.Ha(a,e,d):null;e.i4=P.Yc(a);e.i5=P.wc(a);return e};',
+  'Ip.Ha=function(a,b,d){var e=new Ip;e.i0=a.Ua()?Ipd.Ha(a,e,d):null;e.i1=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
+    'e.i2=P.wc(a);e.i3=a.Ua()?Pr.Ha(a,e,d):null;e.i4=P.Yc(a);e.i5=P.wc(a);return e};',
 ].join('\n');
 
 export interface SyntheticGamePlayer {
@@ -197,11 +200,16 @@ export interface SyntheticAccount {
   secondary?: number | null;
   /** No Player record at all (a signed-out page). */
   signedOut?: boolean;
+  /** The ids of the players the account has blocked; `null`: the list absent (default: none). */
+  blocked?: number[] | null;
 }
 
 /** An InitParameters record (no present flag), as the synthetic bundle reads it. */
 export function writeInitParameters(w: Writer, a: SyntheticAccount = {}): void {
-  w.bool(true).list([1, 2], (ww, n) => ww.int32(n)).string(a.secret ?? 'test@example.com');
+  w.bool(false);
+  if (a.blocked === null) w.bool(false);
+  else w.bool(true).list(a.blocked ?? [], (ww, n) => ww.int32(n));
+  w.string(a.secret ?? 'test@example.com');
   if (a.signedOut) w.bool(false);
   else {
     w.bool(true);

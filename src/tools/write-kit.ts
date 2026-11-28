@@ -35,6 +35,7 @@
 //   warapp_delete_notification   deleted → confirmed; unconfirmed (also after a refusal past the
 //                         first id); unknown
 //   warapp_mark_chat_read read → confirmed; unconfirmed; unknown
+//   warapp_nudge_player   nudged → accepted (nothing to read back); unknown
 //   warapp_link_session   linked → confirmed
 import {
   defineWrite,

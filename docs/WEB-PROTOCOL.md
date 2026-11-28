@@ -99,6 +99,8 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 
 | Id | Name | Notes |
 |---|---|---|
+| 0 [0] | **GetFriends** | params: none after the auth block; reply `GetFriendsReturn` — see [Friends and blocks](#friends-and-blocks) (read from the bundle, UNVERIFIED live) |
+| 8 [8] | **Nudge** | params: int32 in-game player id, int32 gameId, int32 preset reminder (0..3); no result — see [Nudging a player](#nudging-a-player) (read from the bundle, UNVERIFIED live) |
 | 10 [10] | GetOpenGames | exists, but the web client never calls it — the open games list comes from a page payload (see [Open games](#open-games)); do not use |
 | 39 [38] | GetGameDetails | |
 | 40 [39] | **GameRefresh** | params: int32 gameId, bool chat, bool nonChat, string "-1", string "-1", bool lobby, optional dict, optional dict, and since 243 an optional last value (a nullable number written as text; sent absent); reply `GameDetailsAndChat` — see [Chat](#chat) (the chat-only read of public messages VERIFIED live 2026-11-14; the rest UNVERIFIED) |
@@ -1172,6 +1174,65 @@ reconnect a consumer must re-read GameFeed — `warapp_wait_for_turn` re-checks 
 The client treats a close, an error or a missed heartbeat (the handshake's heartbeat timeout) as a
 disconnect. If the handshake or upgrade fails (no session linked, signed out, `websocket` not
 offered) it falls back to xhr-polling over the bridge.
+
+## Friends and blocks
+
+**Read from client 6.09 (bundle 639313901457980872), UNVERIFIED live (#641).**
+
+`GetFriends` (0), `POST /Services?m=GetFriends&js=1`, sends the auth block and nothing else. Its result
+(after the present flag) is `warlight.shared.GetFriendsReturn`, two fields in read order: an optional list
+of optional `warlight.shared.PlayerInfo`, then a date. A `PlayerInfo` has 16 fields; by read-order index:
+
+| Index | Type | Meaning |
+|---|---|---|
+| 0, 1 | int32 | average turn speeds (multi-day, real-time), in seconds |
+| 2 | optional `ClanPlayerInfo` | the clan |
+| 3 | optional `GameColor` | the colour |
+| 4 | optional int32 | ladder and tournament flags (a bitfield) |
+| 5, 6 | bool | two flags |
+| 7 | optional date | when last online |
+| 8 | int32 | the level |
+| 9 | string | the name |
+| 10 | date | |
+| 11 | int32 | the player id (what the client compares with the signed-in Player's id) |
+| 12–15 | int32 | further counts, one the games played together |
+
+This server keeps only 9 and 11 (`src/friends.ts`); every other field is dropped in the parser.
+
+**The block list is not in that reply.** The client keeps it in `warlight.shared.InitParameters`, the
+startup parameters every page that runs the client carries (decoded as in [Open games](#open-games)): its
+first field is an optional `Product`, its second an optional list of int32, the ids of the players the
+signed-in account has blocked (the client's "on your block list" test reads it). No names come with them.
+This server reads it from `https://war.app/MultiPlayer` and only when the parameters carry a signed-in
+`Player`. Adding and removing blocks (`AddToBlackList` 58, `RemoveFromBlackList` 59) and asking whether a
+player has blocked me (`HasBlacklistedMe` 60) exist in the method table; none is used.
+
+## Nudging a player
+
+**Read from client 6.09 (bundle 639313901457980872), UNVERIFIED live (#641).**
+
+`Nudge` (8), `POST /Services?m=Nudge&js=1`. Parameters after the auth block, in the client writer's order:
+
+1. `int32` the in-game id of the player nudged;
+2. `int32` game id;
+3. `int32` which preset reminder to send: 0..3, four fixed lines (it is your turn; a blunt hurry-up; a polite
+   please-take-your-turn; you are holding the game up). The client's in-game nudge dialog offers all four;
+   its lobby nudge always sends 2. war.app writes the text, so no text of ours is sent.
+
+There is **no result payload**, and nothing in the game state this server reads records a nudge (the
+client notes the time on its own copy of the player), so a nudge war.app accepts is reported as accepted,
+never read back. Error codes the client handles, by meaning (our wording): **30** (`CannotNudge`) another
+player just nudged that player or the turn just advanced; **4** the game has ended; **7** either player is
+no longer in the game; **227** (`Blocklisted`) that player has blocked you. **77** (`InvalidNudgeMessage`)
+exists for a reminder index the server does not know.
+
+**When the client offers a nudge** (in-game): not for an AI seat, the player myself, or once the game is
+over; I must be in the game and playing, the player must be playing and not have committed orders, and
+24 hours must have passed since that player was last nudged. A multi-day game also waits until the turn
+has run a while (real-time games have their own timing test). The server enforces its own
+rules (error 30). `warapp_nudge_player` refuses what GameFeed shows (game state, seat states, AI seats,
+`hasCommittedOrders`) and leaves the timing to war.app. The encoder (`writeNudgeParams`) is pinned by a
+golden test built from synthetic ids.
 
 ## Protocol 243 (client 6.08)
 

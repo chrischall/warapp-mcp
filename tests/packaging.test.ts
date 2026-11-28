@@ -630,7 +630,7 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
       return [...src.matchAll(/defineGatedWrite\([\s\S]*?name: '(warapp_\w+)'/g)].map((m) => m[1]!);
     })
     .sort();
-  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen'];
+  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
   // How the store-facing prose names each write.
   const plain: Record<string, RegExp> = {
     warapp_accept_surrender: /\baccept/i,
@@ -643,6 +643,7 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     warapp_leave_game: /\bleav/i,
     warapp_link_session: /\blink/i,
     warapp_mark_chat_read: /\bchat read\b/i,
+    warapp_nudge_player: /\bnudg/i,
     warapp_send_chat: /\bchat/i,
     warapp_submit_picks: /\bpicks\b/i,
     warapp_submit_turn: /\bturn orders\b/i,
@@ -872,7 +873,7 @@ describe('packaging for chat as game information (#415)', () => {
     const all = flat(claude);
     expect(all).toContain('D2 automated chat is off unless `WARAPP_CHAT_AUTOMATION=on`');
     for (const s of ['src/analysis/chat-intent.ts', 'src/analysis/chat-advice.ts', 'src/analysis/chat-read.ts', 'src/chat-automation.ts']) expect(all, s).toContain(s);
-    expect(all).toContain('**Fifteen tools write, all confirm-gated:**');
+    expect(all).toMatch(/\*\*[A-Z][a-z]+ tools write, all confirm-gated:\*\*/);
   });
 
   it('the chat turn block (task 4b): README, the skill and CLAUDE.md name WARAPP_CHAT_BLOCKS_TURN, off by default, and chat_reviewed', () => {
