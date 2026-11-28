@@ -31,6 +31,12 @@ export const Method = {
   DeclineGame: 65,
   Surrender: 68,
   AcceptSurrender: 69,
+  /** #630: propose, accept, decline or withdraw a team surrender (read from the bundle's writer, UNVERIFIED live). */
+  TeamSurrender: 70,
+  /** #631: vote to end the game, or take the vote back (read from the bundle's writer, UNVERIFIED live). */
+  VoteToEndGame: 71,
+  /** #632: boot a player who has run past the direct-boot time (read from the bundle's writer, UNVERIFIED live). */
+  BootPlayer: 72,
   GetMapDetails: 75,
   SendOrders: 76,
   SendInProgressOrders: 77,
@@ -219,6 +225,35 @@ interface AcceptSurrenderParams {
  */
 export function writeAcceptSurrenderParams(w: Writer, p: AcceptSurrenderParams): void {
   w.int32(p.gameId).int32(p.playerId).bool(p.accept).bool(false);
+}
+
+/** The client's `TeamSurrenderAction` enum (#630), sent as one byte. */
+export const TeamSurrenderAction = { propose: 0, accept: 1, decline: 2, withdraw: 3 } as const;
+export type TeamSurrenderActionName = keyof typeof TeamSurrenderAction;
+
+/**
+ * TeamSurrender(auth, …) — #630. READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED LIVE: after the
+ * auth block the int32 game id, then the action as a one-byte enum, and nothing after it. No result payload.
+ */
+export function writeTeamSurrenderParams(w: Writer, p: { gameId: number; action: TeamSurrenderActionName }): void {
+  w.int32(p.gameId).u8(TeamSurrenderAction[p.action]);
+}
+
+/**
+ * VoteToEndGame(auth, …) — #631. READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED LIVE: after the auth
+ * block the int32 game id, then the vote flag (false takes the vote back), and nothing after it. No result payload.
+ */
+export function writeVoteToEndGameParams(w: Writer, p: { gameId: number; vote: boolean }): void {
+  w.int32(p.gameId).bool(p.vote);
+}
+
+/**
+ * BootPlayer(auth, …) — #632. READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED LIVE: after the auth block
+ * the int32 game id, the int32 in-game id of the player booted, then the per-method "a mod hooks this
+ * method" bool, sent false. No result payload.
+ */
+export function writeBootPlayerParams(w: Writer, p: { gameId: number; playerId: number }): void {
+  w.int32(p.gameId).int32(p.playerId).bool(false);
 }
 
 /**

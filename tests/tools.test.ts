@@ -79,6 +79,23 @@ describe('warapp_get_game', () => {
     expect(l.unverified).toMatch(/lastTurnTime/);
   });
 
+  it('#632: compact says which players can be booted now, and how (past the direct-boot time)', async () => {
+    h = await harnessFor(playingFixture());
+    const p = payload(await h.call('warapp_get_game', { game_id: GAME }));
+    const l = p.leavers as { players: Array<Record<string, unknown>>; bootNote?: string };
+    expect(l.players[0]).toMatchObject({ id: 1000, directBootInMinutes: 0, canBootNow: true });
+    expect(l.bootNote).toMatch(/warapp_boot_player/);
+    // A boot time not yet passed: not bootable now, no note.
+    const f = playingFixture();
+    await h.harness.close();
+    h = await harnessFor({ ...f, lastTurnTime: new Date(Date.now() - 60_000).toISOString().slice(0, 19) });
+    const q = payload(await h.call('warapp_get_game', { game_id: GAME }));
+    const m = q.leavers as { players: Array<Record<string, unknown>>; bootNote?: string };
+    expect(m.players[0]).toMatchObject({ canBootNow: false });
+    expect(m.players[0]!.directBootInMinutes).toBeGreaterThan(0);
+    expect(m.bootNote).toBeUndefined();
+  });
+
   it('compact lists no leavers in a game with no AutoBoot or DirectBoot: nobody is close to a boot (#178)', async () => {
     const f = playingFixture();
     const settings = { ...(f.settings as Record<string, unknown>) };

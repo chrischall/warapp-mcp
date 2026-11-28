@@ -116,6 +116,10 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 65 [64] | **DeclineGame** | params: int32 gameId, bool modHook — read from the bundle, **verified live 2026-11-14** (open-seat lobby); see [DeclineGame](#declinegame-leaving-a-lobby) |
 | 68 [67] | **Surrender** | params: int32 gameId, bool surrender, bool false — see [Surrender](#surrender) |
 | 69 [68] | **AcceptSurrender** | params: int32 gameId, int32 in-game player id, bool accept, bool modHook — read from the bundle, UNVERIFIED live; sent by `warapp_accept_surrender` (accept only); see [Accepting a surrender](#accepting-a-surrender) |
+| 70 [new in 243] | **TeamSurrender** | params: int32 gameId, byte action (0 propose, 1 accept, 2 decline, 3 withdraw) — read from the bundle, UNVERIFIED live; sent by `warapp_team_surrender`; see [Team surrender, votes to end, boots](#team-surrender-votes-to-end-boots) |
+| 71 [69] | **VoteToEndGame** | params: int32 gameId, bool vote (false takes it back) — read from the bundle, UNVERIFIED live; sent by `warapp_vote_to_end`; see [Team surrender, votes to end, boots](#team-surrender-votes-to-end-boots) |
+| 72 [70] | **BootPlayer** | params: int32 gameId, int32 in-game player id, bool modHook — read from the bundle, UNVERIFIED live; sent by `warapp_boot_player`; see [Team surrender, votes to end, boots](#team-surrender-votes-to-end-boots) |
+| 74 [72] | CheckAutoBoot | not used (the client's automatic boot check) |
 | 75 [73] | GetMapDetails | no auth; params: int32 mapId — read by `warapp_get_map`'s full view for the distribution modes' territories, and by `warapp_locate_opponents` for the start candidates of a game dealt automatically from a map mode, see [Map details](#map-details-distribution-modes) |
 | 76 [74] | **SendOrders** | the turn commit — not yet captured |
 | 77 [75] | SendInProgressOrders | draft save of orders |
@@ -1095,6 +1099,54 @@ player's surrender is pending and my acceptance is owed by the test above. After
 (the seat `SurrenderAccepted`, handed to an AI, or the game over: `accepted`) and the game details again (my
 id in `PlayersAcceptedMySurrender` with the surrender still pending: `pending`, others still owe theirs);
 anything else is `unconfirmed`, and no answer is `unknown`. Nothing is resent.
+
+## Team surrender, votes to end, boots
+
+**Read from the client bundle (protocol 244), UNVERIFIED live (#630, #631, #632).** Nothing here has been
+checked against a live game yet; the encoders are pinned by golden tests built from synthetic ids.
+
+**Where the votes are.** Only in the game details (`GameWL`, as for a pending surrender above):
+
+| Where | Type | Meaning (the client's own use) |
+|---|---|---|
+| `GamePlayer` index 30 | int32 | the team (-1: none) |
+| `GamePlayer` index 31 | int32 | the team-surrender vote: 0 none, 1 proposed (the proposer), 2 yes, 3 no (new in 243) |
+| `GameWL` index 13 (last) | optional dict int32 → date | the votes to end the game: the in-game ids that voted, each with the time it did |
+
+The client offers a team surrender when the player's team (same team, seats `Playing`, neither an AI nor
+turned into one) has two or more seats including theirs. A proposal is open while one seat's vote is 1;
+"voted yes so far" is the seats at 1 or 2; one vote of 3 ends it ("voted no ... your team is staying in").
+If every teammate accepts, all of them surrender. The votes to end list who voted; the client lists as not
+yet voted every seat `Playing` and not an AI. When every player still playing has voted, the game ends by
+vote (each seat `EndedByVote`, GamePlayerState 9), with no winner; the client disables Vote to End in
+tournament games.
+
+**TeamSurrender (70).** After the auth block: the int32 game id, then the action as a one-byte enum
+(`TeamSurrenderAction`: 0 propose, 1 accept, 2 decline, 3 withdraw), nothing after it. No result payload.
+Refusals the client words: **758** `TeamSurrenderNotAvailable`, **759** `TeamSurrenderAlreadyProposed`,
+**760** `NoTeamSurrenderProposal` (withdrawn meanwhile), **761** `OnlyProposerCanRevokeTeamSurrender`,
+and 4, 7, 230 as "not available right now".
+
+**VoteToEndGame (71).** After the auth block: the int32 game id, then the vote flag (true votes, false
+takes the vote back), nothing after it. No result payload. Refusals: **4** game over, **7**/**230** no
+longer in the game, **88** deleted.
+
+**BootPlayer (72).** After the auth block: the int32 game id, the int32 in-game id of the player booted,
+then the per-method "a mod hooks this method" bool (sent false). No result payload. The client offers it
+to a seat `Playing` (not turned into an AI) for another `Playing` seat that has not committed, once the
+turn has run longer than the game's direct-boot time plus that player's banked boot time (extended by a
+vacation when vacations are allowed); direct booting off is the TimeSpan maximum. Refusals: **38** not
+bootable yet, **39** the player just took their turn, **4**, **7**, **230**; **445** means the player was
+just booted and turned into an AI (a boot, read back as one). `CheckAutoBoot` (74) is the automatic boot
+check; this server does not call it.
+
+**How this server sends them.** `warapp_team_surrender`, `warapp_vote_to_end` and `warapp_boot_player`,
+each confirm-gated. The first two read the game details first (one GameRefresh, as for a pending
+surrender) and refuse what the client would not offer; the boot is gated on GameFeed alone: its
+`DirectBoot` minutes against how long the turn has run since `lastTurnTime` (read as the turn's start,
+unverified). GameFeed carries no banked time or vacation per player, so war.app may still refuse a boot
+the tool lets through (38), which changes nothing. Each outcome is read back from GameFeed and (the votes)
+the details again; no answer is `unknown`, never resent.
 
 ## Begin first turn
 

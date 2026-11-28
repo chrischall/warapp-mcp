@@ -445,6 +445,49 @@ describe('warapp_my_games: pending surrenders (#317)', () => {
     expect(String(p.surrenderNote)).toMatch(/The details of 1 game\(s\) could not be read/);
   });
 
+  it('#630/#631: shows an open team-surrender vote and the votes to end, from the same details read', async () => {
+    h = await liveHarness({
+      pages: SIGNED_IN,
+      warapp: (req) => {
+        if (req.method === Method.GetMyGames) return myGamesReply(THREE)();
+        if (req.method === Method.GameRefresh) {
+          const id = req.body.int32();
+          if (id === 2002) {
+            const seats: SyntheticSeat[] = [{ id: ME.inGame, team: 0 }, { id: 765432, team: 1 }, { id: 222222, team: 0, teamVote: 1 }];
+            return { body: (w: Writer) => writeGameDetailsAndChat(w, null, seats, { endVotes: [765432] }) };
+          }
+          return { body: (w: Writer) => writeGameDetailsAndChat(w, null, DETAILS[id] ?? null) };
+        }
+        throw new Error(`unexpected method ${req.method}`);
+      },
+    });
+    const p = payload(await h.call('warapp_my_games'));
+    const games = p.games as Array<Record<string, unknown>>;
+    const g = games.find((x) => x.id === 2002)!;
+    expect(g.teamSurrender).toEqual({
+      open: true,
+      proposer: { inGameId: 222222, name: untrustedText('Cy') },
+      yes: [{ inGameId: 222222, name: untrustedText('Cy') }],
+      no: [],
+      waiting: [{ inGameId: ME.inGame, name: untrustedText('Ann') }],
+      myVote: 'none',
+      owedByMe: true,
+    });
+    expect(g.endVotes).toEqual({
+      voted: [{ inGameId: 765432, name: untrustedText('Bob') }],
+      notYet: [
+        { inGameId: ME.inGame, name: untrustedText('Ann') },
+        { inGameId: 222222, name: untrustedText('Cy') },
+      ],
+      myVote: false,
+    });
+    // A game with no proposal and no vote carries neither.
+    const quiet = games.find((x) => x.id === 2001)!;
+    expect(quiet).not.toHaveProperty('teamSurrender');
+    expect(quiet).not.toHaveProperty('endVotes');
+    expect(String(p.votesNote)).toMatch(/warapp_team_surrender.*warapp_vote_to_end/);
+  });
+
   it('brief reads no details', async () => {
     const refreshed = await surrenderHarness();
     await h!.call('warapp_my_games', { view: 'brief' });

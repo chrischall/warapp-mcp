@@ -22,7 +22,7 @@ import { holdsSeat, playerStateName } from '../player-states.js';
 import { sweepFinished } from './end-of-game.js';
 import { accountUnknown } from './write-kit.js';
 import { rememberPace } from './pace.js';
-import { pendingSurrenders, surrenderOwed } from '../surrender-pending.js';
+import { endVotesOf, pendingSurrenders, surrenderOwed, teamSurrenderOf, type DetailsSeat } from '../surrender-pending.js';
 import { readDetailsSeats, SURRENDER_PENDING_NOTE, surrenderMayBePending, type PendingSurrenderView } from './surrender-pending.js';
 
 const VIEWS = ['compact', 'brief'] as const;
@@ -118,8 +118,9 @@ export async function myGamesSurrenders(
   ctx: Pick<LiveContext, 'rpc' | 'bundle'>,
   games: readonly RawMyGame[],
   me: number,
-): Promise<{ byGame: Map<number, PendingSurrenderView[] | null>; skipped: number }> {
+): Promise<{ byGame: Map<number, PendingSurrenderView[] | null>; votes: Map<number, GameVotes>; skipped: number }> {
   const byGame = new Map<number, PendingSurrenderView[] | null>();
+  const votes = new Map<number, GameVotes>();
   const eligible = games.filter((g) => {
     const mine = g.players.find((p) => p.id === me);
     return surrenderMayBePending(gameStateName(g.stateCode), mine ? playerStateName(mine.stateCode) : undefined);
@@ -138,9 +139,46 @@ export async function myGamesSurrenders(
           ? pendingSurrenders(s, me).map((p) => ({ ...p, name: names.has(p.inGameId) ? untrustedText(names.get(p.inGameId)) : null }))
           : null,
       );
+      if (s) votes.set(g.id, gameVotes(s, me, names));
     });
   }
-  return { byGame, skipped: eligible.length - read.length };
+  return { byGame, votes, skipped: eligible.length - read.length };
+}
+
+/** #630/#631: what a game's details show of the team-surrender vote and the votes to end, by in-game id with the list's names. */
+export interface GameVotes {
+  /** An open team-surrender proposal on my team (absent when none is open or it did not read). */
+  teamSurrender?: Record<string, unknown>;
+  /** The votes to end the game (absent when no one voted or they did not read). */
+  endVotes?: Record<string, unknown>;
+}
+
+/** The note `warapp_my_games` carries beside `teamSurrender` / `endVotes`. */
+export const VOTES_NOTE =
+  'teamSurrender (a team surrender proposed on your team: who proposed, voted yes or no, and who has still to vote; ' +
+  'owedByMe true: your vote is awaited — warapp_team_surrender) and endVotes (who voted to end the game and who still ' +
+  'plays without voting — warapp_vote_to_end) are read from the same game details, UNVERIFIED live; absent when there is ' +
+  'none or they did not read.';
+
+/** {@link GameVotes} from one game's details seats (`me`: my in-game id; `names`: the list's names by in-game id). */
+export function gameVotes(seats: readonly DetailsSeat[], me: number, names: ReadonlyMap<number, string>): GameVotes {
+  const view = (ids: readonly number[]) => ids.map((id) => ({ inGameId: id, name: names.has(id) ? untrustedText(names.get(id)) : null }));
+  const out: GameVotes = {};
+  const ts = teamSurrenderOf(seats, me);
+  if (ts?.available && ts.open) {
+    out.teamSurrender = {
+      open: true,
+      proposer: view([ts.proposer!])[0],
+      yes: view(ts.yes),
+      no: view(ts.no),
+      waiting: view(ts.waiting),
+      myVote: ts.myVote,
+      owedByMe: ts.myVote === 'none',
+    };
+  }
+  const ev = endVotesOf(seats, me);
+  if (ev?.voted.length) out.endVotes = { voted: view(ev.voted), notYet: view(ev.notYet), myVote: ev.myVote };
+  return out;
 }
 
 /**
@@ -173,6 +211,9 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           'the game details (unverified live; null when not read or unreadable, never "none"; empty without a read ' +
           'for a lobby, a finished game or a game you no longer play in, where none can wait on you); the top-level ' +
           'surrenderPending counts the games where one waits on you, and those games come first too. ' +
+          'From the same details read, a team surrender proposed on your team is `teamSurrender` (proposer, yes, no, still to vote, ' +
+          '`owedByMe`; act with warapp_team_surrender) and a game someone voted to end carries `endVotes` (voted, not yet, `myVote`; ' +
+          'warapp_vote_to_end); both unverified live and absent when there is none. ' +
           'Each game also carries unreadChat, from the game list itself (no extra request): whether war.app shows unread ' +
           'chat per channel (public, team, private, group) and toMe (unread private chat is addressed to you) — flags, ' +
           'not counts; null when they did not read. Games with unread private chat come right after the ones waiting on ' +
@@ -228,8 +269,9 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
       const finishedLeftOut = raw.length - kept.length;
       // #317: the surrenders pending in each game (the game details; null: not read or unreadable, never "none";
       // #327: [] without a read where none can wait on me).
-      const { byGame, skipped } = await myGamesSurrenders(ctx, kept, me);
-      const withSurrenders = summary.map((g) => ({ ...g, surrenderPending: byGame.get(g.id) ?? null }));
+      const { byGame, votes, skipped } = await myGamesSurrenders(ctx, kept, me);
+      // #630/#631: an open team-surrender vote and the votes to end ride on the same details read.
+      const withSurrenders = summary.map((g) => ({ ...g, surrenderPending: byGame.get(g.id) ?? null, ...(votes.get(g.id) ?? {}) }));
       // A game waiting on my acceptance waits on me too: it goes first with the turns waiting on me.
       const first = (g: (typeof withSurrenders)[number]) => g.waitingOnYou || surrenderOwed(g.surrenderPending);
       const games = [...withSurrenders.filter(first), ...withSurrenders.filter((g) => !first(g))];
@@ -254,6 +296,7 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           SURRENDER_PENDING_NOTE +
           (unread ? ` The details of ${unread} game(s) could not be read.` : '') +
           (skipped ? ` ${skipped} more game(s) were not read (at most ${MAX_SURRENDER_READS} per call).` : ''),
+        ...(games.some((g) => 'teamSurrender' in g || 'endVotes' in g) ? { votesNote: VOTES_NOTE } : {}),
         listed: raw.length,
         ...(finishedLeftOut ? { finishedLeftOut } : {}),
         complete: !partial,

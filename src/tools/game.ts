@@ -11,6 +11,7 @@ import { lookupMeta } from './hints.js';
 import { lossReport } from './how-lost.js';
 import { endOfGame, finishedAccount, type EndOfGameResult } from './end-of-game.js';
 import { foldFinished, type FinishedFold } from './profile-hook.js';
+import { NO_BOOT_MINUTES } from './boot-player.js';
 
 const VIEWS = ['compact', 'full', 'raw'] as const;
 
@@ -54,11 +55,28 @@ function compact(game: Game) {
   // the list would repeat `waitingOn`.
   const l = leavers(game, Date.now());
   const booted = l.players.filter((p) => p.autoBootInMinutes !== undefined || p.directBootInMinutes !== undefined);
-  if (booted.length)
+  if (booted.length) {
+    // #632: past the direct-boot time the others may boot the player (warapp_boot_player).
+    const direct = game.endRules?.directBootMinutes;
+    const directOn = direct !== undefined && direct > 0 && direct < NO_BOOT_MINUTES;
+    const players = booted.map(({ playerId, ...rest }) => ({
+      id: playerId,
+      name: game.players.find((p) => p.id === playerId)?.name ?? null,
+      ...rest,
+      ...(directOn && rest.directBootInMinutes !== undefined ? { canBootNow: rest.directBootInMinutes === 0 } : {}),
+    }));
     out.leavers = {
-      players: booted.map(({ playerId, ...rest }) => ({ id: playerId, name: game.players.find((p) => p.id === playerId)?.name ?? null, ...rest })),
+      players,
       unverified: l.unverified,
+      ...(players.some((p) => p.canBootNow === true)
+        ? {
+            bootNote:
+              'A player with canBootNow true has run past the direct-boot time: any other player still in may boot it with ' +
+              'warapp_boot_player (confirm-gated). Banked boot time and vacations are not counted, so war.app may still refuse.',
+          }
+        : {}),
     };
+  }
   // The raw history stays out of compact: it is every board and order of every turn (3.6 MB for a 29-turn game on a
   // 2,000-territory map; a longer one overflows a hosted reply). Compact reports `historyRead`; view "full" carries it.
   if (game.chat !== undefined) out.chat = game.chat;
@@ -93,7 +111,8 @@ export function registerGameTool(
           'the turn being played (`turn`; `turnsCompleted` counts the finished ones), the players and who has committed orders (who the game is waiting on), and a digest of ' +
           'its settings — fog, kill rates, luck, rounding, base income, army cap, enabled cards — plus which map it ' +
           'is on and whether the board is available for warapp_analyze_board; the end-of-game, boot and AI settings ' +
-          '(`endRules`) and the humans who have not committed with the time left to each boot (`leavers`, when the game boots; from ' +
+          '(`endRules`) and the humans who have not committed with the time left to each boot (`leavers`, when the game boots; ' +
+          '`canBootNow` true once past the direct-boot time, when warapp_boot_player may boot them; from ' +
           'lastTurnTime, whose meaning is unverified). Optional game history and chat. ' +
           'A game I lost says how (`howLost`), once finished or, while the others play on, once my seat is out (eliminated, ' +
           'booted or surrendered): a surrender or boot by my state, with the last turn played here and the last logged outlook ' +

@@ -164,6 +164,9 @@ describe('packaging for the browser bridge (phase 2)', () => {
     'warapp_leave_game',
     'warapp_surrender',
     'warapp_accept_surrender',
+    'warapp_team_surrender',
+    'warapp_vote_to_end',
+    'warapp_boot_player',
     'warapp_begin_turn',
     'warapp_uncommit_turn',
   ];
@@ -245,7 +248,7 @@ describe('packaging for the browser bridge (phase 2)', () => {
   });
 
   it('no doc still says turn orders cannot be submitted', () => {
-    const NOT_SUPPORTED = /(never submits (turn )?orders|nothing submits orders|turn orders[^.]*not supported|only two tools write|(two|three) tools write)/i;
+    const NOT_SUPPORTED = /(never submits (turn )?orders|nothing submits orders|turn orders[^.]*not supported|only two tools write|(?<![\w-])(two|three) tools write)/i;
     for (const [file, text] of [
       ['README.md', readme],
       ['CLAUDE.md', claude],
@@ -630,7 +633,7 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
       return [...src.matchAll(/defineGatedWrite\([\s\S]*?name: '(warapp_\w+)'/g)].map((m) => m[1]!);
     })
     .sort();
-  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
+  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty', 'Twenty-one', 'Twenty-two', 'Twenty-three', 'Twenty-four', 'Twenty-five', 'Twenty-six', 'Twenty-seven', 'Twenty-eight', 'Twenty-nine', 'Thirty', 'Thirty-one', 'Thirty-two', 'Thirty-three', 'Thirty-four', 'Thirty-five'];
   // How the store-facing prose names each write.
   const plain: Record<string, RegExp> = {
     warapp_accept_surrender: /\baccept/i,
@@ -639,6 +642,7 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     warapp_delete_mail: /\bdelet/i,
     warapp_reply_mail: /\brepl(y|ies|ying)\b/i,
     warapp_begin_turn: /\bbegin/i,
+    warapp_boot_player: /\bboot/i,
     warapp_close_finished_game: /\bclos(e|ing)\b/i,
     warapp_delete_notification: /\bdelet/i,
     warapp_dismiss_notification: /\bnotifications?\b/i,
@@ -652,7 +656,9 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     warapp_submit_picks: /\bpicks\b/i,
     warapp_submit_turn: /\bturn orders\b/i,
     warapp_surrender: /\bsurrender/i,
+    warapp_team_surrender: /\bteam surrender/i,
     warapp_uncommit_turn: /\bwithdraw/i,
+    warapp_vote_to_end: /\bvote to end/i,
   };
   const sentenceWith = (text: string, re: RegExp) => text.split(/(?<=[.:])\s+/).find((s) => re.test(s)) ?? '';
 
@@ -880,7 +886,7 @@ describe('packaging for chat as game information (#415)', () => {
     const all = flat(claude);
     expect(all).toContain('D2 automated chat is off unless `WARAPP_CHAT_AUTOMATION=on`');
     for (const s of ['src/analysis/chat-intent.ts', 'src/analysis/chat-advice.ts', 'src/analysis/chat-read.ts', 'src/chat-automation.ts']) expect(all, s).toContain(s);
-    expect(all).toMatch(/\*\*[A-Z][a-z]+ tools write, all confirm-gated:\*\*/);
+    expect(all).toMatch(/\*\*[A-Z][a-z]+(-[a-z]+)? tools write, all confirm-gated:\*\*/);
   });
 
   it('the chat turn block (task 4b): README, the skill and CLAUDE.md name WARAPP_CHAT_BLOCKS_TURN, off by default, and chat_reviewed', () => {
