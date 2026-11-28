@@ -765,9 +765,9 @@ describe('packaging for in-app notifications and read marks (#311, N1)', () => {
   it('lists the notification methods and RegisterChatView in the method table', () => {
     const methods = protocol.slice(protocol.indexOf('## Methods'), protocol.indexOf('## Replies'));
     expect(methods).toMatch(/\| 44 \[43\] \| \*\*RegisterChatView\*\*/);
-    expect(methods).toMatch(/\| 323 \[317\] \| \*\*GetInAppNotifications\*\*/);
-    expect(methods).toMatch(/\| 324 \[318\] \| \*\*DeleteInAppNotification\*\*/);
-    expect(methods).toMatch(/\| 325 \[319\] \| \*\*AcknowledgeInAppNotifications\*\*/);
+    expect(methods).toMatch(/\| 325 \[317; 243: 323\] \| \*\*GetInAppNotifications\*\*/);
+    expect(methods).toMatch(/\| 326 \[318; 243: 324\] \| \*\*DeleteInAppNotification\*\*/);
+    expect(methods).toMatch(/\| 327 \[319; 243: 325\] \| \*\*AcknowledgeInAppNotifications\*\*/);
   });
 
   it('documents each method from the bundle, UNVERIFIED live, with its field order', () => {

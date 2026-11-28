@@ -13,10 +13,10 @@ export const CHAT_BUNDLE = [
   REQUIRED_HELPER_DEFS,
   'function Gdc(){}function Gmg(){}function Gwl(){}function Grx(){}',
   // MessageReaction (243): an id, a reaction name and a nested value; here a plain int stands for the last.
-  'W["warlight.shared.MessageReaction"]=Grx;Grx.Ha=function(a,b,d){null==d&&(d=243);var e=new Grx;' +
+  'W["warlight.shared.MessageReaction"]=Grx;Grx.Ha=function(a,b,d){null==d&&(d=244);var e=new Grx;' +
     'e.x0=P.Ya(a);e.x1=P.wc(a);e.x2=P.Ya(a);return e};',
   'W["warlight.shared.GameDetailsAndChat"]=Gdc;',
-  'Gdc.Ha=function(a,b,d){null==d&&(d=243);return Gdc.rd(a,d)};',
+  'Gdc.Ha=function(a,b,d){null==d&&(d=244);return Gdc.rd(a,d)};',
   'Gdc.rd=function(a,b){var d=new Gdc;' +
     'd.c1=a.Ua()?P.Sd(a,function(){return a.Ua()?Gmg.Ha(a,d,b):null}):null;' +
     'd.c2=a.Ua()?Gwl.Ha(a,d,b):null;d.c3=P.Ya(a);' +
@@ -24,7 +24,7 @@ export const CHAT_BUNDLE = [
     'd.c4=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.wc(a)}):null;return d};',
   // GameWL: 14 fields, the players (a dict of in-game id → GamePlayer) eighth (docs/WEB-PROTOCOL.md,
   // "Accepting a surrender"). The other fields are placeholders of this file's own choosing.
-  'W["warlight.shared.GameWL"]=Gwl;Gwl.Ha=function(a,b,d){null==d&&(d=243);return Gwl.rd(a,d)};',
+  'W["warlight.shared.GameWL"]=Gwl;Gwl.Ha=function(a,b,d){null==d&&(d=244);return Gwl.rd(a,d)};',
   'Gwl.rd=function(a,b){var e=new Gwl;e.g0=P.Ya(a);e.g1=P.Ya(a);e.g2=P.Td(a);e.g3=a.Ua()?new Z(P.Ya(a)):new Z;' +
     'e.g4=P.Ya(a);e.g5=P.Td(a);e.g6=a.Ua()?new Z(P.Ya(a)):new Z;' +
     'e.g7=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Gpl.Ha(a,e,b):null}):null;' +
@@ -47,7 +47,7 @@ export const CHAT_BUNDLE = [
     Array.from({ length: 7 }, (_, i) => `b.p${i + 30}=P.Ya(a);`).join('') +
     'return b};',
   'W["warlight.shared.GameMessage"]=Gmg;',
-  'Gmg.Ha=function(a,b,d){null==d&&(d=243);return Gmg.rd(a,d)};',
+  'Gmg.Ha=function(a,b,d){null==d&&(d=244);return Gmg.rd(a,d)};',
   'Gmg.rd=function(a,b){var d=new Gmg;d.m0=P.Td(a);var e=a.Ua()?new Z(P.Ya(a)):new Z;d.m1=e;' +
     'e=a.Ua()?new Z(P.Ya(a)):new Z;d.m2=e;e=a.Ua()?new Z(P.Ya(a)):new Z;d.m3=e;e=P.wc(a);d.m4=O.fA(e);' +
     'e=a.Ua()?P.Sd(a,function(){return P.wc(a)}):null;d.m5=e;d.m6=P.wc(a);' +

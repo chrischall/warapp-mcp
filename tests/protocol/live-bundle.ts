@@ -18,7 +18,7 @@ import { REQUIRED_HELPER_DEFS } from './mini-bundle.js';
  * when present.
  */
 export const LATEST_GAME_INFO_READER =
-  'Lg.Ha=function(a,b,d){null==d&&(d=243);var e=new Lg;' +
+  'Lg.Ha=function(a,b,d){null==d&&(d=244);var e=new Lg;' +
   'e.k0=a.Ua()?P.ms(a,function(){return a.Ua()?Go.Ha(a,e,d):null}):null;e.k1=P.Ya(a);e.k2=a.Ua()?Gs.Ha(a,e,d):null;' +
   'e.k4=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Tq.Ha(a,e,d):null}):null;' +
   'e.k3=P.Ya(a);e.k5=a.Ua()?Gq.Ha(a,e,d):null;return e};';

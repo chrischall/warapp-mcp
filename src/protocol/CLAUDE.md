@@ -2,15 +2,15 @@
 
 What is true of the client protocol, the bundle reader and its dialect. The repo-wide rules are in the root `CLAUDE.md`.
 
-- **The decoder speaks protocol 243 (client v6.08.0.2) and derives the client's names (#340).** Every build renames
+- **The decoder speaks protocol 244 (client v6.09.0; #626) and derives the client's names (#340).** Every build renames
   the reader's methods and helpers, so `src/protocol/dialect.ts` derives them from the bundle (classes by registered
   type name, the haxe Input and BinaryReader methods by what they read, the Serializer/SharedUtility/MessagePump/
   Enumerable helpers by canonical form; never runs bundle code); `BundleInterpreter` uses the derived names, falling
   back to the built-in v6.07 ones when any role is missing, and `verifyDialect` still probes the derived helpers
-  (`helperClass`, `requiredHelpers` by role). Every hand-written encoder, the `Method` table (243 renumbered it) and
-  the positional readers are 243's; a bundle whose readers default to another protocol (`bundleProtocol`) is refused
+  (`helperClass`, `requiredHelpers` by role). Every hand-written encoder, the `Method` table (243 and 244 renumbered it) and
+  the positional readers are 244's (244 changed no layout this server reads, only method ids); a bundle whose readers default to another protocol (`bundleProtocol`) is refused
   at load (`protocol-mismatch`, a stand-in refusal like a dialect one), since war.app answers in the protocol a
-  request declares. The pin (`KNOWN_GOOD_BUNDLE`) is 639304508939095333. war.app's CDN serves a build by version only
+  request declares. The pin (`KNOWN_GOOD_BUNDLE`) is 639313901457980872. war.app's CDN serves a build by version only
   while Cloudflare still caches its exact URL (the origin ignores `?v=`: `docs/CLIENT-RELEASES.md`).
   **The last build that worked stands in first (the owner, 2026-11-17: fall back gracefully).** A bundle is recorded in
   `<dataDir>/bundle/known-good.json` (version, digest, `verifiedAt`; newest first, `MAX_KNOWN_GOOD` (3); 0600, atomic,
@@ -25,5 +25,5 @@ What is true of the client protocol, the bundle reader and its dialect. The repo
   error) or comes in another protocol version (`ProtocolVersionError`) is `StandInClosedError` (war.app no longer answers the
   old build; #340), never a board. Hosted, `MCP_DATA_DIR` holds both files like the cache.
   How and when war.app ships clients, which protocols it still accepts (223–243 on 2026-11-17; older get error 48
-  `ClientOutOfDate`, which `WarappRpc` throws as `ClientOutOfDateError`, as it does 49 `ClientVersionTooHigh`) and the checklist for a protocol bump are in `docs/CLIENT-RELEASES.md`; what 243 changed is
-  `docs/WEB-PROTOCOL.md` "Protocol 243".
+  `ClientOutOfDate`, which `WarappRpc` throws as `ClientOutOfDateError`, as it does 49 `ClientVersionTooHigh`) and the checklist for a protocol bump are in `docs/CLIENT-RELEASES.md`; what 243 and 244 changed is
+  in `docs/WEB-PROTOCOL.md` "Protocol 243" and "Protocol 244".

@@ -20,7 +20,7 @@
 // (5 → a server error {code, message} follows) and the method's result.
 
 export const PREAMBLE = 1514664249;
-export const PROTOCOL_VERSION = 243;
+export const PROTOCOL_VERSION = 244;
 const REPLY_FLAG = 0x8000;
 
 /** Milliseconds from the Unix epoch to 2000-01-01T00:00:00Z, the protocol's date epoch. */
