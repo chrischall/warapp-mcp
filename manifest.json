@@ -4,7 +4,7 @@
   "name": "warapp-mcp",
   "display_name": "war.app (Warzone)",
   "version": "0.22.1",
-  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Joining, leaving or surrendering a game, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, mail (new threads, replies, adding players, deleting threads), chat reactions, marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
+  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Joining, leaving or surrendering a game, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, joining or leaving a ladder, mail (new threads, replies, adding players, deleting threads), chat reactions, marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
   "author": {
     "name": "Chris Hall",
     "email": "chris.c.hall@gmail.com",
@@ -310,6 +310,26 @@
     {
       "name": "warapp_react_to_message",
       "description": "Add or remove your reaction (thumbs up, heart, laugh, …) on a game chat message (confirm-gated)"
+    },
+    {
+      "name": "warapp_get_ladders",
+      "description": "The war.app ladders, your standing on each and the seasonal ladder's seasons"
+    },
+    {
+      "name": "warapp_get_ladder",
+      "description": "One ladder season: the top players, the players around you, your standing, the standings and games pages"
+    },
+    {
+      "name": "warapp_get_ladder_player",
+      "description": "One player's ladder record: rank, rating, league, teammates, notable wins and recent ladder games"
+    },
+    {
+      "name": "warapp_join_ladder",
+      "description": "Join a war.app ladder, saying what it commits you to (confirm-gated)"
+    },
+    {
+      "name": "warapp_leave_ladder",
+      "description": "Leave a war.app ladder; ladder games already running keep going (confirm-gated)"
     },
     {
       "name": "warapp_get_team",

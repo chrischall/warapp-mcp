@@ -40,6 +40,8 @@
 //                         first id); unknown
 //   warapp_mark_chat_read read → confirmed; unconfirmed; unknown
 //   warapp_nudge_player   nudged → accepted (nothing to read back); unknown
+//   warapp_join_ladder    joined → confirmed; unconfirmed; unknown
+//   warapp_leave_ladder   left → confirmed (287 read back as alreadyOff); unconfirmed; unknown
 //   warapp_link_session   linked → confirmed
 import {
   defineWrite,

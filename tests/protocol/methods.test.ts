@@ -1048,3 +1048,52 @@ describe('SetReaction params (#634; the bundle writer, UNVERIFIED live)', () => 
     expect(() => writeSetReactionParams(new Writer(), { messageId: '1', type: 1.5, add: true })).toThrow(RangeError);
   });
 });
+
+describe('the ladder methods (160–166, 333), #637', () => {
+  it('have the client method-table ids; seasons, the standings and the games list take no auth block', async () => {
+    const { Method, methodName } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect(Method).toMatchObject({
+      JoinLadder: 160,
+      LeaveLadder: 161,
+      GetLadderSeasons: 162,
+      GetLadderSeason: 163,
+      GetLadderPlayers: 164,
+      GetLadderGames: 165,
+      GetLadderPlayer: 166,
+      GetLadderStats: 333,
+    });
+    expect(methodName(166)).toBe('GetLadderPlayer');
+    for (const m of [Method.GetLadderSeasons, Method.GetLadderPlayers, Method.GetLadderGames]) expect(methodTakesAuth(m), String(m)).toBe(false);
+    for (const m of [Method.JoinLadder, Method.LeaveLadder, Method.GetLadderSeason, Method.GetLadderPlayer, Method.GetLadderStats]) {
+      expect(methodTakesAuth(m), String(m)).toBe(true);
+    }
+  });
+
+  // Read from the client's writers (UNVERIFIED live).
+  it('JoinLadder writes the ladder then the games at once; LeaveLadder the ladder (golden)', async () => {
+    const { writeJoinLadderParams, writeLeaveLadderParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeJoinLadderParams(w, { ladder: 4, gamesAtOnce: 3 }))).toBe('04000000' + '03000000');
+    expect(hex((w) => writeLeaveLadderParams(w, { ladder: 2 }))).toBe('02000000');
+  });
+
+  it('GetLadderSeason writes the season id; GetLadderPlayer the season, the player and true (golden)', async () => {
+    const { writeGetLadderSeasonParams, writeGetLadderPlayerParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeGetLadderSeasonParams(w, { seasonId: 0x0102 }))).toBe('02010000');
+    expect(hex((w) => writeGetLadderPlayerParams(w, { seasonId: 1, playerId: 123456 }))).toBe('01000000' + '40E20100' + '01');
+  });
+
+  it('GetLadderPlayers writes the season, the start and the page of 50; GetLadderGames adds an optional player (golden)', async () => {
+    const { writeGetLadderPlayersParams, writeGetLadderGamesParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeGetLadderPlayersParams(w, { seasonId: 0, start: 100 }))).toBe('00000000' + '64000000' + '32000000');
+    expect(hex((w) => writeGetLadderGamesParams(w, { seasonId: 4, start: 0 }))).toBe('04000000' + '00' + '00000000' + '32000000');
+    expect(hex((w) => writeGetLadderGamesParams(w, { seasonId: 4, playerId: 123456, start: 50 }))).toBe(
+      '04000000' + '01' + '40E20100' + '32000000' + '32000000',
+    );
+  });
+
+  it('refuses a negative start before writing anything', async () => {
+    const { writeGetLadderPlayersParams } = await import('../../src/protocol/methods.js');
+    expect(() => hex((w) => writeGetLadderPlayersParams(w, { seasonId: 0, start: -1 }))).toThrow(/start/);
+  });
+});

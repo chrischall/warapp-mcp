@@ -506,6 +506,13 @@ describe('methods', () => {
       UnCommit: 82,
       GetTurns: 83,
       GetEndGameWindowData: 85,
+      JoinLadder: 160,
+      LeaveLadder: 161,
+      GetLadderSeasons: 162,
+      GetLadderSeason: 163,
+      GetLadderPlayers: 164,
+      GetLadderGames: 165,
+      GetLadderPlayer: 166,
       CreatePrivateDiscussion: 191,
       AddPlayersToPrivateDiscussion: 192,
       DeletePrivateDiscussion: 193,
@@ -518,6 +525,7 @@ describe('methods', () => {
       DeleteInAppNotification: 326,
       AcknowledgeInAppNotifications: 327,
       SetReaction: 287,
+      GetLadderStats: 333,
     });
     expect(methodName(41)).toBe('GetLatestGameInfo');
     expect(methodName(42)).toBeUndefined();

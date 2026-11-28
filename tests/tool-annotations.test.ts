@@ -23,6 +23,7 @@ const WRITES = [
   'warapp_team_surrender',
   'warapp_vote_to_end',
   'warapp_join_game',
+  'warapp_join_ladder',
   'warapp_leave_game',
   'warapp_nudge_player',
   'warapp_send_chat',
@@ -33,7 +34,7 @@ const WRITES = [
 ];
 const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_link_session', 'warapp_record_agreement', 'warapp_record_intel'];
 /** Writes to war.app that change only the account's own state (marking notifications and chat read, #311). */
-const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_mark_chat_read'];
+const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_leave_ladder', 'warapp_mark_chat_read'];
 /** Writes to war.app that destroy only the account's own data (deleting notifications, #311). */
 const ACCOUNT_DELETES = ['warapp_delete_mail', 'warapp_delete_notification'];
 /** A write other players see that destroys nothing and is safe to repeat: a reaction on a chat message (#634). */
@@ -80,6 +81,9 @@ describe('tool annotations', () => {
       'warapp_get_chat',
       'warapp_get_friends',
       'warapp_get_game',
+      'warapp_get_ladder',
+      'warapp_get_ladder_player',
+      'warapp_get_ladders',
       'warapp_get_live_board',
       'warapp_get_mail_thread',
       'warapp_get_map',
@@ -91,7 +95,9 @@ describe('tool annotations', () => {
       'warapp_get_team',
       'warapp_healthcheck',
       'warapp_join_game',
+      'warapp_join_ladder',
       'warapp_leave_game',
+      'warapp_leave_ladder',
       'warapp_link_session',
       'warapp_list_open_games',
       'warapp_locate_opponents',
