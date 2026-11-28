@@ -414,7 +414,7 @@ describe('packaging for surrender (phase 11)', () => {
   const protocol = readFileSync(new URL('../docs/WEB-PROTOCOL.md', import.meta.url), 'utf8');
 
   it('CLAUDE.md lists warapp_surrender among the confirm-gated write tools', () => {
-    const bullet = claude.slice(claude.indexOf('tools write'), claude.indexOf('tools write') + 400);
+    const bullet = claude.slice(claude.indexOf('tools write'), claude.indexOf('\n- **', claude.indexOf('tools write')));
     expect(bullet).toMatch(/confirm-gated/);
     expect(bullet).toContain('warapp_surrender');
   });
@@ -427,7 +427,7 @@ describe('packaging for surrender (phase 11)', () => {
   });
 
   it('the skill names warapp_surrender as a confirm-gated write in the change group', () => {
-    const head = skill.slice(skill.indexOf('tools write'), skill.indexOf('tools write') + 300);
+    const head = skill.slice(skill.indexOf('tools write'), skill.indexOf('\n\n', skill.indexOf('tools write')));
     expect(head).toContain('warapp_surrender');
     expect(skill).toMatch(/warapp_surrender[^\n]*\*\*change\*\*|\*\*change\*\*[^.]*warapp_surrender/s);
   });
@@ -507,12 +507,12 @@ describe('packaging for the speed first turn (#44)', () => {
     expect(gated).toContain('warapp_begin_turn');
     const reads = readme.slice(readme.indexOf('Everything except'), readme.indexOf('only reads'));
     expect(reads).toContain('warapp_begin_turn');
-    const bullet = claude.slice(claude.indexOf('tools write'), claude.indexOf('tools write') + 400);
+    const bullet = claude.slice(claude.indexOf('tools write'), claude.indexOf('\n- **', claude.indexOf('tools write')));
     expect(bullet).toContain('warapp_begin_turn');
   });
 
   it('the skill names warapp_begin_turn in the change group and warns that Begin starts the timer', () => {
-    const head = skill.slice(skill.indexOf('tools write'), skill.indexOf('tools write') + 300);
+    const head = skill.slice(skill.indexOf('tools write'), skill.indexOf('\n\n', skill.indexOf('tools write')));
     expect(head).toContain('warapp_begin_turn');
     expect(skill).toMatch(/warapp_begin_turn[^\n]*\*\*change\*\*|\*\*change\*\*[^.]*warapp_begin_turn/s);
     expect(skill).toMatch(/Begin[^\n]*timer/);
@@ -540,20 +540,20 @@ describe('packaging for uncommit (#61)', () => {
   const protocol = doc('../docs/WEB-PROTOCOL.md');
 
   it('CLAUDE.md lists warapp_uncommit_turn among the confirm-gated write tools', () => {
-    const bullet = claude.slice(claude.indexOf('tools write'), claude.indexOf('tools write') + 400);
+    const bullet = claude.slice(claude.indexOf('tools write'), claude.indexOf('\n- **', claude.indexOf('tools write')));
     expect(bullet).toMatch(/confirm-gated/);
     expect(bullet).toContain('warapp_uncommit_turn');
   });
 
   it('README counts warapp_uncommit_turn among the confirm-gated writes and only-reads exceptions', () => {
-    const gated = readme.slice(readme.indexOf('confirmation-gated') - 250, readme.indexOf('confirmation-gated'));
+    const gated = readme.slice(readme.indexOf('## Confirming writes'), readme.indexOf('are confirmation-gated'));
     expect(gated).toContain('warapp_uncommit_turn');
     const reads = readme.slice(readme.indexOf('Everything except'), readme.indexOf('only reads'));
     expect(reads).toContain('warapp_uncommit_turn');
   });
 
   it('the skill names warapp_uncommit_turn as a confirm-gated write in the change group', () => {
-    const head = skill.slice(skill.indexOf('tools write'), skill.indexOf('tools write') + 300);
+    const head = skill.slice(skill.indexOf('tools write'), skill.indexOf('\n\n', skill.indexOf('tools write')));
     expect(head).toContain('warapp_uncommit_turn');
     expect(skill).toMatch(/warapp_uncommit_turn[^\n]*\*\*change\*\*|\*\*change\*\*[^.]*warapp_uncommit_turn/s);
   });
@@ -633,9 +633,10 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
       return [...src.matchAll(/defineGatedWrite\([\s\S]*?name: '(warapp_\w+)'/g)].map((m) => m[1]!);
     })
     .sort();
-  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty', 'Twenty-one', 'Twenty-two', 'Twenty-three', 'Twenty-four', 'Twenty-five', 'Twenty-six', 'Twenty-seven', 'Twenty-eight', 'Twenty-nine', 'Thirty', 'Thirty-one', 'Thirty-two', 'Thirty-three', 'Thirty-four', 'Thirty-five', 'Sixteen'];
+  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty', 'Twenty-one', 'Twenty-two', 'Twenty-three', 'Twenty-four', 'Twenty-five', 'Twenty-six', 'Twenty-seven', 'Twenty-eight', 'Twenty-nine', 'Thirty', 'Thirty-one', 'Thirty-two', 'Thirty-three', 'Thirty-four', 'Thirty-five', 'Sixteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
   // How the store-facing prose names each write.
   const plain: Record<string, RegExp> = {
+    warapp_accept_invite: /\binvitations?\b/i,
     warapp_accept_surrender: /\baccept/i,
     warapp_add_mail_players: /\badd(s|ing)?\b/i,
     warapp_create_mail: /\bmail\b/i,

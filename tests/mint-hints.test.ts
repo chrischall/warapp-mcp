@@ -47,6 +47,8 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_backfill_history: 'change',
   warapp_scout_player: 'lookup',
   warapp_list_open_games: 'lookup',
+  warapp_get_game_by_invite_code: 'lookup',
+  warapp_accept_invite: 'change',
   warapp_strategy: 'lookup',
   warapp_submit_picks: 'change',
   warapp_submit_turn: 'change',

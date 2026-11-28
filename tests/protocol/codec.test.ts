@@ -513,6 +513,7 @@ describe('methods', () => {
       CreatePost: 196,
       GetDiscussion: 198,
       Subscribe: 243,
+      GetGameByInviteCode: 295,
       GameUpdated: 246,
       GetInAppNotifications: 325,
       DeleteInAppNotification: 326,

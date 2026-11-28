@@ -14,6 +14,7 @@ import { harnessFor, type Harness } from './helpers.js';
  * destroys only the account's own data: deleting notifications (#311).
  */
 const WRITES = [
+  'warapp_accept_invite',
   'warapp_accept_surrender',
   'warapp_add_mail_players',
   'warapp_create_mail',
@@ -62,6 +63,7 @@ afterAll(async () => {
 describe('tool annotations', () => {
   it('covers the full surface (guards against a registrar being dropped)', () => {
     expect(Object.keys(ann).sort()).toEqual([
+      'warapp_accept_invite',
       'warapp_accept_surrender',
       'warapp_add_mail_players',
       'warapp_advise_diplomacy',
@@ -80,6 +82,7 @@ describe('tool annotations', () => {
       'warapp_get_chat',
       'warapp_get_friends',
       'warapp_get_game',
+      'warapp_get_game_by_invite_code',
       'warapp_get_live_board',
       'warapp_get_mail_thread',
       'warapp_get_map',
@@ -143,6 +146,7 @@ describe('tool annotations', () => {
     expect(ann.warapp_leave_game?.idempotentHint).toBe(false);
     expect(ann.warapp_surrender?.idempotentHint).toBe(false);
     expect(ann.warapp_accept_surrender?.idempotentHint).toBe(false);
+    expect(ann.warapp_accept_invite?.idempotentHint).toBe(false);
     expect(ann.warapp_begin_turn?.idempotentHint).toBe(false);
     expect(ann.warapp_uncommit_turn?.idempotentHint).toBe(false);
     expect(ann.warapp_reply_mail?.idempotentHint).toBe(false);

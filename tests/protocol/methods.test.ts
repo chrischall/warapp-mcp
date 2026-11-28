@@ -1028,6 +1028,41 @@ describe('GetFriends (method 0) and Nudge (method 8), #641', () => {
     expect(() => hex((w) => writeNudgeParams(w, { playerId: 1, gameId: 1, message: 4 }))).toThrow(/message/);
     expect(() => hex((w) => writeNudgeParams(w, { playerId: 1, gameId: 1, message: -1 }))).toThrow(/message/);
   });
+
+describe('AcceptGame (method 61): accepting an invitation (#633)', () => {
+  it('has the client method-table id and takes the auth block', async () => {
+    const { Method, methodName } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect(Method.AcceptGame).toBe(61);
+    expect(methodName(61)).toBe('AcceptGame');
+    expect(methodTakesAuth(Method.AcceptGame)).toBe(true);
+  });
+
+  // Read from the client's writer (UNVERIFIED live): the int32 game id, an optional GameColor (present flag, then
+  // the colour index; absent when the host locked my colour in), then the mod-hook bool sent false.
+  it('writes the game id, the colour (present or absent), then the mod-hook flag false (golden, from the bundle)', async () => {
+    const { writeAcceptGameParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeAcceptGameParams(w, { gameId: 0x00bc614e, color: 3 }))).toBe('4E61BC00' + '01' + '03000000' + '00');
+    expect(hex((w) => writeAcceptGameParams(w, { gameId: 7, color: null }))).toBe('07000000' + '00' + '00');
+  });
+
+  it("refuses a colour index outside war.app's colour list", async () => {
+    const { writeAcceptGameParams } = await import('../../src/protocol/methods.js');
+    expect(() => hex((w) => writeAcceptGameParams(w, { gameId: 7, color: 436 }))).toThrow(/colour/i);
+    expect(() => hex((w) => writeAcceptGameParams(w, { gameId: 7, color: -1 }))).toThrow(/colour/i);
+  });
+
+  it('reads the reply: one bool (no present flag), "vacation ended"; an empty body is undefined', async () => {
+    const { readAcceptGameReturn } = await import('../../src/protocol/methods.js');
+    const read = (write: (w: Writer) => void) => {
+      const w = new Writer();
+      write(w);
+      return readAcceptGameReturn(new Reader(w.bytes()));
+    };
+    expect(read((w) => w.bool(true))).toBe(true);
+    expect(read((w) => w.bool(false))).toBe(false);
+    expect(read(() => {})).toBeUndefined();
+  });
 });
 
 describe('SetReaction params (#634; the bundle writer, UNVERIFIED live)', () => {
@@ -1046,5 +1081,29 @@ describe('SetReaction params (#634; the bundle writer, UNVERIFIED live)', () => 
     expect(() => writeSetReactionParams(new Writer(), { messageId: '1a', type: 0, add: true })).toThrow(RangeError);
     expect(() => writeSetReactionParams(new Writer(), { messageId: '1', type: 5, add: true })).toThrow(RangeError);
     expect(() => writeSetReactionParams(new Writer(), { messageId: '1', type: 1.5, add: true })).toThrow(RangeError);
+  });
+});
+});
+
+describe('GetGameByInviteCode (method 295): reading a game by invite code (#633)', () => {
+  it('has the client method-table id and takes the auth block', async () => {
+    const { Method, methodName } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect(Method.GetGameByInviteCode).toBe(295);
+    expect(methodName(295)).toBe('GetGameByInviteCode');
+    expect(methodTakesAuth(Method.GetGameByInviteCode)).toBe(true);
+  });
+
+  it('writes the code as one nullable string (golden, from the bundle)', async () => {
+    const { writeGetGameByInviteCodeParams } = await import('../../src/protocol/methods.js');
+    // present, varint length 6, "AB12cd"
+    expect(hex((w) => writeGetGameByInviteCodeParams(w, 'AB12cd'))).toBe('01' + '06' + '414231326364');
+  });
+
+  it('refuses an empty code, one with control characters, or one too long', async () => {
+    const { writeGetGameByInviteCodeParams } = await import('../../src/protocol/methods.js');
+    expect(() => hex((w) => writeGetGameByInviteCodeParams(w, ''))).toThrow(/code/i);
+    expect(() => hex((w) => writeGetGameByInviteCodeParams(w, 'ab\ncd'))).toThrow(/code/i);
+    expect(() => hex((w) => writeGetGameByInviteCodeParams(w, 'x'.repeat(65)))).toThrow(/code/i);
   });
 });

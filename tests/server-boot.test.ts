@@ -87,6 +87,7 @@ describe('server boot (bundled artifact, no node_modules)', () => {
     });
 
     expect(tools).toEqual([
+      'warapp_accept_invite',
       'warapp_accept_surrender',
       'warapp_add_mail_players',
       'warapp_advise_diplomacy',
@@ -105,6 +106,7 @@ describe('server boot (bundled artifact, no node_modules)', () => {
       'warapp_get_chat',
       'warapp_get_friends',
       'warapp_get_game',
+      'warapp_get_game_by_invite_code',
       'warapp_get_live_board',
       'warapp_get_mail_thread',
       'warapp_get_map',

@@ -61,6 +61,8 @@ export const Method = {
   CreatePost: 196,
   GetDiscussion: 198,
   Subscribe: 243,
+  /** #633: the client's "Game Invite Code" screen (`GameInviteCode` reply); read from the bundle, UNVERIFIED live. */
+  GetGameByInviteCode: 295,
   GameUpdated: 246,
   GetInAppNotifications: 325,
   DeleteInAppNotification: 326,
@@ -194,6 +196,52 @@ export function readAcceptOpenSeatReturn(body: Reader): AcceptOpenSeatResult | u
   if (!body.bool()) return undefined;
   const vacationEnded = body.bool();
   return body.bool() ? { vacationEnded, otherGameId: body.int32() } : { vacationEnded };
+}
+
+interface AcceptGameParams {
+  gameId: number;
+  /** The colour to play as (a GameColor index), or `null` when the host locked my colour in (the client sends none then). */
+  color: number | null;
+}
+
+/**
+ * AcceptGame(auth, …) — accept an invitation (#633), the lobby's Join button for an invited seat. READ FROM THE
+ * CLIENT BUNDLE's writer, NOT VERIFIED LIVE: the int32 game id, an optional GameColor (a present flag, then the
+ * colour index; the client sends it absent when my seat's colour is locked in), then the "a mod hooks this method"
+ * bool, sent false (mod games are refused).
+ */
+export function writeAcceptGameParams(w: Writer, p: AcceptGameParams): void {
+  if (p.color !== null && (!Number.isInteger(p.color) || p.color < 0 || p.color >= GAME_COLOR_COUNT)) {
+    throw new RangeError(`war.app colour index out of range: ${p.color} (0..${GAME_COLOR_COUNT - 1})`);
+  }
+  w.int32(p.gameId);
+  if (p.color === null) w.bool(false);
+  else w.bool(true).int32(p.color);
+  w.bool(false); // a mod hooks this join
+}
+
+/**
+ * An AcceptGame reply: one bool (no present flag), the client's "this action has ended your vacation". `undefined`
+ * when the reply carries nothing. Never a success signal: the accept is read back from game state.
+ */
+export function readAcceptGameReturn(body: Reader): boolean | undefined {
+  return body.remaining > 0 ? body.bool() : undefined;
+}
+
+/** The longest invite code this server sends (war.app's codes are short; a bound on what a caller passes). */
+export const MAX_INVITE_CODE_LENGTH = 64;
+
+/**
+ * GetGameByInviteCode(auth, code) — the client's "Game Invite Code" screen (#633). READ FROM THE CLIENT BUNDLE's
+ * writer, NOT VERIFIED LIVE: after the auth block one nullable string, the code as typed. The reply is a present
+ * flag, then a `warlight.shared.GameInviteCode` (src/invite-code.ts); server error 651 is "Invalid code!".
+ */
+export function writeGetGameByInviteCodeParams(w: Writer, code: string): void {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point.
+  if (code.length === 0 || code.length > MAX_INVITE_CODE_LENGTH || /[\u0000-\u001f\u007f]/.test(code)) {
+    throw new RangeError(`not an invite code: 1–${MAX_INVITE_CODE_LENGTH} characters, no control characters`);
+  }
+  w.string(code);
 }
 
 interface SurrenderParams {

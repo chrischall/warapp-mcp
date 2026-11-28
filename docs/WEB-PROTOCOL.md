@@ -109,7 +109,7 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 45 [44] | **RetrieveChat** | params: int32 gameId, string public "older than" marker, string team marker (the lowest message id received; `999900000000000000`, the client's 9999E14, when none); reply: result flag, list of optional `GameMessage` — see [Chat](#chat) (VERIFIED live 2026-11-19: returned a team message GameRefresh left out) |
 | 46 [45] | **RetrievePrivateMessageHistory** | params: int32 gameId, string "older than" marker (as RetrieveChat's), int32 counterpart (in-game id); reply as RetrieveChat's — see [Chat](#chat) (UNVERIFIED live: answered in a team game and in a free-for-all with private messaging on, 2026-11-19, neither with a private message to compare) |
 | 49 [48] | GetGameSettings | |
-| 61 [60] | AcceptGame | accept an invitation (not used) |
+| 61 [60] | **AcceptGame** | accept an invitation (#633): params int32 gameId, optional GameColor, bool modHook; reply one bool ("vacation ended") — see [Invitations and invite codes](#invitations-and-invite-codes) (read from the bundle, UNVERIFIED live) |
 | 62 [61] | **AcceptOpenSeat** | take an open seat — see [Open games](#open-games) |
 | 63 [62] | AcceptOpenAutoGame | not used |
 | 64 [63] | GetOpenAutoGame | not used |
@@ -141,6 +141,7 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
 | 287 [—] | **SetReaction** | params: byte target (0 a game message), string message id, int32 0, byte reaction kind, bool add; reply: present flag, list of optional `MessageReaction` — see [Chat reactions and shared images](#chat-reactions-and-shared-images) (read from the bundle, UNVERIFIED live) |
 | 129 [—] | UploadSharedImage | params: optional byte array (the image), optional int32; reply: string (the image key SendChat's last list carries) — not used, see [Chat reactions and shared images](#chat-reactions-and-shared-images) |
+| 295 [243: 293] | **GetGameByInviteCode** | params: nullable string code; reply: result flag, then `GameInviteCode` — see [Invitations and invite codes](#invitations-and-invite-codes) (read from the bundle, UNVERIFIED live) |
 | 243 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
 | 246 [241; 243: 245] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
 
@@ -1261,6 +1262,46 @@ Error codes, with the client's handling: **191** `CannotDeclineYourOwnOpenGame` 
 instead); **88** the game was deleted; **17** `NotInGame`, **4** and **7** `InvalidPlayerState` are
 swallowed by the client. The tool reads back after 17, 4 and 7 (the seat may already be gone) rather than guessing a
 wording for them. The encoder is pinned by a golden test built from synthetic ids.
+
+## Invitations and invite codes
+
+**Read from the client bundle (6.09, protocol 244), UNVERIFIED live** (#633).
+
+**Accepting an invitation is `AcceptGame` (61)**, `POST /Services?m=AcceptGame&js=1` through `WarappRpc`. The
+lobby (`LobbyVM`) sends it from its Join button when the account is already a player of the game (an invited
+seat); a player not in the game takes an open seat with `AcceptOpenSeat` instead. After the auth block the writer
+sends:
+
+1. `int32` game id.
+2. an optional `GameColor` — a present flag, then the colour index (`int32`). The client sends it **absent** when
+   my seat's colour is locked in by the host (GameInfoPlayer's second field, the client's `ColorLockedIn`);
+   otherwise my preferred colour, else my secondary, when no player in the game has it, else it asks.
+3. `bool` — set when one of the game's mods hooks this method; sent `false`, and mod games are refused.
+
+The reply is **one bool** (no present flag), the client's "This action has ended your vacation". It is not a
+success signal: `warapp_accept_invite` reads the seat back from GameFeed, else `GetMyGames`. The client words the
+same refusals as for an open seat (4 begun, 8/75/390 colour, 15 full, 7 removed, 88 deleted, 227 blocked, 239
+prerequisites, 254, 473, 750); 121 (already in the game) is a success. The invited game is read from `GetMyGames`,
+whose `GameInfo` is the record the open-games page carries, so the tool shows it and checks the joining policy
+the way the open-games list and `warapp_join_game` do.
+
+**Reading a code is `GetGameByInviteCode` (295)**, the client's "Game Invite Code" screen. After the auth block one
+nullable string, the code as typed. Server error **651** (`GameInviteCodeKeyNotFound`) is the client's "Invalid
+code!". The reply is a present flag, then `warlight.shared.GameInviteCode`, five fields in read order:
+
+| # | Field |
+|---|---|
+| 0 | the code (nullable string) |
+| 1 | a datetime (meaning not known; not reported) |
+| 2 | the game made with the code: an optional `int32`, absent while the code's creator has not made it — the client then shows a waiting screen and asks again every few seconds |
+| 3 | `int32` — the most players a game made with the code may have (the create screen shows it as "Max players") |
+| 4 | `int32` — not shown by the client (not reported) |
+
+With a game id the client opens the game's lobby. A player not in a game made with a code joins it from that lobby
+with `AcceptOpenSeat` and team -1 (the lobby sends -1 when the game carries a code and has no open seat), after
+choosing a colour from the lobby's players and, for a custom scenario, a slot. This server does not build that
+join: it needs the lobby's players and settings, which the code's reply does not carry, and this server has no
+read of a lobby it is not in.
 
 ## Push channel (socket.io)
 

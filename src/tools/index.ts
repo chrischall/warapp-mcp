@@ -48,6 +48,7 @@ import { registerTurnTools } from './turn.js';
 import { registerMyOrdersTool } from './my-orders.js';
 import { registerUncommitTool } from './uncommit.js';
 import { registerLeaveGameTool } from './leave-game.js';
+import { registerAcceptInviteTool, registerInviteCodeTool } from './invites.js';
 import { registerCloseFinishedGameTool } from './close-finished-game.js';
 import { registerWhereTool } from './where.js';
 import { registerStateTools } from './state.js';
@@ -151,6 +152,8 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerOpenGamesTool(server, live);
   registerJoinGameTool(server, live);
   registerLeaveGameTool(server, live);
+  registerAcceptInviteTool(server, live);
+  registerInviteCodeTool(server, live);
   registerCloseFinishedGameTool(server, live);
   registerSurrenderTool(server, live);
   registerAcceptSurrenderTool(server, live);

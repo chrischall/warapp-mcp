@@ -419,6 +419,41 @@ function readOpenGame(record: unknown): { game: OpenGame; lobby: OpenLobby } | u
   };
 }
 
+/**
+ * One GameInfo from anywhere (#633: GetMyGames' record of a game I am invited to, read as the open-games list reads
+ * its own), as an open game and its lobby; `undefined` when it does not fit. A record without the client's field
+ * count throws {@link OpenGamesFormatError}.
+ */
+export function openGameOf(record: unknown): { game: OpenGame; lobby: OpenLobby } | undefined {
+  return readOpenGame(record);
+}
+
+/** GameInfoPlayer field 1: the client's ColorLockedIn (read from the bundle: the lobby sends no colour when it is set). */
+const GP_COLOR_LOCKED = 1;
+
+/** My seat in a GameInfo (#633): its state name, its colour, and whether the host locked the colour in. */
+export interface InvitedSeat {
+  state: string;
+  color: number | null;
+  /** `null` when the field does not read as a bool. */
+  colorLocked: boolean | null;
+}
+
+/** The seat of in-game id `me` in a GameInfo record; `undefined` when the record holds no such player. */
+export function seatIn(record: unknown, me: number): InvitedSeat | undefined {
+  if (!isObj(record) || record.$type !== GAME_INFO) return undefined;
+  const players = fields(record)[GI.players];
+  if (!Array.isArray(players)) return undefined;
+  for (const p of players) {
+    const read = lobbyPlayer(p);
+    if (read?.id !== me || !isObj(p)) continue;
+    const locked = fields(p)[GP_COLOR_LOCKED];
+    const state = fields(p)[GP.state] as number;
+    return { state: playerStateName(state), color: read.color, colorLocked: isBool(locked) ? locked : null };
+  }
+  return undefined;
+}
+
 /** The tournament id a GameInfoTournament carries (#423); undefined for none or a shape this server does not know. */
 function tournamentOf(v: unknown): number | undefined {
   if (!isObj(v) || v.$type !== GAME_INFO_TOURNAMENT) return undefined;

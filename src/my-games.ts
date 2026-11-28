@@ -12,7 +12,7 @@ import { McpToolError } from '@chrischall/mcp-utils';
 import type { ClassReader } from './live.js';
 import type { Reader } from './protocol/codec.js';
 import { playerStateName } from './player-states.js';
-import { fields, isObj } from './protocol/decoded.js';
+import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
 import { carriesTeam } from './teams.js';
 import type { ChatChannel } from './chat.js';
 
@@ -200,7 +200,7 @@ export function myGamesTeams(games: readonly RawMyGame[], gameId: number): Map<n
   return out;
 }
 
-function gameOf(g: unknown): RawMyGame {
+export function gameOf(g: unknown): RawMyGame {
   if (!isObj(g) || g.$type !== GAME_INFO) throw new MyGamesFormatError('a game is not a GameInfo');
   const f = fields(g);
   if (f.length !== GAME_INFO_FIELDS) throw new MyGamesFormatError(`a GameInfo has ${f.length} fields, not ${GAME_INFO_FIELDS}`);
@@ -342,6 +342,20 @@ export function readMyGames(bundle: ClassReader, body: Reader): RawMyGame[] {
   if (list === null) return [];
   if (!Array.isArray(list)) throw new MyGamesFormatError('no game list');
   return list.filter((g) => g !== null).map(gameOf);
+}
+
+/**
+ * A GetMyGames result's GameInfo records as the bundle decoded them, unread (#633: the invitation accept reads one
+ * the way the open-games list does, src/open-games.ts `openGameOf`). Same shape checks as {@link readMyGames}.
+ */
+export function readMyGameInfos(bundle: ClassReader, body: Reader): DecodedRecord[] {
+  if (!body.bool()) return [];
+  const ret = bundle.readClass(MY_GAMES_RETURN, body);
+  if (!isObj(ret)) throw new MyGamesFormatError('no MyGamesReturn');
+  const list = fields(ret)[0];
+  if (list === null) return [];
+  if (!Array.isArray(list)) throw new MyGamesFormatError('no game list');
+  return list.filter((g): g is DecodedRecord => isObj(g) && g.$type === GAME_INFO);
 }
 
 /** Whether the game has finished. */
