@@ -65,6 +65,8 @@ export interface OutlookLogTurn {
    * against when it is not the outlook's own (nearby) side. Absent otherwise.
    */
   surrender?: { playerId: number; team?: number; low: number; estimate: number; calibrated: boolean };
+  /** #623: under the surrender line on the incomes, but not counted toward it (`opening` or `strength`). */
+  surrenderHeld?: 'opening' | 'strength';
 }
 
 /** #304: {@link OutlookEvidence} as logged: name-free, without the words. */
@@ -183,6 +185,7 @@ export async function recordOutlook(dir: string, gameId: number, playerId: numbe
               },
             }
           : {}),
+        ...(t.surrenderHeld ? { surrenderHeld: t.surrenderHeld } : {}),
         ...(t.surrenderSide
           ? {
               surrender: {

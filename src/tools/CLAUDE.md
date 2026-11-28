@@ -887,6 +887,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   armies beside them plus my income); plan_turn's compact outlook carries `income`, `pace` and `surrenderLine`, a
   crossed line is a leading warning, and the outlook log keeps `income` per turn and `latest.surrenderLine`. Play
   policy (notify the owner, surrender next turn unless he objects) lives outside the repo. Golden unchanged.
+  **#623: two kinds of turn never count toward the line** (each is marked `surrenderHeld` on the turn and in the log,
+  and #445's `surrenderStreak` stops at one): the opening (`surrenderOpeningTurns`: turns up to
+  `SURRENDER_OPENING_TURNS` (3), or territories ÷ seats ÷ `SURRENDER_TERRITORIES_PER_OPENING_TURN` (20) when more:
+  6 on 3,066 territories among 25 seats), and a turn on which my strength is at least the judged side's likely
+  strength (`lineStrength`: its likely high under fog, its exact strength in full view). Both unmeasured; from a
+  25-player game surrendered on turn 4 with 790 armies against 94 of the leader's in view, the estimate read
+  off 16% of its frontier.
 - **One healthcheck for both transports** (`registerAdaptiveHealthcheckTool`): the credential
   probe while the direct leg serves (and until the bridge has carried a request), the bridge probe
   only when this connection's router is on the bridge leg (the fetchproxy bridge is shared
