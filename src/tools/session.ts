@@ -67,6 +67,8 @@ export interface SessionToolsDeps {
    * war.app request). A read that fails gives `{ error }`.
    */
   pace?: (now: number, mayRead: boolean) => Promise<PaceStatus | { error: string } | undefined>;
+  /** #629: war.app's unread-mail check from the newest reply (no request of its own). */
+  mail?: () => unknown;
   /** A hosted child: no link tool, status reports the bridge. Defaults to {@link isHosted} of `env`. */
   hosted?: boolean;
   /** Hosted: whether mcp-host captured a usable session token. Defaults to {@link hostedTokenState} of `env`. */
@@ -161,7 +163,8 @@ export function registerSessionTools(server: McpServer, deps: SessionToolsDeps):
           ' `pace` lists the multi-day games waiting on you whose boot is under 6 hours away (boot time plus your banked ' +
           'time, less your turn so far), and `bootWarning` names them: from the game list this server last read ' +
           '(warapp_my_games, the chat inbox), else it reads the list itself (one war.app request, over a working direct ' +
-          'session only — never by waiting on the browser bridge); `paceUnread` says why when it could not.',
+          'session only — never by waiting on the browser bridge); `paceUnread` says why when it could not. `mail` is war.app\'s ' +
+          'unread-mail check from its newest reply (`flagged`; null before any; unverified live): read mail with warapp_mail_inbox.',
       ),
       _meta: lookupMeta(['war.app session', 'is war.app linked', 'direct transport status']),
       annotations: readAnnotations('war.app session status'),
@@ -177,7 +180,10 @@ export function registerSessionTools(server: McpServer, deps: SessionToolsDeps):
       const pace = await deps.pace?.(now(), direct);
       const paceRead = pace && !('error' in pace) ? pace : undefined;
       const bootWarning = paceWarning(paceRead);
-      const paceFields = paceRead ? { pace: paceRead, ...(bootWarning ? { bootWarning } : {}) } : pace && 'error' in pace ? { paceUnread: pace.error } : {};
+      const paceFields = {
+        ...(paceRead ? { pace: paceRead, ...(bootWarning ? { bootWarning } : {}) } : pace && 'error' in pace ? { paceUnread: pace.error } : {}),
+        ...(deps.mail ? { mail: deps.mail() } : {}),
+      };
       if (hosted && hostToken === 'ok') {
         const pt = deps.pushTransport?.();
         const wall = deps.transport.wall?.() ?? null;

@@ -177,6 +177,25 @@ describe('WarappRpc.call', () => {
     expect(exchanges[1]!.request.extras.serverInfoVersionB).toBe(91000);
   });
 
+  it('keeps the newest unread-mail check a reply carried (#629), and keeps it when a later reply has none', async () => {
+    const kFa = new Date(Date.UTC(2026, 10, 20));
+    const { rpc } = setup((_req, n) => ({
+      extrasDown:
+        n === 1
+          ? { ...extrasDown(400, 90001, kFa), unreadMail: { cYa: true, kFa, h9: false } }
+          : { ...extrasDown(400, 90001, null), unreadMail: null },
+      body: (w) => w.bool(true),
+    }));
+    expect(rpc.unreadMail).toBeNull();
+    await rpc.call('GetTerritoryPicks', Method.GetTerritoryPicks, picks);
+    expect(rpc.unreadMail).toMatchObject({ flags: [true, false], checked: kFa });
+    await rpc.call('GetTerritoryPicks', Method.GetTerritoryPicks, picks);
+    expect(rpc.unreadMail?.flags).toEqual([true, false]);
+    const copy = rpc.unreadMail!;
+    copy.flags[0] = false;
+    expect(rpc.unreadMail?.flags).toEqual([true, false]);
+  });
+
   it('exposes a copy of the extras the next request will send', async () => {
     const { rpc } = setup(() => ({ extrasDown: extrasDown(402, 90003, null), body: (w) => w.bool(true) }));
     await rpc.call('GetTerritoryPicks', Method.GetTerritoryPicks, picks);

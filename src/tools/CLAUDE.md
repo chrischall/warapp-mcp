@@ -236,6 +236,19 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   or resent. Read back by the same listing and `seenGone`: `deleted` (`confirmed`) only when every id sent is seen
   gone; still listed (`stillListed`) or `notSeen` is `unconfirmed`. The preview names ids and game ids only.
   Encoders golden-pinned; these four (242 ids 317, 318, 319 and 43) VERIFIED live 2026-11-16 on protocol 242 (direct transport); on 243 only the list read is checked live. Not a chat send (D2).
+- **Private mail (#629, `src/mail.ts`, `src/tools/mail.ts`; docs/WEB-PROTOCOL.md "Private mail"; UNVERIFIED live).**
+  Replies are decoded by type name (`DiscussionForClient` → `Discussion` → `DiscussionPost`, `DiscussionInfo`; of a
+  `PlayerInfo2` only the name). The unread signal is `WarappRpc.unreadMail` (the newest `UnreadMailCheckResults` a reply
+  carried; `mailSignal`: `flagged` = either flag, which is mail is unnamed): `warapp_my_games` (compact `mail`, and a brief
+  line when flagged), `warapp_get_notifications` (`mail` with `unreadThreads`; a notification linking `Discussion/?ID=`
+  carries `discussionId`) and the mail reads report it, no extra request. `warapp_mail_inbox` (read-only) reads one
+  notifications page for the threads they link to and, with a player, `SearchPrivateDiscussions`; 202 is never sent (no
+  writer in the client). `warapp_get_mail_thread` reads the newest 20 posts. Writes, confirm-gated, by id in the preview,
+  each read back with GetDiscussion: `warapp_reply_mail` (CreatePost; refuses locked, not mine, last post over 30 days,
+  not mail), `warapp_create_mail` (`allow_additions` default false; never to myself), `warapp_add_mail_players` (only
+  where additions are allowed, ≤ 21 players) — these three follow `warapp_send_chat`'s automated-chat rule — and
+  `warapp_delete_mail` (`restore_on_reply` default true: `accepted` while the thread still reads, since war.app may keep
+  me listed; leaving for good is `confirmed` once 424/428 or I am not listed). Refusals in the client's words (`MAIL_REFUSALS`).
 - **Team games read (part C1 of `docs/PLAN-TEAMS.md`).** One team test everywhere: `isTeamGame` /
   `teammatesOf` (`src/teams.ts`, over `carriesTeam`); teammate ids are GameFeed ids at the tool boundary
   (an AI seat has no in-game id: it owns nothing on the board, never a throw). The read-only

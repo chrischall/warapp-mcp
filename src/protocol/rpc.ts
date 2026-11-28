@@ -144,6 +144,8 @@ export class WarappRpc {
   private readonly bridge: () => Promise<RpcBridge>;
   private readonly email: () => string;
   private nextMsgNum = 1;
+  /** #629: the newest UnreadMailCheckResults a reply carried (its two flags and date). */
+  private lastUnreadMail: { flags: [boolean, boolean]; checked: Date | null; receivedAt: Date } | null = null;
   private state: ExtrasUp = {
     dict: new Map(),
     client: CLIENT_VERSION,
@@ -157,6 +159,14 @@ export class WarappRpc {
   constructor(opts: WarappRpcOptions) {
     this.bridge = opts.bridge;
     this.email = opts.email ?? (() => readEmail(opts.env));
+  }
+
+  /**
+   * #629: the newest unread-mail check war.app piggybacked on a reply (`MessageExtrasDown`'s UnreadMailCheckResults),
+   * `null` until one has: its two flags in read order, its date and when it arrived.
+   */
+  get unreadMail(): { flags: [boolean, boolean]; checked: Date | null; receivedAt: Date } | null {
+    return this.lastUnreadMail ? { ...this.lastUnreadMail, flags: [...this.lastUnreadMail.flags] } : null;
   }
 
   /** A copy of the MessageExtrasUp the next request will carry. */
@@ -252,7 +262,10 @@ export class WarappRpc {
       this.state.serverInfoVersionA = down.serverInfo.serverInfoVersionA;
       this.state.serverInfoVersionB = down.serverInfo.serverInfoVersionB;
     }
-    if (down.unreadMail) this.state.kFa = down.unreadMail.kFa;
+    if (down.unreadMail) {
+      this.state.kFa = down.unreadMail.kFa;
+      this.lastUnreadMail = { flags: [down.unreadMail.cYa, down.unreadMail.h9], checked: down.unreadMail.kFa, receivedAt: new Date() };
+    }
   }
 }
 

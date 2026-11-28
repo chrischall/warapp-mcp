@@ -46,6 +46,14 @@ export const Method = {
    * Parameters as UnCommit's (auth, int32 game id), read from the bundle's writer; UNVERIFIED live.
    */
   GetEndGameWindowData: 85,
+  /** #629, private mail (Discussions): read from the 6.09 bundle's writers, UNVERIFIED live. */
+  CreatePrivateDiscussion: 191,
+  AddPlayersToPrivateDiscussion: 192,
+  DeletePrivateDiscussion: 193,
+  SearchPrivateDiscussions: 194,
+  /** A post to a thread: a mail reply is one (the client's Reply button on a mail thread). */
+  CreatePost: 196,
+  GetDiscussion: 198,
   Subscribe: 243,
   GameUpdated: 246,
   GetInAppNotifications: 325,
@@ -317,6 +325,117 @@ export function writeDeleteInAppNotificationParams(w: Writer, id: string): void 
 
 /** The server error DeleteInAppNotification answers for an id it does not hold: already deleted. */
 export const NOTIFICATION_NOT_FOUND = 699;
+
+// ---------------------------------------------------------------------------
+// Private mail (#629: war.app's "Discussions" of type PrivateDiscussion). Every writer below is READ FROM THE
+// 6.09 CLIENT BUNDLE's request writers (protocol 244), NOT VERIFIED LIVE. Player ids are war.app's in-game ids
+// (a GameFeed id less its two check digits each end), the id space the client's own account id is in.
+
+/** The most players a mail thread holds (the client's own limit, "at most 21 players"). */
+export const MAIL_MAX_PLAYERS = 21;
+/** The page size the client's thread view asks GetDiscussion for. */
+export const MAIL_PAGE_SIZE = 20;
+
+function checkIds(ids: readonly number[], what: string): void {
+  for (const id of ids) if (!Number.isInteger(id) || id <= 0 || id > 0x7fffffff) throw new RangeError(`not a ${what}: ${id}`);
+}
+
+function writeOptionalIntList(w: Writer, ids: readonly number[]): void {
+  w.bool(true).list(ids, (ww, id) => ww.int32(id));
+}
+
+/** What CreatePrivateDiscussion sends. */
+export interface CreatePrivateDiscussionParams {
+  subject: string;
+  /** The recipients' in-game ids (never me). */
+  recipients: readonly number[];
+  body: string;
+  /** 6.09: whether the thread's players may add others later. */
+  allowAdditions: boolean;
+}
+
+/**
+ * CreatePrivateDiscussion(auth, …) — the client's "Send mail": the subject (string), a present list (int32 count) of
+ * the recipients' int32 ids, the body (string), an optional list of shared-image strings (sent absent), then the
+ * 6.09 "allow adding players" bool. Reply: one int32 with no present flag (the new thread's id, as the client reads it).
+ */
+export function writeCreatePrivateDiscussionParams(w: Writer, p: CreatePrivateDiscussionParams): void {
+  if (p.recipients.length === 0) throw new RangeError('no recipients');
+  checkIds(p.recipients, 'player id');
+  w.string(p.subject);
+  writeOptionalIntList(w, p.recipients);
+  w.string(p.body).bool(false).bool(p.allowAdditions);
+}
+
+/** A CreatePrivateDiscussion reply's int32 (the new thread's id), or undefined when the reply carries none. */
+export function readCreatePrivateDiscussionReturn(body: Reader): number | undefined {
+  return body.remaining >= 4 ? body.int32() : undefined;
+}
+
+/**
+ * AddPlayersToPrivateDiscussion(auth, …) — new in 6.09: the int32 thread id, then a present list (int32 count) of the
+ * players' int32 ids. No result payload.
+ */
+export function writeAddPlayersToPrivateDiscussionParams(w: Writer, discussionId: number, players: readonly number[]): void {
+  if (players.length === 0) throw new RangeError('no players');
+  checkIds([discussionId], 'thread id');
+  checkIds(players, 'player id');
+  w.int32(discussionId);
+  writeOptionalIntList(w, players);
+}
+
+/**
+ * DeletePrivateDiscussion(auth, …) — the int32 thread id, then one bool: true when a later reply should bring the
+ * thread back to the inbox (the client's "Yes, I want to see replies"), false to leave it for good ("No, permanently
+ * remove me from this discussion"). No result payload.
+ */
+export function writeDeletePrivateDiscussionParams(w: Writer, discussionId: number, restoreOnReply: boolean): void {
+  checkIds([discussionId], 'thread id');
+  w.int32(discussionId).bool(restoreOnReply);
+}
+
+/**
+ * SearchPrivateDiscussions(auth, …) — the client's "Search Private Mail" with one player: that player's int32 id.
+ * Reply: a present flag, then a list (int32 count) of optional `DiscussionInfo`.
+ */
+export function writeSearchPrivateDiscussionsParams(w: Writer, playerId: number): void {
+  checkIds([playerId], 'player id');
+  w.int32(playerId);
+}
+
+/**
+ * CreatePost(auth, …) — a reply to a thread: the int32 thread id, the text (string), an optional list of shared-image
+ * strings (sent absent). No result payload: the reply is read back from the thread.
+ */
+export function writeCreatePostParams(w: Writer, discussionId: number, text: string): void {
+  checkIds([discussionId], 'thread id');
+  w.int32(discussionId).string(text).bool(false);
+}
+
+/** What GetDiscussion asks for. */
+export interface GetDiscussionParams {
+  discussionId: number;
+  /** The index of the first post (0: the first). */
+  start: number;
+  /** How many posts (the thread view asks 20). */
+  count: number;
+  /**
+   * The last bool: the thread view sends false; the add-players screen, which reads only the thread's players and
+   * settings with a count of 1, sends true. What war.app does with it is not named in the bundle.
+   */
+  headerOnly: boolean;
+}
+
+/**
+ * GetDiscussion(auth, …) — the int32 thread id, the int32 first post, the int32 count, one bool (see
+ * {@link GetDiscussionParams.headerOnly}). Reply: a present flag, then `DiscussionForClient`.
+ */
+export function writeGetDiscussionParams(w: Writer, p: GetDiscussionParams): void {
+  checkIds([p.discussionId], 'thread id');
+  if (!Number.isInteger(p.start) || p.start < 0) throw new RangeError(`bad first post: ${p.start}`);
+  if (!Number.isInteger(p.count) || p.count < 0 || p.count > 100) throw new RangeError(`bad post count: ${p.count}`);
+  w.int32(p.discussionId).int32(p.start).int32(p.count).bool(p.headerOnly);
+}
 
 /**
  * DeclineGame(auth, gameId, modHook) — the lobby's Decline button, which is also how a seated
