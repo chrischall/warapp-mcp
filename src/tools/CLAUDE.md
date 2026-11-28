@@ -145,6 +145,20 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `shown()` decodes tokens for `warapp_get_chat`, `warapp_chat_inbox` and the plan's chat (`links`; name from the
   cached map, `null` and the raw token kept when unknown). The interpreter's registration
   scan allows whitespace after `=` (the real bundle wraps `GameMessage`'s with CRLF).
+  **Reactions and shared images (#634, docs/WEB-PROTOCOL.md "Chat reactions and shared images"; UNVERIFIED live).**
+  `src/chat.ts` reads `GameMessage` field 5 (image keys) into `ChatLine.images` and field 7 (`MessageReaction`: the
+  reactor's in-game id, their name, a one-byte kind, `REACTION_TYPES`) into `reactions`, overridden per message by
+  `GameDetailsAndChat`'s reactions dict (field 5) when the details carry it, as the client shows them; a reaction in
+  another shape leaves that message's out (`reactionsUnread`), never the chat. `shown()` (so `warapp_get_chat`,
+  `warapp_chat_inbox` and the plan's chat) gives `images` (keys through `untrustedText`, never a URL) and `reactions`
+  (`type`, `from` delimited, `fromId` the GameFeed id of a reactor in the game, `mine`). `warapp_react_to_message`
+  (`src/tools/react.ts`, confirm-gated, not destructive, idempotent) sends `SetReaction` (287,
+  `writeSetReactionParams`, golden-pinned: target 0, the message id, 0, the kind, add) for one message of the web chat
+  read; it refuses a GameFeed-only read, a message not found, a reaction already set or one to remove that is not,
+  and `automated: true` with `WARAPP_CHAT_AUTOMATION` off (other players see a reaction: the chat send's rule). The
+  outcome comes from the reply, the message's reactions after it (`readSetReactionReply`): `confirmed` / `unconfirmed`
+  / `accepted` (unreadable) / `unknown` (never resent); the result is name-free (counts per kind and `mine`). Sending
+  an image (`UploadSharedImage` 129) is not built: the upload slots are hosted-only and scoped to state bundles.
 - **Mega games: scale and pace (2026-11-23, game 45736172's 97 seats).** Above `LARGE_GAME_OPPONENTS` (16) opponents
   still playing (`src/analysis/scale.ts`, `opponentScope`) only the opponents near me — holding land within `NEAR_STEPS`
   (2) of mine, or (under fog) any in view — get their own rows: the outlook's rows, comparison and evidence (the rest

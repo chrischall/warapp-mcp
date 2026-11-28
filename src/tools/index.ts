@@ -8,6 +8,7 @@ import type { ClassReader } from '../live.js';
 import { registerBeginTurnTool } from './begin-turn.js';
 import { registerBoardTool } from './board.js';
 import { registerChatTools } from './chat.js';
+import { registerReactTool } from './react.js';
 import { registerChatInboxTool } from './chat-inbox.js';
 import { registerMarkChatReadTool } from './chat-read-mark.js';
 import { registerCheckPlanTool } from './check-plan.js';
@@ -170,6 +171,8 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerMyOrdersTool(server, live);
   registerChatTools(server, live, deps.env ? { env: deps.env } : {});
   registerChatInboxTool(server, live);
+  // Local and hosted: a reaction on a chat message, confirm-gated (#634).
+  registerReactTool(server, live, deps.env ? { env: deps.env } : {});
   // Local and hosted: war.app's own chat read mark, confirm-gated (#311).
   registerMarkChatReadTool(server, live);
   // Local and hosted: the account's own notifications, through its war.app tab.

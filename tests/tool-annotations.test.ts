@@ -36,6 +36,8 @@ const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_link_session', 'warapp_
 const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_mark_chat_read'];
 /** Writes to war.app that destroy only the account's own data (deleting notifications, #311). */
 const ACCOUNT_DELETES = ['warapp_delete_mail', 'warapp_delete_notification'];
+/** A write other players see that destroys nothing and is safe to repeat: a reaction on a chat message (#634). */
+const REACTIONS = ['warapp_react_to_message'];
 
 interface Ann {
   readOnlyHint?: unknown;
@@ -102,6 +104,7 @@ describe('tool annotations', () => {
       'warapp_plan_route',
       'warapp_plan_turn',
       'warapp_profile_opponents',
+      'warapp_react_to_message',
       'warapp_recent_events',
       'warapp_record_agreement',
       'warapp_record_intel',
@@ -124,7 +127,7 @@ describe('tool annotations', () => {
   });
 
   it('marks every tool but the writes read-only, never destructive', () => {
-    const reads = Object.entries(ann).filter(([n]) => !WRITES.includes(n) && !LOCAL_WRITES.includes(n) && !ACCOUNT_WRITES.includes(n) && !ACCOUNT_DELETES.includes(n));
+    const reads = Object.entries(ann).filter(([n]) => !WRITES.includes(n) && !LOCAL_WRITES.includes(n) && !ACCOUNT_WRITES.includes(n) && !ACCOUNT_DELETES.includes(n) && !REACTIONS.includes(n));
     expect(reads.filter(([, a]) => a?.readOnlyHint !== true).map(([n]) => n)).toEqual([]);
     expect(reads.filter(([, a]) => a?.destructiveHint === true).map(([n]) => n)).toEqual([]);
   });
@@ -145,6 +148,12 @@ describe('tool annotations', () => {
     expect(ann.warapp_reply_mail?.idempotentHint).toBe(false);
     expect(ann.warapp_create_mail?.idempotentHint).toBe(false);
     expect(ann.warapp_add_mail_players?.idempotentHint).toBe(true);
+  });
+
+  it('marks a reaction a write other players see, not destructive and idempotent (#634)', () => {
+    for (const n of REACTIONS) {
+      expect(ann[n], n).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+    }
   });
 
   it('marks linking the session a write, but a local one that reaches no other people', () => {

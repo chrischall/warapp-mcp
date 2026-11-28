@@ -7,6 +7,7 @@ import {
   writeSendChatParams,
   writeGameRefreshParams,
   writeRegisterChatViewParams,
+  writeSetReactionParams,
   writeRetrieveChatParams,
   writeRetrievePrivateMessageHistoryParams,
   OLDEST_CHAT_MARKER,
@@ -1026,5 +1027,24 @@ describe('GetFriends (method 0) and Nudge (method 8), #641', () => {
     const { writeNudgeParams } = await import('../../src/protocol/methods.js');
     expect(() => hex((w) => writeNudgeParams(w, { playerId: 1, gameId: 1, message: 4 }))).toThrow(/message/);
     expect(() => hex((w) => writeNudgeParams(w, { playerId: 1, gameId: 1, message: -1 }))).toThrow(/message/);
+  });
+});
+
+describe('SetReaction params (#634; the bundle writer, UNVERIFIED live)', () => {
+  it('is method 287', () => {
+    expect(Method.SetReaction).toBe(287);
+    expect(methodName(287)).toBe('SetReaction');
+  });
+
+  it('target 0 (a game message), the message id as text, int32 0, the kind byte, then the add flag (golden)', () => {
+    // 00 | present, length 3, "123" | 00000000 | 02 (heart) | 01 (add)
+    expect(hex((w) => writeSetReactionParams(w, { messageId: '123', type: 2, add: true }))).toBe('00' + '0103313233' + '00000000' + '02' + '01');
+    expect(hex((w) => writeSetReactionParams(w, { messageId: '7', type: 0, add: false }))).toBe('00' + '010137' + '00000000' + '00' + '00');
+  });
+
+  it('refuses a message id that is not decimal text and a kind outside 0..4', () => {
+    expect(() => writeSetReactionParams(new Writer(), { messageId: '1a', type: 0, add: true })).toThrow(RangeError);
+    expect(() => writeSetReactionParams(new Writer(), { messageId: '1', type: 5, add: true })).toThrow(RangeError);
+    expect(() => writeSetReactionParams(new Writer(), { messageId: '1', type: 1.5, add: true })).toThrow(RangeError);
   });
 });

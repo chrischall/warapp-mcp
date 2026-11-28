@@ -139,6 +139,8 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 325 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
 | 326 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
+| 287 [—] | **SetReaction** | params: byte target (0 a game message), string message id, int32 0, byte reaction kind, bool add; reply: present flag, list of optional `MessageReaction` — see [Chat reactions and shared images](#chat-reactions-and-shared-images) (read from the bundle, UNVERIFIED live) |
+| 129 [—] | UploadSharedImage | params: optional byte array (the image), optional int32; reply: string (the image key SendChat's last list carries) — not used, see [Chat reactions and shared images](#chat-reactions-and-shared-images) |
 | 243 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
 | 246 [241; 243: 245] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
 
@@ -712,6 +714,47 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
   `chat=` and `nonChat=`. `src/push/socketio.ts` reads the first when present: a push with it set is
   chat activity (`warapp_wait_for_turn` reports `chatActivity: true` for the game, no text), and
   the game is re-read as for any push.
+
+## Chat reactions and shared images
+
+**Read from the client bundle (client `v6.09.0`, protocol 244, 2026-11-28, issue #634); UNVERIFIED live.** Since 243
+a `GameMessage` has 12 fields (the table above is 242's 10): the shared images (5) and the reactions (7) sit
+either side of the text.
+
+- **Shared images (`GameMessage` field 5):** an optional list of strings, each an image key. The client shows the
+  image from `<base>sharedimage/<key>.jpg` (a `_t` before `.jpg` for the thumbnail), the base coming from a server
+  setting the client receives, so this server reports the keys only (`images`, each through `untrustedText`: the
+  sender chose them), never a URL. A message carries at most 10.
+- **Reactions (`GameMessage` field 7):** an optional list of optional `warlight.shared.MessageReaction`, 3 fields:
+  the reactor's id (int32; the client compares it with the signed-in account's id and builds a profile link from
+  it — the in-game id), the reactor's name (string, their own words) and the kind
+  (`EnumSerialization_ReactionType`, one byte: 0 thumbs up, 1 thumbs down, 2 heart, 3 laugh, 4 angry — the client's
+  menu lists exactly those five; it draws any other value as angry, this server reports it as `unknown` with its
+  code). A reactor can hold several kinds on one message.
+- **`GameDetailsAndChat`** (7 fields in 243/244): the messages, the game, a string the client parses as a number
+  (it keeps the highest it has seen: a reactions version, presumably), my mod data, a list, **a dict of message id
+  (decimal text) → that message's reactions**, then the game groups. The client shows a message's reactions from that
+  dict when it holds the message's id, else from the message's own field. Whether a chat-only GameRefresh carries the
+  dict is not known; `src/chat.ts` applies it whenever it is there. A reaction list or dict in another shape leaves
+  that message's reactions out (`reactionsUnread`), never the chat.
+- **`SetReaction` (287)**, `POST /Services?m=SetReaction&js=1`. After the auth block: the target
+  (`EnumSerialization_ReactionTarget`, one byte: the game chat sends 0, a chat room 1, a forum post 2), the target id
+  as a string (the message id as decimal text; the client writes `"null"` for none), an int32 (0 from the game chat;
+  a forum post sends its thread there), the kind (one byte), and a bool (true adds that reaction of mine, false
+  removes it). Reply: a present flag, then the message's reactions after the change (a list of optional
+  `MessageReaction`). The client words error 639 as "You can't react while you're timed out." and 773, 774, 17,
+  333, 5, 421, 430, 425, 443, 424 and 428 as "You can't react to this message."
+- **How this server uses them:** `warapp_get_chat` and `warapp_chat_inbox` show `images` and `reactions` per message
+  (`type`, `from` delimited, `fromId` the GameFeed id when the reactor is in the game, `mine`).
+  `warapp_react_to_message` (confirm-gated) sends 287 for one message found in the web chat read, refuses a
+  reaction already set or one to remove that is not, and reads the effect from the reply (`confirmed` when it shows
+  mine as asked, `unconfirmed` when not, `accepted` when unreadable, `unknown` without an answer, never resent).
+- **Sending an image is not built.** `UploadSharedImage` (129): after the auth block an optional byte array (int32
+  length, then the bytes) and an optional int32, written into a 9 MB request buffer (other calls start at 512 bytes); the reply is the image key,
+  which then goes in SendChat's last list. This server's upload path (`warapp_upload_slots`) is hosted only and
+  mints a slot for one thing, a state bundle that `warapp_import_state` reads back and deletes; an image would need a
+  second slot kind, a check of what war.app accepts (the format the client sends is not read here), and a
+  multi-megabyte body relayed through the browser bridge, none of it verifiable offline. It is left out.
 
 ## Notifications and read marks
 

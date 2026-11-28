@@ -503,7 +503,7 @@ describe('packaging for the speed first turn (#44)', () => {
   const protocol = readFileSync(new URL('../docs/WEB-PROTOCOL.md', import.meta.url), 'utf8');
 
   it('README and CLAUDE.md count warapp_begin_turn among the confirm-gated writes', () => {
-    const gated = readme.slice(readme.indexOf('confirmation-gated') - 250, readme.indexOf('confirmation-gated'));
+    const gated = readme.slice(readme.indexOf('## Confirming writes'), readme.indexOf('are confirmation-gated'));
     expect(gated).toContain('warapp_begin_turn');
     const reads = readme.slice(readme.indexOf('Everything except'), readme.indexOf('only reads'));
     expect(reads).toContain('warapp_begin_turn');
@@ -633,7 +633,7 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
       return [...src.matchAll(/defineGatedWrite\([\s\S]*?name: '(warapp_\w+)'/g)].map((m) => m[1]!);
     })
     .sort();
-  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty', 'Twenty-one', 'Twenty-two', 'Twenty-three', 'Twenty-four', 'Twenty-five', 'Twenty-six', 'Twenty-seven', 'Twenty-eight', 'Twenty-nine', 'Thirty', 'Thirty-one', 'Thirty-two', 'Thirty-three', 'Thirty-four', 'Thirty-five'];
+  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty', 'Twenty-one', 'Twenty-two', 'Twenty-three', 'Twenty-four', 'Twenty-five', 'Twenty-six', 'Twenty-seven', 'Twenty-eight', 'Twenty-nine', 'Thirty', 'Thirty-one', 'Thirty-two', 'Thirty-three', 'Thirty-four', 'Thirty-five', 'Sixteen'];
   // How the store-facing prose names each write.
   const plain: Record<string, RegExp> = {
     warapp_accept_surrender: /\baccept/i,
@@ -651,6 +651,7 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     warapp_leave_game: /\bleav/i,
     warapp_link_session: /\blink/i,
     warapp_mark_chat_read: /\bchat read\b/i,
+    warapp_react_to_message: /\breact/i,
     warapp_nudge_player: /\bnudg/i,
     warapp_send_chat: /\bchat/i,
     warapp_submit_picks: /\bpicks\b/i,

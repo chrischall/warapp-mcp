@@ -517,6 +517,7 @@ describe('methods', () => {
       GetInAppNotifications: 325,
       DeleteInAppNotification: 326,
       AcknowledgeInAppNotifications: 327,
+      SetReaction: 287,
     });
     expect(methodName(41)).toBe('GetLatestGameInfo');
     expect(methodName(42)).toBeUndefined();
