@@ -32,10 +32,9 @@ slug: warapp
 # WARAPP_AUTH_TOKEN is deliberately not in `env`: a capture into a host-set
 # variable is refused.
 summary: >-
-  war.app (Warzone) advisor: games waiting on you, maps, scouting, turns.
-  Joining, leaving, closing, surrendering, accepting surrenders, Begin, picks,
-  turn orders, withdrawals, chat, mail replies, adds, nudges, chat read,
-  notification marks, deletes and imports happen after you confirm.
+  war.app (Warzone) advisor: games waiting on you, maps, scouting, chat, mail,
+  turn plans. Every change on war.app (joining or leaving games, picks, turn
+  orders, surrenders, chat, mail and the like) happens after you confirm.
 examples:
   - prompt: Which of my war.app games are waiting on me?
     note: Lists your games through your war.app tab, the ones waiting on you first.

@@ -699,11 +699,14 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     }
   });
 
-  it('mint.yaml names every write a hosted server registers (warapp_link_session is local-only)', () => {
+  // The summary is capped at 300 characters (below), too few to name every write once there are dozens, so it says
+  // that every write waits for a confirmation; the manifest, the marketplace entry, the banner and the docs name each.
+  it('mint.yaml says every change it makes on war.app waits for your confirmation', () => {
     const mint = doc('../mint.yaml');
     const summary = mint.slice(mint.indexOf('\nsummary:'), mint.indexOf('\nexamples:')).replace(/\s+/g, ' ');
     const sentence = sentenceWith(summary, /after you confirm/);
-    for (const tool of gated.filter((t) => t !== 'warapp_link_session')) expect(sentence, tool).toMatch(plain[tool]!);
+    expect(sentence).toMatch(/\bevery\b/i);
+    for (const word of [/\bturn orders\b/i, /\bchat\b/i, /\bjoin/i, /\bsurrender/i]) expect(sentence).toMatch(word);
   });
 
   it("mint.yaml's summary fits mcp-host's 300-character limit (#311)", () => {
