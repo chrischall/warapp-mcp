@@ -8,6 +8,7 @@
 // the filters as a constant 0, and the one other list it asks takes `count` 100), so a wider
 // count is how the whole list is read. UNVERIFIED live: that `All` lists lobbies and finished
 // games together and that the server honours a count above 10.
+import { mailSignal } from '../mail.js';
 import { untrustedEnvelope, type EnvSource } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -30,9 +31,11 @@ const VIEWS = ['compact', 'brief'] as const;
 const partialLine = (listed: number) =>
   `-- the list may be partial: war.app returned ${listed} games, the most this server asks for`;
 
-function briefResult(games: readonly MyGame[], partialOf?: number): CallToolResult {
+function briefResult(games: readonly MyGame[], partialOf?: number, mailFlagged?: boolean | null): CallToolResult {
   const lines = games.length ? games.map(briefGameLine) : ['-- none'];
   if (partialOf !== undefined) lines.push(partialLine(partialOf));
+  // #629: war.app's unread-mail check, from the list's own replies.
+  if (mailFlagged === true) lines.push('-- war.app flags unread mail or notifications: read them with warapp_mail_inbox');
   return { content: [{ type: 'text', text: JSON.stringify(untrustedEnvelope(lines, { note: WARAPP_UNTRUSTED_NOTE })) }] };
 }
 
@@ -174,6 +177,9 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           'chat per channel (public, team, private, group) and toMe (unread private chat is addressed to you) — flags, ' +
           'not counts; null when they did not read. Games with unread private chat come right after the ones waiting on ' +
           'you, and the top-level unreadPrivateGames counts them; read them with warapp_chat_inbox. ' +
+          'The top-level `mail` is war.app\'s unread-mail check from the list\'s own replies (`flagged`: either of its two flags ' +
+          'set — war.app does not name which is mail and which the notifications badge; null when no reply carried it; ' +
+          'unverified live); read mail with warapp_mail_inbox. ' +
           'A game being played or picked with your seat playing carries `boot` (pace, from the game list: its boot ' +
           'time, your banked time, their sum, and while it waits on you `leftMinutes`, the sum less how long your turn has ' +
           'run, with `soon` under 6 hours in a multi-day game; unverified live). #504: an opening turn (`opening`: picks, or ' +
@@ -216,7 +222,9 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
       const endOfGame = sweep && (sweep.processed.length || sweep.pending) ? { endOfGame: sweep } : {};
       const kept = include_finished ? raw : raw.filter((g) => !isFinished(g));
       const summary = summarizeMyGames(kept, me);
-      if (view === 'brief') return briefResult(summary, partial ? raw.length : undefined);
+      // #629: the unread-mail check war.app piggybacked on the list's replies (no extra request).
+      const mail = mailSignal(ctx.rpc.unreadMail);
+      if (view === 'brief') return briefResult(summary, partial ? raw.length : undefined, mail.flagged);
       const finishedLeftOut = raw.length - kept.length;
       // #317: the surrenders pending in each game (the game details; null: not read or unreadable, never "none";
       // #327: [] without a read where none can wait on me).
@@ -231,6 +239,7 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
         count: games.length,
         waitingOnYou: games.filter((g) => g.waitingOnYou).length,
         unreadPrivateGames: games.filter((g) => g.unreadChat?.private === true).length,
+        mail,
         // Pace: games close to a boot (boot time plus bank, less my turn so far): under six hours in a multi-day game,
         // and (#504) an opening or real-time turn from a quarter of its time left.
         ...(games.some((g) => g.boot)

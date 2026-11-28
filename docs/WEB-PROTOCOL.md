@@ -125,6 +125,13 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 81 [79] | GetTerritoryPicks | params: int32 gameId, int32 in-game player id; verified for my own id. `warapp_get_team` also asks it with a teammate's id while picking (UNVERIFIED, V6); a refusal reads as unknown |
 | 82 [80] | **UnCommit** | params: int32 gameId — see [UnCommit](#uncommit) |
 | 83 [81] | GetTurns | |
+| 191 | **CreatePrivateDiscussion** | params: string subject, present list of int32 recipient ids, string body, optional list of image strings (absent), bool allow additions (6.09); reply: one int32, the new thread id — see [Private mail](#private-mail) (UNVERIFIED live) |
+| 192 (new in 244) | **AddPlayersToPrivateDiscussion** | params: int32 thread id, present list of int32 player ids; no result (UNVERIFIED live) |
+| 193 | **DeletePrivateDiscussion** | params: int32 thread id, bool restore on reply; no result (UNVERIFIED live) |
+| 194 | **SearchPrivateDiscussions** | params: int32 player id; reply: optional list of optional `DiscussionInfo` (UNVERIFIED live) |
+| 196 | **CreatePost** | params: int32 thread id, string text, optional list of image strings (absent); no result — a mail reply (UNVERIFIED live) |
+| 198 | **GetDiscussion** | params: int32 thread id, int32 first post, int32 count, bool (header only); reply `DiscussionForClient` (UNVERIFIED live) |
+| 202 | GetPrivateMessages | in the method table, but the 6.09 web client never calls it (no request writer): not sent |
 | 325 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
 | 326 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
@@ -841,6 +848,55 @@ GameRefresh; bonus links by a private message carrying `<a t=1>` and `<a b=1>`, 
   `warapp_chat_inbox` marks only this machine's cursor and sends nothing to war.app. The inbox lists a finished game
   when one of its flags is set, or when its flags do not read as booleans (a misread position must not hide its
   chat; the answer's `finishedUnflagged` counts those, read unjudged).
+
+## Private mail
+
+**Read from the 6.09 client bundle (protocol 244, 2026-11-28, issue #629); UNVERIFIED live.** War.app's mail is its
+"Discussions" of type `PrivateDiscussion` (`warlight.shared.discussions.DiscussionType` 1). Every call takes the auth
+block first; player ids are in-game ids (the id space of the client's own account id, a GameFeed id less its check
+digits), thread ids war.app's discussion ids. Field orders below are the readers' read orders (0-based).
+
+- **Requests** (writers as read; golden-pinned in `tests/protocol/mail-methods.test.ts`):
+  - `CreatePrivateDiscussion` (191): string subject; a present flag and an int32-counted list of the recipients' int32
+    ids; string body; an optional list of shared-image strings (sent absent); bool, new in 6.09: the thread's players may
+    add others. The reply is one int32 with no present flag, which the client reads as the result.
+  - `AddPlayersToPrivateDiscussion` (192, new in 244): int32 thread id, then a present, counted list of int32 ids.
+    No result. The client refuses it locally unless the thread allows additions and has fewer than 21 players.
+  - `DeletePrivateDiscussion` (193): int32 thread id, then a bool: true is the client's "Yes, I want to see replies"
+    (a later reply restores the thread to the inbox), false "permanently remove me from this discussion". No result.
+  - `SearchPrivateDiscussions` (194): one int32, the other player's id (the client's "Search Private Mail"). Reply: a
+    present flag, an int32 count, then each a present flag and a `DiscussionInfo`.
+  - `CreatePost` (196): int32 thread id, string text, an optional list of image strings. No result. The client offers
+    it only on a thread that is not locked and whose last post is under 30 days old.
+  - `GetDiscussion` (198): int32 thread id, int32 first post, int32 count, bool. The thread view sends (id, start, 20,
+    false); the add-players screen, which reads only the players and settings, sends (id, 0, 1, true).
+  - `GetPrivateMessages` (202) has no request writer in the web client, so its parameters are unknown: not sent. The
+    web client has no inbox screen of its own.
+- **Replies:**
+  - `DiscussionForClient`, 8 fields: 0 the `Discussion`; 1 an optional int; 2 an optional `PublicForum` (absent for
+    mail); 3 an optional dict of player id → optional `PlayerInfo2` (the names the posts are shown with); 4 a string;
+    5–7 optional ints.
+  - `Discussion`, 25 fields: 0 optional bool, allow additions (6.09); 2 the author's id; 3 created; 11 the thread id;
+    13 locked; 15 the last post's time; 16 the post count; 17 an optional list of optional `DiscussionPost` (the page
+    asked for); 18 an optional list of the players' ids; 20 the subject; 21 the `DiscussionType`; the rest optional ids,
+    dates and lists this server does not read.
+  - `DiscussionPost`, 12 fields: 0 an optional list of ids (a "… added … to this thread" post: the players it
+    added); 2 the poster's id; 3 posted; 4 optional edited time; 5 the rendered text; 6 the post id; 7 optional image
+    strings; 8 optional reactions; 9 the text; 10 its visibility; 11 an optional dict of votes.
+  - `DiscussionInfo`, 18 fields: 0 the author's id; 1 optional `PlayerInfo2`; 2 created; 4 the thread id; 8 locked;
+    9 the last poster's id; 10 optional `PlayerInfo2`; 11 the last post's time; 13 the post count; 14 the subject.
+  - `PlayerInfo2`, 8 fields: two optional nested records (never read here), a bool, an int, 4 the name, three ints.
+    Only the name is read.
+- **The unread signal:** `MessageExtrasDown`'s `UnreadMailCheckResults` (bool, datetime, bool; see Notifications). The
+  client copies both bools and clears both when its notifications screen opens; which is mail is not named. Mail
+  also arrives as an in-app notification ("Someone sent you War.app mail", the `NewMail` setting); its link is
+  expected to be the client's mail link, `Discussion/?ID=<thread>` (UNVERIFIED: none seen).
+- **Refusals the client names:** 33 too long, 421 locked, 424 not in the thread, 426 yourself, 427 more than 21
+  players, 428 not found, 431 a blocklister, 642 level too low for mail, 777 already in the thread, 778 additions
+  not allowed.
+- **How this server uses them:** `warapp_mail_inbox` (one notifications page, plus 194 with a player),
+  `warapp_get_mail_thread` (198, the newest page), and the confirm-gated `warapp_reply_mail` (196),
+  `warapp_create_mail` (191), `warapp_add_mail_players` (192) and `warapp_delete_mail` (193), each read back with 198.
 
 ## Open games
 

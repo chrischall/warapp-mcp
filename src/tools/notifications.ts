@@ -16,6 +16,7 @@
 import { CONFIRM_INJECTION_RULE, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { mailSignal } from '../mail.js';
 import { classifyNotification, readInAppNotifications, type Notification, type RawNotification } from '../notifications.js';
 import { hasUnfoldedProfile, profileEnabled } from '../profile-store.js';
 import { END_OF_GAME_PER_CALL, endOfGame, finishedAccount, needsEndOfGame, type EndOfGameStatus } from './end-of-game.js';
@@ -172,6 +173,11 @@ async function foldEndedGames(ctx: LiveContext, env: EnvSource, games: readonly 
   return out;
 }
 
+/** #629: the mail threads the unread notifications link to, once each, in the list's order. */
+const unreadThreadsOf = (notes: readonly Notification[]): number[] => [
+  ...new Set(notes.filter((n) => n.unread && n.discussionId !== undefined).map((n) => n.discussionId!)),
+];
+
 /** The games the game-ended notifications name, once each, in the list's order. */
 const endedGames = (notes: readonly Notification[]): number[] => [
   ...new Set(notes.filter((n) => n.kind === 'game-ended' && n.gameId !== null).map((n) => n.gameId!)),
@@ -228,7 +234,9 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
         "Your war.app (Warzone) in-app notifications (the client's notifications screen, war.app's " +
           'GetInAppNotifications), 30 per page, by id only: each with `id` (what warapp_dismiss_notification takes), ' +
           '`kind` (`game-ended` when the title is war.app\'s "Game … has ended." line, else `other`), `gameId` (the ' +
-          'game its link names, or null), `time` (plus `localTime` when WARAPP_TIMEZONE is set) and `unread`. The title and body are never shown (they carry other ' +
+          'game its link names, or null), `time` (plus `localTime` when WARAPP_TIMEZONE is set), `unread`, and `discussionId` when ' +
+          'its link names a mail thread. `mail` is the unread-mail signal: war.app\'s unread-mail check from this reply (`flagged`) ' +
+          'and `unreadThreads`, the mail threads unread notifications link to (read them with warapp_get_mail_thread). The title and body are never shown (they carry other ' +
           "players' names). " +
           '`total` is how many notifications war.app holds; pass `next` back as `start` for the next page; ' +
           '`unread_only` keeps the unread ones of the page. A game-ended notification runs the end-of-game pass on ' +
@@ -262,6 +270,8 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
         ...(next !== undefined ? { next } : {}),
         ...(profilesFolded.length ? { profilesFolded } : {}),
         ...(passes.processed.length || passes.pending ? { endOfGame: passes } : {}),
+        // #629: unread mail — war.app's unread-mail check from this reply, and the mail threads unread notifications link to.
+        mail: { ...mailSignal(ctx.rpc.unreadMail), unreadThreads: unreadThreadsOf(all) },
         unverified: NOTIFICATIONS_UNVERIFIED,
       }));
     },

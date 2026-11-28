@@ -22,6 +22,8 @@ import { fetchMyGames, registerMyGamesTool } from './my-games.js';
 import { registerNotificationTools } from './notifications.js';
 import { registerFriendsTool } from './friends.js';
 import { registerNudgeTool } from './nudge.js';
+import { registerMailTools } from './mail.js';
+import { mailSignal } from '../mail.js';
 import { registerOpenGamesTool } from './open-games.js';
 import { registerOpponentsTool } from './opponents.js';
 import { registerPickTools } from './picks.js';
@@ -169,6 +171,7 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   // #641: the friends and block list (read-only), and nudging a player who holds a game up (confirm-gated).
   registerFriendsTool(server, live);
   registerNudgeTool(server, live);
+  registerMailTools(server, live, deps.env ? { env: deps.env } : {});
   registerTeamTool(server, live);
   // C4: the team brief, read-only — the facts for a team-chat message, never sent.
   registerTeamBriefTool(server, live);
@@ -211,6 +214,7 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
       }
       return paceStatus(live, Date.now());
     },
+    mail: () => mailSignal(live.rpc.unreadMail),
     identityChanged: () => live.forgetIdentity(),
     hosted,
     ...(env ? { env } : {}),

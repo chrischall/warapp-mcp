@@ -13,6 +13,7 @@ import type { ClassReader } from './live.js';
 import type { Reader } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
 import { NOTIFICATION_ID } from './protocol/methods.js';
+import { discussionIdOfUrl } from './mail.js';
 
 export { NOTIFICATIONS_PAGE_SIZE } from './protocol/methods.js';
 
@@ -50,6 +51,8 @@ export interface Notification {
   /** ISO time it was sent, when the reply gave one. */
   time: string | null;
   unread: boolean;
+  /** #629: the mail thread its link names (`/Discussion/?ID=`), present only when it names one. */
+  discussionId?: number;
 }
 
 /** The GetInAppNotifications reply arrived in a shape this server does not understand. */
@@ -126,8 +129,8 @@ function gameIdOfUrl(url: unknown): number | null {
   return null;
 }
 
-/** The game a notification's data links to: its `Url`, else the first of its `Urls` that names one. */
-export function gameIdFromData(data: string | null): number | null {
+/** The id a notification's data links to by `idOf`: its `Url`, else the first of its `Urls` that names one. */
+function linkedIdFromData(data: string | null, idOf: (url: unknown) => number | null): number | null {
   if (data === null || data.length > MAX_DATA) return null;
   let obj: unknown;
   try {
@@ -136,15 +139,29 @@ export function gameIdFromData(data: string | null): number | null {
     return null;
   }
   if (!isObj(obj)) return null;
-  const direct = gameIdOfUrl(obj.Url);
+  const direct = idOf(obj.Url);
   if (direct !== null) return direct;
   if (Array.isArray(obj.Urls)) {
     for (const u of obj.Urls.slice(0, 20)) {
-      const id = isObj(u) ? gameIdOfUrl(u.Url) : null;
+      const id = isObj(u) ? idOf(u.Url) : null;
       if (id !== null) return id;
     }
   }
   return null;
+}
+
+/** The game a notification's data links to: its `Url`, else the first of its `Urls` that names one. */
+export function gameIdFromData(data: string | null): number | null {
+  return linkedIdFromData(data, gameIdOfUrl);
+}
+
+/**
+ * #629: the mail thread a notification's data links to (the client's mail link, `/Discussion/?ID=`), as a mail
+ * notification ("Someone sent you War.app mail") is expected to carry — UNVERIFIED live: no mail notification has
+ * been seen.
+ */
+export function discussionIdFromData(data: string | null): number | null {
+  return linkedIdFromData(data, discussionIdOfUrl);
 }
 
 /**
@@ -167,5 +184,11 @@ export function classifyNotification(n: RawNotification): Notification {
     gameId: gameIdFromData(n.data),
     time: n.sent ? n.sent.toISOString() : null,
     unread: n.unread,
+    ...withDiscussion(n.data),
   };
+}
+
+function withDiscussion(data: string | null): { discussionId?: number } {
+  const id = discussionIdFromData(data);
+  return id === null ? {} : { discussionId: id };
 }

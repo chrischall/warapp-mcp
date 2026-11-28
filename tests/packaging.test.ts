@@ -634,6 +634,10 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
   // How the store-facing prose names each write.
   const plain: Record<string, RegExp> = {
     warapp_accept_surrender: /\baccept/i,
+    warapp_add_mail_players: /\badd(s|ing)?\b/i,
+    warapp_create_mail: /\bmail\b/i,
+    warapp_delete_mail: /\bdelet/i,
+    warapp_reply_mail: /\brepl(y|ies|ying)\b/i,
     warapp_begin_turn: /\bbegin/i,
     warapp_close_finished_game: /\bclos(e|ing)\b/i,
     warapp_delete_notification: /\bdelet/i,
