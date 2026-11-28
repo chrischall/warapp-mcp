@@ -60,6 +60,14 @@ export const Method = {
   /** A post to a thread: a mail reply is one (the client's Reply button on a mail thread). */
   CreatePost: 196,
   GetDiscussion: 198,
+  /** #640, forums (Discussions of the forum types): read from the 6.09 bundle's writers, UNVERIFIED live. */
+  GetForums: 189,
+  CreateForumThread: 190,
+  GetForumThreads: 199,
+  SearchForum: 201,
+  ForumVote: 204,
+  WatchForumThread: 328,
+  GetGroupForumThreads: 354,
   Subscribe: 243,
   GameUpdated: 246,
   GetInAppNotifications: 325,
@@ -472,6 +480,94 @@ export function writeGetDiscussionParams(w: Writer, p: GetDiscussionParams): voi
   if (!Number.isInteger(p.start) || p.start < 0) throw new RangeError(`bad first post: ${p.start}`);
   if (!Number.isInteger(p.count) || p.count < 0 || p.count > 100) throw new RangeError(`bad post count: ${p.count}`);
   w.int32(p.discussionId).int32(p.start).int32(p.count).bool(p.headerOnly);
+}
+
+// ---------------------------------------------------------------------------
+// Forums (#640: war.app's public, group and other forum "Discussions"). Every writer below is READ FROM THE 6.09
+// CLIENT BUNDLE's request writers (protocol 244), NOT VERIFIED LIVE. A forum thread is a Discussion like a mail
+// thread: it is read with GetDiscussion and replied to with CreatePost (both above).
+
+/** The page size the client's thread lists ask for (GetForumThreads, SearchForum, GetGroupForumThreads). */
+export const FORUM_THREAD_PAGE_SIZE = 50;
+
+/** `DiscussionVote` as ForumVote sends it: the client's up and down buttons, and 0 to take a vote back. */
+export const FORUM_VOTE = { clear: 0, up: 1, down: 2 } as const;
+export type ForumVoteValue = (typeof FORUM_VOTE)[keyof typeof FORUM_VOTE];
+
+function checkPage(start: number, count: number): void {
+  if (!Number.isInteger(start) || start < 0) throw new RangeError(`bad first thread: ${start}`);
+  if (!Number.isInteger(count) || count < 1 || count > 100) throw new RangeError(`bad thread count: ${count}`);
+}
+
+function writeOptionalForum(w: Writer, forumId: number | null): void {
+  if (forumId === null) w.bool(false);
+  else {
+    checkIds([forumId], 'forum id');
+    w.bool(true).int32(forumId);
+  }
+}
+
+/** What GetForumThreads asks for. */
+export interface GetForumThreadsParams {
+  /** The forum (GetForums' ids); null: every forum (the client's "All Forums"). */
+  forumId: number | null;
+  /** The index of the first thread (0: the newest). */
+  start: number;
+  /** How many (the client asks {@link FORUM_THREAD_PAGE_SIZE}). */
+  count: number;
+}
+
+/**
+ * GetForumThreads(auth, …) — an optional int32 forum id (present flag, then the id; absent for every forum), the int32
+ * first thread, the int32 count. Reply: a present flag, then `DiscussionInfos` (a list of optional DiscussionInfo and
+ * an int32 total).
+ */
+export function writeGetForumThreadsParams(w: Writer, p: GetForumThreadsParams): void {
+  checkPage(p.start, p.count);
+  writeOptionalForum(w, p.forumId);
+  w.int32(p.start).int32(p.count);
+}
+
+/** What SearchForum asks for. */
+export interface SearchForumParams extends GetForumThreadsParams {
+  query: string;
+}
+
+/** SearchForum(auth, …) — as GetForumThreads with the search text (string) after the forum id. Reply as GetForumThreads'. */
+export function writeSearchForumParams(w: Writer, p: SearchForumParams): void {
+  checkPage(p.start, p.count);
+  writeOptionalForum(w, p.forumId);
+  w.string(p.query).int32(p.start).int32(p.count);
+}
+
+/** GetGroupForumThreads(auth, …) — the int32 group id, the int32 first thread, the int32 count. Reply as GetForumThreads'. */
+export function writeGetGroupForumThreadsParams(w: Writer, p: { groupId: number; start: number; count: number }): void {
+  checkIds([p.groupId], 'group id');
+  checkPage(p.start, p.count);
+  w.int32(p.groupId).int32(p.start).int32(p.count);
+}
+
+/**
+ * CreateForumThread(auth, …) — the int32 forum id, the subject (string), the body (string), an optional list of
+ * shared-image strings (sent absent). Reply: one int32, the new thread's id (read as CreatePrivateDiscussion's).
+ */
+export function writeCreateForumThreadParams(w: Writer, p: { forumId: number; subject: string; body: string }): void {
+  checkIds([p.forumId], 'forum id');
+  w.int32(p.forumId).string(p.subject).string(p.body).bool(false);
+}
+
+/** ForumVote(auth, …) — the int32 thread id, the int32 post id, the vote as an int32 ({@link FORUM_VOTE}). No result payload. */
+export function writeForumVoteParams(w: Writer, discussionId: number, postId: number, vote: ForumVoteValue): void {
+  checkIds([discussionId], 'thread id');
+  checkIds([postId], 'post id');
+  if (vote !== 0 && vote !== 1 && vote !== 2) throw new RangeError(`bad vote: ${vote}`);
+  w.int32(discussionId).int32(postId).int32(vote);
+}
+
+/** WatchForumThread(auth, …) — the int32 thread id, then one bool: true to watch it, false to stop. No result payload. */
+export function writeWatchForumThreadParams(w: Writer, discussionId: number, watch: boolean): void {
+  checkIds([discussionId], 'thread id');
+  w.int32(discussionId).bool(watch);
 }
 
 /**

@@ -129,18 +129,25 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 81 [79] | GetTerritoryPicks | params: int32 gameId, int32 in-game player id; verified for my own id. `warapp_get_team` also asks it with a teammate's id while picking (UNVERIFIED, V6); a refusal reads as unknown |
 | 82 [80] | **UnCommit** | params: int32 gameId — see [UnCommit](#uncommit) |
 | 83 [81] | GetTurns | |
+| 189 | **GetForums** | auth only; reply: optional list of optional `PublicForum` — see [Forums](#forums) (UNVERIFIED live) |
+| 190 | **CreateForumThread** | params: int32 forum id, string subject, string body, optional list of image strings (absent); reply: one int32, the new thread id (UNVERIFIED live) |
 | 191 | **CreatePrivateDiscussion** | params: string subject, present list of int32 recipient ids, string body, optional list of image strings (absent), bool allow additions (6.09); reply: one int32, the new thread id — see [Private mail](#private-mail) (UNVERIFIED live) |
 | 192 (new in 244) | **AddPlayersToPrivateDiscussion** | params: int32 thread id, present list of int32 player ids; no result (UNVERIFIED live) |
 | 193 | **DeletePrivateDiscussion** | params: int32 thread id, bool restore on reply; no result (UNVERIFIED live) |
 | 194 | **SearchPrivateDiscussions** | params: int32 player id; reply: optional list of optional `DiscussionInfo` (UNVERIFIED live) |
 | 196 | **CreatePost** | params: int32 thread id, string text, optional list of image strings (absent); no result — a mail reply (UNVERIFIED live) |
 | 198 | **GetDiscussion** | params: int32 thread id, int32 first post, int32 count, bool (header only); reply `DiscussionForClient` (UNVERIFIED live) |
+| 199 | **GetForumThreads** | params: optional int32 forum id (absent: every forum), int32 first thread, int32 count (the client sends 50); reply `DiscussionInfos` (UNVERIFIED live) |
+| 201 | **SearchForum** | params: optional int32 forum id, string query, int32 first thread, int32 count (50); reply `DiscussionInfos` (UNVERIFIED live) |
 | 202 | GetPrivateMessages | in the method table, but the 6.09 web client never calls it (no request writer): not sent |
+| 204 | **ForumVote** | params: int32 thread id, int32 post id, int32 `DiscussionVote` (0 none, 1 up, 2 down); no result (UNVERIFIED live) |
 | 325 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
 | 326 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
 | 287 [—] | **SetReaction** | params: byte target (0 a game message), string message id, int32 0, byte reaction kind, bool add; reply: present flag, list of optional `MessageReaction` — see [Chat reactions and shared images](#chat-reactions-and-shared-images) (read from the bundle, UNVERIFIED live) |
 | 129 [—] | UploadSharedImage | params: optional byte array (the image), optional int32; reply: string (the image key SendChat's last list carries) — not used, see [Chat reactions and shared images](#chat-reactions-and-shared-images) |
+| 328 | **WatchForumThread** | params: int32 thread id, bool watch; no result (UNVERIFIED live) |
+| 354 | **GetGroupForumThreads** | params: int32 group id, int32 first thread, int32 count (50); reply `DiscussionInfos` (UNVERIFIED live) |
 | 243 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
 | 246 [241; 243: 245] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
 
@@ -944,6 +951,52 @@ digits), thread ids war.app's discussion ids. Field orders below are the readers
 - **How this server uses them:** `warapp_mail_inbox` (one notifications page, plus 194 with a player),
   `warapp_get_mail_thread` (198, the newest page), and the confirm-gated `warapp_reply_mail` (196),
   `warapp_create_mail` (191), `warapp_add_mail_players` (192) and `warapp_delete_mail` (193), each read back with 198.
+
+## Forums
+
+**Read from the 6.09 client bundle (protocol 244, 2026-11-28, issue #640); UNVERIFIED live.** A forum thread is a
+Discussion like a mail thread, of `DiscussionType` 0 (public forum), 3 (clan forum) or 5 (group forum): it is read
+with `GetDiscussion` (198) and replied to with `CreatePost` (196), as in [Private mail](#private-mail). Every call takes
+the auth block first (the thread lists send it when signed in, absent otherwise). Field orders are 0-based read orders.
+
+- **Requests** (writers as read; golden-pinned in `tests/protocol/forum-methods.test.ts`):
+  - `GetForums` (189): nothing after the auth block. Reply: a present flag, an int32-counted list (-1 none), each a
+    present flag and a `PublicForum`.
+  - `GetForumThreads` (199): an optional int32 forum id (a present flag, then the id; absent is the client's "All
+    Forums"), int32 first thread, int32 count — the client always sends 50 and pages by 50.
+  - `SearchForum` (201): the optional forum id as above, the string search text, int32 first thread, int32 count (50).
+  - `GetGroupForumThreads` (354): int32 group id, int32 first thread, int32 count (50).
+  - `CreateForumThread` (190): int32 forum id, string subject, string body, an optional list of image strings (sent
+    absent). The reply is one int32, the new thread id, read like CreatePrivateDiscussion's.
+  - `ForumVote` (204): int32 thread id, int32 post id, then the vote, an int32 `DiscussionVote`. The post's up button
+    sends 1 (0 when it is already the vote), the down button 2 (0 likewise). No result.
+  - `WatchForumThread` (328): int32 thread id, bool (the thread's Watch toggle). No result.
+- **Replies:**
+  - `PublicForum`, 8 fields: 0 a string; 1 an optional int, the permission posting needs (0 a high enough level, 1
+    ladder play, by the client's own refusal text); 2–5 strings the client does not show; 6 the forum id; 7 the name.
+    Only 1, 6 and 7 are read.
+  - `DiscussionInfos`, 2 fields: 0 an optional list of optional `DiscussionInfo`, 1 the int32 total (the pager's).
+  - `DiscussionInfo` (see Private mail) adds, for forums: 3 a `DiscussionVote`; 5 an optional feature-request status;
+    6 the forum id; 7 a bool; 12 the feature-request vote count; 15 a bool, the row's unread highlight; 16 the
+    `DiscussionVisibility` (2: the client hides the thread "due to downvotes"); 17 an optional int (my feature-request
+    votes).
+  - In `DiscussionForClient`, field 2 is the thread's `PublicForum` and field 4 the watchers, a JSON list of player
+    ids that the client searches for my id (no text: nobody). In `Discussion`, field 9 is the optional forum id.
+  - `DiscussionPost` field 11 is a dict of player id → `DiscussionVote`.
+- **The client's rules:** the vote buttons and Reply show on a thread that is not locked, of type 0, 3 or 5, whose
+  last post is under 30 days old — except the Feature Requests forum (12), which never ages. Watching shows for the
+  same types.
+- **Refusals the client names:** 33 too long, 152 forum not found ("Sorry, that forum has been deleted"), 153 thread
+  not found, 154 post not found, 424 a private discussion you are not part of, 425 not allowed to post to this forum,
+  430 too old to bump.
+- **Left out:** clan forums (228 GetClanForumThreads, 229 CreateClanForumThread), group-forum threads
+  (353 CreateGroupForumThread), editing a post (197 EditPost) and the Feature Requests votes (205 FQVote, 206
+  GetFQVotes). A group id has no reader here yet (GetMyGroups 345 is not sent): `group_id` is the id war.app's group
+  pages show.
+- **How this server uses them:** `warapp_list_forums` (189), `warapp_forum_threads` (199, 201 with a query, 354 with a
+  group), `warapp_get_forum_thread` (198), and the confirm-gated `warapp_create_forum_thread` (190),
+  `warapp_reply_forum_thread` (196), `warapp_vote_forum_post` (204) and `warapp_watch_forum_thread` (328), each read
+  back with 198.
 
 ## Open games
 

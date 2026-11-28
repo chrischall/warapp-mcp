@@ -18,6 +18,9 @@ const WRITES = [
   'warapp_add_mail_players',
   'warapp_create_mail',
   'warapp_reply_mail',
+  'warapp_create_forum_thread',
+  'warapp_reply_forum_thread',
+  'warapp_vote_forum_post',
   'warapp_begin_turn',
   'warapp_boot_player',
   'warapp_team_surrender',
@@ -33,7 +36,7 @@ const WRITES = [
 ];
 const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_link_session', 'warapp_record_agreement', 'warapp_record_intel'];
 /** Writes to war.app that change only the account's own state (marking notifications and chat read, #311). */
-const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_mark_chat_read'];
+const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_mark_chat_read', 'warapp_watch_forum_thread'];
 /** Writes to war.app that destroy only the account's own data (deleting notifications, #311). */
 const ACCOUNT_DELETES = ['warapp_delete_mail', 'warapp_delete_notification'];
 /** A write other players see that destroys nothing and is safe to repeat: a reaction on a chat message (#634). */
@@ -73,11 +76,14 @@ describe('tool annotations', () => {
       'warapp_chat_inbox',
       'warapp_check_plan',
       'warapp_close_finished_game',
+      'warapp_create_forum_thread',
       'warapp_create_mail',
       'warapp_delete_mail',
       'warapp_delete_notification',
       'warapp_dismiss_notification',
+      'warapp_forum_threads',
       'warapp_get_chat',
+      'warapp_get_forum_thread',
       'warapp_get_friends',
       'warapp_get_game',
       'warapp_get_live_board',
@@ -93,6 +99,7 @@ describe('tool annotations', () => {
       'warapp_join_game',
       'warapp_leave_game',
       'warapp_link_session',
+      'warapp_list_forums',
       'warapp_list_open_games',
       'warapp_locate_opponents',
       'warapp_mail_inbox',
@@ -108,6 +115,7 @@ describe('tool annotations', () => {
       'warapp_recent_events',
       'warapp_record_agreement',
       'warapp_record_intel',
+      'warapp_reply_forum_thread',
       'warapp_reply_mail',
       'warapp_scout_player',
       'warapp_send_chat',
@@ -121,8 +129,10 @@ describe('tool annotations', () => {
       'warapp_track_opponents',
       'warapp_turn_history',
       'warapp_uncommit_turn',
+      'warapp_vote_forum_post',
       'warapp_vote_to_end',
       'warapp_wait_for_turn',
+      'warapp_watch_forum_thread',
     ]);
   });
 
@@ -148,6 +158,9 @@ describe('tool annotations', () => {
     expect(ann.warapp_reply_mail?.idempotentHint).toBe(false);
     expect(ann.warapp_create_mail?.idempotentHint).toBe(false);
     expect(ann.warapp_add_mail_players?.idempotentHint).toBe(true);
+    expect(ann.warapp_create_forum_thread?.idempotentHint).toBe(false);
+    expect(ann.warapp_reply_forum_thread?.idempotentHint).toBe(false);
+    expect(ann.warapp_vote_forum_post?.idempotentHint).toBe(true);
   });
 
   it('marks a reaction a write other players see, not destructive and idempotent (#634)', () => {

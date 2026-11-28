@@ -4,7 +4,7 @@
   "name": "warapp-mcp",
   "display_name": "war.app (Warzone)",
   "version": "0.22.1",
-  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Joining, leaving or surrendering a game, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, mail (new threads, replies, adding players, deleting threads), chat reactions, marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
+  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Joining, leaving or surrendering a game, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, mail (new threads, replies, adding players, deleting threads), forum posts (new threads, replies, votes, watching a thread), chat reactions, marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
   "author": {
     "name": "Chris Hall",
     "email": "chris.c.hall@gmail.com",
@@ -294,6 +294,34 @@
     {
       "name": "warapp_delete_mail",
       "description": "Delete a war.app mail thread from your mail (confirm-gated)"
+    },
+    {
+      "name": "warapp_list_forums",
+      "description": "List the war.app forums: ids, names and what posting needs (read-only)"
+    },
+    {
+      "name": "warapp_forum_threads",
+      "description": "List or search war.app forum threads, or a group's forum (read-only)"
+    },
+    {
+      "name": "warapp_get_forum_thread",
+      "description": "Read one war.app forum thread: a page of posts with their votes (read-only)"
+    },
+    {
+      "name": "warapp_create_forum_thread",
+      "description": "Start a war.app forum thread (confirm-gated)"
+    },
+    {
+      "name": "warapp_reply_forum_thread",
+      "description": "Reply to a war.app forum thread (confirm-gated)"
+    },
+    {
+      "name": "warapp_vote_forum_post",
+      "description": "Vote a war.app forum post up or down, or take the vote back (confirm-gated)"
+    },
+    {
+      "name": "warapp_watch_forum_thread",
+      "description": "Watch a war.app forum thread, or stop (confirm-gated)"
     },
     {
       "name": "warapp_mark_chat_read",

@@ -91,6 +91,9 @@ describe('readDiscussionInfos', () => {
         lastPost: '2026-11-20T12:00:00.000Z',
         postCount: 3,
         locked: false,
+        forumId: 0,
+        unread: false,
+        visibility: 0,
       },
     ]);
     expect(JSON.stringify(list)).not.toMatch(/Clan/);

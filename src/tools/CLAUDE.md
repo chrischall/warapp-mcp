@@ -263,6 +263,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   where additions are allowed, ≤ 21 players) — these three follow `warapp_send_chat`'s automated-chat rule — and
   `warapp_delete_mail` (`restore_on_reply` default true: `accepted` while the thread still reads, since war.app may keep
   me listed; leaving for good is `confirmed` once 424/428 or I am not listed). Refusals in the client's words (`MAIL_REFUSALS`).
+- **Forums (#640, `src/forums.ts`, `src/tools/forums.ts`; docs/WEB-PROTOCOL.md "Forums"; UNVERIFIED live).** A forum thread
+  is a Discussion, read by mail's `readDiscussion` (now also the forum id, the `PublicForum`'s id and name, the watchers
+  and each post's votes) and listed by mail's `infoOf` (plus forum id, unread highlight and visibility). Reads:
+  `warapp_list_forums` (GetForums: id, name, posting rule — never the forum's other texts), `warapp_forum_threads`
+  (GetForumThreads, SearchForum with `query`, GetGroupForumThreads with `group_id`; 50 a page; threads of visibility 2,
+  hidden for downvotes, counted in `hiddenForDownvotes`) and `warapp_get_forum_thread` (refuses mail; `votes` per post).
+  Writes, confirm-gated, by id in the preview, read back with GetDiscussion: `warapp_create_forum_thread` (refuses a
+  forum GetForums does not list) and `warapp_reply_forum_thread` (CreatePost; refuses mail, locked, last post over 30
+  days outside Feature Requests 12) — both under warapp_send_chat's automated-chat rule — `warapp_vote_forum_post`
+  (`up`/`down`/`clear`; the post found on `start`'s page or the newest 5 pages; refuses the vote already given) and
+  `warapp_watch_forum_thread` (from the watchers; `accepted` when they do not read). Refusals: `FORUM_REFUSALS`.
 - **Team games read (part C1 of `docs/PLAN-TEAMS.md`).** One team test everywhere: `isTeamGame` /
   `teammatesOf` (`src/teams.ts`, over `carriesTeam`); teammate ids are GameFeed ids at the tool boundary
   (an AI seat has no in-game id: it owns nothing on the board, never a throw). The read-only
