@@ -35,7 +35,13 @@ const SERVICES_URL = 'https://war.app/Services';
 const CONTENT_TYPE = 'application/x-www-form-urlencoded; charset=UTF-8';
 
 /** Methods whose frame carries no auth block. */
-const NO_AUTH_METHODS: ReadonlySet<number> = new Set([Method.GetMapDetails]);
+const NO_AUTH_METHODS: ReadonlySet<number> = new Set([
+  Method.GetMapDetails,
+  // #639: the client writes nothing after the header for these (bundle-read, UNVERIFIED live).
+  Method.GetClans,
+  Method.GetOpenClans,
+  Method.GetClanWars,
+]);
 
 /** Whether a method's parameters start with the auth (email) block. */
 export function methodTakesAuth(methodId: number): boolean {

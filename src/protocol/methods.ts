@@ -60,8 +60,24 @@ export const Method = {
   /** A post to a thread: a mail reply is one (the client's Reply button on a mail thread). */
   CreatePost: 196,
   GetDiscussion: 198,
+  /**
+   * #639, clans: read from the 6.09 bundle's writers, UNVERIFIED live. GetClans and GetOpenClans take no auth
+   * block (the client writes nothing after the header); the rest take auth, then the int32s `writeClanIdParams`
+   * and `writeRemoveFromClanParams` write. RemoveFromClan with my own id is the client's Leave button.
+   */
+  GetClans: 208,
+  GetClan: 211,
+  AcceptClanInvite: 216,
+  RejectClanInvite: 217,
+  RemoveFromClan: 219,
+  GetOpenClans: 226,
+  JoinOpenClan: 227,
   Subscribe: 243,
   GameUpdated: 246,
+  /** #639, clan wars: GetClanWars takes no auth block; GetClanWar and GetClanWarGames do. UNVERIFIED live. */
+  GetClanWar: 313,
+  GetClanWarGames: 316,
+  GetClanWars: 324,
   GetInAppNotifications: 325,
   DeleteInAppNotification: 326,
   AcknowledgeInAppNotifications: 327,
@@ -83,6 +99,53 @@ export function methodName(id: number): MethodName | undefined {
 /** GetMapDetails(mapId) — takes no auth block. */
 export function writeGetMapDetailsParams(w: Writer, mapId: number): void {
   w.int32(mapId);
+}
+
+/**
+ * GetClan, AcceptClanInvite, RejectClanInvite and JoinOpenClan(auth, …) — #639. READ FROM THE CLIENT BUNDLE's
+ * writers, NOT VERIFIED LIVE: after the auth block, the int32 clan id (an invite is answered by the inviting
+ * clan's id; the client has no invite id).
+ */
+export function writeClanIdParams(w: Writer, clanId: number): void {
+  w.int32(clanId);
+}
+
+/**
+ * RemoveFromClan(auth, …) — #639, bundle-read, UNVERIFIED live: the int32 in-game id of the player removed. The
+ * client's Leave button sends the signed-in account's own id; removing anyone else is clan management, which
+ * this server does not do.
+ */
+export function writeRemoveFromClanParams(w: Writer, playerId: number): void {
+  w.int32(playerId);
+}
+
+/**
+ * GetClanWar(auth, …) — #639, bundle-read, UNVERIFIED live: an optional int32 war id (a present flag, then the
+ * id); absent asks for the current war.
+ */
+export function writeGetClanWarParams(w: Writer, warId: number | undefined): void {
+  if (warId === undefined) w.bool(false);
+  else w.bool(true).int32(warId);
+}
+
+interface ClanWarGamesParams {
+  warId: number;
+  /** One clan's games only; absent for every clan's. */
+  clanId?: number | undefined;
+  /** The first game to return (0-based) and how many (the client pages by 25). */
+  offset: number;
+  count: number;
+}
+
+/**
+ * GetClanWarGames(auth, …) — #639, bundle-read, UNVERIFIED live: the int32 war id, an optional int32 clan id
+ * (present flag, then the id), the int32 offset of the first game, then the int32 page size.
+ */
+export function writeGetClanWarGamesParams(w: Writer, p: ClanWarGamesParams): void {
+  w.int32(p.warId);
+  if (p.clanId === undefined) w.bool(false);
+  else w.bool(true).int32(p.clanId);
+  w.int32(p.offset).int32(p.count);
 }
 
 /** GetTerritoryPicks(auth, gameId, playerId) — the parameters after the auth block. */

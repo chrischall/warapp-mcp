@@ -136,6 +136,17 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 196 | **CreatePost** | params: int32 thread id, string text, optional list of image strings (absent); no result — a mail reply (UNVERIFIED live) |
 | 198 | **GetDiscussion** | params: int32 thread id, int32 first post, int32 count, bool (header only); reply `DiscussionForClient` (UNVERIFIED live) |
 | 202 | GetPrivateMessages | in the method table, but the 6.09 web client never calls it (no request writer): not sent |
+| 208 | **GetClans** | **no auth**, no params; reply: optional list of optional `Clan` — see [Clans](#clans) (read from the bundle, UNVERIFIED live) |
+| 211 | **GetClan** | params: int32 clan id; reply `ClanForClient` (UNVERIFIED live) |
+| 212 | GetClanInvites | in the method table, but the 6.09 web client never calls it (no request writer): not sent; an invite is read from the clan's `GetClan` instead |
+| 216 | **AcceptClanInvite** | params: int32 clan id; no result (UNVERIFIED live) |
+| 217 | **RejectClanInvite** | params: int32 clan id; no result (UNVERIFIED live) |
+| 219 | **RemoveFromClan** | params: int32 in-game player id; no result — with my own id, the Leave button (UNVERIFIED live) |
+| 226 | **GetOpenClans** | **no auth**, no params; reply: optional list of optional `ClanInfo` (UNVERIFIED live) |
+| 227 | **JoinOpenClan** | params: int32 clan id; no result (UNVERIFIED live) |
+| 313 | **GetClanWar** | params: optional int32 war id (absent: the current war); reply `GetClanWarReturn` (UNVERIFIED live) |
+| 316 | **GetClanWarGames** | params: int32 war id, optional int32 clan id, int32 offset, int32 count; reply `GetClanWarGamesReturn` (UNVERIFIED live) |
+| 324 | **GetClanWars** | **no auth**, no params; reply: optional list of optional `ClanWarInfo` (UNVERIFIED live) |
 | 325 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
 | 326 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
@@ -1384,6 +1395,54 @@ has run a while (real-time games have their own timing test). The server enforce
 rules (error 30). `warapp_nudge_player` refuses what GameFeed shows (game state, seat states, AI seats,
 `hasCommittedOrders`) and leaves the timing to war.app. The encoder (`writeNudgeParams`) is pinned by a
 golden test built from synthetic ids.
+
+## Clans
+
+**Read from client 6.09 (bundle 639313901457980872), UNVERIFIED live (#639).**
+
+`GetClans` (208), `GetOpenClans` (226) and `GetClanWars` (324) carry **no auth block**: the client writes nothing
+after the frame header. Every other clan method sends the auth block first. Each reply below starts with the
+usual result-present flag; lists are the usual optional lists of optional records. Fields are by read-order index.
+
+`warlight.shared.Clan` (11 fields): 0 int32 (a sort key), 1 int32 the creator's player id, 2 date created, 3 int32
+the icon id, 4 int32 **the clan id**, 5 bool, 6 optional int32, 7 string **the name**, 8 optional date **open to
+join until** (absent: closed), 9 int32 (a second sort key), 10 string (clan-war rating data, JSON).
+`ClanInfo` (GetOpenClans' items, 2 fields): an optional `Clan`, then int32 its member count (the client shows it
+out of 50).
+
+`ClanForClient` (GetClan, 6 fields): 0 optional `Clan`; 1 optional `ClanData`; 2 optional dict int32 → int32, the
+clan's final rank per clan-war season; 3 optional list of int32, **the players invited** and not yet answered (the
+client shows Accept / Decline when it holds my id); 4 optional list of int32, **the members**; 5 optional dict int32
+→ optional `PlayerMetadataForClan`, per member. `ClanData` (7): 0 string the bio, 1 int32 the clan id, 2 int32 the
+image id, 3 string the link, 4 optional list of int32 the managers, 5 optional dict int32 → string the members'
+titles, 6 string the tagline. `PlayerMetadataForClan` (7): 0 bool, 1 TimeSpan since last seen, 2 bool (membership),
+3 int32 **the level**, 4 string **the name**, 5 and 6 int32 (colour and tag). This server keeps the member's id
+(the dict key), name, level, title and whether a manager, and never the rest (`src/clans.ts`); the invited list is
+read only to say whether the signed-in account is on it.
+
+**Writes.** `AcceptClanInvite` (216) and `RejectClanInvite` (217) take the **clan id** (the client has no invite
+id); `JoinOpenClan` (227) the clan id; `RemoveFromClan` (219) a player id, and the client's Leave button sends the
+signed-in account's own. None has a result. The client's error handling, by meaning (our wording): **440** the
+invite was revoked (a decline ignores it); **688** the clan is full; **690** (join) full or no longer open;
+**227** (join) the clan's creator has blocked you; **442** (leave) you are the only manager; **443** (leave) you are
+not in the clan (ignored). Accepting or joining moves the account out of its current clan (the client asks first).
+The other clan methods (create, update, invite others, titles, managers, images, remove others, history, forum
+threads, open/close) are clan management and are not sent.
+
+**Clan wars.** `ClanWarInfo` (GetClanWars' items, 6): 0 date, 1 int32 (thumbnail), 2 int32 **the war id** (the
+client shows "Season <id>"), 3 optional int32 the winner's icon, 4 string the winner's name (absent: in progress),
+5 optional int32 the winner's clan id. `GetClanWarReturn` (8): 0 an optional timeslot record, 1 optional list of
+optional `ClanWarClan` (the standings), 2 optional list of optional `Clan`, 3 and 4 dates, 5 and 6 optional lists
+(my rank and unclaimed rewards), 7 optional `ClanWar`. `ClanWar` (8): 0 date, 1 int32, 2 optional date **ended**,
+3 int32 the war id, 4 date, 5 string (settings JSON), 6 bool, 7 int32. `ClanWarClan` (12): 0 int32 the clan id, 1
+int32 the war id, 2 optional colour, 3 int32, 4 int32 participants today, 5 float64 estimated points today, 6 int32
+wins today, 7 float64 win strength today, 8 optional int32 **the final rank**, 9 optional int32, 10 string, 11
+float64 points from the previous days; the client's total is 11 + 5 and ranks by final rank when both clans have
+one, else by total. `GetClanWarGamesReturn` (5): 0 optional list of `ClanWarDay`, 1 optional list of optional
+`ClanWarGame`, 2 optional dict int32 → optional `PlayerInfo2` (the players named; only the name is read), 3
+optional dict int32 → string (template names), 4 int32 the total count. `ClanWarGame` (8): 0 optional int32 the
+war.app game id (absent: a free win), 1 int32 its id, 2 string JSON (clan id → `{ Players: [ids], Num }`), 3
+optional int32 the day, 4 int32, 5 int32 the template id, 6 int32, 7 optional int32 the winning clan.
 
 ## Protocol 243 (client 6.08)
 

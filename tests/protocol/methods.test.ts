@@ -1048,3 +1048,37 @@ describe('SetReaction params (#634; the bundle writer, UNVERIFIED live)', () => 
     expect(() => writeSetReactionParams(new Writer(), { messageId: '1', type: 1.5, add: true })).toThrow(RangeError);
   });
 });
+
+describe('the clan methods, #639', () => {
+  it('have the client method-table ids; GetClans, GetOpenClans and GetClanWars take no auth block', async () => {
+    const { Method, methodName } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect([Method.GetClans, Method.GetClan, Method.AcceptClanInvite, Method.RejectClanInvite, Method.RemoveFromClan]).toEqual([208, 211, 216, 217, 219]);
+    expect([Method.GetOpenClans, Method.JoinOpenClan, Method.GetClanWar, Method.GetClanWarGames, Method.GetClanWars]).toEqual([226, 227, 313, 316, 324]);
+    expect(methodName(216)).toBe('AcceptClanInvite');
+    for (const id of [Method.GetClans, Method.GetOpenClans, Method.GetClanWars]) expect(methodTakesAuth(id)).toBe(false);
+    for (const id of [Method.GetClan, Method.AcceptClanInvite, Method.RejectClanInvite, Method.RemoveFromClan, Method.JoinOpenClan, Method.GetClanWar, Method.GetClanWarGames]) {
+      expect(methodTakesAuth(id)).toBe(true);
+    }
+  });
+
+  // Read from the client's writers (UNVERIFIED live): after the auth block, an int32 LE clan id (GetClan, the
+  // invite answers, JoinOpenClan) or player id (RemoveFromClan). Clan 0x00012345 = 45 23 01 00.
+  it('writes the clan id, and the player id to remove (golden)', async () => {
+    const { writeClanIdParams, writeRemoveFromClanParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeClanIdParams(w, 0x00012345))).toBe('45230100');
+    expect(hex((w) => writeRemoveFromClanParams(w, 123456))).toBe('40E20100');
+  });
+
+  // GetClanWar: an optional int32 war id (present flag 01, then the id; 00 for the current war).
+  // GetClanWarGames: int32 war id, optional int32 clan id, int32 offset, int32 count.
+  it('writes the optional war id and the war-games page (golden)', async () => {
+    const { writeGetClanWarParams, writeGetClanWarGamesParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeGetClanWarParams(w, 7))).toBe('01' + '07000000');
+    expect(hex((w) => writeGetClanWarParams(w, undefined))).toBe('00');
+    expect(hex((w) => writeGetClanWarGamesParams(w, { warId: 7, clanId: 21, offset: 25, count: 25 }))).toBe(
+      '07000000' + '01' + '15000000' + '19000000' + '19000000',
+    );
+    expect(hex((w) => writeGetClanWarGamesParams(w, { warId: 7, offset: 0, count: 25 }))).toBe('07000000' + '00' + '00000000' + '19000000');
+  });
+});

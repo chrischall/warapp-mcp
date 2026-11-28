@@ -1176,3 +1176,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   early in the turn), 4, 7, 77. No result payload and nothing to read back: `nudged` (`accepted`) or `unknown`
   (never resent). It reaches another player, so `automated: true` follows warapp_send_chat's gate
   (`WARAPP_CHAT_AUTOMATION`).
+- **Clans (#639; `src/clans.ts`, `src/tools/clans.ts`, `src/tools/clan-writes.ts`; docs/WEB-PROTOCOL.md "Clans"; read
+  from the 6.09 bundle, UNVERIFIED live).** Reads (read-only): `warapp_list_clans` (`GetClans` 208, or `GetOpenClans`
+  226 with member counts; both **no auth**, in `NO_AUTH_METHODS`; name filter and paging done here), `warapp_get_clan`
+  (`GetClan` 211 → `ClanForClient`), `warapp_get_clan_wars` (`GetClanWars` 324, no auth; or `GetClanWar` 313 with an
+  optional war id) and `warapp_get_clan_war_games` (`GetClanWarGames` 316: war id, optional clan id, offset, count).
+  The parsers project an allowlist: a member is its id, name, level, clan title and manager flag — never its last-seen
+  time or the record's other fields (a test feeds them and asserts they are absent); the invited list is read only for
+  `me.invited`. Names, titles, tagline, bio and link go out through `untrustedText` / `untrustedBody`. `GetClanInvites`
+  (212) has no request writer in the client and is not sent. Writes (confirm-gated, by clan id in the preview, the
+  account bound): `warapp_answer_clan_invite` (216 / 217, the clan id; refused unless the clan's page lists my id as
+  invited, or when I am a member), `warapp_join_open_clan` (227; refused for a closed clan or one I am in) and
+  `warapp_leave_clan` (219 with my own in-game id, destructive; refused when the page does not list me). Each reads
+  the clan's page back: `accepted` / `declined` / `joined` / `left` → `confirmed`, else `unconfirmed`; no answer
+  `unknown`, never resent. Refusals worded (`CLAN_ERRORS`: 440, 688, 690, 227, 442); 440 on a decline and 443 on a
+  leave read back instead. No text reaches another player (not a chat send). Clan management is out of scope.

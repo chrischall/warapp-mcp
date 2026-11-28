@@ -38,6 +38,9 @@ const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notificati
 const ACCOUNT_DELETES = ['warapp_delete_mail', 'warapp_delete_notification'];
 /** A write other players see that destroys nothing and is safe to repeat: a reaction on a chat message (#634). */
 const REACTIONS = ['warapp_react_to_message'];
+/** #639: joining a clan (answering an invite, an open clan) and leaving one (destructive): the account's own membership. */
+const CLAN_WRITES = ['warapp_answer_clan_invite', 'warapp_join_open_clan'];
+const CLAN_LEAVE = ['warapp_leave_clan'];
 
 interface Ann {
   readOnlyHint?: unknown;
@@ -66,6 +69,7 @@ describe('tool annotations', () => {
       'warapp_add_mail_players',
       'warapp_advise_diplomacy',
       'warapp_analyze_board',
+      'warapp_answer_clan_invite',
       'warapp_backfill_history',
       'warapp_begin_turn',
       'warapp_boot_player',
@@ -78,6 +82,9 @@ describe('tool annotations', () => {
       'warapp_delete_notification',
       'warapp_dismiss_notification',
       'warapp_get_chat',
+      'warapp_get_clan',
+      'warapp_get_clan_war_games',
+      'warapp_get_clan_wars',
       'warapp_get_friends',
       'warapp_get_game',
       'warapp_get_live_board',
@@ -91,8 +98,11 @@ describe('tool annotations', () => {
       'warapp_get_team',
       'warapp_healthcheck',
       'warapp_join_game',
+      'warapp_join_open_clan',
+      'warapp_leave_clan',
       'warapp_leave_game',
       'warapp_link_session',
+      'warapp_list_clans',
       'warapp_list_open_games',
       'warapp_locate_opponents',
       'warapp_mail_inbox',
@@ -127,7 +137,7 @@ describe('tool annotations', () => {
   });
 
   it('marks every tool but the writes read-only, never destructive', () => {
-    const reads = Object.entries(ann).filter(([n]) => !WRITES.includes(n) && !LOCAL_WRITES.includes(n) && !ACCOUNT_WRITES.includes(n) && !ACCOUNT_DELETES.includes(n) && !REACTIONS.includes(n));
+    const reads = Object.entries(ann).filter(([n]) => !WRITES.includes(n) && !LOCAL_WRITES.includes(n) && !ACCOUNT_WRITES.includes(n) && !ACCOUNT_DELETES.includes(n) && !REACTIONS.includes(n) && !CLAN_WRITES.includes(n) && !CLAN_LEAVE.includes(n));
     expect(reads.filter(([, a]) => a?.readOnlyHint !== true).map(([n]) => n)).toEqual([]);
     expect(reads.filter(([, a]) => a?.destructiveHint === true).map(([n]) => n)).toEqual([]);
   });
@@ -163,6 +173,15 @@ describe('tool annotations', () => {
   it('marks marking notifications read a write that reaches war.app but no other people, and destroys nothing', () => {
     for (const n of ACCOUNT_WRITES) {
       expect(ann[n], n).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+    }
+  });
+
+  it('marks the clan writes as idempotent writes to war.app, leaving one destructive (#639)', () => {
+    for (const n of CLAN_WRITES) {
+      expect(ann[n], n).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+    }
+    for (const n of CLAN_LEAVE) {
+      expect(ann[n], n).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true });
     }
   });
 

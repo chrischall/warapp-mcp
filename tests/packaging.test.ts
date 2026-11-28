@@ -638,6 +638,9 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
   const plain: Record<string, RegExp> = {
     warapp_accept_surrender: /\baccept/i,
     warapp_add_mail_players: /\badd(s|ing)?\b/i,
+    warapp_answer_clan_invite: /\bclan invite/i,
+    warapp_join_open_clan: /\bjoin(ing)?( or leav(e|ing))? (an open |a )?clan/i,
+    warapp_leave_clan: /\bleav(e|ing) (a |your )?clan/i,
     warapp_create_mail: /\bmail\b/i,
     warapp_delete_mail: /\bdelet/i,
     warapp_reply_mail: /\brepl(y|ies|ying)\b/i,
@@ -675,7 +678,8 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     ] as const) {
       const at = text.indexOf(`${words[gated.length]} tools write, all confirm-gated`);
       expect(at, name).toBeGreaterThan(-1);
-      const list = text.slice(at, text.indexOf('.', text.indexOf('warapp_', at)) + 400);
+      // The list runs to the end of its paragraph (a fixed window broke as writes were added).
+      const list = text.slice(at, text.indexOf('\n\n', at));
       for (const tool of gated) expect(list, `${name}: ${tool}`).toContain(`\`${tool}\``);
     }
   });

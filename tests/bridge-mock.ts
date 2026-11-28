@@ -121,7 +121,7 @@ export function mockBridgeServer(handler: BridgeHandler): MockBridgeServer {
 }
 
 /** Methods whose frame carries no auth block. */
-const NO_AUTH = new Set<number>([Method.GetMapDetails]);
+const NO_AUTH = new Set<number>([Method.GetMapDetails, Method.GetClans, Method.GetOpenClans, Method.GetClanWars]);
 
 export interface WarappExchange {
   path: string;
