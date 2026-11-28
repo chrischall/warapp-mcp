@@ -209,7 +209,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   naming each message by id (else time), sender id, intent and why, unless `chat_reviewed` is true (the result's
   `chatReviewed` lists what it waived) or the messages were marked seen since. The decision log's chat entries
   carry `blocks` (the plan's every entry; the submit sets only the flag, `blockFlagOnly`).
-- **In-app notifications (#311) are `GetInAppNotifications` (323) via `warapp_get_notifications`** (read-only,
+- **In-app notifications (#311) are `GetInAppNotifications` (325 in protocol 244) via `warapp_get_notifications`** (read-only,
   hosted too; `src/notifications.ts`, the reply decoded by the bundle's readers by type name —
   `GetInAppNotificationsReturn` / `InAppNotification`, 7 fields by read order — like GetMyGames). Name-free
   beyond ids: `id` (decimal text), `kind` (`game-ended` only on the client's own title wording, `Game "<name>" has
@@ -223,13 +223,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   read each; `endOfGame: { processed: [{ gameId, status, turns?, profileFold? }], pending }`), which folds its live
   profile too; then a game's opponent profile still kept unfolded is folded through `foldFinishedGame`
   (`hasUnfoldedProfile`): one GameFeed read (no map), at most `FOLD_LOOKUPS` (5) per call, else no request.
-  `warapp_dismiss_notification` (confirm-gated) sends `AcknowledgeInAppNotifications` (325: marks read, never
+  `warapp_dismiss_notification` (confirm-gated) sends `AcknowledgeInAppNotifications` (327: marks read, never
   deletes) for the listed unread ids; the preview names ids and game ids only; read back by listing
   again (up to `MAX_FIND_PAGES` pages): `dismissed` (`confirmed`) only when every id reads read or is seen gone —
   the pages read cover the whole list, or reach past where it stood in the plan by as many as the list has grown
   (`seenGone`); an id not found otherwise is `notSeen` ("not seen in the pages read") and the outcome
   `unconfirmed`, as is one still unread; `unknown` never resent. `warapp_delete_notification` (confirm-gated,
-  destructive: the client's Delete button, as #311 asked) sends `DeleteInAppNotification` (324,
+  destructive: the client's Delete button, as #311 asked) sends `DeleteInAppNotification` (326,
   `writeDeleteInAppNotificationParams`: one decimal-text id) once per listed id, in order, never retried; error
   699 (`NOTIFICATION_NOT_FOUND`) is `alreadyGone`; any other refusal throws when nothing changed yet, else stops
   there (`refused`, the rest `notSent`, `unconfirmed`); no answer stops there too and is `unknown`, never read back
