@@ -1176,3 +1176,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   early in the turn), 4, 7, 77. No result payload and nothing to read back: `nudged` (`accepted`) or `unknown`
   (never resent). It reaches another player, so `automated: true` follows warapp_send_chat's gate
   (`WARAPP_CHAT_AUTOMATION`).
+- **Tournaments (#636; `src/tournaments.ts`, `src/tools/tournaments.ts`; docs/WEB-PROTOCOL.md "Tournaments"; read from the
+  6.09 bundle, UNVERIFIED live).** Replies decoded by type name, fields by read order and count (`TournamentInfo` 22,
+  `Tournament` 24, `TournamentPlayer` 12, `TournamentGame` 8, `TournamentSettings` 65: six of its own, then the settings
+  base's 59). Allowlists: of a player only the account id, the name and the state; of the settings a named set (boot
+  times, pace, map, entry fee, cards, mods, a few rules, the template). Reads: `warapp_list_tournaments` (mine 90 with
+  the client's "active, not declined" filter, open 95, favourites 331; a failed list goes in `failed`),
+  `warapp_get_tournament` (104: games by war.app game id, `mine` marked, and `games` — `gamesCommitment`, our estimate
+  from the format) and `warapp_get_tournament_chat` (99, the client's "load all" count, newest `limit` kept; senders
+  named from the details). Writes, confirm-gated, by id, read back with the details: `warapp_join_tournament` (97,
+  team -1, mod hook false; refuses a started one, one joined, team tournaments, mods, an entry fee, unreadable
+  settings; the preview's `commitsTo` gives the games, pace, boot times and start), `warapp_decline_tournament` (100;
+  only invited or joined before it starts; 129 read back, `not_applied`) and `warapp_set_favorite_tournament` (332,
+  read back from 331; only a listed candidate, only a change; reaches no other player). Refusals worded in
+  `TOURNAMENT_REFUSALS`. Tournament chat is never sent (it would fall under the automated-chat rule); creating,
+  hosting, starting and inviting are out of scope.

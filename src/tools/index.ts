@@ -24,6 +24,7 @@ import { registerNotificationTools } from './notifications.js';
 import { registerFriendsTool } from './friends.js';
 import { registerNudgeTool } from './nudge.js';
 import { registerMailTools } from './mail.js';
+import { registerTournamentTools } from './tournaments.js';
 import { mailSignal } from '../mail.js';
 import { registerOpenGamesTool } from './open-games.js';
 import { registerOpponentsTool } from './opponents.js';
@@ -181,6 +182,8 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerFriendsTool(server, live);
   registerNudgeTool(server, live);
   registerMailTools(server, live, deps.env ? { env: deps.env } : {});
+  // #636: tournaments — lists, details and chat (read-only); join, decline and profile favourites (confirm-gated).
+  registerTournamentTools(server, live);
   registerTeamTool(server, live);
   // C4: the team brief, read-only — the facts for a team-chat message, never sent.
   registerTeamBriefTool(server, live);

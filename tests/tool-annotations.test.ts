@@ -22,7 +22,9 @@ const WRITES = [
   'warapp_boot_player',
   'warapp_team_surrender',
   'warapp_vote_to_end',
+  'warapp_decline_tournament',
   'warapp_join_game',
+  'warapp_join_tournament',
   'warapp_leave_game',
   'warapp_nudge_player',
   'warapp_send_chat',
@@ -33,7 +35,7 @@ const WRITES = [
 ];
 const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_link_session', 'warapp_record_agreement', 'warapp_record_intel'];
 /** Writes to war.app that change only the account's own state (marking notifications and chat read, #311). */
-const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_mark_chat_read'];
+const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_mark_chat_read', 'warapp_set_favorite_tournament'];
 /** Writes to war.app that destroy only the account's own data (deleting notifications, #311). */
 const ACCOUNT_DELETES = ['warapp_delete_mail', 'warapp_delete_notification'];
 /** A write other players see that destroys nothing and is safe to repeat: a reaction on a chat message (#634). */
@@ -74,6 +76,7 @@ describe('tool annotations', () => {
       'warapp_check_plan',
       'warapp_close_finished_game',
       'warapp_create_mail',
+      'warapp_decline_tournament',
       'warapp_delete_mail',
       'warapp_delete_notification',
       'warapp_dismiss_notification',
@@ -89,11 +92,15 @@ describe('tool annotations', () => {
       'warapp_get_notifications',
       'warapp_get_relations',
       'warapp_get_team',
+      'warapp_get_tournament',
+      'warapp_get_tournament_chat',
       'warapp_healthcheck',
       'warapp_join_game',
+      'warapp_join_tournament',
       'warapp_leave_game',
       'warapp_link_session',
       'warapp_list_open_games',
+      'warapp_list_tournaments',
       'warapp_locate_opponents',
       'warapp_mail_inbox',
       'warapp_map_stats',
@@ -112,6 +119,7 @@ describe('tool annotations', () => {
       'warapp_scout_player',
       'warapp_send_chat',
       'warapp_session_status',
+      'warapp_set_favorite_tournament',
       'warapp_strategy',
       'warapp_submit_picks',
       'warapp_submit_turn',

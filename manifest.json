@@ -4,7 +4,7 @@
   "name": "warapp-mcp",
   "display_name": "war.app (Warzone)",
   "version": "0.22.1",
-  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Joining, leaving or surrendering a game, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, mail (new threads, replies, adding players, deleting threads), chat reactions, marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
+  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Joining, leaving or surrendering a game, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, joining or declining a tournament, showing a tournament among your favourites, mail (new threads, replies, adding players, deleting threads), chat reactions, marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
   "author": {
     "name": "Chris Hall",
     "email": "chris.c.hall@gmail.com",
@@ -302,6 +302,30 @@
     {
       "name": "warapp_get_friends",
       "description": "Your war.app friends (ids and names only) and the ids of the players you have blocked"
+    },
+    {
+      "name": "warapp_list_tournaments",
+      "description": "List war.app tournaments: yours, the open ones and the past ones you may show on your profile"
+    },
+    {
+      "name": "warapp_get_tournament",
+      "description": "Read a war.app tournament: format, players, games, the template's settings and what joining commits to"
+    },
+    {
+      "name": "warapp_get_tournament_chat",
+      "description": "Read a war.app tournament's chat (read-only; this server never sends tournament chat)"
+    },
+    {
+      "name": "warapp_join_tournament",
+      "description": "Join a war.app tournament after a preview of the games and boot times it commits to (confirm-gated)"
+    },
+    {
+      "name": "warapp_decline_tournament",
+      "description": "Decline a war.app tournament invitation, or leave one before it starts (confirm-gated)"
+    },
+    {
+      "name": "warapp_set_favorite_tournament",
+      "description": "Show or hide a past war.app tournament among your profile's favourites (confirm-gated)"
     },
     {
       "name": "warapp_nudge_player",

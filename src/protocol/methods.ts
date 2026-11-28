@@ -52,6 +52,13 @@ export const Method = {
    * Parameters as UnCommit's (auth, int32 game id), read from the bundle's writer; UNVERIFIED live.
    */
   GetEndGameWindowData: 85,
+  /** #636, tournaments: read from the 6.09 bundle's writers, UNVERIFIED live. */
+  GetMyTournaments: 90,
+  GetOpenTournaments: 95,
+  JoinTournament: 97,
+  GetTournamentChat: 99,
+  DeclineTournament: 100,
+  GetTournamentDetails: 104,
   /** #629, private mail (Discussions): read from the 6.09 bundle's writers, UNVERIFIED live. */
   CreatePrivateDiscussion: 191,
   AddPlayersToPrivateDiscussion: 192,
@@ -67,6 +74,9 @@ export const Method = {
   AcknowledgeInAppNotifications: 327,
   /** #634: add or remove my reaction on a message (the bundle's writer; UNVERIFIED live). */
   SetReaction: 287,
+  /** #636: the tournaments I may show on my profile, and which I do (auth only). */
+  GetFavoriteTournaments: 331,
+  SetFavoriteTournament: 332,
 } as const;
 
 type MethodName = keyof typeof Method;
@@ -472,6 +482,85 @@ export function writeGetDiscussionParams(w: Writer, p: GetDiscussionParams): voi
   if (!Number.isInteger(p.start) || p.start < 0) throw new RangeError(`bad first post: ${p.start}`);
   if (!Number.isInteger(p.count) || p.count < 0 || p.count > 100) throw new RangeError(`bad post count: ${p.count}`);
   w.int32(p.discussionId).int32(p.start).int32(p.count).bool(p.headerOnly);
+}
+
+const checkTournamentId = (id: number): void => {
+  if (!Number.isInteger(id) || id <= 0 || id > 0x7fffffff) throw new RangeError(`bad tournament id: ${id}`);
+};
+
+/**
+ * GetMyTournaments' filter (`warlight.shared.MyTournamentsFilter`, three int32s: the filter type, the count, the sort)
+ * and the int32 start index the call adds. Filter types are the client's list (8: active tournaments I did not decline;
+ * 3: finished; 0: all); sorts 0 age, 1 name, 2 default.
+ */
+export interface MyTournamentsParams {
+  filterType: number;
+  count: number;
+  sort: number;
+  start: number;
+}
+
+/** What the client's Tournaments screen asks for "your tournaments": active, not declined, default sort, all of them. */
+export const MY_TOURNAMENTS_ACTIVE: Readonly<MyTournamentsParams> = { filterType: 8, count: 0x7fffffff, sort: 2, start: 0 };
+
+/**
+ * GetMyTournaments(auth, …) — a present MyTournamentsFilter (int32 filter type, int32 count, int32 sort), then the int32
+ * start index. Reply: a present flag, then `MyTournamentsReturn`. READ FROM THE CLIENT BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeGetMyTournamentsParams(w: Writer, p: MyTournamentsParams): void {
+  for (const n of [p.filterType, p.count, p.sort, p.start]) {
+    if (!Number.isInteger(n) || n < 0 || n > 0x7fffffff) throw new RangeError(`bad tournament filter value: ${n}`);
+  }
+  w.bool(true).int32(p.filterType).int32(p.count).int32(p.sort).int32(p.start);
+}
+
+/**
+ * JoinTournament(auth, …) — the int32 tournament id, the int32 team (-1 when the tournament is not a team one), then a
+ * bool the client sets when one of the tournament's mods hooks the join (sent false: tournaments with mods are refused).
+ * No result payload. READ FROM THE CLIENT BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeJoinTournamentParams(w: Writer, p: { tournamentId: number; team: number; modHook: boolean }): void {
+  checkTournamentId(p.tournamentId);
+  if (!Number.isInteger(p.team) || p.team < -1) throw new RangeError(`bad tournament team: ${p.team}`);
+  w.int32(p.tournamentId).int32(p.team).bool(p.modHook);
+}
+
+/**
+ * GetTournamentChat(auth, …) — the int32 tournament id, a present string holding a message id in decimal (the messages
+ * after it: the client sends its last-read id or 0), then the int32 most messages to return (the client asks 21 on
+ * opening, 2,000,000,000 for all). Reply: a present flag, then a list of optional `GameMessage`. READ FROM THE CLIENT
+ * BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeGetTournamentChatParams(w: Writer, p: { tournamentId: number; after: string; count: number }): void {
+  checkTournamentId(p.tournamentId);
+  if (!/^\d{1,20}$/.test(p.after)) throw new RangeError(`bad tournament chat marker: ${p.after}`);
+  if (!Number.isInteger(p.count) || p.count <= 0 || p.count > 2_000_000_000) throw new RangeError(`bad tournament chat count: ${p.count}`);
+  w.int32(p.tournamentId).string(p.after).int32(p.count);
+}
+
+/** DeclineTournament(auth, …) — the int32 tournament id. No result payload. READ FROM THE CLIENT BUNDLE, NOT VERIFIED LIVE. */
+export function writeDeclineTournamentParams(w: Writer, tournamentId: number): void {
+  checkTournamentId(tournamentId);
+  w.int32(tournamentId);
+}
+
+/**
+ * GetTournamentDetails(auth, …) — the int32 tournament id, then an optional value the client always sends absent (a
+ * nullable written as a present flag and text). Reply: a present flag, then `GetTournamentDetailsReturn`. READ FROM THE
+ * CLIENT BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeGetTournamentDetailsParams(w: Writer, tournamentId: number): void {
+  checkTournamentId(tournamentId);
+  w.int32(tournamentId).bool(false);
+}
+
+/**
+ * SetFavoriteTournament(auth, …) — the int32 tournament id and a bool (true: show it among my favourites). No result
+ * payload. READ FROM THE CLIENT BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeSetFavoriteTournamentParams(w: Writer, p: { tournamentId: number; favorite: boolean }): void {
+  checkTournamentId(p.tournamentId);
+  w.int32(p.tournamentId).bool(p.favorite);
 }
 
 /**

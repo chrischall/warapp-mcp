@@ -40,6 +40,9 @@
 //                         first id); unknown
 //   warapp_mark_chat_read read → confirmed; unconfirmed; unknown
 //   warapp_nudge_player   nudged → accepted (nothing to read back); unknown
+//   warapp_join_tournament joined → confirmed; unconfirmed; unknown
+//   warapp_decline_tournament declined → confirmed; not_applied (started meanwhile); unconfirmed; unknown
+//   warapp_set_favorite_tournament set → confirmed; unconfirmed; unknown
 //   warapp_link_session   linked → confirmed
 import {
   defineWrite,

@@ -129,6 +129,13 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 81 [79] | GetTerritoryPicks | params: int32 gameId, int32 in-game player id; verified for my own id. `warapp_get_team` also asks it with a teammate's id while picking (UNVERIFIED, V6); a refusal reads as unknown |
 | 82 [80] | **UnCommit** | params: int32 gameId — see [UnCommit](#uncommit) |
 | 83 [81] | GetTurns | |
+| 90 | **GetMyTournaments** | params: a present MyTournamentsFilter (int32 filter type, int32 count, int32 sort), then int32 start index; reply `MyTournamentsReturn` — see [Tournaments](#tournaments) (read from the bundle, UNVERIFIED live) |
+| 92 | OpenTournamentsStatus | **no auth**; params: one bool; reply one int32 — the create-tournament screen's check, not used |
+| 95 | **GetOpenTournaments** | params: none after the auth block; reply: optional list of optional `TournamentInfo` (UNVERIFIED live) |
+| 97 | **JoinTournament** | params: int32 tournament id, int32 team (-1 alone), bool mod hook (sent false); no result (UNVERIFIED live) |
+| 99 | **GetTournamentChat** | params: int32 tournament id, string message id after which to read (decimal), int32 count; reply: optional list of optional `GameMessage` (UNVERIFIED live) |
+| 100 | **DeclineTournament** | params: int32 tournament id; no result (UNVERIFIED live) |
+| 104 | **GetTournamentDetails** | params: int32 tournament id, an optional nullable sent absent (one bool false); reply `GetTournamentDetailsReturn` (UNVERIFIED live) |
 | 191 | **CreatePrivateDiscussion** | params: string subject, present list of int32 recipient ids, string body, optional list of image strings (absent), bool allow additions (6.09); reply: one int32, the new thread id — see [Private mail](#private-mail) (UNVERIFIED live) |
 | 192 (new in 244) | **AddPlayersToPrivateDiscussion** | params: int32 thread id, present list of int32 player ids; no result (UNVERIFIED live) |
 | 193 | **DeletePrivateDiscussion** | params: int32 thread id, bool restore on reply; no result (UNVERIFIED live) |
@@ -141,6 +148,8 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
 | 287 [—] | **SetReaction** | params: byte target (0 a game message), string message id, int32 0, byte reaction kind, bool add; reply: present flag, list of optional `MessageReaction` — see [Chat reactions and shared images](#chat-reactions-and-shared-images) (read from the bundle, UNVERIFIED live) |
 | 129 [—] | UploadSharedImage | params: optional byte array (the image), optional int32; reply: string (the image key SendChat's last list carries) — not used, see [Chat reactions and shared images](#chat-reactions-and-shared-images) |
+| 331 | **GetFavoriteTournaments** | params: none after the auth block; reply `GetFavoriteTournamentsReturn` (UNVERIFIED live) |
+| 332 | **SetFavoriteTournament** | params: int32 tournament id, bool favourite; no result (UNVERIFIED live) |
 | 243 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
 | 246 [241; 243: 245] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
 
@@ -1384,6 +1393,58 @@ has run a while (real-time games have their own timing test). The server enforce
 rules (error 30). `warapp_nudge_player` refuses what GameFeed shows (game state, seat states, AI seats,
 `hasCommittedOrders`) and leaves the timing to war.app. The encoder (`writeNudgeParams`) is pinned by a
 golden test built from synthetic ids.
+
+## Tournaments
+
+Read from client `v6.09.0` (protocol 244) on 2026-11-28 (#636): the request writers by method id, the replies by
+registered type name and read order. **Everything here is UNVERIFIED live.** An offline check decoded the synthetic
+layouts below with the cached real bundle's own readers, every byte consumed; no real reply has been seen. Every call
+takes the auth block. Reply bodies sit at the result-present flag, as usual.
+
+- **GetMyTournaments (90).** A present `MyTournamentsFilter` — three int32s: the filter type (the client's list: 0 all,
+  1 not begun, 2 in progress, 3 finished, 4 awaiting my answer, 5 unread chat, 6 either of the last two, 7 not
+  declined, 8 active and not declined), the count, the sort (0 age, 1 name, 2 default) — then an int32 start index.
+  The Tournaments screen asks 8, the int32 maximum, 2, 0. `MyTournamentsReturn`: an int32 total, an optional list of
+  optional `TournamentInfo` (open tournaments shown beside mine), a date, the optional list of mine.
+- **GetOpenTournaments (95).** Auth only; an optional list of optional `TournamentInfo`.
+- **`TournamentInfo` (22 fields).** 0 auto boot (TimeSpan), 1 unread public chat, 2 an optional
+  `TournamentCoinStructure` (creation cost, entry fee, an optional int, an optional dict place → prize, an optional
+  version), 3 an optional int, 4 the creator (optional `PlayerInfo2`, name at 4), 5 direct boot (TimeSpan; GameInfo's
+  boot field), 6 fog (byte), 7 a bool, 8 map id, 9 map version, 10 name, 11 players joined, 12 teams per game, 13 my
+  state (optional int: `TournamentPlayerState` 0 invited, 1 joined, 2 declined, 3 removed), 14 real time, 15 start
+  date (optional), 16 an optional `GameInfoSettings` (the open-games settings record), 17 state (byte: 0 not started,
+  1 in progress, 2 finished, 3 cancelled), 18 team size, 19 rounds (optional int), 20 id, 21 type (byte: 0 single
+  elimination, 1 double, 2 round robin, 3 cup). The client's bracket size for 0 and 1 is teams-per-game ^ rounds ×
+  team size.
+- **GetTournamentDetails (104).** The int32 id, then a nullable the client always sends absent (one bool false). The
+  return record: an optional list of optional `GameMessage`, an optional `Toasts`, the optional `Tournament` (24
+  fields: 1 the cancel reason, 4 the games (optional list of optional `TournamentGame`), 5 the cup's group count, 7 id,
+  9 an open-tournament enum (byte), 10 teams per game (round robin: teams in all; cup: per group), 11 the players
+  (optional dict account id → optional `TournamentPlayer`), 15 the server's time, 16 the optional
+  `TournamentSettings`, 17 the start date (optional), 18 state, 19 team size, 20 rounds (optional), 21 type).
+  `TournamentPlayer` (12): the player (optional `PlayerInfo2`) at 4, the account id at 5, the state (int32) at 8, the
+  team at 9. `TournamentGame` (8): a bye (optional int) at 0, the war.app game id (optional) at 1, a
+  `TournamentGameInfo` (a dict account id → player-state byte, then the game state) at 2, its own id at 3.
+- **`TournamentSettings`.** The settings base's type tag (4), then six fields of its own (a date, the host's account
+  id, a string, the creator, the template id (optional), the template name), then the 59 fields of
+  `GameSettingsBase` in its reader's order — so the base's positions are offset by six: auto boot 12, banking boot
+  times 14, cards 19 (a dict card id → record), entry fee 21, commanders 22, direct boot 27, local deployments 38,
+  luck 39, map id 40, mods 43 (a dict mod id → record), multi-attack 45, name 46, the host's message 55, private
+  messaging 56, ranked 58, real time 59. These names come from the client's own settings-to-JSON table.
+- **GetTournamentChat (99).** The int32 id, a present string holding a message id in decimal (the messages after
+  it; the client opens with its last-read id or 0), an int32 count (21 on opening, 2,000,000,000 for all). The reply
+  reads as SendChat's: an optional list of optional `GameMessage`.
+- **JoinTournament (97).** The int32 id, the int32 team (-1 when not a team tournament; the client's team picker
+  chooses otherwise) and a bool set when a mod hooks the join. Refusals the client handles: 412 not unlocked, 150 not
+  invited, 35/142 team full, 129/518 full or started, 239 prerequisites, 227 the host blocks me, 135 deleted, 473
+  coins.
+- **DeclineTournament (100).** The int32 id. The client reads 129 (already started) back as if accepted; 135 deleted.
+- **GetFavoriteTournaments (331) / SetFavoriteTournament (332).** The past tournaments my profile may show: an
+  optional dict id → name, an optional set of the favourite ids, an optional dict id → my placing. Set takes the
+  int32 id and a bool; 701 is too many favourites.
+- **OpenTournamentsStatus (92)** takes no auth and one bool and returns an int32; it is the create screen's check and
+  is not sent. Creating, hosting, starting and inviting (93, 94, 96, 101–103) and sending tournament chat (98) are
+  not used.
 
 ## Protocol 243 (client 6.08)
 

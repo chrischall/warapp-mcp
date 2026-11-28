@@ -206,7 +206,7 @@ const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isIntList = (v: unknown): v is number[] => Array.isArray(v) && v.every(isInt);
 
 /** A TimeSpan in ms as war.app shows it: `3d`, `1d12h`, `6h`, `2h30m`, `5m`, `45s`. */
-function formatDuration(ms: number): string {
+export function formatDuration(ms: number): string {
   const days = Math.floor(ms / 86_400_000);
   const hours = Math.floor(ms / 3_600_000) % 24;
   const mins = Math.floor(ms / 60_000) % 60;
@@ -219,7 +219,7 @@ function formatDuration(ms: number): string {
 
 const pct = (rate: number) => Math.round(rate * 100);
 
-interface SettingsRead {
+export interface SettingsRead {
   rules: string[];
   gaps: string[];
   cards?: string[];
@@ -238,7 +238,7 @@ function settingsString(s: string): { cards: number[]; mods: boolean } | undefin
 }
 
 /** The flags a GameInfoSettings record carries; `undefined` when it is not one. */
-function readSettings(v: unknown): SettingsRead | undefined {
+export function readSettings(v: unknown): SettingsRead | undefined {
   if (!isObj(v) || v.$type !== GAME_INFO_SETTINGS) return undefined;
   const f = fieldsOf(v, GAME_INFO_SETTINGS, GAME_INFO_SETTINGS_FIELDS);
   const rules: string[] = [];

@@ -506,6 +506,12 @@ describe('methods', () => {
       UnCommit: 82,
       GetTurns: 83,
       GetEndGameWindowData: 85,
+      GetMyTournaments: 90,
+      GetOpenTournaments: 95,
+      JoinTournament: 97,
+      GetTournamentChat: 99,
+      DeclineTournament: 100,
+      GetTournamentDetails: 104,
       CreatePrivateDiscussion: 191,
       AddPlayersToPrivateDiscussion: 192,
       DeletePrivateDiscussion: 193,
@@ -518,6 +524,8 @@ describe('methods', () => {
       DeleteInAppNotification: 326,
       AcknowledgeInAppNotifications: 327,
       SetReaction: 287,
+      GetFavoriteTournaments: 331,
+      SetFavoriteTournament: 332,
     });
     expect(methodName(41)).toBe('GetLatestGameInfo');
     expect(methodName(42)).toBeUndefined();
