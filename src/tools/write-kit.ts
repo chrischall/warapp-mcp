@@ -25,6 +25,10 @@
 //                         unchanged → unconfirmed; unknown
 //   warapp_accept_surrender  accepted, pending (my acceptance read back, others still owe
 //                         theirs) → confirmed; unconfirmed; unknown
+//   warapp_team_surrender proposed, accepted, declined, withdrawn, surrendered → confirmed;
+//                         unconfirmed; unknown
+//   warapp_vote_to_end    voted, withdrawn, ended → confirmed; unconfirmed; unknown
+//   warapp_boot_player    booted → confirmed; unconfirmed; unknown
 //   warapp_uncommit_turn  uncommitted → confirmed; unconfirmed; unknown
 //   warapp_submit_turn    resolved, committed → confirmed; unknown after a send war.app
 //                         accepted (read-back failed or shows nothing yet) → unconfirmed;

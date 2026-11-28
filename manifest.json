@@ -4,7 +4,7 @@
   "name": "warapp-mcp",
   "display_name": "war.app (Warzone)",
   "version": "0.22.1",
-  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Joining, leaving or surrendering a game, closing out a finished game, accepting another player's surrender, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, mail (new threads, replies, adding players, deleting threads), marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
+  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Joining, leaving or surrendering a game, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, mail (new threads, replies, adding players, deleting threads), marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
   "author": {
     "name": "Chris Hall",
     "email": "chris.c.hall@gmail.com",
@@ -154,6 +154,18 @@
     {
       "name": "warapp_accept_surrender",
       "description": "Accept another player's pending surrender in a war.app game, after a preview of what it does (confirm-gated)"
+    },
+    {
+      "name": "warapp_team_surrender",
+      "description": "Propose, accept, decline or withdraw a team surrender in a war.app team game (confirm-gated)"
+    },
+    {
+      "name": "warapp_vote_to_end",
+      "description": "Vote to end a war.app game, or take the vote back (confirm-gated)"
+    },
+    {
+      "name": "warapp_boot_player",
+      "description": "Boot a player who has run past the game's direct-boot time (confirm-gated)"
     },
     {
       "name": "warapp_begin_turn",

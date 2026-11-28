@@ -418,6 +418,23 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `ffa-surrender-veto`. The outcome is read back from GameFeed (the seat `SurrenderAccepted`, handed to an AI, or
   the game over → `accepted`) and the game details (my id among those that accepted → `pending`, others still owe
   theirs; both `confirmed`); else `unconfirmed`, and no answer is `unknown`. Never resent.
+- **Team surrender, votes to end and boots (#630–#632; TeamSurrender 70, VoteToEndGame 71, BootPlayer 72; encoders read
+  from the bundle's writers and golden-pinned, UNVERIFIED live; docs/WEB-PROTOCOL.md "Team surrender, votes to end, boots").**
+  All three confirm-gated and annotated destructive, sharing `src/tools/end-game-common.ts` (`gameInPlay`: a finished game,
+  a lobby, a seat out or turned AI refused first). The votes are read from the same GameRefresh details as a pending
+  surrender: `DetailsSeat.team` (GamePlayer 30), `teamVote` (31: 0 none, 1 proposed, 2 yes, 3 no) and `votedToEnd` (GameWL 13,
+  a dict of in-game id → time; a shape not understood leaves it absent, the seats still read); `teamSurrenderOf` /
+  `endVotesOf` (`src/surrender-pending.ts`) give the client's view. `warapp_team_surrender` (`action`: propose, accept,
+  decline, withdraw) refuses what the client would not offer (no team of two or more still playing, a proposal already
+  open, none open, a vote already cast, not my proposal); read back `proposed`/`accepted`/`declined`/`withdrawn` from my
+  vote, `surrendered` from GameFeed. `warapp_vote_to_end` (`withdraw` takes it back) refuses a vote already cast or none to
+  take back, says when mine is the last (`endsGameNow`: the game ends by vote, no winner); read back `voted`/`withdrawn`,
+  `ended` (my seat `EndedByVote` or the game over). `warapp_boot_player` (`player`) is gated on GameFeed: `DirectBoot`
+  minutes against `leavers`' wait from `lastTurnTime` (`directBootBlock`; off at 0 or ≥ `NO_BOOT_MINUTES`), never myself,
+  a committed player or an AI; banked time and vacations are not in GameFeed, so war.app may still refuse (38, nothing
+  changes); 445 (booted and turned into an AI) reads back as a boot; `booted` from GameFeed (`Booted` or turned AI).
+  `warapp_get_game`'s `leavers` adds `canBootNow` (+ `bootNote`) and `warapp_my_games` adds per game `teamSurrender` (an
+  open proposal on my team, `owedByMe`) and `endVotes` (any vote cast) from its existing details read, with `votesNote`.
 - **Surrender is `Surrender` (68) via `warapp_surrender`, confirm-gated** (`undo` takes back a
   pending one). It refuses finished games and games the account is not playing, and reads the
   outcome from GameFeed (`surrendered` / `pending` — the others' acceptance is needed when the game's

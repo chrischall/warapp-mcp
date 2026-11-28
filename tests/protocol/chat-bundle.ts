@@ -30,11 +30,12 @@ export const CHAT_BUNDLE = [
     'e.g7=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Gpl.Ha(a,e,b):null}):null;' +
     // The public mod data (a dict of mod id → XML text), at 8 as in the real reader.
     'e.g8=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.wc(a)}):null;e.g9=P.Td(a);e.g10=P.Td(a);e.g11=P.Td(a);e.g12=P.Ya(a);' +
-    'e.g13=a.Ua()?new Z(P.Ya(a)):new Z;return e};',
+    // #631: the votes to end the game (a dict of in-game id → time), last, at 13 as in the real reader.
+    'e.g13=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.Td(a)}):null;return e};',
   // GamePlayer: 37 fields (243 added an int at 31). Read inside a game, the record first links back to it (as the client's
   // reader does), which is not a read field. Read here: 0 the AI id (optional), 14 turned into an AI,
   // 20 the in-game id (optional), 21 who accepted its surrender (a dict of id → time), 28 the state
-  // (a byte), 29 Surrendered. The rest are placeholders.
+  // (a byte), 29 Surrendered, 30 the team, 31 the team-surrender vote (#630). The rest are placeholders.
   'function Gpl(){}W["warlight.shared.GamePlayer"]=Gpl;',
   'Gpl.mc=function(a){var b=new Gpl;a instanceof Gwl&&(b.wl=a);return b};',
   'Gpl.Ha=function(a,b,d){b=Gpl.mc(b);b.p0=a.Ua()?new Z(P.Ya(a)):new Z;' +
@@ -114,6 +115,10 @@ export interface SyntheticSeat {
   surrendered?: boolean;
   /** In-game ids that accepted this seat's surrender (`null`: the dict is absent). */
   acceptedBy?: number[] | null;
+  /** #630: the team (default -1, none). */
+  team?: number;
+  /** #630: the team-surrender vote (0 none, the default; 1 proposed; 2 yes; 3 no). */
+  teamVote?: number;
 }
 
 /** One GamePlayer record (no present flag). */
@@ -128,7 +133,8 @@ export function writeGamePlayer(w: Writer, s: SyntheticSeat): void {
   else w.bool(true).list(accepted, (ww, id) => ww.int32(id).date(new Date(Date.UTC(2026, 10, 2))));
   for (let i = 22; i <= 27; i++) w.int32(i);
   w.u8(s.state ?? 2).bool(s.surrendered ?? false);
-  for (let i = 30; i <= 36; i++) w.int32(i);
+  w.int32(s.team ?? -1).int32(s.teamVote ?? 0);
+  for (let i = 32; i <= 36; i++) w.int32(i);
 }
 
 /** Mod data per mod id (XML text), as the details carry it; `null` leaves the dict out. */
@@ -140,7 +146,13 @@ function writeModData(w: Writer, data: SyntheticModData | undefined): void {
 }
 
 /** One GameWL record (no present flag): `seats` `null` leaves the players dict out; `publicMods` the mods' public data. */
-export function writeGameWL(w: Writer, seats: readonly SyntheticSeat[] | null, publicMods?: SyntheticModData): void {
+export function writeGameWL(
+  w: Writer,
+  seats: readonly SyntheticSeat[] | null,
+  publicMods?: SyntheticModData,
+  /** #631: the in-game ids that voted to end the game; absent: the dict is absent. */
+  endVotes?: readonly number[],
+): void {
   const d = new Date(Date.UTC(2026, 10, 1));
   w.int32(7).int32(0).date(d).bool(false).int32(0).date(d).bool(false);
   if (seats === null) w.bool(false);
@@ -150,7 +162,9 @@ export function writeGameWL(w: Writer, seats: readonly SyntheticSeat[] | null, p
       writeGamePlayer(ww, s);
     });
   writeModData(w, publicMods);
-  w.date(d).date(d).date(d).int32(3).bool(false);
+  w.date(d).date(d).date(d).int32(3);
+  if (endVotes === undefined) w.bool(false);
+  else w.bool(true).list(endVotes, (ww, id) => ww.int32(id).date(new Date(Date.UTC(2026, 10, 3))));
 }
 
 /**
@@ -161,12 +175,12 @@ export function writeGameDetailsAndChat(
   w: Writer,
   messages: readonly SyntheticMessage[] | null,
   seats: readonly SyntheticSeat[] | null = null,
-  mods: { public?: SyntheticModData; mine?: SyntheticModData } = {},
+  mods: { public?: SyntheticModData; mine?: SyntheticModData; endVotes?: readonly number[] } = {},
 ): void {
   w.bool(true);
   writeMessages(w, messages);
   w.bool(true);
-  writeGameWL(w, seats, mods.public);
+  writeGameWL(w, seats, mods.public, mods.endVotes);
   w.int32(0);
   writeModData(w, mods.mine);
 }

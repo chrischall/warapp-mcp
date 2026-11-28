@@ -22,10 +22,10 @@ describe('readGameDetailsSeats', () => {
         { id: 44, state: 7, turnedAI: true, acceptedBy: null },
       ]),
     ).toEqual([
-      { id: 11, ai: false, turnedAI: false, state: 2, surrendered: false, acceptedBy: [] },
-      { id: 22, ai: false, turnedAI: false, state: 2, surrendered: true, acceptedBy: [33] },
-      { id: 5, ai: true, turnedAI: false, state: 2, surrendered: false, acceptedBy: [] },
-      { id: 44, ai: false, turnedAI: true, state: 7, surrendered: false, acceptedBy: [] },
+      { id: 11, ai: false, turnedAI: false, state: 2, surrendered: false, acceptedBy: [], team: -1, teamVote: 0, votedToEnd: false },
+      { id: 22, ai: false, turnedAI: false, state: 2, surrendered: true, acceptedBy: [33], team: -1, teamVote: 0, votedToEnd: false },
+      { id: 5, ai: true, turnedAI: false, state: 2, surrendered: false, acceptedBy: [], team: -1, teamVote: 0, votedToEnd: false },
+      { id: 44, ai: false, turnedAI: true, state: 7, surrendered: false, acceptedBy: [], team: -1, teamVote: 0, votedToEnd: false },
     ]);
   });
 

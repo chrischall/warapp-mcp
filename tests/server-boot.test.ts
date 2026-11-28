@@ -93,6 +93,7 @@ describe('server boot (bundled artifact, no node_modules)', () => {
       'warapp_analyze_board',
       'warapp_backfill_history',
       'warapp_begin_turn',
+      'warapp_boot_player',
       'warapp_calibration',
       'warapp_chat_inbox',
       'warapp_check_plan',
@@ -140,9 +141,11 @@ describe('server boot (bundled artifact, no node_modules)', () => {
       'warapp_submit_turn',
       'warapp_surrender',
       'warapp_team_brief',
+      'warapp_team_surrender',
       'warapp_track_opponents',
       'warapp_turn_history',
       'warapp_uncommit_turn',
+      'warapp_vote_to_end',
       'warapp_wait_for_turn',
     ]);
     expect(nonJson).toEqual([]);
