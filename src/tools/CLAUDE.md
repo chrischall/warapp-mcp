@@ -449,6 +449,24 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   GetEndGameWindowData (85) when it shows the Victory / Defeat window, which `warapp_close_finished_game` sends
   (confirm-gated; read back from that flag; **verified live 2026-11-23**: a finished game closed and read back seen,
   and a second call refused it as already closed with nothing sent).
+- **Templates and creating games (#635, `src/templates.ts`, `src/tools/templates.ts`; all read from the client bundle,
+  UNVERIFIED live; docs/WEB-PROTOCOL.md "Templates and creating games").** `warapp_list_templates` (read-only) reads
+  `GetTemplates` (134, type 2: my saved templates) or `GetTemplatesByID` (135) → `GameTemplateInfo` by type name and
+  read order, and with `free_mod_game` `GetFreeModGameStatus` (266, new in 244; a failed read is `status: null`, never
+  thrown). `warapp_get_template` (read-only) reads `GetTemplate` (138, **no auth block**; 264/540 = no such template)
+  and shows the settings through `normalizeSettings` (`feedShapedSettings` spells them as GameFeed does) plus
+  `cannotCreate`. `warapp_create_game` (confirm-gated; annotated like the writes that reach other people) sends
+  `CreateGame` (33): the invites (me first, as my in-game id; `invite` GameFeed ids converted by `inGameId`; open-seat
+  and AI markers), the template's AtStartDivideIntoTeamsOf, and a GameStartSettings built from the template's OWN
+  settings bytes — `walkTemplate` walks every field (nested records by the bundle's reader), checks itself against the
+  bundle's GameTemplate reader, `buildStartSettings` replaces only the Name string, and `verifyStartSettings` decodes the
+  result with the bundle's reader (all bytes, every setting equal, the new name) in plan and again in execute; any
+  mismatch refuses. No custom setting is offered; custom scenarios, coin fees and single-player templates are refused.
+  `invite_link: true` sends `CreateGameInviteCode` (294) in execute first (a failure there creates nothing), then no
+  invites and the code as the start settings' first field. Outcome: `created` (`confirmed`) once GameFeed shows me
+  seated in the returned game id, else `unconfirmed`; no answer is `unknown`, never resent. Template, game and owner
+  names go out through `untrustedText`. AddToInviteList / RemoveFromInviteList (56/57) are not used (the web client
+  never sends them, and they are the account's own invite list).
 - **Leaving a lobby is `DeclineGame` (65) via `warapp_leave_game`, confirm-gated** (#217): the lobby's
   Decline button, also how a seated player leaves a game still `WaitingForPlayers`. Its parameters
   (the int32 game id, then a "mod hooks the decline" bool sent false) are read from the bundle's writer

@@ -11,6 +11,8 @@ import type { Reader, Writer } from './codec.js';
 export const Method = {
   /** Exists in the client's method table, but the web client never calls it (open games come from a page). */
   GetOpenGames: 10,
+  /** #635: create a game (the bundle's writer; UNVERIFIED live). */
+  CreateGame: 33,
   GetGameDetails: 39,
   GameRefresh: 40,
   GetLatestGameInfo: 41,
@@ -42,7 +44,17 @@ export const Method = {
    * Parameters as UnCommit's (auth, int32 game id), read from the bundle's writer; UNVERIFIED live.
    */
   GetEndGameWindowData: 85,
+  /** #635: the account's own saved templates (the bundle's writer; UNVERIFIED live). */
+  GetTemplates: 134,
+  /** #635: templates by id (the bundle's writer; UNVERIFIED live). */
+  GetTemplatesByID: 135,
+  /** #635: one template with its settings; takes no auth block (the bundle's writer; UNVERIFIED live). */
+  GetTemplate: 138,
   Subscribe: 243,
+  /** #635, new in protocol 244: the member free-mod-game status (the bundle's writer; UNVERIFIED live). */
+  GetFreeModGameStatus: 266,
+  /** #635: a code a game can be joined by (the bundle's writer; UNVERIFIED live). */
+  CreateGameInviteCode: 294,
   GameUpdated: 246,
   GetInAppNotifications: 325,
   DeleteInAppNotification: 326,
@@ -937,4 +949,176 @@ export function writeSendOrdersParams(
     }
   }
   w.int32(turnNumber).bool(false).bool(false);
+}
+
+// ---------------------------------------------------------------------------
+// Templates and creating games (#635). Every layout here is READ FROM THE CLIENT BUNDLE's writer (protocol 244,
+// client 6.09), golden-pinned, UNVERIFIED live (docs/WEB-PROTOCOL.md "Templates and creating games").
+
+/**
+ * `warlight.shared.GetTemplatesType` as the client sends it: 2, the account's own saved templates (the client's
+ * "My Templates" list and its template picker). The enum's other values are unnamed in the bundle and never sent.
+ */
+export const MY_TEMPLATES = 2;
+
+/** GetTemplates(auth, type) — the type as one byte (the client always sends {@link MY_TEMPLATES}). */
+export function writeGetTemplatesParams(w: Writer, type: number = MY_TEMPLATES): void {
+  w.u8(type);
+}
+
+/** The most template ids one GetTemplatesByID asks for here. */
+export const MAX_TEMPLATE_IDS = 50;
+
+/** GetTemplatesByID(auth, ids) — a present list (int32 count) of int32 template ids. */
+export function writeGetTemplatesByIdParams(w: Writer, ids: readonly number[]): void {
+  if (ids.length === 0) throw new RangeError('no template ids');
+  if (ids.length > MAX_TEMPLATE_IDS) throw new RangeError(`at most ${MAX_TEMPLATE_IDS} template ids`);
+  for (const id of ids) if (!Number.isInteger(id) || id <= 0) throw new RangeError(`not a template id: ${id}`);
+  w.bool(true).list(ids, (ww, id) => ww.int32(id));
+}
+
+/**
+ * GetTemplate(templateId, level) — NO auth block: the int32 template id, then a bool the client sets when it asks
+ * for a single-player level rather than a template (sent false). Reply: a present flag, then a GameTemplate.
+ * war.app answers 264 or 540 for a template that does not exist (the client: "It may have been deleted").
+ */
+export function writeGetTemplateParams(w: Writer, templateId: number): void {
+  if (!Number.isInteger(templateId) || templateId <= 0) throw new RangeError(`not a template id: ${templateId}`);
+  w.int32(templateId).bool(false);
+}
+
+/** The server errors GetTemplate answers for a template that does not exist. */
+export const TEMPLATE_NOT_FOUND: ReadonlySet<number> = new Set([264, 540]);
+
+/** `warlight.shared.coins.FreeModGameState`, by value (the client's own names). */
+export const FREE_MOD_GAME_STATE: Readonly<Record<number, string>> = { 1: 'Available', 2: 'Reserved', 3: 'Used' };
+
+/** A `warlight.shared.coins.FreeModGameStatus`, as its reader reads it. */
+export interface FreeModGameStatus {
+  /** When the free game comes back (the client: "You get another …"), when war.app says. */
+  availableAgain: Date | null;
+  /** Coins a mod game costs per player invited without the free game. */
+  coinsPerPlayer: number;
+  /** The game holding (or that used) the free game. */
+  gameId: number | null;
+  /** That game's name (the account's own game: still free text). */
+  gameName: string | null;
+  /** The state: 1 Available, 2 Reserved (held by a game until it starts), 3 Used. */
+  state: number;
+}
+
+/**
+ * GetFreeModGameStatus(auth) takes nothing after the auth block. Its result: the present flag, then an optional
+ * date (a present flag, then the date), an int32 (coins per player), an optional int32 game id, a string (the
+ * game's name) and the int32 state. Absent is `undefined`.
+ */
+export function readFreeModGameStatus(body: Reader): FreeModGameStatus | undefined {
+  if (!body.bool()) return undefined;
+  const availableAgain = body.bool() ? body.date() : null;
+  const coinsPerPlayer = body.int32();
+  const gameId = body.bool() ? body.int32() : null;
+  const gameName = body.string();
+  const state = body.int32();
+  return { availableAgain, coinsPerPlayer, gameId, gameName, state };
+}
+
+/**
+ * CreateGameInviteCode(auth, seats) — an optional int32 (a present flag, then the value): the client sends the
+ * template's invite count when it creates a game from a template's "Invite a friend", and nothing from its
+ * create-game screen. Reply: a present flag, then a GameInviteCode.
+ */
+export function writeCreateGameInviteCodeParams(w: Writer, seats?: number): void {
+  if (seats === undefined) {
+    w.bool(false);
+    return;
+  }
+  if (!Number.isInteger(seats) || seats < 1 || seats > 1000) throw new RangeError(`not a seat count: ${seats}`);
+  w.bool(true).int32(seats);
+}
+
+/** A `warlight.shared.GameInviteCode`, as its reader reads it. */
+export interface GameInviteCode {
+  /** The code (what a CreateGame's start settings carry). */
+  code: string | null;
+  /** A date war.app sends with it (its meaning is not named in the client: UNVERIFIED). */
+  date: Date | null;
+  /** A game id, when the code is already bound to one. */
+  gameId: number | null;
+  /** Two int32s the client does not show (UNVERIFIED). */
+  n3: number;
+  n4: number;
+}
+
+/** A CreateGameInviteCode result: the present flag, then a string, a date, an optional int32 and two int32s. */
+export function readGameInviteCode(body: Reader): GameInviteCode | undefined {
+  if (!body.bool()) return undefined;
+  const code = body.string();
+  const date = body.date();
+  const gameId = body.bool() ? body.int32() : null;
+  return { code, date, gameId, n3: body.int32(), n4: body.int32() };
+}
+
+/** An invite code as this server accepts one back: letters, digits, `-` and `_`, 4–64 characters. */
+export const INVITE_CODE = /^[A-Za-z0-9_-]{4,64}$/;
+
+/** One seat a CreateGame invites (`warlight.shared.PlayerInvite`). */
+export interface PlayerInviteParam {
+  /**
+   * Who: a player's in-game id as decimal text, or the client's own markers `OpenSeat@warlight.net` (an open
+   * seat) and `AI@warlight.net` (an AI).
+   */
+  invite: string;
+  /** The team (-1: none). */
+  team: number;
+  /** A start slot (a custom scenario's); absent here. */
+  slot?: number;
+}
+
+/** The client's marker for an open seat. */
+export const OPEN_SEAT_INVITE = 'OpenSeat@warlight.net';
+/** The client's marker for an AI seat. */
+export const AI_INVITE = 'AI@warlight.net';
+
+const INVITE_TEXT = /^(\d{1,12}|OpenSeat@warlight\.net|AI@warlight\.net)$/;
+
+/** What CreateGame sends after the auth block. */
+export interface CreateGameParams {
+  players: readonly PlayerInviteParam[];
+  /** The template's AtStartDivideIntoTeamsOf (0: no random teams), as the client sends it. */
+  teamsOf: number;
+  /** The GameStartSettings record (its type byte first), built by `buildStartSettings` (src/templates.ts). */
+  settings: Uint8Array;
+}
+
+/**
+ * CreateGame(auth, players, teamsOf, settings) — a present list (int32 count) of present `PlayerInvite` records
+ * (the invite as a string, an optional int32 slot, the int32 team), the int32 AtStartDivideIntoTeamsOf, then a
+ * present GameStartSettings record. Reply: a present flag, then CreateGameReturn.
+ */
+export function writeCreateGameParams(w: Writer, p: CreateGameParams): void {
+  for (const pl of p.players) {
+    if (!INVITE_TEXT.test(pl.invite)) throw new RangeError(`not an invite: ${JSON.stringify(pl.invite)}`);
+    if (!Number.isInteger(pl.team) || pl.team < -1) throw new RangeError(`not a team: ${pl.team}`);
+  }
+  if (!Number.isInteger(p.teamsOf) || p.teamsOf < 0) throw new RangeError(`not a team size: ${p.teamsOf}`);
+  if (p.settings[0] !== 2) throw new RangeError('the settings are not a GameStartSettings record');
+  w.bool(true).list(p.players, (ww, pl) => {
+    ww.bool(true).string(pl.invite);
+    if (pl.slot === undefined) ww.bool(false);
+    else ww.bool(true).int32(pl.slot);
+    ww.int32(pl.team);
+  });
+  w.int32(p.teamsOf).bool(true).raw(p.settings);
+}
+
+/** A `warlight.shared.CreateGameReturn`: the new game's id, and whether creating it ended the account's vacation. */
+export interface CreateGameReturn {
+  gameId: number;
+  vacationEnded: boolean;
+}
+
+/** A CreateGame result: the present flag, then an int32 game id and a bool. Absent is `undefined`. */
+export function readCreateGameReturn(body: Reader): CreateGameReturn | undefined {
+  if (!body.bool()) return undefined;
+  return { gameId: body.int32(), vacationEnded: body.bool() };
 }

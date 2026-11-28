@@ -16,6 +16,7 @@ import { harnessFor, type Harness } from './helpers.js';
 const WRITES = [
   'warapp_accept_surrender',
   'warapp_begin_turn',
+  'warapp_create_game',
   'warapp_join_game',
   'warapp_leave_game',
   'warapp_send_chat',
@@ -62,6 +63,7 @@ describe('tool annotations', () => {
       'warapp_chat_inbox',
       'warapp_check_plan',
       'warapp_close_finished_game',
+      'warapp_create_game',
       'warapp_delete_notification',
       'warapp_dismiss_notification',
       'warapp_get_chat',
@@ -74,11 +76,13 @@ describe('tool annotations', () => {
       'warapp_get_notifications',
       'warapp_get_relations',
       'warapp_get_team',
+      'warapp_get_template',
       'warapp_healthcheck',
       'warapp_join_game',
       'warapp_leave_game',
       'warapp_link_session',
       'warapp_list_open_games',
+      'warapp_list_templates',
       'warapp_locate_opponents',
       'warapp_map_stats',
       'warapp_mark_chat_read',
@@ -119,6 +123,7 @@ describe('tool annotations', () => {
     expect(ann.warapp_send_chat?.idempotentHint).toBe(false);
     expect(ann.warapp_submit_turn?.idempotentHint).toBe(false);
     expect(ann.warapp_join_game?.idempotentHint).toBe(false);
+    expect(ann.warapp_create_game?.idempotentHint).toBe(false);
     expect(ann.warapp_leave_game?.idempotentHint).toBe(false);
     expect(ann.warapp_surrender?.idempotentHint).toBe(false);
     expect(ann.warapp_accept_surrender?.idempotentHint).toBe(false);

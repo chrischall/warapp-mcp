@@ -475,6 +475,7 @@ describe('methods', () => {
   it('names every method id', () => {
     expect(Method).toEqual({
       GetOpenGames: 10,
+      CreateGame: 33,
       GetGameDetails: 39,
       GameRefresh: 40,
       GetLatestGameInfo: 41,
@@ -501,7 +502,12 @@ describe('methods', () => {
       UnCommit: 82,
       GetTurns: 83,
       GetEndGameWindowData: 85,
+      GetTemplates: 134,
+      GetTemplatesByID: 135,
+      GetTemplate: 138,
       Subscribe: 243,
+      GetFreeModGameStatus: 266,
+      CreateGameInviteCode: 294,
       GameUpdated: 246,
       GetInAppNotifications: 325,
       DeleteInAppNotification: 326,

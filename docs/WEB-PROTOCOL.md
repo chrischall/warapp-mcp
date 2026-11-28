@@ -100,6 +100,7 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | Id | Name | Notes |
 |---|---|---|
 | 10 [10] | GetOpenGames | exists, but the web client never calls it — the open games list comes from a page payload (see [Open games](#open-games)); do not use |
+| 33 | **CreateGame** | #635: params: present list of present PlayerInvite (string invite, optional int32 slot, int32 team), int32 AtStartDivideIntoTeamsOf, present GameStartSettings; reply CreateGameReturn — read from the bundle, UNVERIFIED live; see [Templates and creating games](#templates-and-creating-games-635) |
 | 39 [38] | GetGameDetails | |
 | 40 [39] | **GameRefresh** | params: int32 gameId, bool chat, bool nonChat, string "-1", string "-1", bool lobby, optional dict, optional dict, and since 243 an optional last value (a nullable number written as text; sent absent); reply `GameDetailsAndChat` — see [Chat](#chat) (the chat-only read of public messages VERIFIED live 2026-11-14; the rest UNVERIFIED) |
 | 41 [40] | GetLatestGameInfo | params: int32 gameId; reply class `NE` — expected to carry the board |
@@ -126,6 +127,11 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 325 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
 | 326 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
+| 134 | **GetTemplates** | #635: params: byte GetTemplatesType (2: my templates); reply: present list of optional GameTemplateInfo — UNVERIFIED live |
+| 135 | **GetTemplatesByID** | #635: params: present list of int32 template ids; reply as GetTemplates' — UNVERIFIED live |
+| 138 | **GetTemplate** | #635: **no auth**; params: int32 template id, bool level (false); reply: present GameTemplate — UNVERIFIED live |
+| 266 | **GetFreeModGameStatus** | #635, new in 244: no params; reply: present FreeModGameStatus — UNVERIFIED live |
+| 294 | **CreateGameInviteCode** | #635: params: optional int32; reply: present GameInviteCode — UNVERIFIED live |
 | 243 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
 | 246 [241; 243: 245] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
 
@@ -1231,6 +1237,63 @@ request writer this server uses compared by method name.
   - the push socket connected over WebSocket and subscribed.
 
   Not seen live on 244: a push arriving, and every write.
+
+## Templates and creating games (#635)
+
+Read from the client bundle (protocol 244, client 6.09), **UNVERIFIED live**: no request below has been sent to
+war.app. The encoders are golden-pinned (`tests/protocol/templates-methods.test.ts`); the template layout was checked
+offline against the 6.09 bundle's own readers (synthetic bytes, no reply captured).
+
+**Reads.** `GetTemplates` (134) sends, after the auth block, one byte: the `GetTemplatesType`, always 2 from the client
+(the account's own saved templates, its "My Templates" list). `GetTemplatesByID` (135) sends a present list of int32
+template ids. Both answer a present list of optional `GameTemplateInfo` (14 fields: a category byte, the description,
+a fog byte, a bool, the id, a bool, the map id, an int32, the name, then five optional values: the owner's id, the
+owner's `PlayerInfo2`, an int32, a record and a state byte). `GetTemplate` (138) takes **no auth block**: the int32
+template id, then a bool the client sets only when it asks for a single-player level (sent false). It answers a
+present `GameTemplate`; 264 and 540 mean the template does not exist (the client: "It may have been deleted by the
+template creator").
+
+**`GameSettingsBase`.** A `GameTemplate`, a `GameStartSettings` and a `GameSettings` are all one: a type byte (1
+settings, 2 start settings, 3 a template, 4 another), the subclass's own fields, then the base's 59 settings fields.
+The client writes and reads those 59 in the same order, sorted by their names (AIsSurrenderWhenOneHumanRemains,
+AllowAttackOnly, … Name at 40 … WastelandSize); `SETTINGS_FIELDS` in `src/templates.ts` lists them with their kinds.
+Nested records among them are the cards (a dict of card type id → a `CardGame`, itself a type byte and that card's
+own fields), the custom scenario, the mods (id → `ModGame`: the id and its settings text), the open-seat rules and the
+overridden bonuses (id → value). A template's own fields, before the settings, are 18: a bool, AtStartDivideIntoTeamsOf,
+a bool, a string, a date, the id, the invited players (a list of `PlayerInvite`), a date, two int32s, a date, the number
+of fixed teams, the single-player level data, the category byte, the description, the template name, the owner's id
+and the owner's `PlayerInfo2`.
+
+**`CreateGame` (33)** sends, after the auth block: a present list of present `PlayerInvite` records (the invite as a
+string, an optional int32 start slot, the int32 team), the int32 AtStartDivideIntoTeamsOf, then a present
+`GameStartSettings`: the type byte 2, the invite code (a string, null for none), the creator's `PlayerInfo2` (absent, as
+the client sends it), the template id (present), the template name (null, as the client sends it), then the 59
+settings. An invite is a player's id as decimal text — the id the client's own signed-in player record and a game's players
+carry, which this server takes to be the **in-game id** (the GameFeed id less its check digits; UNVERIFIED) — or the markers `OpenSeat@warlight.net` and `AI@warlight.net`; the creator is one of the invites. With an invite
+code the client sends no invites at all. The reply is a present `CreateGameReturn`: the int32 game id and a bool (the
+creation ended the account's vacation).
+
+**`CreateGameInviteCode` (294)** sends an optional int32 (the client passes a template's invite count from its
+template page, and nothing from its create-game screen) and answers a present `GameInviteCode`: the code (a string),
+a date, an optional game id and two int32s the client does not show. The code goes into the start settings' first
+field.
+
+**How the server creates a game.** The settings a template carries are the bytes a `CreateGame` sends, so
+`warapp_create_game` never re-encodes a setting: it walks the template field by field (every nested record read by
+the bundle's own reader, so it knows where each setting starts), checks the walk against the bundle's own
+`GameTemplate` reader, copies the settings run as it is with only the `Name` string replaced, and decodes the built
+`GameStartSettings` again with the bundle's own reader (every byte read, every setting equal, the new name). Any
+mismatch refuses before anything is sent. No other setting can be changed: each would need its own writer. Templates
+with a custom scenario (start slots), a coin entry fee or prize, or a single-player level are refused.
+
+**`GetFreeModGameStatus` (266, new in 244)** takes nothing after the auth block and answers a present
+`FreeModGameStatus`: an optional date (when the free game comes back), the int32 coins per invited player, an optional
+int32 game id, that game's name and the int32 `FreeModGameState` (1 `Available`, 2 `Reserved`: held by a game until it
+starts, 3 `Used`).
+
+**Not used:** `AddToInviteList` (56) and `RemoveFromInviteList` (57). The web client never sends them, so there is no
+writer to read; beside `AddToBlackList` / `RemoveFromBlackList` they are the account's own invite list, not a game's
+invitations.
 
 ## Commerce games (#332)
 
