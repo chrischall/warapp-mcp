@@ -15,6 +15,9 @@ const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
 const EXPECTED_INTENT: Record<string, string> = {
   warapp_my_games: 'whats-new',
   warapp_get_game: 'lookup',
+  warapp_get_ladders: 'lookup',
+  warapp_get_ladder: 'lookup',
+  warapp_get_ladder_player: 'lookup',
   warapp_get_map: 'lookup',
   warapp_get_mod_alliances: 'lookup',
   warapp_map_stats: 'lookup',
@@ -52,6 +55,8 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_submit_turn: 'change',
   warapp_join_game: 'change',
   warapp_leave_game: 'change',
+  warapp_join_ladder: 'change',
+  warapp_leave_ladder: 'change',
   warapp_close_finished_game: 'change',
   warapp_surrender: 'change',
   warapp_accept_surrender: 'change',

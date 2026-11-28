@@ -52,6 +52,17 @@ export const Method = {
    * Parameters as UnCommit's (auth, int32 game id), read from the bundle's writer; UNVERIFIED live.
    */
   GetEndGameWindowData: 85,
+  /**
+   * #637, ladders: read from the 6.09 bundle's writers and readers, UNVERIFIED live. GetLadderSeasons, GetLadderPlayers
+   * and GetLadderGames take no auth block (`methodTakesAuth`); the rest do.
+   */
+  JoinLadder: 160,
+  LeaveLadder: 161,
+  GetLadderSeasons: 162,
+  GetLadderSeason: 163,
+  GetLadderPlayers: 164,
+  GetLadderGames: 165,
+  GetLadderPlayer: 166,
   /** #629, private mail (Discussions): read from the 6.09 bundle's writers, UNVERIFIED live. */
   CreatePrivateDiscussion: 191,
   AddPlayersToPrivateDiscussion: 192,
@@ -67,6 +78,8 @@ export const Method = {
   AcknowledgeInAppNotifications: 327,
   /** #634: add or remove my reaction on a message (the bundle's writer; UNVERIFIED live). */
   SetReaction: 287,
+  /** #637: the signed-in account's standing on each ladder it has played (auth only; a list of LadderStat). */
+  GetLadderStats: 333,
 } as const;
 
 type MethodName = keyof typeof Method;
@@ -293,6 +306,58 @@ export function writeNudgeParams(w: Writer, p: NudgeParams): void {
     throw new RangeError(`A nudge message index is 0..3, not ${p.message}.`);
   }
   w.int32(p.playerId).int32(p.gameId).int32(p.message);
+}
+
+/** The page size the client asks GetLadderPlayers and GetLadderGames for (#637). */
+export const LADDER_PAGE = 50;
+
+const ladderStart = (start: number): number => {
+  if (!Number.isInteger(start) || start < 0) throw new RangeError(`A ladder page start is a whole number from 0, not ${start}.`);
+  return start;
+};
+
+/**
+ * JoinLadder(auth, …) — join a ladder (#637). READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED LIVE: after the auth
+ * block the int32 ladder (`LadderEnum`: 0 1v1, 1 2v2, 2 seasonal, 4 3v3), then the int32 number of ladder games to
+ * hold at once. The result is one bool: whether joining ended the account's vacation.
+ */
+export function writeJoinLadderParams(w: Writer, p: { ladder: number; gamesAtOnce: number }): void {
+  w.int32(p.ladder).int32(p.gamesAtOnce);
+}
+
+/** LeaveLadder(auth, ladder) — leave a ladder (#637; bundle-read, UNVERIFIED live): the int32 ladder. No result. */
+export function writeLeaveLadderParams(w: Writer, p: { ladder: number }): void {
+  w.int32(p.ladder);
+}
+
+/** GetLadderSeason(auth, seasonId) — one ladder season's page (#637; bundle-read, UNVERIFIED live). */
+export function writeGetLadderSeasonParams(w: Writer, p: { seasonId: number }): void {
+  w.int32(p.seasonId);
+}
+
+/** GetLadderPlayers(seasonId, start, 50) — a page of a season's standings, no auth (#637; bundle-read, UNVERIFIED live). */
+export function writeGetLadderPlayersParams(w: Writer, p: { seasonId: number; start: number }): void {
+  w.int32(p.seasonId).int32(ladderStart(p.start)).int32(LADDER_PAGE);
+}
+
+/**
+ * GetLadderGames(seasonId, playerId?, start, 50) — a page of a season's games, optionally one player's, no auth (#637;
+ * bundle-read, UNVERIFIED live): the int32 season, an optional int32 in-game player id (present flag, then the id),
+ * the int32 start and the int32 page size.
+ */
+export function writeGetLadderGamesParams(w: Writer, p: { seasonId: number; playerId?: number; start: number }): void {
+  w.int32(p.seasonId);
+  if (p.playerId === undefined) w.bool(false);
+  else w.bool(true).int32(p.playerId);
+  w.int32(ladderStart(p.start)).int32(LADDER_PAGE);
+}
+
+/**
+ * GetLadderPlayer(auth, seasonId, playerId, true) — one player's ladder page (#637; bundle-read, UNVERIFIED live): the
+ * int32 season, the int32 in-game player id, then a bool the client always sends true.
+ */
+export function writeGetLadderPlayerParams(w: Writer, p: { seasonId: number; playerId: number }): void {
+  w.int32(p.seasonId).int32(p.playerId).bool(true);
 }
 
 /**

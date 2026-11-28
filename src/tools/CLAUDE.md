@@ -1176,3 +1176,21 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   early in the turn), 4, 7, 77. No result payload and nothing to read back: `nudged` (`accepted`) or `unknown`
   (never resent). It reaches another player, so `automated: true` follows warapp_send_chat's gate
   (`WARAPP_CHAT_AUTOMATION`).
+- **Ladders (#637, `src/ladders.ts`, `src/tools/ladders.ts`; docs/WEB-PROTOCOL.md "Ladders"; read from the 6.09 bundle,
+  UNVERIFIED live).** Reads: `warapp_get_ladders` (GetLadderStats 333 for my standings, GetLadderSeasons 162 for the
+  seasonal ladder's seasons — a failed seasons read is `seasonal: null` with `seasonsNote`), `warapp_get_ladder`
+  (GetLadderSeason 163 overview; GetLadderPlayers 164 / GetLadderGames 165, 50 a page, `next`) and
+  `warapp_get_ladder_player` (GetLadderPlayer 166, default me by in-game id; `record` counted over the games listed).
+  162, 164 and 165 take no auth block (`methodTakesAuth`). A season is `season_id`, else the ladder's own (1v1 0, 2v2 1,
+  3v3 4), the seasonal ladder's the one in progress (else the first listed). Players go through an allowlist like
+  scouting's (in-game id, name, rank, rating, best rank and rating, league, games at once, joined, TrueSkill mean and
+  deviation from the metadata JSON — no other key, never the PlayerInfo2 clan or the game players' metadata; tests feed
+  them and assert they are absent), names through `untrustedText`. Writes, confirm-gated, each read back from the
+  season page's `me` (games at once > 0 = on the ladder): `warapp_join_ladder` (JoinLadder 160: ladder id, games at
+  once — 1v1 3–5, 2v2/3v3 2–5, seasonal none; refuses out of range or already on; the preview's `commitsTo` gives the
+  games at once or the seasonal pace and season game count, that ladder games cannot be declined, the template id whose
+  boot time applies (its settings are not read), joining alone on a team ladder and that a vacation ends; the result's
+  bool is `vacationEnded`; `joined` → `confirmed`) and `warapp_leave_ladder` (LeaveLadder 161; refuses not on it; 287
+  is read back as `alreadyOff`; not destructive: war.app's help in the client says leaving keeps the running games,
+  which still count, and only stops new ones — the preview says so with `countsAsLoss: false` and the week's reward
+  lost; `left` → `confirmed`). Refusals worded (`LADDER_ERRORS`). `SetLadderShowOnProfile` (334) is out of scope.

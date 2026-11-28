@@ -129,6 +129,13 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 81 [79] | GetTerritoryPicks | params: int32 gameId, int32 in-game player id; verified for my own id. `warapp_get_team` also asks it with a teammate's id while picking (UNVERIFIED, V6); a refusal reads as unknown |
 | 82 [80] | **UnCommit** | params: int32 gameId — see [UnCommit](#uncommit) |
 | 83 [81] | GetTurns | |
+| 160 | **JoinLadder** | params: int32 ladder (`LadderEnum`), int32 games at once; result one bool (joining ended a vacation) — see [Ladders](#ladders) (read from the bundle, UNVERIFIED live) |
+| 161 | **LeaveLadder** | params: int32 ladder; no result — see [Ladders](#ladders) (UNVERIFIED live) |
+| 162 | **GetLadderSeasons** | **no auth**; no params; reply `GetLadderSeasonsReturn` (UNVERIFIED live) |
+| 163 | **GetLadderSeason** | params: int32 season id; reply `GetLadderSeasonReturn` (UNVERIFIED live) |
+| 164 | **GetLadderPlayers** | **no auth**; params: int32 season id, int32 start, int32 page size (50); reply `GetLadderPlayersReturn` (UNVERIFIED live) |
+| 165 | **GetLadderGames** | **no auth**; params: int32 season id, optional int32 player id, int32 start, int32 page size (50); reply `GetLadderGamesReturn` (UNVERIFIED live) |
+| 166 | **GetLadderPlayer** | params: int32 season id, int32 in-game player id, bool true; reply `GetLadderPlayerReturn` (UNVERIFIED live) |
 | 191 | **CreatePrivateDiscussion** | params: string subject, present list of int32 recipient ids, string body, optional list of image strings (absent), bool allow additions (6.09); reply: one int32, the new thread id — see [Private mail](#private-mail) (UNVERIFIED live) |
 | 192 (new in 244) | **AddPlayersToPrivateDiscussion** | params: int32 thread id, present list of int32 player ids; no result (UNVERIFIED live) |
 | 193 | **DeletePrivateDiscussion** | params: int32 thread id, bool restore on reply; no result (UNVERIFIED live) |
@@ -141,6 +148,7 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
 | 287 [—] | **SetReaction** | params: byte target (0 a game message), string message id, int32 0, byte reaction kind, bool add; reply: present flag, list of optional `MessageReaction` — see [Chat reactions and shared images](#chat-reactions-and-shared-images) (read from the bundle, UNVERIFIED live) |
 | 129 [—] | UploadSharedImage | params: optional byte array (the image), optional int32; reply: string (the image key SendChat's last list carries) — not used, see [Chat reactions and shared images](#chat-reactions-and-shared-images) |
+| 333 | **GetLadderStats** | params: none after the auth block; reply an optional list of optional `LadderStat` — see [Ladders](#ladders) (UNVERIFIED live) |
 | 243 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
 | 246 [241; 243: 245] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
 
@@ -1384,6 +1392,51 @@ has run a while (real-time games have their own timing test). The server enforce
 rules (error 30). `warapp_nudge_player` refuses what GameFeed shows (game state, seat states, AI seats,
 `hasCommittedOrders`) and leaves the timing to war.app. The encoder (`writeNudgeParams`) is pinned by a
 golden test built from synthetic ids.
+
+## Ladders
+
+Read from the 6.09 client bundle (#637), **UNVERIFIED live**. Every call is a `/Services` POST like any other;
+`GetLadderSeasons` (162), `GetLadderPlayers` (164) and `GetLadderGames` (165) carry **no auth block** (the client
+sends them signed out too); the rest send the usual one. Records are decoded by the client's readers by type name;
+positions below are read order (0-based).
+
+- **The ladders.** `LadderEnum`: 0 = 1v1, 1 = 2v2, 2 = Seasonal, 4 = 3v3. The three standing ladders have one season
+  each, whose id is the ladder's own (0, 1, 4); the seasonal ladder has one per season, listed by `GetLadderSeasons`.
+  The client offers 3–5 games at once on 1v1 and 2–5 on 2v2 and 3v3 (the lowest preselected), and no choice on the
+  seasonal ladder (it always sends 1: one game every 3 days up to the season's game count). Team ladders join "by
+  myself" or by a team proposal (not used here).
+- **`LadderSeason`** (6): 0 season id, 1 ladder (int32), 2 a metadata JSON string (`StartDate`, `LengthInDays`,
+  `NumberOfGamesInSeason`, `Rewards`), 3 the season number, 4 state (int32: 1 not begun, 2 in progress, 3 finished,
+  4 finishing), 5 template id.
+- **`LadderPlayer`** (15): 0 best league (byte `LadderLeague`: 0 none … 7 diamond), 1 best rank, 2 best rating
+  (double), 3 previous rank, 4 league, 5 rank (2000000000 = not ranked), 6 rating (double), 7 an optional date, 8 the
+  date joined (the client calls a rank unofficial for a week after it), 9 games at once (0 = not taking part), 10
+  season id, 11 a metadata JSON string (`TrueSkillMean`, `TrueSkillStandardDeviation`), 12 player id, 13 a bool, 14
+  an optional int. Only the allowlisted fields are read out (src/ladders.ts).
+- **`PlayerInfo2`** dicts (player id → record) name the players; of a record only its name (field 4) is read.
+- **`GetLadderSeasonsReturn`** (4): players dict, list of `LadderSeason`, dict template id → name, dict season id →
+  winner ids.
+- **`GetLadderSeasonReturn`** (10): 0 the players ranked around me, 1 the top players, 2 players dict, 3 the ladder
+  players the games name, 4 player count, 5 recent `LadderGameInfo`, 6 the `LadderSeason`, 7 a date (the server's
+  time), 8 the template name, 9 my `LadderPlayer` (absent when I have none). The client shows Join when 9 is absent or
+  its games at once is 0, else Leave.
+- **`GetLadderPlayersReturn`** (3): players dict, list of `LadderPlayer`, total. **`GetLadderGamesReturn`** (4): list
+  of `LadderGameInfo`, players dict, list of `LadderPlayer`, total.
+- **`LadderGameInfo`** (2): `LadderGame` (3: optional finish date, game id, season id) and a list of
+  `LadderGamePlayer` (5: an int, a metadata string never read, player id, team, optional bool won).
+- **`GetLadderPlayerReturn`** (9): 0 rating history (`LadderHistoryReturnItem` 3: an ordering int, rank, rating), 1 a
+  date, 2 `LadderPlayer` list (the player and teammates), 3 notable wins (`GetLadderPlayerNotableWin` 3: date, game
+  id, the opponent's `LadderPlayer`), 4 players dict, 5 games, 6 the season, 7 a date, 8 teammate ids.
+- **`GetLadderStats`** (333): an optional list of optional `LadderStat` (3: ladder, optional `LadderPlayer`, season
+  number) — the account's standing per ladder played.
+- **Join and leave.** `JoinLadder` (160) returns one bool, no present flag: whether joining ended a vacation (the
+  client then warns the player becomes bootable in an hour). `LeaveLadder` (161) has no result; the client ignores
+  error 287 (`CannotLeaveLadderNotIn`). Errors the client names: 280 `LadderKeyNotFound`, 281
+  `LadderPlayerKeyNotFound`, 289 `CannotJoinLadderIfNotSignedUp`, 295 `JoiningThisLadderLocked`, 340
+  `LadderSeasonKeyNotFound`, 570 `CannotJoinLadderWhileTeammateOnVacation`. **Leaving is not a loss:** the client's
+  own help text says leaving keeps every ladder game already running (the rating still updates from them) and only
+  stops new ones; a player who leaves and rejoins misses that week's rank reward. Ladder games cannot be declined
+  (error `CannotDeclineTournamentOrLadderGame`). `SetLadderShowOnProfile` (334) is not used.
 
 ## Protocol 243 (client 6.08)
 
