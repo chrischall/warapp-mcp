@@ -296,7 +296,7 @@ describe('malformed input', () => {
 });
 
 describe('encodeRequest golden vectors', () => {
-  // header: uint16 242 | int32 preamble 1514664249 | int32 msgNum | int32 method
+  // header: uint16 244 | int32 preamble 1514664249 | int32 msgNum | int32 method
   // extras up: dict present (01) + count 0 | "v6.07.0.1" | ZR 0 | YL 0 | fDb no-date | kFa no-date | platform 0
   const EXTRAS_HEX =
     '01' +
@@ -318,7 +318,7 @@ describe('encodeRequest golden vectors', () => {
       email: null,
       params: (w) => writeGetMapDetailsParams(w, 39905),
     });
-    const expected = 'f300' + '39f1475a' + '01000000' + '4b000000' + EXTRAS_HEX + 'e19b0000';
+    const expected = 'f400' + '39f1475a' + '01000000' + '4b000000' + EXTRAS_HEX + 'e19b0000';
     expect(toHex(bytes)).toBe(expected.toUpperCase());
   });
 
@@ -331,7 +331,7 @@ describe('encodeRequest golden vectors', () => {
       params: (w) => writeGetTerritoryPicksParams(w, 1234, 1000),
     });
     const expected =
-      'f300' +
+      'f400' +
       '39f1475a' +
       '07000000' +
       '51000000' +
@@ -501,11 +501,11 @@ describe('methods', () => {
       UnCommit: 82,
       GetTurns: 83,
       GetEndGameWindowData: 85,
-      Subscribe: 242,
-      GameUpdated: 245,
-      GetInAppNotifications: 323,
-      DeleteInAppNotification: 324,
-      AcknowledgeInAppNotifications: 325,
+      Subscribe: 243,
+      GameUpdated: 246,
+      GetInAppNotifications: 325,
+      DeleteInAppNotification: 326,
+      AcknowledgeInAppNotifications: 327,
     });
     expect(methodName(41)).toBe('GetLatestGameInfo');
     expect(methodName(42)).toBeUndefined();

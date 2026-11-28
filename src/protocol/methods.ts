@@ -1,7 +1,9 @@
 // war.app web-client method ids (the int32 in every frame header) and the
-// parameter writers this server uses. The ids are protocol 243's: 243 inserted six methods
-// (ChangeCommitConfirmation 26, TeamSurrender 70, TournamentGroup 94, UploadSharedImage 129,
-// ChatRoomReactionsChanged 247, SetReaction 285) and renumbered everything after each. The name is also the `m=` query value of
+// parameter writers this server uses. The ids are protocol 244's: 244 inserted two methods
+// (AddPlayersToPrivateDiscussion 192, GetFreeModGameStatus 266), which moved Subscribe, GameUpdated and the
+// notification calls (#626); 243 had inserted six (ChangeCommitConfirmation 26, TeamSurrender 70,
+// TournamentGroup 94, UploadSharedImage 129, ChatRoomReactionsChanged 247, SetReaction 285) and renumbered
+// everything after each. The name is also the `m=` query value of
 // https://war.app/Services?m=<name>&js=1.
 
 import type { Reader, Writer } from './codec.js';
@@ -40,11 +42,11 @@ export const Method = {
    * Parameters as UnCommit's (auth, int32 game id), read from the bundle's writer; UNVERIFIED live.
    */
   GetEndGameWindowData: 85,
-  Subscribe: 242,
-  GameUpdated: 245,
-  GetInAppNotifications: 323,
-  DeleteInAppNotification: 324,
-  AcknowledgeInAppNotifications: 325,
+  Subscribe: 243,
+  GameUpdated: 246,
+  GetInAppNotifications: 325,
+  DeleteInAppNotification: 326,
+  AcknowledgeInAppNotifications: 327,
 } as const;
 
 type MethodName = keyof typeof Method;

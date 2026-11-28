@@ -4,8 +4,9 @@ The official API (`/API/GameFeed`) returns **no board for an in-progress game** 
 standings, not the pick-phase map — and has no way to submit orders. The web client
 talks to its server over a private binary RPC protocol instead. This document records
 that protocol as read from the client bundle (`warappcdn.com/js/Release/ujs.js`), first from
-client `v6.07.0.1` / protocol 242 and checked against captured traffic, and since #340 for client
-`v6.08.0.2` / **protocol 243** (what changed is in [Protocol 243](#protocol-243-client-608)). How war.app releases new clients, and how to move
+client `v6.07.0.1` / protocol 242 and checked against captured traffic, since #340 for client
+`v6.08.0.2` / protocol 243 (what changed is in [Protocol 243](#protocol-243-client-608)), and since #626 for
+client `v6.09.0` / **protocol 244** (what changed is in [Protocol 244](#protocol-244-client-609)). How war.app releases new clients, and how to move
 this document and the decoder to one, is in [CLIENT-RELEASES.md](CLIENT-RELEASES.md).
 
 **Status (2026-11-12):** request framing fully decoded — 7/7 captured requests rebuilt
@@ -59,7 +60,7 @@ MessageExtrasUp             (below)
 params                      per method
 ```
 
-Every reader (the bundle's and `methods.ts`) reads protocol 243's layout, so `WarappRpc` refuses a
+Every reader (the bundle's and `methods.ts`) reads protocol 244's layout, so `WarappRpc` refuses a
 reply whose header names another version rather than decode it into wrong values (#131). war.app
 answers in the protocol a request declares, and the method ids are that protocol's (see below).
 
@@ -88,7 +89,9 @@ string email                  the signed-in account's email
 
 ## Methods (from `warlight.shared.messages.MessageType`)
 
-Ids are protocol 243's; the 242 id each had is in brackets. 243 inserted six methods
+Ids are protocol 244's. 244 inserted two methods (AddPlayersToPrivateDiscussion 192, GetFreeModGameStatus 266),
+which moved five of the rows below; each of those shows its 243 id after a `243:`. Every other id is the same in 243.
+The 242 id each had is in brackets. 243 inserted six methods
 (ChangeCommitConfirmation 26, TeamSurrender 70, TournamentGroup 94, UploadSharedImage 129,
 ChatRoomReactionsChanged 247, SetReaction 285) and renumbered everything after each, so a method id is
 only meaningful with its protocol: a 242 id sent as 243 asks for another method. Method numbers given
@@ -120,11 +123,11 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 81 [79] | GetTerritoryPicks | params: int32 gameId, int32 in-game player id; verified for my own id. `warapp_get_team` also asks it with a teammate's id while picking (UNVERIFIED, V6); a refusal reads as unknown |
 | 82 [80] | **UnCommit** | params: int32 gameId — see [UnCommit](#uncommit) |
 | 83 [81] | GetTurns | |
-| 323 [317] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
-| 324 [318] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
-| 325 [319] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
-| 242 [238] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
-| 245 [241] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
+| 325 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
+| 326 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
+| 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
+| 243 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
+| 246 [241; 243: 245] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
 
 Server error codes seen in the client: 11 = deployed armies ≠ income, 208 = game already
 advanced to the next turn, 88 = game deleted, 483 = game started without you.
@@ -692,7 +695,7 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
   counts them in `toMe`.
 - **Other chat methods** (not used): 47 RetrieveGameGroupMessageHistory. Push 242
   `ChatRoomNewMessage` is the site's chat rooms, not a game's chat.
-- **Push:** `GameUpdated` (245 in 243, 241 in 242) carries, after the game id, two bools the client's handler logs as
+- **Push:** `GameUpdated` (246 in 244, 245 in 243, 241 in 242) carries, after the game id, two bools the client's handler logs as
   `chat=` and `nonChat=`. `src/push/socketio.ts` reads the first when present: a push with it set is
   chat activity (`warapp_wait_for_turn` reports `chatActivity: true` for the game, no text), and
   the game is re-read as for any push.
@@ -1197,6 +1200,37 @@ appearance, so only real layout changes show.
   notifications and the chat inbox read; the push socket connected and subscribed. Not seen live on 243: a
   web chat message (none of the games read had one on the channels GameRefresh returns), a push, and every
   write.
+
+## Protocol 244 (client 6.09)
+
+Read from client `v6.09.0` (bundle 639313901457980872) against `v6.08.1` (bundle 639306194258107789, protocol
+243) on 2026-11-28 (#626), the same way as 243: every `warlight.shared.*` class's statics and prototype methods
+compared in canonical form, with every minified name collapsed and the protocol number set aside, and every
+request writer this server uses compared by method name.
+
+- **Header:** version 244 (`F4 00` / `F4 80`). `MessageExtrasUp` and `MessageExtrasDown` are unchanged; the
+  client string is `v6.09.0`.
+- **Method ids:** 244 inserted AddPlayersToPrivateDiscussion (192) and GetFreeModGameStatus (266). Of the methods
+  this server uses, Subscribe (242 → 243), GameUpdated (245 → 246) and the three notification calls
+  (323–325 → 325–327) moved. Every other id is unchanged.
+- **Requests:** every request this server sends is written exactly as in 243, Subscribe included.
+- **Replies:** no class this server reads changed: the board (`LatestGameInfo`, `GameStanding`, territories,
+  orders and their results, cards), `GameMessage`, `GameDetailsAndChat`, `GamePlayer`, `GameInfo`,
+  `InAppNotification`, `MapDetails` and `GameWL` read as in 243. The changes are elsewhere:
+  - new classes `FreeModGameStatus` and `FreeModGameState`, and `FeatureRequestSort`;
+  - `Discussion` and `DiscussionPost` (mail threads that allow added players);
+  - `GameSettings` dropped one static helper;
+  - the push handler's method numbers;
+  - the message pump's send timeout;
+  - `SharedUtility.PadNumber` gained a width argument.
+- **Pushes:** `GameUpdated` is 246 and reads as in 243; Subscribe is 243.
+- **Live, read-only (2026-11-28, local server, direct transport):**
+  - the 6.09 build loads with no stand-in;
+  - a 1v1 board decoded on 244 matched the 243 stand-in's decode of the same turn territory for territory (129);
+  - my games (34), the notifications, the chat inbox and the game details' surrender read all worked;
+  - the push socket connected over WebSocket and subscribed.
+
+  Not seen live on 244: a push arriving, and every write.
 
 ## Commerce games (#332)
 

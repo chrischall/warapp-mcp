@@ -422,8 +422,8 @@ export async function loadLiveTerritories(ctx: LiveContext, game: Game): Promise
   return (await loadLiveGame(ctx, game)).territories;
 }
 
-/** The issue tracking the move to the client war.app now serves (protocol 243), named in the window-closed error. */
-export const PROTOCOL_UPDATE_ISSUE = 'https://github.com/chrischall/warapp-mcp/issues/340';
+/** The issue tracking the move to the client war.app now serves (protocol 244), named in the window-closed error. */
+export const PROTOCOL_UPDATE_ISSUE = 'https://github.com/chrischall/warapp-mcp/issues/626';
 
 /**
  * One line for a tool's warnings while a stand-in decodes: war.app ships a client this server cannot read

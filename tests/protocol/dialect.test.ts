@@ -57,7 +57,7 @@ const A: Names = {
   varint: 'vA', raw: 'xA', int32: 'iA', bool: 'bA', u8a: 'uA', u8b: 'uB', str: 'sA', rf64: 'dA', rf32: 'fA', ru16: 'wA', ri16: 'hA',
   h: { int32: 'Ya', string: 'wc', bool: 'Yc', u8: 'uq', f32: 'Ao', f64: 'ak', ts: 'uy', date: 'Td', guid: 'tL', u16: 'Z5', bytes: 'sL', listPush: 'Sd', listIdx: 'ms', listSet: 'uL', dict: 'ef' },
   date: 'Nd1', guid: 'Qg1', parseLong: 'pL1',
-  nint: 'Z', ts: 'Ts1', dt: 'Dt1', lgi: 'Lg1', protocol: 242,
+  nint: 'Z', ts: 'Ts1', dt: 'Dt1', lgi: 'Lg1', protocol: 243,
 };
 
 const B: Names = {
@@ -66,7 +66,7 @@ const B: Names = {
   varint: 'N6c', raw: 'bT', int32: 'Tg', bool: 'Ua', u8a: 'JIb', u8b: 'bc', str: 'WJ', rf64: 'b5a', rf32: 'Wm', ru16: 'KIb', ri16: 'X6c',
   h: { int32: 'Ya', string: 'tc', bool: '$c', u8: 'cq', f32: 'Go', f64: 'dk', ts: 'My', date: 'Wd', guid: 'LL', u16: 'G6', bytes: 'KL', listPush: 'Jd', listIdx: 'vs', listSet: 'ML', dict: 'ff' },
   date: 'S6c', guid: 'V6c', parseLong: 'vw',
-  nint: 'Zq', ts: 'dcT', dt: 'fcD', lgi: 'Lg9', protocol: 243,
+  nint: 'Zq', ts: 'dcT', dt: 'fcD', lgi: 'Lg9', protocol: 244,
 };
 
 /** A synthetic client in war.app's shape, with the given names. */
@@ -229,7 +229,7 @@ describe('deriveDialect (#340): names by structure, not by build', () => {
   it('is null when the BinaryReader cannot be found or a reader role is missing: the built-in names are used', () => {
     expect(deriveDialect(parseBundle(client(B, { dropReader: true })))).toBeNull();
     expect(deriveDialect(parseBundle(client(B, { dropBool: true })))).toBeNull();
-    const interp = new BundleInterpreter(parseBundle(client(B, { dropReader: true })), { version: 243 });
+    const interp = new BundleInterpreter(parseBundle(client(B, { dropReader: true })), { version: 244 });
     expect(interp.derived).toBe(false);
     expect(interp.helperClass).toBe('P');
   });
@@ -249,7 +249,7 @@ describe('a client speaking another protocol is refused at load (#340)', () => {
   it('a build whose readers default to another protocol than this server speaks is not used', () => {
     const err = (() => {
       try {
-        new WarappBundle(client(A), '242build');
+        new WarappBundle(client(A), '243build');
       } catch (e) {
         return e;
       }
@@ -257,18 +257,18 @@ describe('a client speaking another protocol is refused at load (#340)', () => {
     })();
     expect(err).toBeInstanceOf(BundleError);
     expect((err as BundleError).kind).toBe('protocol-mismatch');
-    expect((err as Error).message).toMatch(/speaks protocol 242, and this server speaks 243/);
+    expect((err as Error).message).toMatch(/speaks protocol 243, and this server speaks 244/);
     expect((err as Error).message).toMatch(/older client/);
   });
 
   it('a build speaking this server protocol loads with its own derived names', () => {
-    const b = new WarappBundle(client(B), '243build');
-    expect(b.protocol).toBe(243);
+    const b = new WarappBundle(client(B), '244build');
+    expect(b.protocol).toBe(244);
     expect(b.derivedDialect).toBe(true);
-    expect(b.readClass('warlight.shared.LatestGameInfo', new Reader(board()))).toMatchObject({ turn: 7, name: 'north', ver: 243 });
+    expect(b.readClass('warlight.shared.LatestGameInfo', new Reader(board()))).toMatchObject({ turn: 7, name: 'north', ver: 244 });
   });
 
   it('a newer protocol says the server needs an update', () => {
-    expect(() => new WarappBundle(client({ ...B, protocol: 244 }), '244build')).toThrow(/needs an update/);
+    expect(() => new WarappBundle(client({ ...B, protocol: 245 }), '245build')).toThrow(/needs an update/);
   });
 });

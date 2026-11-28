@@ -9,7 +9,7 @@ What is true of turn notifications (the socket.io push channel). The repo-wide r
   (no session, signed out, no `websocket` transport, failed upgrade) — **xhr-polling over the
   bridge** (`src/push/socketio.ts`): the first poll must return the connect packet `1::` before
   any POST (a POST first is HTTP 400). Both answer `2::` heartbeats and send `Subscribe`
-  (method 242, no auth block) to `Game.<id>`. A push is method 245 `GameUpdated` carrying the game
+  (method 243 in protocol 244, no auth block) to `Game.<id>`. A push is method 246 `GameUpdated` carrying the game
   id and its chat flags (no text), so `warapp_wait_for_turn` re-reads GameFeed after one (debounced per game, below). **A reconnect loses the
   pushes sent during the gap** (war.app has closed a healthy socket after ~60 s): close, error
   or a missed heartbeat reconnects (new handshake, new sid, re-subscribe) and `onReconnect`

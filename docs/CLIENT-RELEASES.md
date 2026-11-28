@@ -60,7 +60,7 @@ Build vs blog post (UTC), since build times were read as Pacific:
   | 5.34 | 223 (5.34.1: 224) |
   | 6.00 / 6.00.1 / 6.01 | 236 / 237 / 237 |
   | 6.02 / 6.03 / 6.04 / 6.05 / 6.05.1 | 238 / 239 / 240 / 241 / 241 |
-  | 6.06 / 6.07 / 6.08 | 242 / 242 / 243 |
+  | 6.06 / 6.07 / 6.08 / 6.09 | 242 / 242 / 243 / 244 |
 
   6.01, 6.05.1 and 6.07 shipped without a bump. A bump comes with new features and new wire fields: 6.08
   (242 → 243) added message reactions, chat images, team surrender, cup tournaments and mod map layers (new
