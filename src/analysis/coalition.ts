@@ -80,12 +80,15 @@ export function leaderBonuses(graph: MapGraph, board: BoardState, leader: number
 export interface LoggedIncomeTurn {
   income?: { mine: number; low: number; estimate: number };
   surrender?: { low: number; estimate: number };
+  /** #623: under the line on the incomes but not counted toward it (the opening, or my strength at least theirs). */
+  surrenderHeld?: 'opening' | 'strength';
 }
 
 /**
  * The consecutive turns, ending at `latest`, the outlook log shows under the surrender line (the outlook's own
  * test, {@link underSurrenderLine}, against the side it judges: the strongest anywhere when logged, else the
- * outlook's). With each one's lead: the side's estimate minus my income. Pure.
+ * outlook's). A turn the outlook held back (#623, `surrenderHeld`) ends the streak, as it does the line's.
+ * With each one's lead: the side's estimate minus my income. Pure.
  */
 export function surrenderStreak(turns: Readonly<Record<string, LoggedIncomeTurn>>, latest: number): { turns: number; leads: Map<number, number> } {
   const leads = new Map<number, number>();
@@ -93,7 +96,7 @@ export function surrenderStreak(turns: Readonly<Record<string, LoggedIncomeTurn>
   for (let t = latest; ; t--) {
     const x = turns[String(t)];
     const side = x?.surrender ?? x?.income;
-    if (!x?.income || !side || !underSurrenderLine(x.income.mine, side)) break;
+    if (!x?.income || !side || x.surrenderHeld || !underSurrenderLine(x.income.mine, side)) break;
     leads.set(t, side.estimate - x.income.mine);
     n++;
   }

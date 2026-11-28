@@ -104,7 +104,9 @@
 // crossed when my income stayed under INCOME_BEHIND_RATIO × the strongest's estimate for SURRENDER_TURNS
 // consecutive turns and no bonus in reach closes the gap (`bonusesInReach`: a positive bonus I do not hold
 // whose every missing member borders my land and whose visible defenders are fewer than my armies beside them
-// plus my income; it closes the gap when my income plus its value reaches the line).
+// plus my income; it closes the gap when my income plus its value reaches the line). #623: a turn in the opening
+// (`surrenderOpeningTurns`) or with my strength at least the judged side's likely strength (`lineStrength`) does not
+// count (`surrenderHeld`).
 //
 // OUTLOOK_RATIO (2.4×) is borrowed from a published bot's "lost" rule and has never been measured
 // for war.app: the outlook is a basis for a decision, not a verdict. The planner acts on it in one
@@ -186,6 +188,23 @@ export const INCOME_BEHIND_RATIO = 2 / 3;
 export const INCOME_AHEAD_RATIO = 1.5;
 /** #436: consecutive turns under the line before the surrender line is crossed (owner). */
 export const SURRENDER_TURNS = 3;
+/**
+ * #623: turns that never count toward the surrender line, at least. An opening is no evidence of a lost game:
+ * nobody has completed much, and the income estimates rest on a sliver of each frontier. Unmeasured.
+ */
+export const SURRENDER_OPENING_TURNS = 3;
+/** #623: one more opening turn per this many territories a seat starts with a share of (unmeasured). */
+export const SURRENDER_TERRITORIES_PER_OPENING_TURN = 20;
+
+/**
+ * #623: the opening the surrender line skips: {@link SURRENDER_OPENING_TURNS}, or longer on a map with many
+ * territories per seat (3,066 territories among 25 seats: 6).
+ */
+export function surrenderOpeningTurns(territories: number, seats: number): number {
+  if (seats <= 0) return SURRENDER_OPENING_TURNS;
+  return Math.max(SURRENDER_OPENING_TURNS, Math.floor(territories / seats / SURRENDER_TERRITORIES_PER_OPENING_TURN));
+}
+
 /** #436: the samples a coverage band needs before its estimate ÷ truth calibrates an estimate (unmeasured). */
 export const MIN_CALIBRATION_SAMPLES = 5;
 
@@ -292,6 +311,18 @@ export interface OutlookTurn {
    * far, which the surrender line judges against (the rest of the outlook compares the nearby ones).
    */
   surrenderSide?: { playerId: number; team?: number; players?: number[]; low: number; estimate: number; calibrated: boolean; near: boolean };
+  /**
+   * #623: my strength against the likely strength (armies + k × income, an estimate) of the side the surrender
+   * line judges; absent when that side has no likely figure. A turn on which mine is at least theirs never counts
+   * toward the line: an income gap that has not yet become a strength gap.
+   */
+  lineStrength?: { mine: number; theirs: number };
+  /**
+   * #623: under the surrender line on the incomes, but not counted toward it: `opening` (a turn within
+   * {@link surrenderOpeningTurns}) or `strength` (my strength at least the judged side's likely strength,
+   * `lineStrength`). Absent on a turn that counts or is not under the line.
+   */
+  surrenderHeld?: 'opening' | 'strength';
   /** My strength: armies + k × income; in a team game my team's (PLAN-TEAMS C3). */
   mine: number;
   /** PLAN-TEAMS C3, a team game only: the players summed into `mine` (me first, then by id). */
@@ -1023,6 +1054,19 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           near: scope.near.includes(all.playerId),
         };
     }
+    // #623: the judged side's likely strength, beside mine.
+    const judged = surrenderSide ?? theirs;
+    const judgedRows = judged
+      ? (judged.players ?? [judged.playerId]).map(
+          (id) => rows.find((x) => x.playerId === id) ?? (scope.far.includes(id) ? rowOf(id) : undefined),
+        )
+      : [];
+    // In full view a side's strength is exact (its low is its high); under fog its likely high stands in.
+    const likelyOf = (x: (typeof rows)[number] | undefined) => (x === undefined ? undefined : (x.likely ?? (x.high === x.low ? x.low : undefined)));
+    const lineStrength =
+      judgedRows.length && judgedRows.every((x) => likelyOf(x) !== undefined)
+        ? { mine, theirs: round2(judgedRows.reduce((n, x) => n + likelyOf(x)!, 0)) }
+        : undefined;
     const income: OutlookIncome | undefined = theirs
       ? {
           mine: myNow,
@@ -1129,6 +1173,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       ...(bonusesLost.length ? { bonusesLost } : {}),
       ...(income ? { income } : {}),
       ...(surrenderSide ? { surrenderSide } : {}),
+      ...(lineStrength ? { lineStrength } : {}),
       ...(bonusesInReach.length ? { bonusesInReach } : {}),
     };
   });
@@ -1248,10 +1293,18 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
         ? { mine: t.income.mine, theirs: t.surrenderSide, calibrated: t.surrenderSide.calibrated, anywhere: true }
         : { mine: t.income.mine, theirs: t.income.theirs, calibrated: t.income.calibrated, anywhere: false }
       : undefined;
-  const below = (t: OutlookTurn) => {
+  // #623: opening turns, and turns on which my strength is at least the judged side's likely strength, never count.
+  const openingTurns = surrenderOpeningTurns(input.graph.territoryById.size, players.length);
+  const underLine = (t: OutlookTurn) => {
     const x = lineSide(t);
     return !!x && underSurrenderLine(x.mine, x.theirs);
   };
+  for (const t of turns) {
+    if (!underLine(t)) continue;
+    if (t.turn <= openingTurns) t.surrenderHeld = 'opening';
+    else if (t.lineStrength && t.lineStrength.mine >= t.lineStrength.theirs) t.surrenderHeld = 'strength';
+  }
+  const below = (t: OutlookTurn) => !t.surrenderHeld && underLine(t);
   let turnsBelow = 0;
   for (let i = turns.length - 1; i >= 0 && below(turns[i]!) && (i === turns.length - 1 || turns[i + 1]!.turn === turns[i]!.turn + 1); i--) turnsBelow++;
   let surrenderLine: SurrenderLine | undefined;
