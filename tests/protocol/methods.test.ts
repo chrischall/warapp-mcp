@@ -1048,3 +1048,66 @@ describe('SetReaction params (#634; the bundle writer, UNVERIFIED live)', () => 
     expect(() => writeSetReactionParams(new Writer(), { messageId: '1', type: 1.5, add: true })).toThrow(RangeError);
   });
 });
+
+describe('quickmatch methods (#638)', () => {
+  it('have the client method-table ids; GetTemplateLengths and GetQuickmatchLeaderboards take no auth block', async () => {
+    const { Method } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect([
+      Method.GetQuickmatchSettings,
+      Method.SetQuickmatchSettings,
+      Method.GetQuickmatchTemplates,
+      Method.GetQuickmatchTemplateVotes,
+      Method.SetQuickmatchTemplateVotes,
+      Method.GetTemplateLengths,
+      Method.GetQuickmatchLeaderboards,
+    ]).toEqual([268, 269, 271, 272, 274, 276, 280]);
+    expect(methodTakesAuth(Method.GetQuickmatchSettings)).toBe(true);
+    expect(methodTakesAuth(Method.SetQuickmatchSettings)).toBe(true);
+    expect(methodTakesAuth(Method.SetQuickmatchTemplateVotes)).toBe(true);
+    expect(methodTakesAuth(Method.GetTemplateLengths)).toBe(false);
+    expect(methodTakesAuth(Method.GetQuickmatchLeaderboards)).toBe(false);
+  });
+
+  // Read from the client's writer (UNVERIFIED live): int32 count, int32 min coins, int32 max coins, the dict
+  // (present, int32 count, int32 id + one setting byte each), the new-templates bool, the speed byte.
+  it('writes SetQuickmatchSettings (golden)', async () => {
+    const { writeSetQuickmatchSettingsParams } = await import('../../src/protocol/methods.js');
+    expect(
+      hex((w) =>
+        writeSetQuickmatchSettingsParams(w, {
+          multiDayGames: 3,
+          minCoins: 0,
+          maxCoins: 5,
+          templates: [
+            [0x0102, 1],
+            [7, 4],
+          ],
+          newTemplatesOnByDefault: true,
+          speed: 2,
+        }),
+      ),
+    ).toBe('03000000' + '00000000' + '05000000' + '01' + '02000000' + '02010000' + '01' + '07000000' + '04' + '01' + '02');
+    expect(
+      hex((w) =>
+        writeSetQuickmatchSettingsParams(w, { multiDayGames: 0, minCoins: 0, maxCoins: 0, templates: null, newTemplatesOnByDefault: false, speed: 0 }),
+      ),
+    ).toBe('00000000' + '00000000' + '00000000' + '00' + '00' + '00');
+    expect(() =>
+      hex((w) =>
+        writeSetQuickmatchSettingsParams(w, { multiDayGames: 0, minCoins: 0, maxCoins: 0, templates: [[1, 5]], newTemplatesOnByDefault: false, speed: 0 }),
+      ),
+    ).toThrow(/setting/);
+  });
+
+  it('writes the votes, templates, voters, lengths and leaderboard parameters (golden)', async () => {
+    const m = await import('../../src/protocol/methods.js');
+    expect(hex((w) => m.writeSetQuickmatchTemplateVotesParams(w, 11, 3))).toBe('0B000000' + '03000000');
+    expect(() => hex((w) => m.writeSetQuickmatchTemplateVotesParams(w, 11, 4))).toThrow(/votes/);
+    expect(hex((w) => m.writeGetQuickmatchTemplatesParams(w))).toBe('00');
+    expect(hex((w) => m.writeGetQuickmatchTemplateVotesParams(w, 11))).toBe('0B000000');
+    expect(hex((w) => m.writeGetTemplateLengthsParams(w, [11, 12]))).toBe('01' + '02000000' + '0B000000' + '0C000000');
+    // "MD": present, length 2, then the bytes.
+    expect(hex((w) => m.writeGetQuickmatchLeaderboardsParams(w, 'MD', 50))).toBe('01' + '02' + '4D44' + '32000000' + '32000000');
+  });
+});

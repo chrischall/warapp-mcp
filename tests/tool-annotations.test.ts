@@ -26,6 +26,7 @@ const WRITES = [
   'warapp_leave_game',
   'warapp_nudge_player',
   'warapp_send_chat',
+  'warapp_set_quickmatch_settings',
   'warapp_submit_picks',
   'warapp_submit_turn',
   'warapp_surrender',
@@ -33,7 +34,7 @@ const WRITES = [
 ];
 const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_link_session', 'warapp_record_agreement', 'warapp_record_intel'];
 /** Writes to war.app that change only the account's own state (marking notifications and chat read, #311). */
-const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_mark_chat_read'];
+const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_mark_chat_read', 'warapp_vote_quickmatch_template'];
 /** Writes to war.app that destroy only the account's own data (deleting notifications, #311). */
 const ACCOUNT_DELETES = ['warapp_delete_mail', 'warapp_delete_notification'];
 /** A write other players see that destroys nothing and is safe to repeat: a reaction on a chat message (#634). */
@@ -104,6 +105,9 @@ describe('tool annotations', () => {
       'warapp_plan_route',
       'warapp_plan_turn',
       'warapp_profile_opponents',
+      'warapp_quickmatch_leaderboard',
+      'warapp_quickmatch_settings',
+      'warapp_quickmatch_templates',
       'warapp_react_to_message',
       'warapp_recent_events',
       'warapp_record_agreement',
@@ -112,6 +116,7 @@ describe('tool annotations', () => {
       'warapp_scout_player',
       'warapp_send_chat',
       'warapp_session_status',
+      'warapp_set_quickmatch_settings',
       'warapp_strategy',
       'warapp_submit_picks',
       'warapp_submit_turn',
@@ -121,6 +126,7 @@ describe('tool annotations', () => {
       'warapp_track_opponents',
       'warapp_turn_history',
       'warapp_uncommit_turn',
+      'warapp_vote_quickmatch_template',
       'warapp_vote_to_end',
       'warapp_wait_for_turn',
     ]);
@@ -148,6 +154,7 @@ describe('tool annotations', () => {
     expect(ann.warapp_reply_mail?.idempotentHint).toBe(false);
     expect(ann.warapp_create_mail?.idempotentHint).toBe(false);
     expect(ann.warapp_add_mail_players?.idempotentHint).toBe(true);
+    expect(ann.warapp_set_quickmatch_settings?.idempotentHint).toBe(true);
   });
 
   it('marks a reaction a write other players see, not destructive and idempotent (#634)', () => {

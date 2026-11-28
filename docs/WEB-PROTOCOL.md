@@ -136,6 +136,15 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 196 | **CreatePost** | params: int32 thread id, string text, optional list of image strings (absent); no result — a mail reply (UNVERIFIED live) |
 | 198 | **GetDiscussion** | params: int32 thread id, int32 first post, int32 count, bool (header only); reply `DiscussionForClient` (UNVERIFIED live) |
 | 202 | GetPrivateMessages | in the method table, but the 6.09 web client never calls it (no request writer): not sent |
+| 268 | **GetQuickmatchSettings** | params: none after the auth block; reply `GetQuickmatchSettingsReturn` — see [Quickmatch](#quickmatch) (read from the bundle, UNVERIFIED live) |
+| 269 | **SetQuickmatchSettings** | params: int32 multi-day game count, int32 min coins, int32 max coins, optional dict template id → setting byte, bool new templates on by default, byte speed; no result (UNVERIFIED live) |
+| 270 | CheckQuickmatchMD | in the method table, but the 6.09 web client never calls it (no request writer): not sent — see [Quickmatch](#quickmatch) |
+| 271 | **GetQuickmatchTemplates** | params: bool (the voting screen sends false); reply `GetQuickmatchTemplatesReturn` (UNVERIFIED live) |
+| 272 | **GetQuickmatchTemplateVotes** | params: int32 template id; reply `GetQuickmatchTemplateVotesReturn` (UNVERIFIED live) |
+| 274 | **SetQuickmatchTemplateVotes** | params: int32 template id, int32 votes (0..3); no result (UNVERIFIED live) |
+| 275, 278, 279 | QuickmatchRTRequest, QuickmatchRTStillWaiting, QuickmatchRTCancel | the real-time queue: not used (multi-day only) |
+| 276 | **GetTemplateLengths** | **no auth**; params: optional int list of template ids; reply: optional dict template id → float64 minutes (UNVERIFIED live) |
+| 280 | **GetQuickmatchLeaderboards** | **no auth**; params: string category, int32 start index, int32 count (the client sends 50); reply `QuickmatchLeaderboard` (UNVERIFIED live) |
 | 325 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
 | 326 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
@@ -1384,6 +1393,62 @@ has run a while (real-time games have their own timing test). The server enforce
 rules (error 30). `warapp_nudge_player` refuses what GameFeed shows (game state, seat states, AI seats,
 `hasCommittedOrders`) and leaves the timing to war.app. The encoder (`writeNudgeParams`) is pinned by a
 golden test built from synthetic ids.
+
+## Quickmatch
+
+**Read from client 6.09 (bundle 639313901457980872), UNVERIFIED live (#638).** Replies are decoded by the bundle's
+own readers by type name (`warlight.shared.quickmatch.*`), fields by read order; `src/quickmatch.ts` keeps an
+allowlist of them. The real-time queue (275, 278, 279) is not used.
+
+**Settings.** `GetQuickmatchSettings` (268, auth only) answers `GetQuickmatchSettingsReturn`, 3 fields: a bool (show
+the introduction dialog), the optional `QuickmatchPlayerSettings`, and an optional list of the templates I have
+unlocked (`GameTemplateInfo`, 14 fields: the id at 4, the map id at 6, the name at 8). `QuickmatchPlayerSettings` has
+15 fields, by position: 0 quickmatch wins; 1 a date; 2 the maximum coin wager; 3 **the multi-day game count** (the
+Quickmatch page's "Invite me to games" box and its number: 0 is off, the client caps it at 10 and offers 1 when the
+box is ticked); 4 the minimum coin wager; 5 "new templates on by default" (shown once 10 templates are unlocked); 6 my
+player id; 7 an optional int; 8 my ratings as JSON text (category → `{r, d, m}`: rating, deviation and a third
+number; categories `Global`, `RT`, `MD`, `1v1`, `Team`, `FFA`, `Template <id>` and `Country <name>` — the last says
+where a player is, so it is never reported); 9 a string; 10 the real-time speed (a byte: 0 normal, 1 blitz, 2 any); 11
+the template rank (templates unlocked); 12 the templates I play as JSON text (template id → setting, a number, or
+`true`/`false` for on/off); 13 a string; 14 the votes unlocked. A template setting
+(`QuickmatchPlayerTemplateSetting`) is 1 on, 2 off, 3 real-time only, 4 multi-day only; a template the dict does not
+list is off.
+
+`SetQuickmatchSettings` (269) sends, after the auth block: int32 multi-day game count, int32 minimum coins, int32
+maximum coins (the client raises it to the minimum first), the template dict (present flag, int32 count, then an
+int32 id and the setting as one byte each; the client leaves off templates out), bool new templates on by default,
+byte speed. No result. The client saves only when at least one template is on, at least one plays real-time and at
+least one plays multi-day; `warapp_set_quickmatch_settings` refuses the same and re-sends every field it does not
+change as read. With a game count above 0 war.app starts multi-day quickmatch games for the player on its own (the
+client's introduction dialog tells a player who opts in that a first multi-day game follows soon); how it spaces them is war.app's, unread here.
+
+**CheckQuickmatchMD (270).** It is in the method table, but the 6.09 client has no request writer for it and no
+code that sends it: nothing in the client calls it. By its name it checks the multi-day quickmatch, most likely the
+server's own pass that pairs players into multi-day games, so it is not something a player's client asks. No read
+is built on it.
+
+**Templates and votes.** `GetQuickmatchTemplates` (271: auth, a bool — the voting screen sends false, the
+create-game and tournament template pickers true) answers `GetQuickmatchTemplatesReturn`, 4 fields: a list of
+`GameTemplateInfo` (names and maps), a list of `QuickmatchTemplate`, my optional `QuickmatchPlayerSettings`, and a
+list of my `QuickmatchTemplateVote`s. `QuickmatchTemplate` has 11 fields: 0 votes; 1 an int; 2 a date (created); 3
+and 4 optional dates; 5 a bool; 6 an int; 7 the optional rank; 8 whether the rank is fixed (war.app puts one
+template from ranks 41–60 at rank 41 each week; the client offers no vote on a fixed one); 9 an optional date (that
+award); 10 the template id. `QuickmatchTemplateVote` is votes, player id, template id. My available votes are the
+votes unlocked less the votes I have placed. `GetQuickmatchTemplateVotes` (272: auth, int32 template id) answers a
+dict player id → `PlayerInfo2` (only the name is read) and the list of votes on it. `SetQuickmatchTemplateVotes`
+(274: auth, int32 template id, int32 votes) sets my votes on one template; the client offers 0 to 3, and war.app
+answers **614** (`NotEnoughQuickmatchVotes`) when I have too few available. No result.
+
+**Lengths and leaderboards (no auth block).** `GetTemplateLengths` (276) takes an optional int list of template
+ids and answers an optional dict template id → float64, the average game length in minutes (the client shows
+"Average game length"). `GetQuickmatchLeaderboards` (280) takes a nullable string category (as the ratings' keys),
+an int32 start index and an int32 count (the client sends 50); it answers `QuickmatchLeaderboard`: int32 the rank
+before the first row (the client numbers rows from it + 1), a list of `QuickmatchLeaderboardPlayer` (an optional
+`PlayerInfo2`, the player id, a float64 rating) and int32 the board's player count.
+
+Error codes the client names: 603 no settings yet, 606 vote not found, 607 template not found, 608 template locked or
+invalid, 611/612/613 template proposal rules, 614 not enough votes. Every encoder is pinned by a golden test built
+from synthetic values.
 
 ## Protocol 243 (client 6.08)
 

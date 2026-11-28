@@ -62,6 +62,19 @@ export const Method = {
   GetDiscussion: 198,
   Subscribe: 243,
   GameUpdated: 246,
+  /**
+   * #638, quickmatch: read from the 6.09 bundle's writers, UNVERIFIED live. 270 (CheckQuickmatchMD) has no writer
+   * in the client and is never sent; the real-time queue (275, 278, 279) is out of scope.
+   */
+  GetQuickmatchSettings: 268,
+  SetQuickmatchSettings: 269,
+  GetQuickmatchTemplates: 271,
+  GetQuickmatchTemplateVotes: 272,
+  SetQuickmatchTemplateVotes: 274,
+  /** No auth block: a list of template ids. */
+  GetTemplateLengths: 276,
+  /** No auth block: a category, a start index and a count. */
+  GetQuickmatchLeaderboards: 280,
   GetInAppNotifications: 325,
   DeleteInAppNotification: 326,
   AcknowledgeInAppNotifications: 327,
@@ -1165,4 +1178,91 @@ export function writeSendOrdersParams(
     }
   }
   w.int32(turnNumber).bool(false).bool(false);
+}
+
+/**
+ * A quickmatch template's setting (`warlight.shared.quickmatch.QuickmatchPlayerTemplateSetting`, #638): which
+ * kinds of quickmatch game it is played in. Read from the client bundle; the names are the client's.
+ */
+export const QUICKMATCH_TEMPLATE_SETTINGS = {
+  on: 1,
+  off: 2,
+  real_time_only: 3,
+  multi_day_only: 4,
+} as const;
+
+export type QuickmatchTemplateSetting = keyof typeof QUICKMATCH_TEMPLATE_SETTINGS;
+
+/** Quickmatch settings as SetQuickmatchSettings sends them (#638). */
+export interface QuickmatchSettingsParams {
+  /** How many multi-day quickmatch games the client lets war.app start (0 = off; the client caps it at 10). */
+  multiDayGames: number;
+  /** The coin wager range (the client sends max ≥ min). */
+  minCoins: number;
+  maxCoins: number;
+  /** Template id → setting (1, 3 or 4: the client leaves "off" templates out); `null` sends no dict. */
+  templates: ReadonlyArray<readonly [number, number]> | null;
+  /** The client's "new templates on by default" box. */
+  newTemplatesOnByDefault: boolean;
+  /** The real-time speed (0 normal, 1 blitz, 2 any; `QuickmatchSpeed`). */
+  speed: number;
+}
+
+/**
+ * SetQuickmatchSettings(auth, …) — #638. READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED LIVE: after the auth
+ * block the int32 multi-day game count, the int32 minimum and maximum coin wager, the template dict (present flag,
+ * int32 count, then per template an int32 id and its setting as one byte), the "new templates on by default"
+ * bool, then the real-time speed as one byte. No result payload.
+ */
+export function writeSetQuickmatchSettingsParams(w: Writer, p: QuickmatchSettingsParams): void {
+  w.int32(p.multiDayGames).int32(p.minCoins).int32(p.maxCoins);
+  if (p.templates === null) w.bool(false);
+  else {
+    w.bool(true).int32(p.templates.length);
+    for (const [id, setting] of p.templates) {
+      if (![1, 2, 3, 4].includes(setting)) throw new RangeError(`A quickmatch template setting is 1..4, not ${setting}.`);
+      w.int32(id).u8(setting);
+    }
+  }
+  w.bool(p.newTemplatesOnByDefault).u8(p.speed);
+}
+
+/**
+ * GetQuickmatchTemplates(auth, flag) — #638. The client's voting screen sends the flag false (its create-game and
+ * tournament template pickers send true); this server sends what the voting screen sends.
+ */
+export function writeGetQuickmatchTemplatesParams(w: Writer): void {
+  w.bool(false);
+}
+
+/** GetQuickmatchTemplateVotes(auth, templateId) — #638: who voted for one template. */
+export function writeGetQuickmatchTemplateVotesParams(w: Writer, templateId: number): void {
+  w.int32(templateId);
+}
+
+/**
+ * SetQuickmatchTemplateVotes(auth, templateId, votes) — #638. READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED
+ * LIVE: the int32 template id, then the int32 number of my votes on it (the client offers 0..3). No result payload.
+ */
+export function writeSetQuickmatchTemplateVotesParams(w: Writer, templateId: number, votes: number): void {
+  if (!Number.isInteger(votes) || votes < 0 || votes > 3) throw new RangeError(`Quickmatch votes are 0..3, not ${votes}.`);
+  w.int32(templateId).int32(votes);
+}
+
+/** GetTemplateLengths(templateIds) — #638, no auth block: the int list (present flag, int32 count, int32 ids). */
+export function writeGetTemplateLengthsParams(w: Writer, templateIds: readonly number[]): void {
+  w.bool(true).int32(templateIds.length);
+  for (const id of templateIds) w.int32(id);
+}
+
+/** The page size the client asks a quickmatch leaderboard in. */
+export const QUICKMATCH_LEADERBOARD_PAGE = 50;
+
+/**
+ * GetQuickmatchLeaderboards(category, start, count) — #638, no auth block: the category as a nullable string
+ * ("Global", "MD", "RT", "1v1", "Team", "FFA" or "Template <id>"), the int32 start index, then the int32 count
+ * (the client sends 50).
+ */
+export function writeGetQuickmatchLeaderboardsParams(w: Writer, category: string, start: number, count = QUICKMATCH_LEADERBOARD_PAGE): void {
+  w.string(category).int32(start).int32(count);
 }

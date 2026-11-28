@@ -654,6 +654,8 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     warapp_react_to_message: /\breact/i,
     warapp_nudge_player: /\bnudg/i,
     warapp_send_chat: /\bchat/i,
+    warapp_set_quickmatch_settings: /\bquickmatch settings\b/i,
+    warapp_vote_quickmatch_template: /\bvot(e|es|ing) on quickmatch\b/i,
     warapp_submit_picks: /\bpicks\b/i,
     warapp_submit_turn: /\bturn orders\b/i,
     warapp_surrender: /\bsurrender/i,

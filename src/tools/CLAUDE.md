@@ -1176,3 +1176,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   early in the turn), 4, 7, 77. No result payload and nothing to read back: `nudged` (`accepted`) or `unknown`
   (never resent). It reaches another player, so `automated: true` follows warapp_send_chat's gate
   (`WARAPP_CHAT_AUTOMATION`).
+- **Quickmatch (#638, `src/quickmatch.ts`, `src/tools/quickmatch.ts`; docs/WEB-PROTOCOL.md "Quickmatch"; read from the
+  6.09 bundle, UNVERIFIED live).** Reads: `warapp_quickmatch_settings` (GetQuickmatchSettings 268; `lengths: true` adds
+  GetTemplateLengths 276, no auth), `warapp_quickmatch_templates` (GetQuickmatchTemplates 271 with the voting screen's
+  `false`; `template_id` adds GetQuickmatchTemplateVotes 272, voters by id and delimited name) and
+  `warapp_quickmatch_leaderboard` (GetQuickmatchLeaderboards 280, no auth, 50 a page). Allowlists: of a PlayerInfo2 only
+  the name; of the ratings JSON only the game categories — the per-country rating says where a player is and is
+  dropped (a test asserts it). Writes, confirm-gated, by id in the preview: `warapp_set_quickmatch_settings`
+  (SetQuickmatchSettings 269: `multi_day_games` 0–10 and per-template settings, only unlocked templates; the coin
+  wager, speed and new-templates flag re-sent as read; refuses what the client refuses — no template on, none for
+  real-time, none for multi-day — and settings read for another player id; the preview's `warning` and `multiDay` say
+  how many games war.app may start on its own and where to turn it off, `QUICKMATCH_OFF`; read back: `saved` →
+  `confirmed`) and `warapp_vote_quickmatch_template` (SetQuickmatchTemplateVotes 274, 0–3; refuses a template not
+  listed, a fixed rank, no change, or more votes than available — 614 otherwise; read back from my votes: `voted` →
+  `confirmed`). Neither sends text another player reads, so the chat-automation gate does not apply. CheckQuickmatchMD
+  (270) has no client writer and is never sent; the real-time queue (275, 278, 279) is out of scope.
