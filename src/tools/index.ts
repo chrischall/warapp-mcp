@@ -20,6 +20,8 @@ import { registerMapTool } from './map.js';
 import { registerMapStatsTool } from './map-stats.js';
 import { fetchMyGames, registerMyGamesTool } from './my-games.js';
 import { registerNotificationTools } from './notifications.js';
+import { registerFriendsTool } from './friends.js';
+import { registerNudgeTool } from './nudge.js';
 import { registerOpenGamesTool } from './open-games.js';
 import { registerOpponentsTool } from './opponents.js';
 import { registerPickTools } from './picks.js';
@@ -164,6 +166,9 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerMarkChatReadTool(server, live);
   // Local and hosted: the account's own notifications, through its war.app tab.
   registerNotificationTools(server, live, deps.env ? { env: deps.env } : {});
+  // #641: the friends and block list (read-only), and nudging a player who holds a game up (confirm-gated).
+  registerFriendsTool(server, live);
+  registerNudgeTool(server, live);
   registerTeamTool(server, live);
   // C4: the team brief, read-only — the facts for a team-chat message, never sent.
   registerTeamBriefTool(server, live);

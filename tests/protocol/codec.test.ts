@@ -474,6 +474,8 @@ describe('decodeReplyEnvelope', () => {
 describe('methods', () => {
   it('names every method id', () => {
     expect(Method).toEqual({
+      GetFriends: 0,
+      Nudge: 8,
       GetOpenGames: 10,
       GetGameDetails: 39,
       GameRefresh: 40,

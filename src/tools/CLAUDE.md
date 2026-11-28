@@ -1117,3 +1117,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   #503: the opening benchmark is split by era (`openingEra`: turn-1 time, else game id vs `PRE_RULE_4F_GAME_ID`;
   pre-tool when nothing local names the game), with medians beside means and `n` per figure; games with a turn 1–4
   without orders or a boot (`openingFlags`) are reported apart (`benchmarkByEra`).
+- **Friends, blocks and nudges (#641; read from the 6.09 bundle, UNVERIFIED live).** `warapp_get_friends`
+  (read-only) asks `GetFriends` (0; auth only) and decodes `GetFriendsReturn` → `PlayerInfo` through an
+  allowlist (`src/friends.ts`: the player id and the name, nothing else — never the clan, last-online time, level
+  or games together; a test feeds them and asserts they are absent), names through `untrustedText`. The reply has
+  no block list: the client keeps it in a page's startup parameters (`InitParameters`, its second field, ids
+  only), read from `https://war.app/MultiPlayer` with join-color's startup-string reader (`fromStartupParameters`);
+  unreadable, or a page with no signed-in Player, is `blocked: null` with `blockedNote`, never an empty list.
+  `warapp_nudge_player` (confirm-gated, `src/tools/nudge.ts`) sends `Nudge` (8: int32 in-game player id, int32
+  game id, int32 preset reminder 0..3, `NUDGE_MESSAGES`; war.app writes the text, never ours). The plan reads
+  GameFeed and refuses a finished game or a lobby, my seat not playing, myself, an AI seat, a seat not `Playing`
+  (not its turn) and a seat with `hasCommittedOrders`; war.app's refusals are worded (`NUDGE_ERRORS`): 227
+  `Blocklisted` says that player has blocked me, 30 `CannotNudge` (nudged recently, the turn just advanced, too
+  early in the turn), 4, 7, 77. No result payload and nothing to read back: `nudged` (`accepted`) or `unknown`
+  (never resent). It reaches another player, so `automated: true` follows warapp_send_chat's gate
+  (`WARAPP_CHAT_AUTOMATION`).

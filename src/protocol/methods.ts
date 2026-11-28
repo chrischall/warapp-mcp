@@ -9,6 +9,10 @@
 import type { Reader, Writer } from './codec.js';
 
 export const Method = {
+  /** #641: the signed-in account's friends list (auth only; reply GetFriendsReturn). Bundle-read, UNVERIFIED live. */
+  GetFriends: 0,
+  /** #641: nudge a player who is holding a game up (`writeNudgeParams`). Bundle-read, UNVERIFIED live. */
+  Nudge: 8,
   /** Exists in the client's method table, but the web client never calls it (open games come from a page). */
   GetOpenGames: 10,
   GetGameDetails: 39,
@@ -207,6 +211,43 @@ interface AcceptSurrenderParams {
  */
 export function writeAcceptSurrenderParams(w: Writer, p: AcceptSurrenderParams): void {
   w.int32(p.gameId).int32(p.playerId).bool(p.accept).bool(false);
+}
+
+/**
+ * The preset reminders a nudge carries, by the index Nudge sends (#641). war.app has four and sends the
+ * text itself; the names are ours, describing each in our own words.
+ */
+export const NUDGE_MESSAGES = {
+  /** Tells the player it is their turn. */
+  turn: 0,
+  /** A blunt hurry-up. */
+  hurry: 1,
+  /** Asks politely that they take their turn when they can (the one the client's lobby nudge sends). */
+  polite: 2,
+  /** Says they are holding the game up. */
+  holding_up: 3,
+} as const;
+
+export type NudgeMessage = keyof typeof NUDGE_MESSAGES;
+
+interface NudgeParams {
+  /** The in-game id of the player nudged. */
+  playerId: number;
+  gameId: number;
+  /** The preset reminder's index (0..3, {@link NUDGE_MESSAGES}). */
+  message: number;
+}
+
+/**
+ * Nudge(auth, …) — remind a player who is holding a game up (#641). READ FROM THE CLIENT BUNDLE's writer,
+ * NOT VERIFIED LIVE: after the auth block the int32 in-game id of the player nudged, the int32 game id,
+ * then the int32 index of the preset reminder. No result payload.
+ */
+export function writeNudgeParams(w: Writer, p: NudgeParams): void {
+  if (!Number.isInteger(p.message) || p.message < 0 || p.message > 3) {
+    throw new RangeError(`A nudge message index is 0..3, not ${p.message}.`);
+  }
+  w.int32(p.playerId).int32(p.gameId).int32(p.message);
 }
 
 /**
