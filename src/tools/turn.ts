@@ -1520,6 +1520,8 @@ export function myOrdersOf(orders: readonly TurnOrder[]): MyOrders {
               ...(o.from !== undefined ? { from: o.from } : {}),
               ...(o.to !== undefined ? { to: o.to } : {}),
               ...(o.target !== undefined ? { target: o.target } : {}),
+              // #665: the truce watch counts what an Airlift took out of or landed on a territory.
+              ...(o.card === 'Airlift' && o.armies !== undefined ? { armies: o.armies } : {}),
             },
           ]
         : [],
@@ -1821,6 +1823,7 @@ export async function truceRelations(
     boards: [...a.boards, { turn, board: a.board }],
     me: me.id,
     turn,
+    ...cardsInPlay(game),
     players: game.players.map((p) => ({
       id: p.id,
       ...(p.isAI ? { isAI: true } : {}),

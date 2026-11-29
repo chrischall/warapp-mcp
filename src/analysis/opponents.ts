@@ -164,6 +164,8 @@ export interface MyCardPlay {
   from?: number;
   to?: number;
   target?: number;
+  /** An Airlift's armies (#665); absent in caches written before it, where the count is unknown. */
+  armies?: number;
 }
 
 /** Observed turns (the latest) feeding the income estimate (#99: {@link trackedIncome}). */

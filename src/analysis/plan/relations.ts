@@ -707,7 +707,7 @@ export function armiesFreed(
  */
 /** T8: `warapp_submit_turn` reads only the ledger, so a break the plan acts on must be recorded first. */
 const RECORD_BROKEN = (r: PlanRelation): string =>
-  `Record it with warapp_record_agreement (${r.agreement ? `agreement_id ${r.agreement}, ` : ''}status broken-by-them) before submitting: until then warapp_submit_turn refuses an order on its covered territories.`;
+  `Record it with warapp_record_agreement (${r.agreement ? `agreement_id ${r.agreement}, ` : ''}status broken-by-them) before submitting: until then warapp_submit_turn refuses an order on its covered territories. If the partner had agreed to that move (a capture allowed in chat, the usual reason), record a \`theirs\` exception with warapp_record_agreement's \`exceptions\` instead: that is no break (#665).`;
 
 export function reportTruce(
   pc: PlanCtx,

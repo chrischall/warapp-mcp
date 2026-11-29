@@ -321,7 +321,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   turn (over when the partner is out or turned AI, two players remain, or its turn / player / notice end
   came), `breachWatch` over consecutive cached boards from the turn agreed (visibility as `observeDeploy`:
   a fog reveal is no event; an attack is read only with my cached orders and only when the partner alone,
-  visibly, borders the territory, and no transfer of mine in came from a source taken or hit; anything the
+  visibly, borders the territory, and no transfer of mine in came from a source taken or hit; #665: my Airlifts
+  count with my moves (`MyCardPlay.armies`, cached since #665), a territory my own Gift or Blockade handed over is no
+  capture, and an Airlift cached without its count — or card plays not recorded in a game that may have Airlift — leaves
+  the shortfall open; the T8 warning and the price's `no` say a partner-approved move is a `theirs` exception; anything the
   fog leaves open is `massing`, never `broken`; massing reach is plain graph distance 2, not
   `twoStepReaches`, which asks what a stack could take and hold, not where armies stand), `tacitTruces` (3 quiet turns, reported only), the endgame
   (no other opponent ≥ 0.5 × the larger income) and `trust`. Refused: me, an AI, a player out, a
