@@ -844,7 +844,8 @@
 //     #430 (owner decision of 2026-11-22): under `balanced`, the opponents' territories that retake
 //     a bonus I held in full on `previousBoard` are bonus targets too, in every format, when the retake
 //     completes it this turn (every missing member in view, beside mine), costs at most RETAKE_VALUE_TURNS
-//     (5) × its value, and the profile does not read me behind; it ranks as any completion, so a stronger hold
+//     (5) × its value — behind (the profile's standing), at most RETAKE_BEHIND_VALUE_TURNS (1) × its value,
+//     a retake that repays within a turn (#661); it ranks as any completion, so a stronger hold
 //     funds first (plan/targets.ts, `retakeMembers`).
 //  3. Capture cost (#126): the fewest armies whose exact `winChance` reaches the capture's
 //     chance — certain (chance 1) means every roll and rounding takes it: `armiesToTake` at 0%

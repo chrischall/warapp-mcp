@@ -108,6 +108,13 @@ export function targetsPhase(
  */
 export const RETAKE_VALUE_TURNS = 5;
 
+/**
+ * #661: behind (the profile's standing), a retake is still made when it costs at most this many times the
+ * bonus's value — it repays within a turn. #430 left every retake out when behind (the turn goes to holds and
+ * strikes), so a member broken off my +4 and left on 1 army was not retaken while the deploy sat on a border.
+ */
+export const RETAKE_BEHIND_VALUE_TURNS = 1;
+
 /** The enemy bonuses I could break and the counter-attacks (under `balanced`, #72). */
 export function breakTargets(pc: PlanCtx, input: PlanInput) {
   const { g, me, foe, balanced, territories: state, mineSet, unitsAt, costAt } = pc;
@@ -210,13 +217,17 @@ export function captureTargets(
    * planner-era games). Such a member is a bonus target, in every format, when the retake completes
    * the bonus this turn (every missing member in view, beside mine, no special unit, a foe's or a
    * neutral; none of #298's dropped members), its capture costs together are at most
-   * RETAKE_VALUE_TURNS (5) × the value, and the profile does not read me behind (behind, the turn goes to
-   * holds and strikes: the evidence's confound). It then competes as a completion in the bonus passes
+   * RETAKE_VALUE_TURNS (5) × the value — or, when the profile reads me behind (the turn goes to holds and
+   * strikes: the evidence's confound), at most RETAKE_BEHIND_VALUE_TURNS (1) × the value, a retake that
+   * repays within a turn (#661). It then competes as a completion in the bonus passes
    * and rule 4a's greedy step, so a hold that scores higher is still funded first, and R3 still
    * refuses a retake that cannot be held.
    */
   const retakeMembers = new Set<number>();
-  if (balanced && input.previousBoard && profile.standing !== 'behind') {
+  if (balanced && input.previousBoard) {
+    // #661: behind, only a retake that repays within a turn (RETAKE_BEHIND_VALUE_TURNS); else RETAKE_VALUE_TURNS.
+    const behind = profile.standing === 'behind';
+    const capTurns = behind ? RETAKE_BEHIND_VALUE_TURNS : RETAKE_VALUE_TURNS;
     const before = new Map(input.previousBoard.territories.map((t) => [t.territoryId, t]));
     for (const b of [...g.map.bonuses].sort((x, y) => x.id - y.id)) {
       const ts = bonusTs.get(b.id) ?? [];
@@ -238,12 +249,14 @@ export function captureTargets(
         cost += c;
         return true;
       });
-      if (!ok || cost > RETAKE_VALUE_TURNS * b.value) continue;
+      if (!ok || cost > capTurns * b.value) continue;
       const theirs = missing.filter((t) => state.get(t)!.owner.kind === 'player');
       if (!theirs.length) continue;
       for (const t of theirs) retakeMembers.add(t);
       rationale.push(
-        `Retake ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) again, which I held in full last turn, for ${cost} armies (at most ${RETAKE_VALUE_TURNS} × its value), so ${theirs.length > 1 ? 'they are' : 'it is'} a bonus target (#430).`,
+        `Retake ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) again, which I held in full last turn, for ${cost} armies (at most ${capTurns} × its value${
+          behind ? ': behind, only a retake that repays within a turn, #661' : ''
+        }), so ${theirs.length > 1 ? 'they are' : 'it is'} a bonus target (#430${behind ? ', #661' : ''}).`,
       );
     }
   }

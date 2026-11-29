@@ -1231,10 +1231,11 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     Under `balanced` an opponent's territory was only a break or counter target, so a bonus I held in full on
     `previousBoard` that lost a member to a player was retaken only by the 1v1 strike stack. Now each such member is a
     bonus target in every format when the retake completes the bonus this turn (every missing member in view, beside
-    mine, no special unit, not #298-dropped), the capture costs together are at most `RETAKE_VALUE_TURNS` (5) × its value (the owner tightened the draft's 10×), and the
-    profile does not read me behind; a "Retake … (#430)" line names it. It then ranks as a completion (rule 4a), so a
+    mine, no special unit, not #298-dropped), the capture costs together are at most `RETAKE_VALUE_TURNS` (5) × its value (the owner tightened the draft's 10×) —
+    or, when the profile reads me behind, at most `RETAKE_BEHIND_VALUE_TURNS` (1) × its value (#661: a retake that repays within a
+    turn; before, none behind, so a member of my +4 left on 1 army was "no target" while the deploy sat on a border); a "Retake … (#430)" line names it. It then ranks as a completion (rule 4a), so a
     hold scoring higher funds first, and R3 still refuses one that cannot be held; #298's attempt memory bounds retries.
-    Golden: 1 of 6253 plans changed (rationale only).
+    Golden: 1 of 6253 plans changed (rationale only); #661's behind retake: 0 of 6253.
   - **One deploy reinforces one target (#277, `src/analysis/plan/second-sizing.ts`).** Once every attack is sized
     (after the #226 margin and #240's drops; not under No-Split or Local Deployment), when two or more attacks on one
     player's territories are each sized for its whole deploy, the one sending the most keeps its size and the others
