@@ -184,6 +184,49 @@ describe('warapp_react_to_message (#634)', () => {
     expect(payload(await confirmed({ game_id: GAME, message_id: '2', reaction: 'laugh' }))).toMatchObject({ outcome: 'unconfirmed' });
   });
 
+  it('an automated reaction goes through with WARAPP_CHAT_AUTOMATION on, marked automated in the preview and result', async () => {
+    const fake = warapp();
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler, env: { WARAPP_CHAT_AUTOMATION: 'on' } });
+    const args = { game_id: GAME, message_id: '2', reaction: 'laugh', automated: true };
+    const preview = payload(await h.call('warapp_react_to_message', args));
+    expect(JSON.stringify(preview)).toContain('An automated reaction');
+    const p = payload(await h.call('warapp_react_to_message', { ...args, confirmToken: preview.confirmToken }));
+    expect(p).toMatchObject({ status: 'reacted', outcome: 'confirmed', automated: true });
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it('reacts to a message with no reactions yet, and refuses removing one from it', async () => {
+    const fake = warapp();
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    expect(textOf(await h.call('warapp_react_to_message', { game_id: GAME, message_id: '1', reaction: 'laugh', remove: true }))).toMatch(
+      /no laugh reaction of yours/,
+    );
+    const p = payload(await confirmed({ game_id: GAME, message_id: '1', reaction: 'laugh' }));
+    expect(p).toMatchObject({ status: 'reacted', outcome: 'confirmed', reactions: { laugh: 1 }, mine: ['laugh'] });
+  });
+
+  it('names the game null when GameFeed gives no name', async () => {
+    const fake = warapp();
+    const game = feedGame();
+    delete game.name;
+    h = await liveHarness({ feed: [game], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const preview = payload<Record<string, any>>(await h.call('warapp_react_to_message', { game_id: GAME, message_id: '2', reaction: 'laugh' }));
+    expect((preview.preview ?? preview).game).toMatchObject({ id: GAME, name: null });
+  });
+
+  it("words war.app's refusals of the message, and passes an error it has no words for through", async () => {
+    let fake = warapp({ reply: () => ({ error: { code: 773, message: 'x' } }) });
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    expect(textOf(await confirmed({ game_id: GAME, message_id: '2', reaction: 'laugh' }))).toMatch(/can't react to this message \(war.app error 773\)/);
+    await h.harness.close();
+    fake = warapp({ reply: () => ({ error: { code: 999, message: 'x' } }) });
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const res = await confirmed({ game_id: GAME, message_id: '2', reaction: 'laugh' });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).not.toMatch(/can't react/);
+    expect(fake.sent).toHaveLength(1);
+  });
+
   it('refuses when the chat was read only from GameFeed (no message ids)', async () => {
     h = await liveHarness({
       feed: [feedGame({ chat: [{ playerID: String(BOB.inGame), message: 'hi', date: '11/1/2026 10:00:00' }] })],

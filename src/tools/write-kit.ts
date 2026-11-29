@@ -42,6 +42,13 @@
 //   warapp_nudge_player   nudged → accepted (nothing to read back); unknown
 //   warapp_join_ladder    joined → confirmed; unconfirmed; unknown
 //   warapp_leave_ladder   left → confirmed (287 read back as alreadyOff); unconfirmed; unknown
+//   warapp_answer_clan_invite / warapp_join_open_clan / warapp_leave_clan
+//                         accepted / declined / joined / left → confirmed; unconfirmed; unknown
+//   warapp_set_quickmatch_settings  saved → confirmed; unconfirmed; unknown
+//   warapp_vote_quickmatch_template voted → confirmed; unconfirmed; unknown
+//   warapp_join_tournament joined → confirmed; unconfirmed; unknown
+//   warapp_decline_tournament declined → confirmed; not_applied (started meanwhile); unconfirmed; unknown
+//   warapp_set_favorite_tournament set → confirmed; unconfirmed; unknown
 //   warapp_link_session   linked → confirmed
 import {
   defineWrite,

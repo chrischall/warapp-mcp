@@ -41,6 +41,14 @@ const NO_AUTH_METHODS: ReadonlySet<number> = new Set([
   Method.GetLadderSeasons,
   Method.GetLadderPlayers,
   Method.GetLadderGames,
+  Method.GetTemplate,
+  // #639: the client writes nothing after the header for these (bundle-read, UNVERIFIED live).
+  Method.GetClans,
+  Method.GetOpenClans,
+  Method.GetClanWars,
+  // #638: the client writes no auth block for these two (read from the 6.09 bundle, UNVERIFIED live).
+  Method.GetTemplateLengths,
+  Method.GetQuickmatchLeaderboards,
 ]);
 
 /** Whether a method's parameters start with the auth (email) block. */

@@ -36,7 +36,7 @@ import { NO_TEAM } from '../teams.js';
 import { accountUnknown, defineGatedWrite, refuse, sendAndVerify } from './write-kit.js';
 
 /** war.app's "already in the game" code: the client treats it as a successful join. */
-const ALREADY_JOINED = 121;
+export const ALREADY_JOINED = 121;
 /** war.app's generic assertion failure; with "color is null" it is a join sent without a colour. */
 const ASSERT_FAILED = 1;
 
@@ -63,7 +63,7 @@ const JOIN_ERRORS: Readonly<Record<number, string>> = {
 };
 
 /** The wording for a join refusal this tool names itself, or undefined. */
-function joinErrorWording(e: WarappServerError): string | undefined {
+export function joinErrorWording(e: WarappServerError): string | undefined {
   if (e.code === ASSERT_FAILED && /color is null/i.test(e.message)) {
     return 'war.app refused the join because it was sent with no colour ("color is null").';
   }
@@ -198,7 +198,7 @@ function joinColor(
  * The lobby's screen from its GameFeed settings (#132): the open-games record carries no neutral
  * sizes or fog, GameFeed does. Best effort — a failed read leaves the preview without a screen.
  */
-async function lobbyScreen(ctx: LiveContext, gameId: number): Promise<{ screen: JoinScreen | null; gaps: string[]; note?: string; game?: Game; negativeBonus?: boolean }> {
+export async function lobbyScreen(ctx: LiveContext, gameId: number): Promise<{ screen: JoinScreen | null; gaps: string[]; note?: string; game?: Game; negativeBonus?: boolean }> {
   try {
     // #423: the map too, for the negative-bonus check (the join reads one lobby; the map store keeps it).
     const game = await ctx.client.getGame(gameId, { settings: true, map: true });
@@ -222,7 +222,7 @@ async function lobbyScreen(ctx: LiveContext, gameId: number): Promise<{ screen: 
 }
 
 /** Whether GameFeed, else GetMyGames, shows the signed-in account in the game. */
-async function confirmSeated(ctx: LiveContext, gameId: number): Promise<boolean> {
+export async function confirmSeated(ctx: LiveContext, gameId: number): Promise<boolean> {
   const token = await ctx.myInviteToken();
   if (token !== undefined) {
     try {

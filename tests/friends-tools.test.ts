@@ -265,4 +265,42 @@ describe('warapp_nudge_player (#641)', () => {
     expect(p).toMatchObject({ status: 'nudged', automated: true });
     expect(s.sent).toHaveLength(1);
   });
+
+  it('names a game GameFeed sends without a name by its id', async () => {
+    const { name: _name, ...nameless } = GAME;
+    const s = nudgeServer();
+    h = await harness([nameless], s.warapp);
+    const preview = payload(await h.call('warapp_nudge_player', { game_id: GAME_ID, player: BOB.feed }));
+    expect(JSON.stringify(preview)).toContain('"name":null');
+    const p = payload(await h.call('warapp_nudge_player', { game_id: GAME_ID, player: BOB.feed, confirmToken: preview.confirmToken }));
+    expect(p).toMatchObject({ status: 'nudged', game: { id: GAME_ID, name: `game ${GAME_ID}` } });
+  });
+
+  it('refuses a player whose state GameFeed does not name, calling it unknown', async () => {
+    const s = nudgeServer();
+    h = await harness([feedGame([me(), bob({ state: undefined })])], s.warapp);
+    const res = await h.call('warapp_nudge_player', { game_id: GAME_ID, player: BOB.feed });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/state: unknown/);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('refuses a player with no in-game id war.app can be told', async () => {
+    const s = nudgeServer();
+    h = await harness([feedGame([me(), bob({ id: '4242' })])], s.warapp);
+    const res = await h.call('warapp_nudge_player', { game_id: GAME_ID, player: 'Bob' });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/no in-game id/);
+    expect(s.sent).toEqual([]);
+  });
+});
+
+describe('warapp_get_friends: a friend with no name', () => {
+  it('lists the friend by id with a null name', async () => {
+    const s = friendsServer([{ id: BOB.inGame, name: null }]);
+    h = await liveHarness({ pages: { ...SIGNED_IN, [MULTIPLAYER]: startPage({ blocked: [] }) }, warapp: s.warapp });
+    const p = payload(await h.call('warapp_get_friends', {}));
+    expect(p.friends).toEqual([{ playerId: BOB.inGame, name: null }]);
+    expect(p.blocked).toEqual({ playerIds: [], count: 0 });
+  });
 });

@@ -46,8 +46,8 @@ function briefResult(games: readonly MyGame[], partialOf?: number, mailFlagged?:
 export const MY_GAMES_WINDOWS: readonly number[] = [100, 400, 1600];
 
 /** The game list GetMyGames gave, and whether games may be missing from it. */
-export interface MyGamesList {
-  games: RawMyGame[];
+export interface MyGamesList<T = RawMyGame> {
+  games: T[];
   /** The last reply filled its count (or a wider read failed): games may be missing. */
   partial: boolean;
   /** GetMyGames requests made. */
@@ -59,11 +59,11 @@ export interface MyGamesList {
  * being picked or played, finished games), asked with each count of `windows` in turn until a reply does not
  * fill it. A failed first read throws; a failed wider read keeps the last list, as partial.
  */
-export async function listMyGames(
-  read: (filters: MyGamesFilters) => Promise<RawMyGame[]>,
+export async function listMyGames<T = RawMyGame>(
+  read: (filters: MyGamesFilters) => Promise<T[]>,
   windows: readonly number[] = MY_GAMES_WINDOWS,
-): Promise<MyGamesList> {
-  let games: RawMyGame[] = [];
+): Promise<MyGamesList<T>> {
+  let games: T[] = [];
   let requests = 0;
   for (const count of windows) {
     const filters = { filterType: MyGamesFilterType.All, count, sort: MY_GAMES_DEFAULT_SORT };

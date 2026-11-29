@@ -15,6 +15,8 @@ export const Method = {
   Nudge: 8,
   /** Exists in the client's method table, but the web client never calls it (open games come from a page). */
   GetOpenGames: 10,
+  /** #635: create a game (the bundle's writer; UNVERIFIED live). */
+  CreateGame: 33,
   GetGameDetails: 39,
   GameRefresh: 40,
   GetLatestGameInfo: 41,
@@ -63,6 +65,13 @@ export const Method = {
   GetLadderPlayers: 164,
   GetLadderGames: 165,
   GetLadderPlayer: 166,
+  /** #636, tournaments: read from the 6.09 bundle's writers, UNVERIFIED live. */
+  GetMyTournaments: 90,
+  GetOpenTournaments: 95,
+  JoinTournament: 97,
+  GetTournamentChat: 99,
+  DeclineTournament: 100,
+  GetTournamentDetails: 104,
   /** #629, private mail (Discussions): read from the 6.09 bundle's writers, UNVERIFIED live. */
   CreatePrivateDiscussion: 191,
   AddPlayersToPrivateDiscussion: 192,
@@ -71,8 +80,57 @@ export const Method = {
   /** A post to a thread: a mail reply is one (the client's Reply button on a mail thread). */
   CreatePost: 196,
   GetDiscussion: 198,
+  /** #635: the account's own saved templates (the bundle's writer; UNVERIFIED live). */
+  GetTemplates: 134,
+  /** #635: templates by id (the bundle's writer; UNVERIFIED live). */
+  GetTemplatesByID: 135,
+  /** #635: one template with its settings; takes no auth block (the bundle's writer; UNVERIFIED live). */
+  GetTemplate: 138,
+  /**
+   * #639, clans: read from the 6.09 bundle's writers, UNVERIFIED live. GetClans and GetOpenClans take no auth
+   * block (the client writes nothing after the header); the rest take auth, then the int32s `writeClanIdParams`
+   * and `writeRemoveFromClanParams` write. RemoveFromClan with my own id is the client's Leave button.
+   */
+  GetClans: 208,
+  GetClan: 211,
+  AcceptClanInvite: 216,
+  RejectClanInvite: 217,
+  RemoveFromClan: 219,
+  GetOpenClans: 226,
+  JoinOpenClan: 227,
+  /** #640, forums (Discussions of the forum types): read from the 6.09 bundle's writers, UNVERIFIED live. */
+  GetForums: 189,
+  CreateForumThread: 190,
+  GetForumThreads: 199,
+  SearchForum: 201,
+  ForumVote: 204,
+  WatchForumThread: 328,
+  GetGroupForumThreads: 354,
   Subscribe: 243,
+  /** #633: the client's "Game Invite Code" screen (`GameInviteCode` reply); read from the bundle, UNVERIFIED live. */
+  GetGameByInviteCode: 295,
+  /** #635, new in protocol 244: the member free-mod-game status (the bundle's writer; UNVERIFIED live). */
+  GetFreeModGameStatus: 266,
+  /** #635: a code a game can be joined by (the bundle's writer; UNVERIFIED live). */
+  CreateGameInviteCode: 294,
   GameUpdated: 246,
+  /** #639, clan wars: GetClanWars takes no auth block; GetClanWar and GetClanWarGames do. UNVERIFIED live. */
+  GetClanWar: 313,
+  GetClanWarGames: 316,
+  GetClanWars: 324,
+  /**
+   * #638, quickmatch: read from the 6.09 bundle's writers, UNVERIFIED live. 270 (CheckQuickmatchMD) has no writer
+   * in the client and is never sent; the real-time queue (275, 278, 279) is out of scope.
+   */
+  GetQuickmatchSettings: 268,
+  SetQuickmatchSettings: 269,
+  GetQuickmatchTemplates: 271,
+  GetQuickmatchTemplateVotes: 272,
+  SetQuickmatchTemplateVotes: 274,
+  /** No auth block: a list of template ids. */
+  GetTemplateLengths: 276,
+  /** No auth block: a category, a start index and a count. */
+  GetQuickmatchLeaderboards: 280,
   GetInAppNotifications: 325,
   DeleteInAppNotification: 326,
   AcknowledgeInAppNotifications: 327,
@@ -80,6 +138,9 @@ export const Method = {
   SetReaction: 287,
   /** #637: the signed-in account's standing on each ladder it has played (auth only; a list of LadderStat). */
   GetLadderStats: 333,
+  /** #636: the tournaments I may show on my profile, and which I do (auth only). */
+  GetFavoriteTournaments: 331,
+  SetFavoriteTournament: 332,
 } as const;
 
 type MethodName = keyof typeof Method;
@@ -96,6 +157,53 @@ export function methodName(id: number): MethodName | undefined {
 /** GetMapDetails(mapId) — takes no auth block. */
 export function writeGetMapDetailsParams(w: Writer, mapId: number): void {
   w.int32(mapId);
+}
+
+/**
+ * GetClan, AcceptClanInvite, RejectClanInvite and JoinOpenClan(auth, …) — #639. READ FROM THE CLIENT BUNDLE's
+ * writers, NOT VERIFIED LIVE: after the auth block, the int32 clan id (an invite is answered by the inviting
+ * clan's id; the client has no invite id).
+ */
+export function writeClanIdParams(w: Writer, clanId: number): void {
+  w.int32(clanId);
+}
+
+/**
+ * RemoveFromClan(auth, …) — #639, bundle-read, UNVERIFIED live: the int32 in-game id of the player removed. The
+ * client's Leave button sends the signed-in account's own id; removing anyone else is clan management, which
+ * this server does not do.
+ */
+export function writeRemoveFromClanParams(w: Writer, playerId: number): void {
+  w.int32(playerId);
+}
+
+/**
+ * GetClanWar(auth, …) — #639, bundle-read, UNVERIFIED live: an optional int32 war id (a present flag, then the
+ * id); absent asks for the current war.
+ */
+export function writeGetClanWarParams(w: Writer, warId: number | undefined): void {
+  if (warId === undefined) w.bool(false);
+  else w.bool(true).int32(warId);
+}
+
+interface ClanWarGamesParams {
+  warId: number;
+  /** One clan's games only; absent for every clan's. */
+  clanId?: number | undefined;
+  /** The first game to return (0-based) and how many (the client pages by 25). */
+  offset: number;
+  count: number;
+}
+
+/**
+ * GetClanWarGames(auth, …) — #639, bundle-read, UNVERIFIED live: the int32 war id, an optional int32 clan id
+ * (present flag, then the id), the int32 offset of the first game, then the int32 page size.
+ */
+export function writeGetClanWarGamesParams(w: Writer, p: ClanWarGamesParams): void {
+  w.int32(p.warId);
+  if (p.clanId === undefined) w.bool(false);
+  else w.bool(true).int32(p.clanId);
+  w.int32(p.offset).int32(p.count);
 }
 
 /** GetTerritoryPicks(auth, gameId, playerId) — the parameters after the auth block. */
@@ -207,6 +315,52 @@ export function readAcceptOpenSeatReturn(body: Reader): AcceptOpenSeatResult | u
   if (!body.bool()) return undefined;
   const vacationEnded = body.bool();
   return body.bool() ? { vacationEnded, otherGameId: body.int32() } : { vacationEnded };
+}
+
+interface AcceptGameParams {
+  gameId: number;
+  /** The colour to play as (a GameColor index), or `null` when the host locked my colour in (the client sends none then). */
+  color: number | null;
+}
+
+/**
+ * AcceptGame(auth, …) — accept an invitation (#633), the lobby's Join button for an invited seat. READ FROM THE
+ * CLIENT BUNDLE's writer, NOT VERIFIED LIVE: the int32 game id, an optional GameColor (a present flag, then the
+ * colour index; the client sends it absent when my seat's colour is locked in), then the "a mod hooks this method"
+ * bool, sent false (mod games are refused).
+ */
+export function writeAcceptGameParams(w: Writer, p: AcceptGameParams): void {
+  if (p.color !== null && (!Number.isInteger(p.color) || p.color < 0 || p.color >= GAME_COLOR_COUNT)) {
+    throw new RangeError(`war.app colour index out of range: ${p.color} (0..${GAME_COLOR_COUNT - 1})`);
+  }
+  w.int32(p.gameId);
+  if (p.color === null) w.bool(false);
+  else w.bool(true).int32(p.color);
+  w.bool(false); // a mod hooks this join
+}
+
+/**
+ * An AcceptGame reply: one bool (no present flag), the client's "this action has ended your vacation". `undefined`
+ * when the reply carries nothing. Never a success signal: the accept is read back from game state.
+ */
+export function readAcceptGameReturn(body: Reader): boolean | undefined {
+  return body.remaining > 0 ? body.bool() : undefined;
+}
+
+/** The longest invite code this server sends (war.app's codes are short; a bound on what a caller passes). */
+export const MAX_INVITE_CODE_LENGTH = 64;
+
+/**
+ * GetGameByInviteCode(auth, code) — the client's "Game Invite Code" screen (#633). READ FROM THE CLIENT BUNDLE's
+ * writer, NOT VERIFIED LIVE: after the auth block one nullable string, the code as typed. The reply is a present
+ * flag, then a `warlight.shared.GameInviteCode` (src/invite-code.ts); server error 651 is "Invalid code!".
+ */
+export function writeGetGameByInviteCodeParams(w: Writer, code: string): void {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point.
+  if (code.length === 0 || code.length > MAX_INVITE_CODE_LENGTH || /[\u0000-\u001f\u007f]/.test(code)) {
+    throw new RangeError(`not an invite code: 1–${MAX_INVITE_CODE_LENGTH} characters, no control characters`);
+  }
+  w.string(code);
 }
 
 interface SurrenderParams {
@@ -537,6 +691,173 @@ export function writeGetDiscussionParams(w: Writer, p: GetDiscussionParams): voi
   if (!Number.isInteger(p.start) || p.start < 0) throw new RangeError(`bad first post: ${p.start}`);
   if (!Number.isInteger(p.count) || p.count < 0 || p.count > 100) throw new RangeError(`bad post count: ${p.count}`);
   w.int32(p.discussionId).int32(p.start).int32(p.count).bool(p.headerOnly);
+}
+
+// ---------------------------------------------------------------------------
+// Forums (#640: war.app's public, group and other forum "Discussions"). Every writer below is READ FROM THE 6.09
+// CLIENT BUNDLE's request writers (protocol 244), NOT VERIFIED LIVE. A forum thread is a Discussion like a mail
+// thread: it is read with GetDiscussion and replied to with CreatePost (both above).
+
+/** The page size the client's thread lists ask for (GetForumThreads, SearchForum, GetGroupForumThreads). */
+export const FORUM_THREAD_PAGE_SIZE = 50;
+
+/** `DiscussionVote` as ForumVote sends it: the client's up and down buttons, and 0 to take a vote back. */
+export const FORUM_VOTE = { clear: 0, up: 1, down: 2 } as const;
+export type ForumVoteValue = (typeof FORUM_VOTE)[keyof typeof FORUM_VOTE];
+
+function checkPage(start: number, count: number): void {
+  if (!Number.isInteger(start) || start < 0) throw new RangeError(`bad first thread: ${start}`);
+  if (!Number.isInteger(count) || count < 1 || count > 100) throw new RangeError(`bad thread count: ${count}`);
+}
+
+function writeOptionalForum(w: Writer, forumId: number | null): void {
+  if (forumId === null) w.bool(false);
+  else {
+    checkIds([forumId], 'forum id');
+    w.bool(true).int32(forumId);
+  }
+}
+
+/** What GetForumThreads asks for. */
+export interface GetForumThreadsParams {
+  /** The forum (GetForums' ids); null: every forum (the client's "All Forums"). */
+  forumId: number | null;
+  /** The index of the first thread (0: the newest). */
+  start: number;
+  /** How many (the client asks {@link FORUM_THREAD_PAGE_SIZE}). */
+  count: number;
+}
+
+/**
+ * GetForumThreads(auth, …) — an optional int32 forum id (present flag, then the id; absent for every forum), the int32
+ * first thread, the int32 count. Reply: a present flag, then `DiscussionInfos` (a list of optional DiscussionInfo and
+ * an int32 total).
+ */
+export function writeGetForumThreadsParams(w: Writer, p: GetForumThreadsParams): void {
+  checkPage(p.start, p.count);
+  writeOptionalForum(w, p.forumId);
+  w.int32(p.start).int32(p.count);
+}
+
+/** What SearchForum asks for. */
+export interface SearchForumParams extends GetForumThreadsParams {
+  query: string;
+}
+
+/** SearchForum(auth, …) — as GetForumThreads with the search text (string) after the forum id. Reply as GetForumThreads'. */
+export function writeSearchForumParams(w: Writer, p: SearchForumParams): void {
+  checkPage(p.start, p.count);
+  writeOptionalForum(w, p.forumId);
+  w.string(p.query).int32(p.start).int32(p.count);
+}
+
+/** GetGroupForumThreads(auth, …) — the int32 group id, the int32 first thread, the int32 count. Reply as GetForumThreads'. */
+export function writeGetGroupForumThreadsParams(w: Writer, p: { groupId: number; start: number; count: number }): void {
+  checkIds([p.groupId], 'group id');
+  checkPage(p.start, p.count);
+  w.int32(p.groupId).int32(p.start).int32(p.count);
+}
+
+/**
+ * CreateForumThread(auth, …) — the int32 forum id, the subject (string), the body (string), an optional list of
+ * shared-image strings (sent absent). Reply: one int32, the new thread's id (read as CreatePrivateDiscussion's).
+ */
+export function writeCreateForumThreadParams(w: Writer, p: { forumId: number; subject: string; body: string }): void {
+  checkIds([p.forumId], 'forum id');
+  w.int32(p.forumId).string(p.subject).string(p.body).bool(false);
+}
+
+/** ForumVote(auth, …) — the int32 thread id, the int32 post id, the vote as an int32 ({@link FORUM_VOTE}). No result payload. */
+export function writeForumVoteParams(w: Writer, discussionId: number, postId: number, vote: ForumVoteValue): void {
+  checkIds([discussionId], 'thread id');
+  checkIds([postId], 'post id');
+  if (vote !== 0 && vote !== 1 && vote !== 2) throw new RangeError(`bad vote: ${vote}`);
+  w.int32(discussionId).int32(postId).int32(vote);
+}
+
+/** WatchForumThread(auth, …) — the int32 thread id, then one bool: true to watch it, false to stop. No result payload. */
+export function writeWatchForumThreadParams(w: Writer, discussionId: number, watch: boolean): void {
+  checkIds([discussionId], 'thread id');
+  w.int32(discussionId).bool(watch);
+}
+
+const checkTournamentId = (id: number): void => {
+  if (!Number.isInteger(id) || id <= 0 || id > 0x7fffffff) throw new RangeError(`bad tournament id: ${id}`);
+};
+
+/**
+ * GetMyTournaments' filter (`warlight.shared.MyTournamentsFilter`, three int32s: the filter type, the count, the sort)
+ * and the int32 start index the call adds. Filter types are the client's list (8: active tournaments I did not decline;
+ * 3: finished; 0: all); sorts 0 age, 1 name, 2 default.
+ */
+export interface MyTournamentsParams {
+  filterType: number;
+  count: number;
+  sort: number;
+  start: number;
+}
+
+/** What the client's Tournaments screen asks for "your tournaments": active, not declined, default sort, all of them. */
+export const MY_TOURNAMENTS_ACTIVE: Readonly<MyTournamentsParams> = { filterType: 8, count: 0x7fffffff, sort: 2, start: 0 };
+
+/**
+ * GetMyTournaments(auth, …) — a present MyTournamentsFilter (int32 filter type, int32 count, int32 sort), then the int32
+ * start index. Reply: a present flag, then `MyTournamentsReturn`. READ FROM THE CLIENT BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeGetMyTournamentsParams(w: Writer, p: MyTournamentsParams): void {
+  for (const n of [p.filterType, p.count, p.sort, p.start]) {
+    if (!Number.isInteger(n) || n < 0 || n > 0x7fffffff) throw new RangeError(`bad tournament filter value: ${n}`);
+  }
+  w.bool(true).int32(p.filterType).int32(p.count).int32(p.sort).int32(p.start);
+}
+
+/**
+ * JoinTournament(auth, …) — the int32 tournament id, the int32 team (-1 when the tournament is not a team one), then a
+ * bool the client sets when one of the tournament's mods hooks the join (sent false: tournaments with mods are refused).
+ * No result payload. READ FROM THE CLIENT BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeJoinTournamentParams(w: Writer, p: { tournamentId: number; team: number; modHook: boolean }): void {
+  checkTournamentId(p.tournamentId);
+  if (!Number.isInteger(p.team) || p.team < -1) throw new RangeError(`bad tournament team: ${p.team}`);
+  w.int32(p.tournamentId).int32(p.team).bool(p.modHook);
+}
+
+/**
+ * GetTournamentChat(auth, …) — the int32 tournament id, a present string holding a message id in decimal (the messages
+ * after it: the client sends its last-read id or 0), then the int32 most messages to return (the client asks 21 on
+ * opening, 2,000,000,000 for all). Reply: a present flag, then a list of optional `GameMessage`. READ FROM THE CLIENT
+ * BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeGetTournamentChatParams(w: Writer, p: { tournamentId: number; after: string; count: number }): void {
+  checkTournamentId(p.tournamentId);
+  if (!/^\d{1,20}$/.test(p.after)) throw new RangeError(`bad tournament chat marker: ${p.after}`);
+  if (!Number.isInteger(p.count) || p.count <= 0 || p.count > 2_000_000_000) throw new RangeError(`bad tournament chat count: ${p.count}`);
+  w.int32(p.tournamentId).string(p.after).int32(p.count);
+}
+
+/** DeclineTournament(auth, …) — the int32 tournament id. No result payload. READ FROM THE CLIENT BUNDLE, NOT VERIFIED LIVE. */
+export function writeDeclineTournamentParams(w: Writer, tournamentId: number): void {
+  checkTournamentId(tournamentId);
+  w.int32(tournamentId);
+}
+
+/**
+ * GetTournamentDetails(auth, …) — the int32 tournament id, then an optional value the client always sends absent (a
+ * nullable written as a present flag and text). Reply: a present flag, then `GetTournamentDetailsReturn`. READ FROM THE
+ * CLIENT BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeGetTournamentDetailsParams(w: Writer, tournamentId: number): void {
+  checkTournamentId(tournamentId);
+  w.int32(tournamentId).bool(false);
+}
+
+/**
+ * SetFavoriteTournament(auth, …) — the int32 tournament id and a bool (true: show it among my favourites). No result
+ * payload. READ FROM THE CLIENT BUNDLE, NOT VERIFIED LIVE.
+ */
+export function writeSetFavoriteTournamentParams(w: Writer, p: { tournamentId: number; favorite: boolean }): void {
+  checkTournamentId(p.tournamentId);
+  w.int32(p.tournamentId).bool(p.favorite);
 }
 
 /**
@@ -1230,4 +1551,263 @@ export function writeSendOrdersParams(
     }
   }
   w.int32(turnNumber).bool(false).bool(false);
+}
+
+// ---------------------------------------------------------------------------
+// Templates and creating games (#635). Every layout here is READ FROM THE CLIENT BUNDLE's writer (protocol 244,
+// client 6.09), golden-pinned, UNVERIFIED live (docs/WEB-PROTOCOL.md "Templates and creating games").
+
+/**
+ * `warlight.shared.GetTemplatesType` as the client sends it: 2, the account's own saved templates (the client's
+ * "My Templates" list and its template picker). The enum's other values are unnamed in the bundle and never sent.
+ */
+export const MY_TEMPLATES = 2;
+
+/** GetTemplates(auth, type) — the type as one byte (the client always sends {@link MY_TEMPLATES}). */
+export function writeGetTemplatesParams(w: Writer, type: number = MY_TEMPLATES): void {
+  w.u8(type);
+}
+
+/** The most template ids one GetTemplatesByID asks for here. */
+export const MAX_TEMPLATE_IDS = 50;
+
+/** GetTemplatesByID(auth, ids) — a present list (int32 count) of int32 template ids. */
+export function writeGetTemplatesByIdParams(w: Writer, ids: readonly number[]): void {
+  if (ids.length === 0) throw new RangeError('no template ids');
+  if (ids.length > MAX_TEMPLATE_IDS) throw new RangeError(`at most ${MAX_TEMPLATE_IDS} template ids`);
+  for (const id of ids) if (!Number.isInteger(id) || id <= 0) throw new RangeError(`not a template id: ${id}`);
+  w.bool(true).list(ids, (ww, id) => ww.int32(id));
+}
+
+/**
+ * GetTemplate(templateId, level) — NO auth block: the int32 template id, then a bool the client sets when it asks
+ * for a single-player level rather than a template (sent false). Reply: a present flag, then a GameTemplate.
+ * war.app answers 264 or 540 for a template that does not exist (the client: "It may have been deleted").
+ */
+export function writeGetTemplateParams(w: Writer, templateId: number): void {
+  if (!Number.isInteger(templateId) || templateId <= 0) throw new RangeError(`not a template id: ${templateId}`);
+  w.int32(templateId).bool(false);
+}
+
+/** The server errors GetTemplate answers for a template that does not exist. */
+export const TEMPLATE_NOT_FOUND: ReadonlySet<number> = new Set([264, 540]);
+
+/** `warlight.shared.coins.FreeModGameState`, by value (the client's own names). */
+export const FREE_MOD_GAME_STATE: Readonly<Record<number, string>> = { 1: 'Available', 2: 'Reserved', 3: 'Used' };
+
+/** A `warlight.shared.coins.FreeModGameStatus`, as its reader reads it. */
+export interface FreeModGameStatus {
+  /** When the free game comes back (the client: "You get another …"), when war.app says. */
+  availableAgain: Date | null;
+  /** Coins a mod game costs per player invited without the free game. */
+  coinsPerPlayer: number;
+  /** The game holding (or that used) the free game. */
+  gameId: number | null;
+  /** That game's name (the account's own game: still free text). */
+  gameName: string | null;
+  /** The state: 1 Available, 2 Reserved (held by a game until it starts), 3 Used. */
+  state: number;
+}
+
+/**
+ * GetFreeModGameStatus(auth) takes nothing after the auth block. Its result: the present flag, then an optional
+ * date (a present flag, then the date), an int32 (coins per player), an optional int32 game id, a string (the
+ * game's name) and the int32 state. Absent is `undefined`.
+ */
+export function readFreeModGameStatus(body: Reader): FreeModGameStatus | undefined {
+  if (!body.bool()) return undefined;
+  const availableAgain = body.bool() ? body.date() : null;
+  const coinsPerPlayer = body.int32();
+  const gameId = body.bool() ? body.int32() : null;
+  const gameName = body.string();
+  const state = body.int32();
+  return { availableAgain, coinsPerPlayer, gameId, gameName, state };
+}
+
+/**
+ * CreateGameInviteCode(auth, seats) — an optional int32 (a present flag, then the value): the client sends the
+ * template's invite count when it creates a game from a template's "Invite a friend", and nothing from its
+ * create-game screen. Reply: a present flag, then a GameInviteCode.
+ */
+export function writeCreateGameInviteCodeParams(w: Writer, seats?: number): void {
+  if (seats === undefined) {
+    w.bool(false);
+    return;
+  }
+  if (!Number.isInteger(seats) || seats < 1 || seats > 1000) throw new RangeError(`not a seat count: ${seats}`);
+  w.bool(true).int32(seats);
+}
+
+/** A `warlight.shared.GameInviteCode`, as its reader reads it. */
+export interface GameInviteCode {
+  /** The code (what a CreateGame's start settings carry). */
+  code: string | null;
+  /** A date war.app sends with it (its meaning is not named in the client: UNVERIFIED). */
+  date: Date | null;
+  /** A game id, when the code is already bound to one. */
+  gameId: number | null;
+  /** Two int32s the client does not show (UNVERIFIED). */
+  n3: number;
+  n4: number;
+}
+
+/** A CreateGameInviteCode result: the present flag, then a string, a date, an optional int32 and two int32s. */
+export function readGameInviteCode(body: Reader): GameInviteCode | undefined {
+  if (!body.bool()) return undefined;
+  const code = body.string();
+  const date = body.date();
+  const gameId = body.bool() ? body.int32() : null;
+  return { code, date, gameId, n3: body.int32(), n4: body.int32() };
+}
+
+/** An invite code as this server accepts one back: letters, digits, `-` and `_`, 4–64 characters. */
+export const INVITE_CODE = /^[A-Za-z0-9_-]{4,64}$/;
+
+/** One seat a CreateGame invites (`warlight.shared.PlayerInvite`). */
+export interface PlayerInviteParam {
+  /**
+   * Who: a player's in-game id as decimal text, or the client's own markers `OpenSeat@warlight.net` (an open
+   * seat) and `AI@warlight.net` (an AI).
+   */
+  invite: string;
+  /** The team (-1: none). */
+  team: number;
+  /** A start slot (a custom scenario's); absent here. */
+  slot?: number;
+}
+
+/** The client's marker for an open seat. */
+export const OPEN_SEAT_INVITE = 'OpenSeat@warlight.net';
+/** The client's marker for an AI seat. */
+export const AI_INVITE = 'AI@warlight.net';
+
+const INVITE_TEXT = /^(\d{1,12}|OpenSeat@warlight\.net|AI@warlight\.net)$/;
+
+/** What CreateGame sends after the auth block. */
+export interface CreateGameParams {
+  players: readonly PlayerInviteParam[];
+  /** The template's AtStartDivideIntoTeamsOf (0: no random teams), as the client sends it. */
+  teamsOf: number;
+  /** The GameStartSettings record (its type byte first), built by `buildStartSettings` (src/templates.ts). */
+  settings: Uint8Array;
+}
+
+/**
+ * CreateGame(auth, players, teamsOf, settings) — a present list (int32 count) of present `PlayerInvite` records
+ * (the invite as a string, an optional int32 slot, the int32 team), the int32 AtStartDivideIntoTeamsOf, then a
+ * present GameStartSettings record. Reply: a present flag, then CreateGameReturn.
+ */
+export function writeCreateGameParams(w: Writer, p: CreateGameParams): void {
+  for (const pl of p.players) {
+    if (!INVITE_TEXT.test(pl.invite)) throw new RangeError(`not an invite: ${JSON.stringify(pl.invite)}`);
+    if (!Number.isInteger(pl.team) || pl.team < -1) throw new RangeError(`not a team: ${pl.team}`);
+  }
+  if (!Number.isInteger(p.teamsOf) || p.teamsOf < 0) throw new RangeError(`not a team size: ${p.teamsOf}`);
+  if (p.settings[0] !== 2) throw new RangeError('the settings are not a GameStartSettings record');
+  w.bool(true).list(p.players, (ww, pl) => {
+    ww.bool(true).string(pl.invite);
+    if (pl.slot === undefined) ww.bool(false);
+    else ww.bool(true).int32(pl.slot);
+    ww.int32(pl.team);
+  });
+  w.int32(p.teamsOf).bool(true).raw(p.settings);
+}
+
+/** A `warlight.shared.CreateGameReturn`: the new game's id, and whether creating it ended the account's vacation. */
+export interface CreateGameReturn {
+  gameId: number;
+  vacationEnded: boolean;
+}
+
+/** A CreateGame result: the present flag, then an int32 game id and a bool. Absent is `undefined`. */
+export function readCreateGameReturn(body: Reader): CreateGameReturn | undefined {
+  if (!body.bool()) return undefined;
+  return { gameId: body.int32(), vacationEnded: body.bool() };
+}
+
+/**
+ * A quickmatch template's setting (`warlight.shared.quickmatch.QuickmatchPlayerTemplateSetting`, #638): which
+ * kinds of quickmatch game it is played in. Read from the client bundle; the names are the client's.
+ */
+export const QUICKMATCH_TEMPLATE_SETTINGS = {
+  on: 1,
+  off: 2,
+  real_time_only: 3,
+  multi_day_only: 4,
+} as const;
+
+export type QuickmatchTemplateSetting = keyof typeof QUICKMATCH_TEMPLATE_SETTINGS;
+
+/** Quickmatch settings as SetQuickmatchSettings sends them (#638). */
+export interface QuickmatchSettingsParams {
+  /** How many multi-day quickmatch games the client lets war.app start (0 = off; the client caps it at 10). */
+  multiDayGames: number;
+  /** The coin wager range (the client sends max ≥ min). */
+  minCoins: number;
+  maxCoins: number;
+  /** Template id → setting (1, 3 or 4: the client leaves "off" templates out); `null` sends no dict. */
+  templates: ReadonlyArray<readonly [number, number]> | null;
+  /** The client's "new templates on by default" box. */
+  newTemplatesOnByDefault: boolean;
+  /** The real-time speed (0 normal, 1 blitz, 2 any; `QuickmatchSpeed`). */
+  speed: number;
+}
+
+/**
+ * SetQuickmatchSettings(auth, …) — #638. READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED LIVE: after the auth
+ * block the int32 multi-day game count, the int32 minimum and maximum coin wager, the template dict (present flag,
+ * int32 count, then per template an int32 id and its setting as one byte), the "new templates on by default"
+ * bool, then the real-time speed as one byte. No result payload.
+ */
+export function writeSetQuickmatchSettingsParams(w: Writer, p: QuickmatchSettingsParams): void {
+  w.int32(p.multiDayGames).int32(p.minCoins).int32(p.maxCoins);
+  if (p.templates === null) w.bool(false);
+  else {
+    w.bool(true).int32(p.templates.length);
+    for (const [id, setting] of p.templates) {
+      if (![1, 2, 3, 4].includes(setting)) throw new RangeError(`A quickmatch template setting is 1..4, not ${setting}.`);
+      w.int32(id).u8(setting);
+    }
+  }
+  w.bool(p.newTemplatesOnByDefault).u8(p.speed);
+}
+
+/**
+ * GetQuickmatchTemplates(auth, flag) — #638. The client's voting screen sends the flag false (its create-game and
+ * tournament template pickers send true); this server sends what the voting screen sends.
+ */
+export function writeGetQuickmatchTemplatesParams(w: Writer): void {
+  w.bool(false);
+}
+
+/** GetQuickmatchTemplateVotes(auth, templateId) — #638: who voted for one template. */
+export function writeGetQuickmatchTemplateVotesParams(w: Writer, templateId: number): void {
+  w.int32(templateId);
+}
+
+/**
+ * SetQuickmatchTemplateVotes(auth, templateId, votes) — #638. READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED
+ * LIVE: the int32 template id, then the int32 number of my votes on it (the client offers 0..3). No result payload.
+ */
+export function writeSetQuickmatchTemplateVotesParams(w: Writer, templateId: number, votes: number): void {
+  if (!Number.isInteger(votes) || votes < 0 || votes > 3) throw new RangeError(`Quickmatch votes are 0..3, not ${votes}.`);
+  w.int32(templateId).int32(votes);
+}
+
+/** GetTemplateLengths(templateIds) — #638, no auth block: the int list (present flag, int32 count, int32 ids). */
+export function writeGetTemplateLengthsParams(w: Writer, templateIds: readonly number[]): void {
+  w.bool(true).int32(templateIds.length);
+  for (const id of templateIds) w.int32(id);
+}
+
+/** The page size the client asks a quickmatch leaderboard in. */
+export const QUICKMATCH_LEADERBOARD_PAGE = 50;
+
+/**
+ * GetQuickmatchLeaderboards(category, start, count) — #638, no auth block: the category as a nullable string
+ * ("Global", "MD", "RT", "1v1", "Team", "FFA" or "Template <id>"), the int32 start index, then the int32 count
+ * (the client sends 50).
+ */
+export function writeGetQuickmatchLeaderboardsParams(w: Writer, category: string, start: number, count = QUICKMATCH_LEADERBOARD_PAGE): void {
+  w.string(category).int32(start).int32(count);
 }
