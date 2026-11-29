@@ -229,7 +229,8 @@ export interface SyntheticPlayerPage {
   players: SyntheticLadderPlayer[];
   names: Record<number, string | null>;
   history?: Array<{ at: number; rank: number; rating: number }>;
-  notableWins?: Array<{ gameId: number; opponent: SyntheticLadderPlayer }>;
+  /** A null opponent is sent absent. */
+  notableWins?: Array<{ gameId: number; opponent: SyntheticLadderPlayer | null }>;
   games?: SyntheticLadderGame[];
   teammates?: number[] | null;
 }

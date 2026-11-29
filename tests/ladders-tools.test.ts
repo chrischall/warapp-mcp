@@ -431,4 +431,121 @@ describe('warapp_leave_ladder', () => {
     const p = payload(await confirmed('warapp_leave_ladder', { ladder: '1v1' }));
     expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
   });
+
+  it('a war.app refusal other than 287 is said plainly, not read back', async () => {
+    const s = leaveServer({ reply: { error: { code: 295, message: 'JoiningThisLadderLocked' } } });
+    h = await harness(s.warapp);
+    const res = await confirmed('warapp_leave_ladder', { ladder: '1v1' });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toContain('war.app error 295');
+  });
+});
+
+describe('ladder edges', () => {
+  it('warapp_get_ladders: a ladder with no standing reads null; with no season in progress the first listed is current', async () => {
+    const s = server({
+      [Method.GetLadderStats]: () => ({ body: (w) => writeLadderStats(w, [{ ladder: 1, player: null }]) }),
+      [Method.GetLadderSeasons]: () => ({ body: (w) => writeGetLadderSeasonsReturn(w, [{ id: 42, ladder: 2, state: 3 }, { id: 41, ladder: 2, state: 3 }]) }),
+    });
+    h = await harness(s.warapp);
+    const p = payload(await h.call('warapp_get_ladders', {}));
+    expect(p.myStandings).toEqual([expect.objectContaining({ ladder: '2v2', standing: null })]);
+    expect(p.seasonal).toMatchObject({ current: 42 });
+  });
+
+  it('warapp_get_ladders: an empty season list has no current season', async () => {
+    const s = server({
+      [Method.GetLadderStats]: () => ({ body: (w) => writeLadderStats(w, []) }),
+      [Method.GetLadderSeasons]: () => ({ body: (w) => writeGetLadderSeasonsReturn(w, []) }),
+    });
+    h = await harness(s.warapp);
+    const p = payload(await h.call('warapp_get_ladders', {}));
+    expect(p.seasonal).toEqual({ current: null, seasons: [] });
+    expect((p.ladders as Array<{ ladder: string; seasonId: number | null }>).find((l) => l.ladder === 'seasonal')!.seasonId).toBeNull();
+  });
+
+  it('warapp_get_ladder on the seasonal ladder refuses when war.app lists no season', async () => {
+    const s = server({ [Method.GetLadderSeasons]: () => ({ body: (w) => writeGetLadderSeasonsReturn(w, []) }) });
+    h = await harness(s.warapp);
+    const res = await h.call('warapp_get_ladder', { ladder: 'seasonal' });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/listed no season of the seasonal ladder/);
+    expect(s.methods()).toEqual([Method.GetLadderSeasons]);
+  });
+
+  it('players: the last page has no next', async () => {
+    const s = server({ [Method.GetLadderPlayers]: () => ({ body: (w) => writeGetLadderPlayersReturn(w, [{ playerId: 7 }], {}, 60) }) });
+    h = await harness(s.warapp);
+    const p = payload(await h.call('warapp_get_ladder', { season_id: 0, view: 'players', start: 50 }));
+    expect(p).toMatchObject({ total: 60, start: 50 });
+    expect(p.next).toBeUndefined();
+  });
+
+  it('games: without a player the request names none and the result no playerId; a fuller list says where next starts', async () => {
+    const params: unknown[] = [];
+    const s = server({
+      [Method.GetLadderGames]: (req) => {
+        const r = req.body;
+        params.push([r.int32(), r.bool(), r.int32(), r.int32()]);
+        return { body: (w) => writeGetLadderGamesReturn(w, [{ gameId: 6, players: [{ playerId: 7, team: 0 }] }], [], {}, 200) };
+      },
+    });
+    h = await harness(s.warapp);
+    const p = payload(await h.call('warapp_get_ladder', { ladder: '2v2', view: 'games' }));
+    expect(params).toEqual([[1, false, 0, 50]]);
+    expect(p).toMatchObject({ seasonId: 1, total: 200, next: 50 });
+    expect(p).not.toHaveProperty('playerId');
+  });
+
+  it('warapp_get_ladder_player: a notable win whose opponent is absent reads null', async () => {
+    const s = server({
+      [Method.GetLadderPlayer]: () => ({
+        body: (w) =>
+          writeGetLadderPlayerReturn(w, { season: { id: 0, ladder: 0 }, players: [{ playerId: 9 }], names: {}, notableWins: [{ gameId: 8, opponent: null }] }),
+      }),
+    });
+    h = await harness(s.warapp);
+    const p = payload(await h.call('warapp_get_ladder_player', { ladder: '1v1', player_id: 9 }));
+    expect(p.notableWins).toEqual([expect.objectContaining({ gameId: 8, opponent: null })]);
+  });
+
+  it('warapp_join_ladder: one game at once is singular in the refusal', async () => {
+    const s = joinServer({ before: meOn({ gamesAtOnce: 1 }) });
+    h = await harness(s.warapp);
+    expect(textOf(await h.call('warapp_join_ladder', { ladder: '1v1' }))).toMatch(/\(1 game at once\)/);
+    expect(s.sent).toEqual([]);
+  });
+
+  it.each([
+    [null, /until you have played the season's games/],
+    ['{"NumberOfGamesInSeason":1}', /until you have played 1 game,/],
+  ])('the seasonal preview with season metadata %j words the game count', async (metadata, wording) => {
+    const s = server({
+      [Method.GetLadderSeasons]: () => ({ body: (w) => writeGetLadderSeasonsReturn(w, [{ id: 40, ladder: 2, state: 2 }]) }),
+      [Method.GetLadderSeason]: (req) => ({ body: (w) => writeGetLadderSeasonReturn(w, { season: { id: req.body.int32(), ladder: 2, metadata } }) }),
+    });
+    h = await harness(s.warapp);
+    expect(JSON.stringify(payload(await h.call('warapp_join_ladder', { ladder: 'seasonal' })))).toMatch(wording);
+  });
+
+  it('the seasonal join sends one game at once', async () => {
+    const sent: number[][] = [];
+    let joined = false;
+    const s = server({
+      [Method.GetLadderSeasons]: () => ({ body: (w) => writeGetLadderSeasonsReturn(w, [{ id: 40, ladder: 2, state: 2 }]) }),
+      [Method.GetLadderSeason]: (req) => ({
+        body: (w) => writeGetLadderSeasonReturn(w, { season: { id: req.body.int32(), ladder: 2 }, me: joined ? meOn() : null }),
+      }),
+      [Method.JoinLadder]: (req) => {
+        sent.push([req.body.int32(), req.body.int32()]);
+        joined = true;
+        return { body: (w) => writeJoinLadderResult(w, false) };
+      },
+    });
+    h = await harness(s.warapp);
+    const preview = payload(await h.call('warapp_join_ladder', { ladder: 'seasonal' }));
+    const p = payload(await h.call('warapp_join_ladder', { ladder: 'seasonal', confirmToken: preview.confirmToken }));
+    expect(sent).toEqual([[2, 1]]);
+    expect(p).toMatchObject({ status: 'joined', outcome: 'confirmed' });
+  });
 });

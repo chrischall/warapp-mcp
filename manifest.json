@@ -4,7 +4,7 @@
   "name": "warapp-mcp",
   "display_name": "war.app (Warzone)",
   "version": "0.22.1",
-  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Joining, leaving or surrendering a game, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, joining or leaving a ladder, mail (new threads, replies, adding players, deleting threads), chat reactions, marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
+  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Creating, joining, leaving or surrendering a game, accepting game invitations, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, joining or leaving a ladder, answering a clan invite, joining or leaving a clan, changing quickmatch settings, voting on quickmatch templates, joining or declining a tournament, showing a tournament among your favourites, mail (new threads, replies, adding players, deleting threads), forum posts (new threads, replies, votes, watching a thread), chat reactions, marking notifications and chat read, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated.",
   "author": {
     "name": "Chris Hall",
     "email": "chris.c.hall@gmail.com",
@@ -138,6 +138,26 @@
     {
       "name": "warapp_join_game",
       "description": "Join an open war.app game from the open games list (confirm-gated)"
+    },
+    {
+      "name": "warapp_accept_invite",
+      "description": "Accept an invitation to a war.app game, reporting any joining-policy rule it breaks (confirm-gated)"
+    },
+    {
+      "name": "warapp_get_game_by_invite_code",
+      "description": "Read the war.app game an invite code names, shown as the open games list shows a game"
+    },
+    {
+      "name": "warapp_list_templates",
+      "description": "List your saved game templates (or templates by id), and your free-mod-game status"
+    },
+    {
+      "name": "warapp_get_template",
+      "description": "Show one game template's settings, and whether a game can be created from it"
+    },
+    {
+      "name": "warapp_create_game",
+      "description": "Create a game from a template, inviting players or by an invite code (confirm-gated)"
     },
     {
       "name": "warapp_leave_game",
@@ -296,6 +316,34 @@
       "description": "Delete a war.app mail thread from your mail (confirm-gated)"
     },
     {
+      "name": "warapp_list_forums",
+      "description": "List the war.app forums: ids, names and what posting needs (read-only)"
+    },
+    {
+      "name": "warapp_forum_threads",
+      "description": "List or search war.app forum threads, or a group's forum (read-only)"
+    },
+    {
+      "name": "warapp_get_forum_thread",
+      "description": "Read one war.app forum thread: a page of posts with their votes (read-only)"
+    },
+    {
+      "name": "warapp_create_forum_thread",
+      "description": "Start a war.app forum thread (confirm-gated)"
+    },
+    {
+      "name": "warapp_reply_forum_thread",
+      "description": "Reply to a war.app forum thread (confirm-gated)"
+    },
+    {
+      "name": "warapp_vote_forum_post",
+      "description": "Vote a war.app forum post up or down, or take the vote back (confirm-gated)"
+    },
+    {
+      "name": "warapp_watch_forum_thread",
+      "description": "Watch a war.app forum thread, or stop (confirm-gated)"
+    },
+    {
       "name": "warapp_mark_chat_read",
       "description": "Mark a game's chat read on war.app itself (confirm-gated)"
     },
@@ -304,8 +352,60 @@
       "description": "Your war.app friends (ids and names only) and the ids of the players you have blocked"
     },
     {
+      "name": "warapp_list_tournaments",
+      "description": "List war.app tournaments: yours, the open ones and the past ones you may show on your profile"
+    },
+    {
+      "name": "warapp_get_tournament",
+      "description": "Read a war.app tournament: format, players, games, the template's settings and what joining commits to"
+    },
+    {
+      "name": "warapp_get_tournament_chat",
+      "description": "Read a war.app tournament's chat (read-only; this server never sends tournament chat)"
+    },
+    {
+      "name": "warapp_join_tournament",
+      "description": "Join a war.app tournament after a preview of the games and boot times it commits to (confirm-gated)"
+    },
+    {
+      "name": "warapp_decline_tournament",
+      "description": "Decline a war.app tournament invitation, or leave one before it starts (confirm-gated)"
+    },
+    {
+      "name": "warapp_set_favorite_tournament",
+      "description": "Show or hide a past war.app tournament among your profile's favourites (confirm-gated)"
+    },
+    {
       "name": "warapp_nudge_player",
       "description": "Nudge a player who is holding up a game with one of war.app's preset reminders (confirm-gated)"
+    },
+    {
+      "name": "warapp_list_clans",
+      "description": "List war.app clans, or only those open to join, by name"
+    },
+    {
+      "name": "warapp_get_clan",
+      "description": "Read a war.app clan's page: tagline, bio, members (ids, names, levels, titles) and whether you are invited"
+    },
+    {
+      "name": "warapp_get_clan_wars",
+      "description": "List clan-war seasons, or read one war's standings"
+    },
+    {
+      "name": "warapp_get_clan_war_games",
+      "description": "Read a clan war's games, every clan's or one clan's"
+    },
+    {
+      "name": "warapp_answer_clan_invite",
+      "description": "Accept or decline your invite to a war.app clan (confirm-gated)"
+    },
+    {
+      "name": "warapp_join_open_clan",
+      "description": "Join a war.app clan open to anyone (confirm-gated)"
+    },
+    {
+      "name": "warapp_leave_clan",
+      "description": "Leave the war.app clan you are in (confirm-gated)"
     },
     {
       "name": "warapp_react_to_message",
@@ -330,6 +430,26 @@
     {
       "name": "warapp_leave_ladder",
       "description": "Leave a war.app ladder; ladder games already running keep going (confirm-gated)"
+    },
+    {
+      "name": "warapp_quickmatch_settings",
+      "description": "Your quickmatch settings: multi-day game count, templates played, votes and ratings"
+    },
+    {
+      "name": "warapp_quickmatch_templates",
+      "description": "The quickmatch templates players vote on, your votes, and who voted for a template"
+    },
+    {
+      "name": "warapp_quickmatch_leaderboard",
+      "description": "A quickmatch leaderboard: rank, player id, name and rating"
+    },
+    {
+      "name": "warapp_set_quickmatch_settings",
+      "description": "Change which quickmatch templates you play and how many multi-day games war.app may start for you (confirm-gated)"
+    },
+    {
+      "name": "warapp_vote_quickmatch_template",
+      "description": "Set your votes on a quickmatch template (confirm-gated)"
     },
     {
       "name": "warapp_get_team",

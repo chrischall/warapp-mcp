@@ -21,6 +21,8 @@ export const DISCUSSION = 'warlight.shared.discussions.Discussion';
 export const DISCUSSION_POST = 'warlight.shared.discussions.DiscussionPost';
 export const DISCUSSION_INFO = 'warlight.shared.discussions.DiscussionInfo';
 export const PLAYER_INFO = 'warlight.shared.PlayerInfo2';
+export const DISCUSSION_INFOS = 'warlight.shared.discussions.DiscussionInfos';
+export const PUBLIC_FORUM = 'warlight.shared.discussions.PublicForum';
 
 /** `warlight.shared.discussions.DiscussionType`: 1 is PrivateDiscussion (mail). */
 export const DISCUSSION_TYPE_PRIVATE = 1;
@@ -28,12 +30,13 @@ export const DISCUSSION_TYPE_PRIVATE = 1;
 export const MAIL_POST_MAX_AGE_DAYS = 30;
 
 /** Field positions in read order, and each record's whole field count. */
-const DFC = { discussion: 0, players: 3 } as const;
+const DFC = { discussion: 0, forum: 2, players: 3, watchers: 4 } as const;
 const DFC_FIELDS = 8;
 const D = {
   allowAdditions: 0,
   author: 2,
   created: 3,
+  forumId: 9,
   id: 11,
   locked: 13,
   lastPost: 15,
@@ -44,9 +47,23 @@ const D = {
   type: 21,
 } as const;
 const D_FIELDS = 25;
-const P = { added: 0, author: 2, time: 3, edited: 4, id: 6, text: 9 } as const;
+const P = { added: 0, author: 2, time: 3, edited: 4, id: 6, text: 9, votes: 11 } as const;
 const P_FIELDS = 12;
-const I = { author: 0, authorInfo: 1, created: 2, id: 4, locked: 8, lastPoster: 9, lastPosterInfo: 10, lastPost: 11, posts: 13, subject: 14 } as const;
+const I = {
+  author: 0,
+  authorInfo: 1,
+  created: 2,
+  id: 4,
+  forumId: 6,
+  locked: 8,
+  lastPoster: 9,
+  lastPosterInfo: 10,
+  lastPost: 11,
+  posts: 13,
+  subject: 14,
+  unread: 15,
+  visibility: 16,
+} as const;
 const I_FIELDS = 18;
 const PI_NAME = 4;
 const PI_FIELDS = 8;
@@ -67,7 +84,7 @@ const isStr = (v: unknown): v is string | null => v === null || typeof v === 'st
 const dateOf = (v: unknown): string | null => (v instanceof Date && Number.isFinite(v.getTime()) ? v.toISOString() : null);
 const intsOf = (v: unknown): number[] | null => (Array.isArray(v) ? v.filter(isInt) : null);
 
-function record(v: unknown, type: string, count: number): unknown[] {
+export function record(v: unknown, type: string, count: number): unknown[] {
   if (!isObj(v) || v.$type !== type) throw new MailFormatError(`expected a ${type.split('.').pop()}`);
   const f = fields(v as DecodedRecord);
   if (f.length !== count) throw new MailFormatError(`a ${type.split('.').pop()} has ${f.length} fields, not ${count}`);
@@ -97,6 +114,8 @@ export interface MailPost {
   text: string | null;
   /** A "… added … to this thread" post: the players it added. */
   addedPlayers?: number[];
+  /** #640: the votes on a forum post, by player (`DiscussionVote`: 1 up, 2 down); absent when the post carries none. */
+  votes?: Array<{ player: number; vote: number }>;
 }
 
 /** One thread as GetDiscussion answers it. */
@@ -115,6 +134,15 @@ export interface MailThread {
   players: MailPlayer[];
   /** The posts asked for (the page), oldest first as war.app sends them. */
   posts: MailPost[];
+  /** #640: a forum thread's forum id (Discussion field 9), null when the thread names none (mail). */
+  forumId: number | null;
+  /** #640: the forum record the reply carries (its id and name only), null when none. */
+  forum: { id: number; name: string | null } | null;
+  /**
+   * #640: the players watching the thread (the reply's watchers text, a JSON list of ids, as the client reads it;
+   * no text: nobody), null when the text does not read.
+   */
+  watchers: number[] | null;
 }
 
 /** The id → name map of a DiscussionForClient's player dict (pairs, as the interpreter gives a dict). */
@@ -135,6 +163,7 @@ function postOf(v: unknown, names: Map<number, string | null>): MailPost {
   const text = f[P.text];
   if (!isInt(id) || !isInt(author) || !isStr(text)) throw new MailFormatError('a post lacks its id, author or text');
   const added = intsOf(f[P.added]);
+  const votes = votesOf(f[P.votes]);
   return {
     id,
     author: { inGameId: author, name: names.get(author) ?? null },
@@ -142,7 +171,51 @@ function postOf(v: unknown, names: Map<number, string | null>): MailPost {
     edited: dateOf(f[P.edited]),
     text,
     ...(added ? { addedPlayers: added } : {}),
+    ...(votes.length ? { votes } : {}),
   };
+}
+
+/** A post's vote dict (pairs, as the interpreter gives a dict): player → vote. */
+function votesOf(v: unknown): Array<{ player: number; vote: number }> {
+  if (!Array.isArray(v)) return [];
+  const out: Array<{ player: number; vote: number }> = [];
+  for (const e of v) if (Array.isArray(e) && e.length === 2 && isInt(e[0]) && isInt(e[1])) out.push({ player: e[0], vote: e[1] });
+  return out;
+}
+
+/** The watchers text as the client reads it: a JSON list of player ids (numbers or digit strings); none is nobody. */
+export function watchersOf(v: unknown): number[] | null {
+  if (v === null || v === undefined || v === '') return [];
+  if (typeof v !== 'string' || v.length > 1_000_000) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(v);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const out: number[] = [];
+  for (const e of parsed) {
+    const n = typeof e === 'number' ? e : typeof e === 'string' && /^\d{1,10}$/.test(e) ? Number(e) : NaN;
+    if (!Number.isInteger(n)) return null;
+    out.push(n);
+  }
+  return out;
+}
+
+const FORUM_FIELDS = 8;
+const FORUM_ID = 6;
+const FORUM_NAME = 7;
+const FORUM_RULE = 1;
+
+/** A PublicForum's id, name and posting rule (its other texts are never read). */
+export function forumOf(v: unknown): { id: number; name: string | null; postRule: number | null } {
+  const f = record(v, PUBLIC_FORUM, FORUM_FIELDS);
+  const id = f[FORUM_ID];
+  const name = f[FORUM_NAME];
+  const rule = f[FORUM_RULE];
+  if (!isInt(id) || !isStr(name)) throw new MailFormatError('a forum lacks its id or name');
+  return { id, name, postRule: isInt(rule) ? rule : null };
 }
 
 /** Read a GetDiscussion result (the body positioned at the result-present flag); `null` when war.app sent none. */
@@ -159,6 +232,8 @@ export function readDiscussion(bundle: ClassReader, body: Reader): MailThread | 
   const locked = d[D.locked];
   const type = d[D.type];
   const allow = d[D.allowAdditions];
+  const forumId = d[D.forumId];
+  const forum = dfc[DFC.forum] === null || dfc[DFC.forum] === undefined ? null : forumOf(dfc[DFC.forum]);
   if (!isInt(id) || !isInt(author) || !isStr(subject) || !isInt(postCount) || typeof locked !== 'boolean') {
     throw new MailFormatError('a thread lacks its id, author, subject, post count or locked flag');
   }
@@ -177,6 +252,9 @@ export function readDiscussion(bundle: ClassReader, body: Reader): MailThread | 
     postCount,
     players,
     posts,
+    forumId: isInt(forumId) ? forumId : null,
+    forum: forum ? { id: forum.id, name: forum.name } : null,
+    watchers: watchersOf(dfc[DFC.watchers]),
   };
 }
 
@@ -190,9 +268,15 @@ export interface MailThreadInfo {
   lastPost: string | null;
   postCount: number;
   locked: boolean;
+  /** #640: the forum the thread is in (0 or the forum id; mail names none). */
+  forumId: number;
+  /** #640: the client's unread highlight. */
+  unread: boolean;
+  /** #640: `DiscussionVisibility`; 2 is a thread the client hides for downvotes. */
+  visibility: number | null;
 }
 
-function infoOf(v: unknown): MailThreadInfo {
+export function infoOf(v: unknown): MailThreadInfo {
   const f = record(v, DISCUSSION_INFO, I_FIELDS);
   const id = f[I.id];
   const author = f[I.author];
@@ -212,6 +296,9 @@ function infoOf(v: unknown): MailThreadInfo {
     lastPost: dateOf(f[I.lastPost]),
     postCount: posts,
     locked,
+    forumId: isInt(f[I.forumId]) ? (f[I.forumId] as number) : 0,
+    unread: f[I.unread] === true,
+    visibility: isInt(f[I.visibility]) ? (f[I.visibility] as number) : null,
   };
 }
 

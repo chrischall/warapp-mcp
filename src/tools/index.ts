@@ -25,6 +25,11 @@ import { registerFriendsTool } from './friends.js';
 import { registerNudgeTool } from './nudge.js';
 import { registerMailTools } from './mail.js';
 import { registerLadderTools } from './ladders.js';
+import { registerClanTools } from './clans.js';
+import { registerClanWriteTools } from './clan-writes.js';
+import { registerQuickmatchTools } from './quickmatch.js';
+import { registerForumTools } from './forums.js';
+import { registerTournamentTools } from './tournaments.js';
 import { mailSignal } from '../mail.js';
 import { registerOpenGamesTool } from './open-games.js';
 import { registerOpponentsTool } from './opponents.js';
@@ -49,6 +54,8 @@ import { registerTurnTools } from './turn.js';
 import { registerMyOrdersTool } from './my-orders.js';
 import { registerUncommitTool } from './uncommit.js';
 import { registerLeaveGameTool } from './leave-game.js';
+import { registerAcceptInviteTool, registerInviteCodeTool } from './invites.js';
+import { registerTemplateTools } from './templates.js';
 import { registerCloseFinishedGameTool } from './close-finished-game.js';
 import { registerWhereTool } from './where.js';
 import { registerStateTools } from './state.js';
@@ -152,6 +159,9 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerOpenGamesTool(server, live);
   registerJoinGameTool(server, live);
   registerLeaveGameTool(server, live);
+  registerAcceptInviteTool(server, live);
+  registerInviteCodeTool(server, live);
+  registerTemplateTools(server, live);
   registerCloseFinishedGameTool(server, live);
   registerSurrenderTool(server, live);
   registerAcceptSurrenderTool(server, live);
@@ -184,6 +194,14 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerMailTools(server, live, deps.env ? { env: deps.env } : {});
   // #637: ladders — seasons, standings and players (read-only), joining and leaving (confirm-gated).
   registerLadderTools(server, live);
+  // #639: clans and clan wars (read-only), and answering an invite, joining an open clan, leaving (confirm-gated).
+  registerClanTools(server, live);
+  registerClanWriteTools(server, live);
+  registerQuickmatchTools(server, live);
+  // #640: the forums — forum and thread lists, a thread's posts (read-only); new threads, replies, votes, watching (confirm-gated).
+  registerForumTools(server, live, deps.env ? { env: deps.env } : {});
+  // #636: tournaments — lists, details and chat (read-only); join, decline and profile favourites (confirm-gated).
+  registerTournamentTools(server, live);
   registerTeamTool(server, live);
   // C4: the team brief, read-only — the facts for a team-chat message, never sent.
   registerTeamBriefTool(server, live);

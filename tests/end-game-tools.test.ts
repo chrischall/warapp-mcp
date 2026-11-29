@@ -260,6 +260,36 @@ describe('warapp_vote_to_end (#631)', () => {
     expect(textOf(res)).toMatch(/already over/);
   });
 
+  it('refuses when the details do not carry my seat (my vote unread), nothing sent', async () => {
+    const s = server({ details: [{ seats: [{ id: BOB.inGame }, { id: CAT.inGame }] }], method: Method.VoteToEndGame, read: readVote });
+    h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame(THREE)], warapp: s.warapp });
+    const res = await h.call('warapp_vote_to_end', { game_id: GAME });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/could not be read from the game details/);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('names a game GameFeed gives no name as null, and is unconfirmed when the votes do not read back', async () => {
+    const s = server({ details: [{ seats: SEATS }, { seats: SEATS }, { seats: null }], method: Method.VoteToEndGame, read: readVote });
+    const unnamed = feedGame(THREE) as Record<string, unknown>;
+    delete unnamed.name;
+    // After the vote GameFeed no longer lists my seat: its state reads as null.
+    const after = feedGame([bob, cat]);
+    h = await liveHarness({ pages: SIGNED_IN, feed: [unnamed, unnamed, after], warapp: s.warapp });
+    const pv = payload<Record<string, any>>(await h.call('warapp_vote_to_end', { game_id: GAME }));
+    expect(previewOf(pv).game).toMatchObject({ id: GAME, name: null });
+    const p = payload(await h.call('warapp_vote_to_end', { game_id: GAME, confirmToken: pv.confirmToken }));
+    expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', yourState: null });
+    expect(String(p.warning)).toMatch(/votes could not be read back/);
+  });
+
+  it('a vote war.app did not answer is unknown, never resent', async () => {
+    const s = server({ details: [{ seats: SEATS }], method: Method.VoteToEndGame, read: readVote, reply: { status: 502, body: 'bad gateway', url: 'https://war.app/Services' } as unknown as Partial<ReplyFrame> });
+    h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame(THREE)], warapp: s.warapp });
+    expect(payload(await confirmed('warapp_vote_to_end', { game_id: GAME }))).toMatchObject({ status: 'unknown', outcome: 'unknown', vote: true });
+    expect(s.sent).toHaveLength(1);
+  });
+
   it('refuses a vote already cast, a take-back with no vote, and unreadable details (nothing sent)', async () => {
     for (const [d, args, wording] of [
       [{ seats: SEATS, endVotes: [ME.inGame] }, {}, /already voted/],
@@ -337,6 +367,45 @@ describe('warapp_boot_player (#632)', () => {
     const p = payload(await confirmed('warapp_boot_player', { game_id: GAME, player: 'Bob' }));
     expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
     expect(String(p.warning)).toMatch(/do not send it again/);
+  });
+
+  it('says when what the seat becomes was not read, names an unnamed game null, and reads a seat GameFeed drops as unconfirmed', async () => {
+    const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot });
+    const boot = feedGame([me, stalled, cat], { settings: { BootedPlayersTurnIntoAIs: null } }) as Record<string, unknown>;
+    delete boot.name;
+    h = await liveHarness({ pages: SIGNED_IN, feed: [boot, boot, feedGame([me, cat])], warapp: s.warapp });
+    const pv = payload<Record<string, any>>(await h.call('warapp_boot_player', { game_id: GAME, player: 'Bob' }));
+    const preview = previewOf(pv);
+    expect(preview.warning).toMatch(/an AI or neutral land \(the setting was not read\)/);
+    expect(preview.becomes).toBeNull();
+    expect(preview.game).toMatchObject({ id: GAME, name: null });
+    const p = payload(await h.call('warapp_boot_player', { game_id: GAME, player: 'Bob', confirmToken: pv.confirmToken }));
+    expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', theirState: null });
+  });
+
+  it('a boot war.app did not answer is unknown, never resent', async () => {
+    const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot, reply: { status: 502, body: 'bad gateway', url: 'https://war.app/Services' } as unknown as Partial<ReplyFrame> });
+    h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame([me, stalled, cat])], warapp: s.warapp });
+    expect(payload(await confirmed('warapp_boot_player', { game_id: GAME, player: 'Bob' }))).toMatchObject({ status: 'unknown', outcome: 'unknown', inGameId: BOB.inGame });
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it('refuses a player no longer playing, one whose in-game id does not read, and an unreadable turn start (nothing sent)', async () => {
+    const eve: FeedPlayer = { id: '4321', name: 'Eve', hasCommittedOrders: 'False' };
+    for (const [feed, player, wording] of [
+      [feedGame([me, { ...stalled, state: 'Eliminated' }, cat]), 'Bob', /no longer playing .*state: Eliminated/],
+      [feedGame([me, stalled, eve]), 'Eve', /in-game id could not be read/],
+      [feedGame([me, stalled, cat], { lastTurnTime: 'not a time' }), 'Bob', /lastTurnTime/],
+    ] as const) {
+      const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot });
+      h = await liveHarness({ pages: SIGNED_IN, feed: [feed], warapp: s.warapp });
+      const res = await h.call('warapp_boot_player', { game_id: GAME, player });
+      expect(res.isError, textOf(res)).toBe(true);
+      expect(textOf(res)).toMatch(wording);
+      expect(s.sent).toEqual([]);
+      await h.harness.close();
+      h = undefined;
+    }
   });
 
   it('refuses before the boot time, myself, a committed player, an AI, direct boot off (nothing sent)', async () => {

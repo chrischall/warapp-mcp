@@ -1028,6 +1028,41 @@ describe('GetFriends (method 0) and Nudge (method 8), #641', () => {
     expect(() => hex((w) => writeNudgeParams(w, { playerId: 1, gameId: 1, message: 4 }))).toThrow(/message/);
     expect(() => hex((w) => writeNudgeParams(w, { playerId: 1, gameId: 1, message: -1 }))).toThrow(/message/);
   });
+
+describe('AcceptGame (method 61): accepting an invitation (#633)', () => {
+  it('has the client method-table id and takes the auth block', async () => {
+    const { Method, methodName } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect(Method.AcceptGame).toBe(61);
+    expect(methodName(61)).toBe('AcceptGame');
+    expect(methodTakesAuth(Method.AcceptGame)).toBe(true);
+  });
+
+  // Read from the client's writer (UNVERIFIED live): the int32 game id, an optional GameColor (present flag, then
+  // the colour index; absent when the host locked my colour in), then the mod-hook bool sent false.
+  it('writes the game id, the colour (present or absent), then the mod-hook flag false (golden, from the bundle)', async () => {
+    const { writeAcceptGameParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeAcceptGameParams(w, { gameId: 0x00bc614e, color: 3 }))).toBe('4E61BC00' + '01' + '03000000' + '00');
+    expect(hex((w) => writeAcceptGameParams(w, { gameId: 7, color: null }))).toBe('07000000' + '00' + '00');
+  });
+
+  it("refuses a colour index outside war.app's colour list", async () => {
+    const { writeAcceptGameParams } = await import('../../src/protocol/methods.js');
+    expect(() => hex((w) => writeAcceptGameParams(w, { gameId: 7, color: 436 }))).toThrow(/colour/i);
+    expect(() => hex((w) => writeAcceptGameParams(w, { gameId: 7, color: -1 }))).toThrow(/colour/i);
+  });
+
+  it('reads the reply: one bool (no present flag), "vacation ended"; an empty body is undefined', async () => {
+    const { readAcceptGameReturn } = await import('../../src/protocol/methods.js');
+    const read = (write: (w: Writer) => void) => {
+      const w = new Writer();
+      write(w);
+      return readAcceptGameReturn(new Reader(w.bytes()));
+    };
+    expect(read((w) => w.bool(true))).toBe(true);
+    expect(read((w) => w.bool(false))).toBe(false);
+    expect(read(() => {})).toBeUndefined();
+  });
 });
 
 describe('SetReaction params (#634; the bundle writer, UNVERIFIED live)', () => {
@@ -1095,5 +1130,126 @@ describe('the ladder methods (160–166, 333), #637', () => {
   it('refuses a negative start before writing anything', async () => {
     const { writeGetLadderPlayersParams } = await import('../../src/protocol/methods.js');
     expect(() => hex((w) => writeGetLadderPlayersParams(w, { seasonId: 0, start: -1 }))).toThrow(/start/);
+  });
+});
+});
+
+describe('GetGameByInviteCode (method 295): reading a game by invite code (#633)', () => {
+  it('has the client method-table id and takes the auth block', async () => {
+    const { Method, methodName } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect(Method.GetGameByInviteCode).toBe(295);
+    expect(methodName(295)).toBe('GetGameByInviteCode');
+    expect(methodTakesAuth(Method.GetGameByInviteCode)).toBe(true);
+  });
+
+  it('writes the code as one nullable string (golden, from the bundle)', async () => {
+    const { writeGetGameByInviteCodeParams } = await import('../../src/protocol/methods.js');
+    // present, varint length 6, "AB12cd"
+    expect(hex((w) => writeGetGameByInviteCodeParams(w, 'AB12cd'))).toBe('01' + '06' + '414231326364');
+  });
+
+  it('refuses an empty code, one with control characters, or one too long', async () => {
+    const { writeGetGameByInviteCodeParams } = await import('../../src/protocol/methods.js');
+    expect(() => hex((w) => writeGetGameByInviteCodeParams(w, ''))).toThrow(/code/i);
+    expect(() => hex((w) => writeGetGameByInviteCodeParams(w, 'ab\ncd'))).toThrow(/code/i);
+    expect(() => hex((w) => writeGetGameByInviteCodeParams(w, 'x'.repeat(65)))).toThrow(/code/i);
+  });
+});
+
+describe('the clan methods, #639', () => {
+  it('have the client method-table ids; GetClans, GetOpenClans and GetClanWars take no auth block', async () => {
+    const { Method, methodName } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect([Method.GetClans, Method.GetClan, Method.AcceptClanInvite, Method.RejectClanInvite, Method.RemoveFromClan]).toEqual([208, 211, 216, 217, 219]);
+    expect([Method.GetOpenClans, Method.JoinOpenClan, Method.GetClanWar, Method.GetClanWarGames, Method.GetClanWars]).toEqual([226, 227, 313, 316, 324]);
+    expect(methodName(216)).toBe('AcceptClanInvite');
+    for (const id of [Method.GetClans, Method.GetOpenClans, Method.GetClanWars]) expect(methodTakesAuth(id)).toBe(false);
+    for (const id of [Method.GetClan, Method.AcceptClanInvite, Method.RejectClanInvite, Method.RemoveFromClan, Method.JoinOpenClan, Method.GetClanWar, Method.GetClanWarGames]) {
+      expect(methodTakesAuth(id)).toBe(true);
+    }
+  });
+
+  // Read from the client's writers (UNVERIFIED live): after the auth block, an int32 LE clan id (GetClan, the
+  // invite answers, JoinOpenClan) or player id (RemoveFromClan). Clan 0x00012345 = 45 23 01 00.
+  it('writes the clan id, and the player id to remove (golden)', async () => {
+    const { writeClanIdParams, writeRemoveFromClanParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeClanIdParams(w, 0x00012345))).toBe('45230100');
+    expect(hex((w) => writeRemoveFromClanParams(w, 123456))).toBe('40E20100');
+  });
+
+  // GetClanWar: an optional int32 war id (present flag 01, then the id; 00 for the current war).
+  // GetClanWarGames: int32 war id, optional int32 clan id, int32 offset, int32 count.
+  it('writes the optional war id and the war-games page (golden)', async () => {
+    const { writeGetClanWarParams, writeGetClanWarGamesParams } = await import('../../src/protocol/methods.js');
+    expect(hex((w) => writeGetClanWarParams(w, 7))).toBe('01' + '07000000');
+    expect(hex((w) => writeGetClanWarParams(w, undefined))).toBe('00');
+    expect(hex((w) => writeGetClanWarGamesParams(w, { warId: 7, clanId: 21, offset: 25, count: 25 }))).toBe(
+      '07000000' + '01' + '15000000' + '19000000' + '19000000',
+    );
+    expect(hex((w) => writeGetClanWarGamesParams(w, { warId: 7, offset: 0, count: 25 }))).toBe('07000000' + '00' + '00000000' + '19000000');
+  });
+});
+
+describe('quickmatch methods (#638)', () => {
+  it('have the client method-table ids; GetTemplateLengths and GetQuickmatchLeaderboards take no auth block', async () => {
+    const { Method } = await import('../../src/protocol/methods.js');
+    const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
+    expect([
+      Method.GetQuickmatchSettings,
+      Method.SetQuickmatchSettings,
+      Method.GetQuickmatchTemplates,
+      Method.GetQuickmatchTemplateVotes,
+      Method.SetQuickmatchTemplateVotes,
+      Method.GetTemplateLengths,
+      Method.GetQuickmatchLeaderboards,
+    ]).toEqual([268, 269, 271, 272, 274, 276, 280]);
+    expect(methodTakesAuth(Method.GetQuickmatchSettings)).toBe(true);
+    expect(methodTakesAuth(Method.SetQuickmatchSettings)).toBe(true);
+    expect(methodTakesAuth(Method.SetQuickmatchTemplateVotes)).toBe(true);
+    expect(methodTakesAuth(Method.GetTemplateLengths)).toBe(false);
+    expect(methodTakesAuth(Method.GetQuickmatchLeaderboards)).toBe(false);
+  });
+
+  // Read from the client's writer (UNVERIFIED live): int32 count, int32 min coins, int32 max coins, the dict
+  // (present, int32 count, int32 id + one setting byte each), the new-templates bool, the speed byte.
+  it('writes SetQuickmatchSettings (golden)', async () => {
+    const { writeSetQuickmatchSettingsParams } = await import('../../src/protocol/methods.js');
+    expect(
+      hex((w) =>
+        writeSetQuickmatchSettingsParams(w, {
+          multiDayGames: 3,
+          minCoins: 0,
+          maxCoins: 5,
+          templates: [
+            [0x0102, 1],
+            [7, 4],
+          ],
+          newTemplatesOnByDefault: true,
+          speed: 2,
+        }),
+      ),
+    ).toBe('03000000' + '00000000' + '05000000' + '01' + '02000000' + '02010000' + '01' + '07000000' + '04' + '01' + '02');
+    expect(
+      hex((w) =>
+        writeSetQuickmatchSettingsParams(w, { multiDayGames: 0, minCoins: 0, maxCoins: 0, templates: null, newTemplatesOnByDefault: false, speed: 0 }),
+      ),
+    ).toBe('00000000' + '00000000' + '00000000' + '00' + '00' + '00');
+    expect(() =>
+      hex((w) =>
+        writeSetQuickmatchSettingsParams(w, { multiDayGames: 0, minCoins: 0, maxCoins: 0, templates: [[1, 5]], newTemplatesOnByDefault: false, speed: 0 }),
+      ),
+    ).toThrow(/setting/);
+  });
+
+  it('writes the votes, templates, voters, lengths and leaderboard parameters (golden)', async () => {
+    const m = await import('../../src/protocol/methods.js');
+    expect(hex((w) => m.writeSetQuickmatchTemplateVotesParams(w, 11, 3))).toBe('0B000000' + '03000000');
+    expect(() => hex((w) => m.writeSetQuickmatchTemplateVotesParams(w, 11, 4))).toThrow(/votes/);
+    expect(hex((w) => m.writeGetQuickmatchTemplatesParams(w))).toBe('00');
+    expect(hex((w) => m.writeGetQuickmatchTemplateVotesParams(w, 11))).toBe('0B000000');
+    expect(hex((w) => m.writeGetTemplateLengthsParams(w, [11, 12]))).toBe('01' + '02000000' + '0B000000' + '0C000000');
+    // "MD": present, length 2, then the bytes.
+    expect(hex((w) => m.writeGetQuickmatchLeaderboardsParams(w, 'MD', 50))).toBe('01' + '02' + '4D44' + '32000000' + '32000000');
   });
 });

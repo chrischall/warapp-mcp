@@ -46,7 +46,28 @@ function thread(over: Partial<SyntheticThread> = {}): SyntheticThread {
 }
 
 /** A fake war.app holding one thread: answers the mail calls, keeps what was sent. */
-function mailServer(opts: { thread?: SyntheticThread | null; notes?: SyntheticNotification[]; unread?: [boolean, boolean]; reply?: Partial<ReplyFrame>; createdId?: number | null; postWorks?: boolean } = {}) {
+function mailServer(
+  opts: {
+    thread?: SyntheticThread | null;
+    notes?: SyntheticNotification[];
+    unread?: [boolean, boolean];
+    reply?: Partial<ReplyFrame>;
+    createdId?: number | null;
+    postWorks?: boolean;
+    /** GetDiscussion answers this server error instead. */
+    discussionError?: number;
+    /** GetDiscussion answers with no thread at all. */
+    discussionAbsent?: boolean;
+    /** GetDiscussion fails once a write has been sent (the read-back). */
+    readBackError?: number;
+    /** The notifications page size (default: everything from `start`). */
+    notesPage?: number;
+    addWorks?: boolean;
+    deleteWorks?: boolean;
+    /** The subject the created thread reads back with. */
+    createdSubject?: string;
+  } = {},
+) {
   let t = opts.thread === undefined ? thread() : opts.thread;
   const sent: Array<{ method: number; detail: unknown }> = [];
   const extrasDown = opts.unread ? extras(...opts.unread) : undefined;
@@ -58,7 +79,7 @@ function mailServer(opts: { thread?: SyntheticThread | null; notes?: SyntheticNo
         const start = r.int32();
         r.int32();
         const notes = opts.notes ?? [];
-        return { ...base, body: (w) => writeInAppNotificationsReturn(w, notes.slice(start), notes.length) };
+        return { ...base, body: (w) => writeInAppNotificationsReturn(w, notes.slice(start, opts.notesPage === undefined ? undefined : start + opts.notesPage), notes.length) };
       }
       case Method.GetMyGames:
         return { ...base, body: (w) => writeMyGamesReturn(w, []) };
@@ -68,6 +89,9 @@ function mailServer(opts: { thread?: SyntheticThread | null; notes?: SyntheticNo
         const count = r.int32();
         const headerOnly = r.bool();
         sent.push({ method: req.method, detail: { id, start, count, headerOnly } });
+        if (opts.discussionError !== undefined) return { ...base, error: { code: opts.discussionError, message: null } };
+        if (opts.discussionAbsent) return { ...base, body: (w) => writeGetDiscussionReturn(w, null) };
+        if (opts.readBackError !== undefined && sent.some((x) => x.method !== Method.GetDiscussion)) return { ...base, error: { code: opts.readBackError, message: null } };
         if (!t || t.id !== id) return { ...base, error: { code: 428, message: null } };
         const page = { ...t, postCount: t.posts.length, posts: t.posts.slice(start, start + count) };
         return { ...base, body: (w) => writeGetDiscussionReturn(w, page) };
@@ -100,7 +124,7 @@ function mailServer(opts: { thread?: SyntheticThread | null; notes?: SyntheticNo
         sent.push({ method: req.method, detail: { subject, to, body, images, allow } });
         if (opts.reply) return opts.reply;
         const id = opts.createdId === undefined ? 5500 : opts.createdId;
-        if (id !== null) t = thread({ id, subject: subject ?? '', author: ME.inGame, players: [ME.inGame, ...(to ?? [])], allowAdditions: allow, posts: [{ id: 1, author: ME.inGame, text: body ?? '' }] });
+        if (id !== null) t = thread({ id, subject: opts.createdSubject ?? subject ?? '', author: ME.inGame, players: [ME.inGame, ...(to ?? [])], allowAdditions: allow, posts: [{ id: 1, author: ME.inGame, text: body ?? '' }] });
         return { body: (w) => (id === null ? undefined : w.int32(id)) };
       }
       case Method.AddPlayersToPrivateDiscussion: {
@@ -109,7 +133,7 @@ function mailServer(opts: { thread?: SyntheticThread | null; notes?: SyntheticNo
         const players = r.list((rr) => rr.int32()) ?? [];
         sent.push({ method: req.method, detail: { id, players } });
         if (opts.reply) return opts.reply;
-        if (t) t = { ...t, players: [...t.players, ...players] };
+        if (t && opts.addWorks !== false) t = { ...t, players: [...t.players, ...players] };
         return { body: () => {} };
       }
       case Method.DeletePrivateDiscussion: {
@@ -117,7 +141,7 @@ function mailServer(opts: { thread?: SyntheticThread | null; notes?: SyntheticNo
         const restore = r.bool();
         sent.push({ method: req.method, detail: { id, restore } });
         if (opts.reply) return opts.reply;
-        if (!restore) t = null;
+        if (!restore && opts.deleteWorks !== false) t = null;
         return { body: () => {} };
       }
     }
@@ -349,5 +373,210 @@ describe('warapp_delete_mail', () => {
     const r = await confirmed('warapp_delete_mail', { discussion_id: 9100 });
     expect(s.writes()[0]!.detail).toEqual({ id: 9100, restore: true });
     expect(r).toMatchObject({ status: 'deleted', outcome: 'accepted' });
+  });
+});
+
+/** Run `body` against a fresh harness on `s`, closing it after. */
+async function withServer(s: ReturnType<typeof mailServer>, body: () => Promise<void>, env?: Record<string, string>) {
+  h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp, ...(env ? { env } : {}) });
+  await body();
+  await h.harness.close();
+  h = undefined;
+}
+
+describe('warapp_mail_inbox: paging and the player named', () => {
+  it('says where the next notifications page starts, and leaves `searched` out without a player', async () => {
+    const notes: SyntheticNotification[] = [1, 2, 3].map((i) => ({ id: String(i), data: { Url: `/Discussion/?ID=${9100 + i}` }, unread: false }));
+    const s = mailServer({ notes, notesPage: 2 });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const p = payload<Record<string, any>>(await h.call('warapp_mail_inbox', {}));
+    expect(p.threads.map((t: { discussionId: number }) => t.discussionId)).toEqual([9101, 9102]);
+    expect(p.notificationsRead).toBe(2);
+    expect(p.next).toBe(2);
+    expect(p).not.toHaveProperty('searched');
+    expect(p.unreadThreads).toEqual([]);
+    const last = payload<Record<string, any>>(await h.call('warapp_mail_inbox', { start: 2 }));
+    expect(last.threads.map((t: { discussionId: number }) => t.discussionId)).toEqual([9103]);
+    expect(last).not.toHaveProperty('next');
+  });
+
+  it('searches by in-game id, and refuses two different players or a bad GameFeed id before searching', async () => {
+    const s = mailServer();
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const p = payload<Record<string, any>>(await h.call('warapp_mail_inbox', { with_player_in_game_id: BOB }));
+    expect(p.searched.player).toBe(BOB);
+    expect(p.searched.threads.map((t: { id: number }) => t.id)).toEqual([77]);
+    // The same player named both ways is one player.
+    expect(payload<Record<string, any>>(await h.call('warapp_mail_inbox', { with_player_in_game_id: BOB, with_player_gamefeed_id: '5522222277' })).searched.player).toBe(BOB);
+    expect(textOf(await h.call('warapp_mail_inbox', { with_player_in_game_id: 333333, with_player_gamefeed_id: '5522222277' }))).toMatch(/Name one player/);
+    expect(textOf(await h.call('warapp_mail_inbox', { with_player_gamefeed_id: 'abc' }))).toMatch(/not a GameFeed player id/);
+    expect(s.sent.filter((x) => x.method === Method.SearchPrivateDiscussions)).toHaveLength(2);
+  });
+});
+
+describe('warapp_get_mail_thread: pages, absent threads and loose fields', () => {
+  const posts = Array.from({ length: 25 }, (_, i) => ({ id: i + 1, author: BOB, text: `post ${i + 1}` }));
+
+  it('reads from `start`, giving where the page before and after begin', async () => {
+    const s = mailServer({ thread: thread({ posts }) });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const p = payload<Record<string, any>>(await h.call('warapp_get_mail_thread', { discussion_id: 9100, start: 2 }));
+    expect(p.start).toBe(2);
+    expect(p.posts.map((x: { id: number }) => x.id)).toEqual(Array.from({ length: 20 }, (_, i) => i + 3));
+    expect(p.previous).toBe(0);
+    expect(p.next).toBe(22);
+    const first = payload<Record<string, any>>(await h.call('warapp_get_mail_thread', { discussion_id: 9100, start: 0 }));
+    expect(first).not.toHaveProperty('previous');
+    // One read each: an explicit start never jumps to the newest page.
+    expect(s.sent.filter((x) => x.method === Method.GetDiscussion)).toHaveLength(2);
+  });
+
+  it('shows a post that added players, and a subject or name war.app left out as null', async () => {
+    const s = mailServer({
+      thread: thread({
+        subject: null as unknown as string,
+        names: [{ id: ME.inGame, name: 'Me' }],
+        posts: [{ id: 1, author: BOB, text: 'added', added: [333333] }],
+      }),
+    });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const p = payload<Record<string, any>>(await h.call('warapp_get_mail_thread', { discussion_id: 9100 }));
+    expect(p.thread.subject).toBeNull();
+    expect(p.thread.author).toEqual({ inGameId: BOB, name: null });
+    expect(p.posts[0]).toMatchObject({ id: 1, addedPlayers: [333333], author: { inGameId: BOB, name: null } });
+    expect(p).not.toHaveProperty('next');
+  });
+
+  it('refuses a thread war.app sends none of, and passes an error it has no words for through as an error', async () => {
+    await withServer(mailServer({ discussionAbsent: true }), async () => {
+      expect(textOf(await h!.call('warapp_get_mail_thread', { discussion_id: 9100 }))).toMatch(/sent no mail thread 9100/);
+    });
+    await withServer(mailServer({ discussionError: 999 }), async () => {
+      const res = await h!.call('warapp_get_mail_thread', { discussion_id: 9100 });
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).not.toMatch(/does not exist/);
+    });
+  });
+});
+
+describe('warapp_reply_mail: the thread header and the read-back', () => {
+  it("refuses a thread war.app does not hold (in the client's words), sends none of, or errors on", async () => {
+    await withServer(mailServer(), async () => {
+      expect(textOf(await h!.call('warapp_reply_mail', { discussion_id: 1, message: 'x' }))).toMatch(/does not exist/);
+    });
+    await withServer(mailServer({ discussionAbsent: true }), async () => {
+      expect(textOf(await h!.call('warapp_reply_mail', { discussion_id: 9100, message: 'x' }))).toMatch(/sent no mail thread 9100, so nothing was sent/);
+    });
+    const s = mailServer({ discussionError: 999 });
+    await withServer(s, async () => {
+      const res = await h!.call('warapp_reply_mail', { discussion_id: 9100, message: 'x' });
+      expect(res.isError).toBe(true);
+      expect(s.writes()).toEqual([]);
+    });
+  });
+
+  it('names no reader when I am alone in the thread', async () => {
+    const s = mailServer({ thread: thread({ players: [ME.inGame] }) });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const preview = payload<Record<string, any>>(await h.call('warapp_reply_mail', { discussion_id: 9100, message: 'note to self' }));
+    expect(JSON.stringify(preview)).toContain('(read by players none)');
+  });
+
+  it('is unconfirmed when the thread does not read back after the post', async () => {
+    const s = mailServer({ readBackError: 999 });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const r = await confirmed('warapp_reply_mail', { discussion_id: 9100, message: 'Deal.' });
+    expect(r).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', thread: { id: 9100 } });
+    expect(String(r.warning)).toMatch(/did not read back/);
+    expect(s.writes()).toHaveLength(1);
+  });
+});
+
+describe('warapp_create_mail: limits, automation and the read-back', () => {
+  it('refuses more players than a thread holds', async () => {
+    const s = mailServer({ thread: null });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const many = Array.from({ length: 21 }, (_, i) => 400000 + i);
+    expect(textOf(await h.call('warapp_create_mail', { subject: 'a', message: 'b', to_in_game_ids: many }))).toMatch(/at most 21 players/);
+    expect(s.writes()).toEqual([]);
+  });
+
+  it('sends automated mail with the gate on, marked as such in the preview and the result', async () => {
+    const s = mailServer({ thread: null });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp, env: { WARAPP_CHAT_AUTOMATION: 'on' } });
+    const args = { subject: 'a', message: 'b', to_in_game_ids: [BOB], automated: true };
+    const preview = payload<Record<string, any>>(await h.call('warapp_create_mail', args));
+    expect(JSON.stringify(preview)).toContain('Automated mail');
+    const r = payload(await h.call('warapp_create_mail', { ...args, confirmToken: preview.confirmToken }));
+    expect(r).toMatchObject({ outcome: 'confirmed', automated: true });
+  });
+
+  it('is unconfirmed when the new thread reads back with another subject, or does not read back', async () => {
+    await withServer(mailServer({ thread: null, createdSubject: 'Something else' }), async () => {
+      const r = await confirmed('warapp_create_mail', { subject: 'Hello', message: 'b', to_in_game_ids: [BOB] });
+      expect(r).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', thread: { id: 5500 }, to: [BOB] });
+      expect(String(r.warning)).toMatch(/does not read back with this subject/);
+    });
+    await withServer(mailServer({ thread: null, discussionAbsent: true }), async () => {
+      const r = await confirmed('warapp_create_mail', { subject: 'Hello', message: 'b', to_in_game_ids: [BOB] });
+      expect(r).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', thread: { id: 5500 } });
+    });
+    await withServer(mailServer({ thread: null, readBackError: 999 }), async () => {
+      const r = await confirmed('warapp_create_mail', { subject: 'Hello', message: 'b', to_in_game_ids: [BOB] });
+      expect(r).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', thread: { id: 5500 } });
+      expect(String(r.warning)).toMatch(/did not read back/);
+    });
+  });
+});
+
+describe('warapp_add_mail_players: refusals, automation and the read-back', () => {
+  it('refuses no player, a locked thread and a thread that would pass 21 players', async () => {
+    await withServer(mailServer(), async () => {
+      expect(textOf(await h!.call('warapp_add_mail_players', { discussion_id: 9100 }))).toMatch(/at least one player to add/);
+    });
+    await withServer(mailServer({ thread: thread({ locked: true }) }), async () => {
+      expect(textOf(await h!.call('warapp_add_mail_players', { discussion_id: 9100, in_game_ids: [333333] }))).toMatch(/is locked/);
+    });
+    const full = Array.from({ length: 18 }, (_, i) => 500000 + i);
+    const s = mailServer({ thread: thread({ players: [ME.inGame, BOB, ...full] }) });
+    await withServer(s, async () => {
+      expect(textOf(await h!.call('warapp_add_mail_players', { discussion_id: 9100, in_game_ids: [333333, 444444] }))).toMatch(/at most 21 players/);
+      expect(s.writes()).toEqual([]);
+    });
+  });
+
+  it('adds with the automation gate on, marked automated', async () => {
+    const s = mailServer();
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp, env: { WARAPP_CHAT_AUTOMATION: 'on' } });
+    const r = await confirmed('warapp_add_mail_players', { discussion_id: 9100, in_game_ids: [333333], automated: true });
+    expect(r).toMatchObject({ status: 'added', outcome: 'confirmed', automated: true });
+  });
+
+  it('is unconfirmed, naming who is missing, when the thread does not list the players after', async () => {
+    const s = mailServer({ addWorks: false });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const r = await confirmed('warapp_add_mail_players', { discussion_id: 9100, in_game_ids: [333333] });
+    expect(r).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', notInThread: [333333] });
+  });
+});
+
+describe('warapp_delete_mail: the read-back', () => {
+  it('leaving for good is unconfirmed while war.app still lists me', async () => {
+    const s = mailServer({ deleteWorks: false });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const r = await confirmed('warapp_delete_mail', { discussion_id: 9100, restore_on_reply: false });
+    expect(r).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', restoreOnReply: false });
+    expect(String(r.warning)).toMatch(/still lists you/);
+  });
+
+  it('reads 424 back as gone (confirmed), and any other failure as unconfirmed', async () => {
+    await withServer(mailServer({ readBackError: 424 }), async () => {
+      expect(await confirmed('warapp_delete_mail', { discussion_id: 9100 })).toMatchObject({ status: 'deleted', outcome: 'confirmed' });
+    });
+    await withServer(mailServer({ readBackError: 999 }), async () => {
+      const r = await confirmed('warapp_delete_mail', { discussion_id: 9100 });
+      expect(r).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
+      expect(String(r.warning)).toMatch(/did not read back/);
+    });
   });
 });

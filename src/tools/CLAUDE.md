@@ -263,6 +263,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   where additions are allowed, ≤ 21 players) — these three follow `warapp_send_chat`'s automated-chat rule — and
   `warapp_delete_mail` (`restore_on_reply` default true: `accepted` while the thread still reads, since war.app may keep
   me listed; leaving for good is `confirmed` once 424/428 or I am not listed). Refusals in the client's words (`MAIL_REFUSALS`).
+- **Forums (#640, `src/forums.ts`, `src/tools/forums.ts`; docs/WEB-PROTOCOL.md "Forums"; UNVERIFIED live).** A forum thread
+  is a Discussion, read by mail's `readDiscussion` (now also the forum id, the `PublicForum`'s id and name, the watchers
+  and each post's votes) and listed by mail's `infoOf` (plus forum id, unread highlight and visibility). Reads:
+  `warapp_list_forums` (GetForums: id, name, posting rule — never the forum's other texts), `warapp_forum_threads`
+  (GetForumThreads, SearchForum with `query`, GetGroupForumThreads with `group_id`; 50 a page; threads of visibility 2,
+  hidden for downvotes, counted in `hiddenForDownvotes`) and `warapp_get_forum_thread` (refuses mail; `votes` per post).
+  Writes, confirm-gated, by id in the preview, read back with GetDiscussion: `warapp_create_forum_thread` (refuses a
+  forum GetForums does not list) and `warapp_reply_forum_thread` (CreatePost; refuses mail, locked, last post over 30
+  days outside Feature Requests 12) — both under warapp_send_chat's automated-chat rule — `warapp_vote_forum_post`
+  (`up`/`down`/`clear`; the post found on `start`'s page or the newest 5 pages; refuses the vote already given) and
+  `warapp_watch_forum_thread` (from the watchers; `accepted` when they do not read). Refusals: `FORUM_REFUSALS`.
 - **Team games read (part C1 of `docs/PLAN-TEAMS.md`).** One team test everywhere: `isTeamGame` /
   `teammatesOf` (`src/teams.ts`, over `carriesTeam`); teammate ids are GameFeed ids at the tool boundary
   (an AI seat has no in-game id: it owns nothing on the board, never a throw). The read-only
@@ -493,6 +504,24 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   GetEndGameWindowData (85) when it shows the Victory / Defeat window, which `warapp_close_finished_game` sends
   (confirm-gated; read back from that flag; **verified live 2026-11-23**: a finished game closed and read back seen,
   and a second call refused it as already closed with nothing sent).
+- **Templates and creating games (#635, `src/templates.ts`, `src/tools/templates.ts`; all read from the client bundle,
+  UNVERIFIED live; docs/WEB-PROTOCOL.md "Templates and creating games").** `warapp_list_templates` (read-only) reads
+  `GetTemplates` (134, type 2: my saved templates) or `GetTemplatesByID` (135) → `GameTemplateInfo` by type name and
+  read order, and with `free_mod_game` `GetFreeModGameStatus` (266, new in 244; a failed read is `status: null`, never
+  thrown). `warapp_get_template` (read-only) reads `GetTemplate` (138, **no auth block**; 264/540 = no such template)
+  and shows the settings through `normalizeSettings` (`feedShapedSettings` spells them as GameFeed does) plus
+  `cannotCreate`. `warapp_create_game` (confirm-gated; annotated like the writes that reach other people) sends
+  `CreateGame` (33): the invites (me first, as my in-game id; `invite` GameFeed ids converted by `inGameId`; open-seat
+  and AI markers), the template's AtStartDivideIntoTeamsOf, and a GameStartSettings built from the template's OWN
+  settings bytes — `walkTemplate` walks every field (nested records by the bundle's reader), checks itself against the
+  bundle's GameTemplate reader, `buildStartSettings` replaces only the Name string, and `verifyStartSettings` decodes the
+  result with the bundle's reader (all bytes, every setting equal, the new name) in plan and again in execute; any
+  mismatch refuses. No custom setting is offered; custom scenarios, coin fees and single-player templates are refused.
+  `invite_link: true` sends `CreateGameInviteCode` (294) in execute first (a failure there creates nothing), then no
+  invites and the code as the start settings' first field. Outcome: `created` (`confirmed`) once GameFeed shows me
+  seated in the returned game id, else `unconfirmed`; no answer is `unknown`, never resent. Template, game and owner
+  names go out through `untrustedText`. AddToInviteList / RemoveFromInviteList (56/57) are not used (the web client
+  never sends them, and they are the account's own invite list).
 - **Leaving a lobby is `DeclineGame` (65) via `warapp_leave_game`, confirm-gated** (#217): the lobby's
   Decline button, also how a seated player leaves a game still `WaitingForPlayers`. Its parameters
   (the int32 game id, then a "mod hooks the decline" bool sent false) are read from the bundle's writer
@@ -503,6 +532,19 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   failure is `unknown`, never retried. 17, 4 and 7 are read back from game state (the client swallows
   them); 191 (your own open game) and 88 are refusals. After a leave GameFeed refuses the game ("This API
   can only be used for games you are in…"), which confirms it.
+- **Invitations (#633, `src/tools/invites.ts`, `src/invite-code.ts`; read from the bundle, UNVERIFIED live).**
+  `warapp_accept_invite` (confirm-gated) sends `AcceptGame` (61: game id, optional GameColor, mod-hook bool false) for
+  a game GetMyGames lists with my seat `Invited`; the game's GameInfo is read as the open-games list reads one
+  (`openGameOf`, `seatIn` in `src/open-games.ts`; `readMyGameInfos`). It refuses a game not listed, a seat not
+  `Invited`, mod games and an unaccepted coin fee; the joining policy (`joiningPolicy`, with `lobbyScreen`'s GameFeed
+  screen and the attended-games count) is reported in the preview (`policy`, `policyBreaks`), never refused: an
+  invitation is the owner's choice. The colour is none when GameInfoPlayer field 1 (`ColorLockedIn`) is set, else
+  `color`, else `chooseJoinColor`. Read back as the join is (`confirmSeated`): `accepted` (`confirmed`) /
+  `unconfirmed`; 121 is a success; no answer `unknown`, never resent. Declining stays in war.app: `warapp_leave_game`
+  refuses an invited seat. `warapp_get_game_by_invite_code` (read-only) sends `GetGameByInviteCode` (295) and decodes
+  `GameInviteCode` by type name (code, game id or `null` while not made, the player cap); 651 is `found: false`. The game
+  is shown as the open-games list shows it when that list, else my GetMyGames list, carries it (`source`, `mySeat`),
+  else `game: null` with its url. Joining through a code (AcceptOpenSeat, team -1, from the lobby) is not built.
 - **The joining policy is a refusal (#423, 2026-11-21; extended 2026-11-22).** `warapp_join_game` refuses a lobby whose `joiningPolicy` breaks (`policyBreaks` in `src/open-games.ts`: Commerce, mods, custom scenarios, costly neutrals, over four seats, a boot under 12 hours, lotteries, the handicap rules Local Deployment, Commanders, No-Split, an army cap, Multi-Attack, non-default kill rates, and — owner decisions of 2026-11-22, `JoinAccount` — `attended-games`: `ATTENDED_GAMES_LIMIT` (15) or more games being played or picked with my seat playing, from `GetMyGames` (`attendedGames`; lobbies and finished games not counted), and `negative-bonus`: the lobby's map, read with the lobby's GameFeed settings, has a bonus under 0 after the game's overrides) unless `override_policy: true`, which the preview records as `policyOverridden`. A check whose input could not be read is `unchecked` (the verdict `null`), never passed; the list tool passes no account, so those two are not evaluated there. The preview also carries `attendedGames` and `mapRecord` (games and outcomes of my finished games on the map, reported only). Owner decisions of 2026-11-22 for the rest of #423: a tournament game is a warning, never a refusal; a game from a template already running is allowed, with no preference for or against it, and no per-template limit, so nothing is built for templates. The tournament IS in the open-games record: GameInfo field 25 is a `warlight.shared.GameInfoTournament` (3 fields: a coin structure, a number, the tournament id), absent on other games — verified live 2026-11-22 through `GetMyGames`, which decodes the same GameInfo: my two tournament games carried ids 66805 and 66801, each listed by `/API/GameIDFeed?TournamentID=`, and 54 other games held none. `readOpenGame` reads it as `OpenGame.tournamentId`; `policyWarnings` (never a break, never a `PolicyCheck`) gives `JoinPolicy.warnings`, which the join preview's `policy` and the list tool's `policyWarnings` carry. GameFeed has no such field, and the lobby page's HTML carries none either (the client renders its Settings tab; `GetLatestGameInfo` is refused for a lobby I am not in). `TemplateIDUsed` and `TournamentID` exist on the client's mod-API GameSettings proxy, not on any record this server reads.
 - **A lottery is read from the data, never the name** (#217, `lotteryOf` in `src/open-games.ts`): a
   map of at most `LOTTERY_MAX_TERRITORIES` (4) territories is one; base income 0 with overridden
@@ -1194,3 +1236,48 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   is read back as `alreadyOff`; not destructive: war.app's help in the client says leaving keeps the running games,
   which still count, and only stops new ones — the preview says so with `countsAsLoss: false` and the week's reward
   lost; `left` → `confirmed`). Refusals worded (`LADDER_ERRORS`). `SetLadderShowOnProfile` (334) is out of scope.
+- **Clans (#639; `src/clans.ts`, `src/tools/clans.ts`, `src/tools/clan-writes.ts`; docs/WEB-PROTOCOL.md "Clans"; read
+  from the 6.09 bundle, UNVERIFIED live).** Reads (read-only): `warapp_list_clans` (`GetClans` 208, or `GetOpenClans`
+  226 with member counts; both **no auth**, in `NO_AUTH_METHODS`; name filter and paging done here), `warapp_get_clan`
+  (`GetClan` 211 → `ClanForClient`), `warapp_get_clan_wars` (`GetClanWars` 324, no auth; or `GetClanWar` 313 with an
+  optional war id) and `warapp_get_clan_war_games` (`GetClanWarGames` 316: war id, optional clan id, offset, count).
+  The parsers project an allowlist: a member is its id, name, level, clan title and manager flag — never its last-seen
+  time or the record's other fields (a test feeds them and asserts they are absent); the invited list is read only for
+  `me.invited`. Names, titles, tagline, bio and link go out through `untrustedText` / `untrustedBody`. `GetClanInvites`
+  (212) has no request writer in the client and is not sent. Writes (confirm-gated, by clan id in the preview, the
+  account bound): `warapp_answer_clan_invite` (216 / 217, the clan id; refused unless the clan's page lists my id as
+  invited, or when I am a member), `warapp_join_open_clan` (227; refused for a closed clan or one I am in) and
+  `warapp_leave_clan` (219 with my own in-game id, destructive; refused when the page does not list me). Each reads
+  the clan's page back: `accepted` / `declined` / `joined` / `left` → `confirmed`, else `unconfirmed`; no answer
+  `unknown`, never resent. Refusals worded (`CLAN_ERRORS`: 440, 688, 690, 227, 442); 440 on a decline and 443 on a
+  leave read back instead. No text reaches another player (not a chat send). Clan management is out of scope.
+- **Quickmatch (#638, `src/quickmatch.ts`, `src/tools/quickmatch.ts`; docs/WEB-PROTOCOL.md "Quickmatch"; read from the
+  6.09 bundle, UNVERIFIED live).** Reads: `warapp_quickmatch_settings` (GetQuickmatchSettings 268; `lengths: true` adds
+  GetTemplateLengths 276, no auth), `warapp_quickmatch_templates` (GetQuickmatchTemplates 271 with the voting screen's
+  `false`; `template_id` adds GetQuickmatchTemplateVotes 272, voters by id and delimited name) and
+  `warapp_quickmatch_leaderboard` (GetQuickmatchLeaderboards 280, no auth, 50 a page). Allowlists: of a PlayerInfo2 only
+  the name; of the ratings JSON only the game categories — the per-country rating says where a player is and is
+  dropped (a test asserts it). Writes, confirm-gated, by id in the preview: `warapp_set_quickmatch_settings`
+  (SetQuickmatchSettings 269: `multi_day_games` 0–10 and per-template settings, only unlocked templates; the coin
+  wager, speed and new-templates flag re-sent as read; refuses what the client refuses — no template on, none for
+  real-time, none for multi-day — and settings read for another player id; the preview's `warning` and `multiDay` say
+  how many games war.app may start on its own and where to turn it off, `QUICKMATCH_OFF`; read back: `saved` →
+  `confirmed`) and `warapp_vote_quickmatch_template` (SetQuickmatchTemplateVotes 274, 0–3; refuses a template not
+  listed, a fixed rank, no change, or more votes than available — 614 otherwise; read back from my votes: `voted` →
+  `confirmed`). Neither sends text another player reads, so the chat-automation gate does not apply. CheckQuickmatchMD
+  (270) has no client writer and is never sent; the real-time queue (275, 278, 279) is out of scope.
+- **Tournaments (#636; `src/tournaments.ts`, `src/tools/tournaments.ts`; docs/WEB-PROTOCOL.md "Tournaments"; read from the
+  6.09 bundle, UNVERIFIED live).** Replies decoded by type name, fields by read order and count (`TournamentInfo` 22,
+  `Tournament` 24, `TournamentPlayer` 12, `TournamentGame` 8, `TournamentSettings` 65: six of its own, then the settings
+  base's 59). Allowlists: of a player only the account id, the name and the state; of the settings a named set (boot
+  times, pace, map, entry fee, cards, mods, a few rules, the template). Reads: `warapp_list_tournaments` (mine 90 with
+  the client's "active, not declined" filter, open 95, favourites 331; a failed list goes in `failed`),
+  `warapp_get_tournament` (104: games by war.app game id, `mine` marked, and `games` — `gamesCommitment`, our estimate
+  from the format) and `warapp_get_tournament_chat` (99, the client's "load all" count, newest `limit` kept; senders
+  named from the details). Writes, confirm-gated, by id, read back with the details: `warapp_join_tournament` (97,
+  team -1, mod hook false; refuses a started one, one joined, team tournaments, mods, an entry fee, unreadable
+  settings; the preview's `commitsTo` gives the games, pace, boot times and start), `warapp_decline_tournament` (100;
+  only invited or joined before it starts; 129 read back, `not_applied`) and `warapp_set_favorite_tournament` (332,
+  read back from 331; only a listed candidate, only a change; reaches no other player). Refusals worded in
+  `TOURNAMENT_REFUSALS`. Tournament chat is never sent (it would fall under the automated-chat rule); creating,
+  hosting, starting and inviting are out of scope.

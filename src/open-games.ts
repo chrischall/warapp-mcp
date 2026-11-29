@@ -206,7 +206,7 @@ const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isIntList = (v: unknown): v is number[] => Array.isArray(v) && v.every(isInt);
 
 /** A TimeSpan in ms as war.app shows it: `3d`, `1d12h`, `6h`, `2h30m`, `5m`, `45s`. */
-function formatDuration(ms: number): string {
+export function formatDuration(ms: number): string {
   const days = Math.floor(ms / 86_400_000);
   const hours = Math.floor(ms / 3_600_000) % 24;
   const mins = Math.floor(ms / 60_000) % 60;
@@ -219,7 +219,7 @@ function formatDuration(ms: number): string {
 
 const pct = (rate: number) => Math.round(rate * 100);
 
-interface SettingsRead {
+export interface SettingsRead {
   rules: string[];
   gaps: string[];
   cards?: string[];
@@ -238,7 +238,7 @@ function settingsString(s: string): { cards: number[]; mods: boolean } | undefin
 }
 
 /** The flags a GameInfoSettings record carries; `undefined` when it is not one. */
-function readSettings(v: unknown): SettingsRead | undefined {
+export function readSettings(v: unknown): SettingsRead | undefined {
   if (!isObj(v) || v.$type !== GAME_INFO_SETTINGS) return undefined;
   const f = fieldsOf(v, GAME_INFO_SETTINGS, GAME_INFO_SETTINGS_FIELDS);
   const rules: string[] = [];
@@ -417,6 +417,41 @@ function readOpenGame(record: unknown): { game: OpenGame; lobby: OpenLobby } | u
     game: orderKeys(game),
     lobby: { seatedPlayerIds: seated.map((p) => p.id), colorsTaken, seated: seated.map((p) => ({ id: p.id, team: p.team, ai: p.ai })) },
   };
+}
+
+/**
+ * One GameInfo from anywhere (#633: GetMyGames' record of a game I am invited to, read as the open-games list reads
+ * its own), as an open game and its lobby; `undefined` when it does not fit. A record without the client's field
+ * count throws {@link OpenGamesFormatError}.
+ */
+export function openGameOf(record: unknown): { game: OpenGame; lobby: OpenLobby } | undefined {
+  return readOpenGame(record);
+}
+
+/** GameInfoPlayer field 1: the client's ColorLockedIn (read from the bundle: the lobby sends no colour when it is set). */
+const GP_COLOR_LOCKED = 1;
+
+/** My seat in a GameInfo (#633): its state name, its colour, and whether the host locked the colour in. */
+export interface InvitedSeat {
+  state: string;
+  color: number | null;
+  /** `null` when the field does not read as a bool. */
+  colorLocked: boolean | null;
+}
+
+/** The seat of in-game id `me` in a GameInfo record; `undefined` when the record holds no such player. */
+export function seatIn(record: unknown, me: number): InvitedSeat | undefined {
+  if (!isObj(record) || record.$type !== GAME_INFO) return undefined;
+  const players = fields(record)[GI.players];
+  if (!Array.isArray(players)) return undefined;
+  for (const p of players) {
+    const read = lobbyPlayer(p);
+    if (read?.id !== me || !isObj(p)) continue;
+    const locked = fields(p)[GP_COLOR_LOCKED];
+    const state = fields(p)[GP.state] as number;
+    return { state: playerStateName(state), color: read.color, colorLocked: isBool(locked) ? locked : null };
+  }
+  return undefined;
 }
 
 /** The tournament id a GameInfoTournament carries (#423); undefined for none or a shape this server does not know. */

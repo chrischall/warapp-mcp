@@ -87,7 +87,7 @@ const feedIdsArg = z
   .max(MAIL_MAX_PLAYERS)
   .optional()
   .describe('Players by GameFeed id (as warapp_get_game lists them); converted to in-game ids.');
-const automatedArg = z
+export const automatedArg = z
   .boolean()
   .optional()
   .describe(
@@ -109,13 +109,13 @@ function namedPlayers(inGame: readonly number[] | undefined, feed: ReadonlyArray
 }
 
 /** My in-game id, from the signed-in account's GameFeed id (read fresh). */
-async function meOf(ctx: LiveContext): Promise<{ feed: number; inGame: number }> {
+export async function meOf(ctx: LiveContext): Promise<{ feed: number; inGame: number }> {
   const feed = await requireMe(ctx);
   return { feed, inGame: inGameId({ id: feed }) };
 }
 
 /** The automated-chat gate (warapp_send_chat's): an agent's own send is refused with the gate off, before any request. */
-function automationGate(ctx: LiveContext, env: EnvSource, automated: boolean | undefined): boolean {
+export function automationGate(ctx: LiveContext, env: EnvSource, automated: boolean | undefined): boolean {
   const auto = automated === true;
   if (auto && (ctx.chatAutomation ?? chatAutomationMode(env)) !== 'on') {
     throw new McpToolError(`Refused: ${AUTOMATED_CHAT_OFF}. Nothing was sent.`, {
@@ -125,7 +125,7 @@ function automationGate(ctx: LiveContext, env: EnvSource, automated: boolean | u
   return auto;
 }
 
-async function getThread(ctx: LiveContext, p: GetDiscussionParams): Promise<MailThread | null> {
+export async function getThread(ctx: LiveContext, p: GetDiscussionParams): Promise<MailThread | null> {
   const env = await ctx.rpc.call('GetDiscussion', Method.GetDiscussion, (w) => writeGetDiscussionParams(w, p));
   return readDiscussion(await ctx.bundle(), env.body);
 }
@@ -143,7 +143,7 @@ async function threadHeader(ctx: LiveContext, discussionId: number): Promise<Mai
   return t;
 }
 
-const shownPlayer = (p: MailPlayer, me: number) => ({
+export const shownPlayer = (p: MailPlayer, me: number) => ({
   inGameId: p.inGameId,
   name: p.name === null ? null : untrustedText(p.name),
   ...(p.inGameId === me ? { me: true } : {}),
