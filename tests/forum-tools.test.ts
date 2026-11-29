@@ -309,6 +309,14 @@ describe('warapp_reply_forum_thread', () => {
     expect(r).toMatchObject({ status: 'sent', outcome: 'confirmed', thread: { id: 7000 }, post: 2 });
   });
 
+  it('#650: is not confirmed by my previous last post with the same text when nothing new arrived', async () => {
+    const s = forumServer({ works: false, thread: thread({ posts: [{ id: 1, author: BOB, text: 'Hi' }, { id: 2, author: ME.inGame, text: '+1' }] }) });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const r = await confirmed('warapp_reply_forum_thread', { discussion_id: 7000, message: '+1' });
+    expect(s.writes()).toHaveLength(1);
+    expect(r).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
+  });
+
   it('refuses a locked thread, an old one and a mail thread, before sending', async () => {
     for (const [over, re] of [
       [{ locked: true }, /locked/],

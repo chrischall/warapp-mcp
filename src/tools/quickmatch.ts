@@ -36,6 +36,7 @@ import {
   settingName,
   settingPlays,
 } from '../quickmatch.js';
+import { inGameId } from '../live.js';
 import { readAnnotations, respond, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedDescription, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { failureText, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
@@ -66,8 +67,6 @@ const QUICKMATCH_ERRORS: Readonly<Record<number, string>> = {
 
 const SETTING_KEYS = Object.keys(QUICKMATCH_TEMPLATE_SETTINGS) as [QuickmatchTemplateSetting, ...QuickmatchTemplateSetting[]];
 
-const inGameOf = (token: number): number => Number(String(token).slice(2, -2));
-
 async function readSettings(ctx: LiveContext): Promise<QuickmatchSettingsRead> {
   const env = await ctx.rpc.call('GetQuickmatchSettings', Method.GetQuickmatchSettings);
   return readQuickmatchSettings(await ctx.bundle(), env.body);
@@ -80,9 +79,11 @@ async function readTemplates(ctx: LiveContext): Promise<QuickmatchTemplatesRead>
 
 /** The settings must be the signed-in account's own, or nothing is changed. */
 function requireOwnSettings(settings: QuickmatchSettings, me: number): void {
-  if (settings.playerId !== inGameOf(me)) {
+  const mine = inGameId({ id: me });
+  if (settings.playerId !== mine) {
     refuse(
-      `war.app answered with quickmatch settings for player ${settings.playerId}, not the signed-in account (${me}), so nothing was sent.`,
+      `war.app answered with quickmatch settings for in-game player ${settings.playerId}, not the signed-in account (in-game ` +
+        `player ${mine}, GameFeed id ${me}), so nothing was sent.`,
       'Check which account the war.app tab or session is signed in to.',
     );
   }

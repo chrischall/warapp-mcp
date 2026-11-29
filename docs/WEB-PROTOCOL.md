@@ -1336,7 +1336,7 @@ encoder is pinned by a golden test built from synthetic ids.
 ## DeclineGame (leaving a lobby)
 
 **Verified live 2026-11-14** (read from the client bundle's writer): `warapp_leave_game` left a 36-seat lobby joined through an open seat — `{status: left, outcome: confirmed}`, and GameFeed then answered that game id with "This API can only be used for games you are in…" (which the tool takes as confirmation). Not yet checked: a seat taken by invitation, and a hosted (bridge) run. The lobby's Decline button (`LobbyVM`)
-sends `DeclineGame` (64), `POST /Services?m=DeclineGame&js=1` through `WarappRpc`. It is enabled for
+sends `DeclineGame` (65), `POST /Services?m=DeclineGame&js=1` through `WarappRpc`. It is enabled for
 a seat that is `Invited` or `Playing` in a game still `WaitingForPlayers` (not for ladder or
 tournament games), so it is both "decline an invitation" and "leave a game I joined". After the
 auth block the writer sends:
@@ -1348,12 +1348,19 @@ auth block the writer sends:
 The reply is **one bool** (no present flag): when true the client says "Since you left the game, all
 chat messages that you sent to this game were removed." It is not a success signal.
 `warapp_leave_game` refuses a game that is not `WaitingForPlayers` (a started game is surrendered),
-a seat the account does not hold (absent, invited or declined) and a game whose GameFeed settings
+a seat the account does not hold (absent or declined) and a game whose GameFeed settings
 name mods; after sending it reports `left` only once GameFeed shows the account without a seat
 (declined, or no longer listed) — else, when GameFeed cannot be read, once `GetMyGames` lists the
 game with the account's seat given up (a game missing from that list proves nothing: it may be partial) — and
 `unconfirmed` otherwise. A transport failure is `unknown` and is never retried. In a team game the
 client first warns that declining leaves the teammates a player short; the preview says so.
+**Declining an invitation (#652; read from the 6.09 bundle, UNVERIFIED live):** the 6.09 client has one call site for
+this writer, the lobby's Decline, enabled for a seat in state 1 (`Invited`) or 2 (`Playing`), and it sends the same
+two parameters for both — so an invitation is declined with exactly the request above. `warapp_leave_game` takes an
+`Invited` seat too: its preview says it declines the invitation (only the host can invite again), and it reports
+`declined` (`confirmed`) once `GetMyGames` shows the seat no longer `Invited` (declined, or gone), or the whole list
+(not partial) no longer carries the game; `unconfirmed` otherwise. An invited seat holds no seat, so GameFeed's
+"no seat" is not evidence here.
 Error codes, with the client's handling: **191** `CannotDeclineYourOwnOpenGame` (delete it
 instead); **88** the game was deleted; **17** `NotInGame`, **4** and **7** `InvalidPlayerState` are
 swallowed by the client. The tool reads back after 17, 4 and 7 (the seat may already be gone) rather than guessing a

@@ -1,10 +1,15 @@
 // warapp_leave_game: give up the signed-in account's seat in a game that has not started
-// (`WaitingForPlayers`) with the web client's DeclineGame (method 64) — the lobby's Decline
-// button, gated on the user's confirmation (#217). The encoding is read from the client bundle's
+// (`WaitingForPlayers`), or decline an invitation to one (#652), with the web client's DeclineGame
+// (method 65) — the lobby's Decline button, gated on the user's confirmation (#217). The encoding is read from the client bundle's
 // writer, verified live 2026-11-14 for an open-seat lobby (docs/WEB-PROTOCOL.md "DeclineGame"). The game is read from GameFeed
 // first (refused once started, for a seat the account does not hold, and for mod games), and the
 // leave is reported only once GameFeed (else GetMyGames) shows the account no longer seated —
 // never from the reply, whose one bool says whether war.app removed the account's chat.
+//
+// Declining an invitation (#652) is the same call: the client's lobby offers its one Decline button to a seat
+// that is Invited or Playing alike, and sends the same parameters (the game id, the mod-hook flag) either way
+// (read from the 6.09 bundle; UNVERIFIED live for an invitation). An invitation holds no seat, so its read-back
+// is GetMyGames: declined once my seat there is no longer Invited, or the whole list no longer carries the game.
 import { CONFIRM_INJECTION_RULE, toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -45,7 +50,11 @@ interface LeaveState {
   name: string;
   /** The account the plan checked and the gate bound (its GameFeed id). */
   me: number;
+  /** #652: the seat was only Invited, so this declines the invitation. */
+  invitation?: true;
 }
+
+const INVITED = 'Invited';
 
 /** The signed-in account's seat in lobby `game`, refused unless the account holds one there. */
 function leavable(game: Game, token: number): Player {
@@ -56,10 +65,10 @@ function leavable(game: Game, token: number): Player {
     );
   }
   const seat = mySeat(game, token);
-  if (!holdsSeat(seat.state)) {
+  if (!holdsSeat(seat.state) && seat.state !== INVITED) {
     refuse(
       `You hold no seat in game ${game.id} (your state: ${seat.state ?? 'unknown'}), so there is nothing to leave.`,
-      'An invitation is declined in war.app; check warapp_my_games.',
+      'Check warapp_my_games: an open invitation (your seat Invited) is declined with this tool too.',
     );
   }
   // Unread settings are treated as possibly modded: the mod-hook flag is sent false, which a
@@ -104,22 +113,42 @@ async function confirmLeft(ctx: LiveContext, gameId: number, me: number): Promis
   }
 }
 
+/**
+ * #652: whether GetMyGames shows the invitation to `gameId` declined: my seat there no longer Invited (and not
+ * seated), or the game gone from a list that is not partial. Nothing read is `false`.
+ */
+async function confirmDeclined(ctx: LiveContext, gameId: number): Promise<boolean> {
+  try {
+    const { me, games, partial } = await fetchMyGames(ctx);
+    const game = games.find((g) => g.id === gameId);
+    if (!game) return !partial;
+    const seat = game.players.find((p) => p.id === me);
+    if (!seat) return true;
+    const state = playerStateName(seat.stateCode);
+    return state !== INVITED && !holdsSeat(state);
+  } catch {
+    return false;
+  }
+}
+
 export function registerLeaveGameTool(server: McpServer, ctx: LiveContext): void {
   defineGatedWrite(
     server,
     {
-      title: 'Leave a war.app game that has not started',
-      _meta: mintMeta('change', ['leave game', 'leave a lobby', 'back out of a game', 'quit a lobby']),
+      title: 'Leave a war.app game that has not started, or decline an invitation',
+      _meta: mintMeta('change', ['leave game', 'leave a lobby', 'back out of a game', 'quit a lobby', 'decline invitation', 'decline invite']),
     },
     {
       name: 'warapp_leave_game',
       description:
         'Leave a war.app (Warzone) game that has not started — a lobby still WaitingForPlayers — giving up your ' +
         "seat (war.app's DeclineGame, the lobby's Decline button; verified live for a lobby joined through an open " +
-        'seat). Refuses a game that has started (surrender it with warapp_surrender), a lobby you ' +
-        'hold no seat in, and mod games. Always as the signed-in war.app account; reported `left` only once ' +
-        'GameFeed (or your games list) no longer shows you seated — `unconfirmed` otherwise, or `unknown` when ' +
-        `war.app did not answer (never resend blindly). ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        'seat). It also declines an invitation to such a game (your seat Invited, as warapp_my_games lists it): the ' +
+        "same call, the lobby's same Decline button (UNVERIFIED live for an invitation), reported `declined` once " +
+        'your games list no longer shows the invitation. Refuses a game that has started (surrender it with ' +
+        'warapp_surrender), a lobby you hold no seat or invitation in, and mod games. Always as the signed-in war.app ' +
+        'account; reported `left` only once GameFeed (or your games list) no longer shows you seated — `unconfirmed` ' +
+        `otherwise, or \`unknown\` when war.app did not answer (never resend blindly). ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Leave a war.app lobby',
         readOnly: false,
@@ -133,6 +162,34 @@ export function registerLeaveGameTool(server: McpServer, ctx: LiveContext): void
         const token = await requireMe(ctx);
         const seat = leavable(game, token);
         const teamGame = isTeamGame(game.players);
+        const gameView = {
+          id: game.id,
+          name: game.name === undefined ? null : untrustedText(game.name),
+          state: game.state,
+          players: game.players.filter((p) => holdsSeat(p.state)).length,
+        };
+        if (seat.state === INVITED) {
+          return {
+            gate: {
+              action: 'warapp.decline_invite',
+              summary: `Decline the invitation to war.app game ${game.id}, which has not started`,
+              account: writeAccount(seat.id),
+              target: game.id,
+              payload: { method: 'DeclineGame', gameId: game.id },
+              willSend: { game: game.id, player: untrustedText(seat.name) },
+              preview: {
+                warning:
+                  `This declines your invitation to game ${game.id}; only the host can invite you again.` +
+                  (teamGame ? ' It is a team game: declining can leave the team you were invited to a player short.' : ''),
+                account: shownAccount(seat.name, seat.id),
+                game: gameView,
+                unverified: 'Declining an invitation with DeclineGame is read from the client bundle, UNVERIFIED live.',
+                untrusted: UNTRUSTED_PREVIEW_NOTE,
+              },
+            },
+            state: { gameId: game.id, name: game.name ?? `game ${game.id}`, me: seat.id, invitation: true } satisfies LeaveState,
+          };
+        }
         return {
           gate: {
             action: 'warapp.leave_game',
@@ -148,19 +205,14 @@ export function registerLeaveGameTool(server: McpServer, ctx: LiveContext): void
                 'still free, and war.app may remove the chat messages you sent to the game.' +
                 (teamGame ? ' It is a team game: leaving can leave your teammates a player short.' : ''),
               account: shownAccount(seat.name, seat.id),
-              game: {
-                id: game.id,
-                name: game.name === undefined ? null : untrustedText(game.name),
-                state: game.state,
-                players: game.players.filter((p) => holdsSeat(p.state)).length,
-              },
+              game: gameView,
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
           },
           state: { gameId: game.id, name: game.name ?? `game ${game.id}`, me: seat.id } satisfies LeaveState,
         };
       },
-      async execute({ gameId, name, me }: LeaveState) {
+      async execute({ gameId, name, me, invitation }: LeaveState) {
         await requireApprovedAccount(ctx, writeAccount(me));
         const game = { id: gameId, name };
         let chatRemoved: boolean | undefined;
@@ -187,12 +239,20 @@ export function registerLeaveGameTool(server: McpServer, ctx: LiveContext): void
             warning: `war.app did not confirm the leave (${failure}), so you may already have left. ${check}`,
           }),
           // Never throws: nothing read is "not shown".
-          readBack: () => confirmLeft(ctx, gameId, me),
+          readBack: () => (invitation ? confirmDeclined(ctx, gameId) : confirmLeft(ctx, gameId, me)),
           unreadable: () => ({ status: 'unconfirmed' as const, outcome: 'unconfirmed' as const, game, warning: check }),
           classify: (left) =>
             left
-              ? { status: 'left' as const, outcome: 'confirmed' as const, game, ...extra() }
-              : {
+              ? { status: invitation ? ('declined' as const) : ('left' as const), outcome: 'confirmed' as const, game, ...extra() }
+              : invitation
+                ? {
+                    status: 'unconfirmed' as const,
+                    outcome: 'unconfirmed' as const,
+                    game,
+                    ...extra(),
+                    warning: `war.app accepted the request, but your games list still shows the invitation (or could not be read), so the decline could not be confirmed. ${check}`,
+                  }
+                : {
                   status: 'unconfirmed' as const,
                   outcome: 'unconfirmed' as const,
                   game,

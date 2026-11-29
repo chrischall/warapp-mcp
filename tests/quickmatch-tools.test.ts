@@ -44,7 +44,7 @@ interface Sent {
 }
 
 /** A fake war.app keeping quickmatch state; `apply` lets a Set call change it (default: as sent). */
-function quickmatchServer(initial: Partial<State> = {}, opts: { setReply?: Partial<ReplyFrame>; apply?: boolean } = {}) {
+function quickmatchServer(initial: Partial<State> = {}, opts: { setReply?: Partial<ReplyFrame>; apply?: boolean; readBackError?: number } = {}) {
   const state: State = {
     settings: { playerId: ME.inGame, multiDayGames: 0, minCoins: 2, maxCoins: 1, speed: 1, newTemplatesOnByDefault: true, templatesJson: '{"11":1,"12":3}', votesUnlocked: 3, ...initial.settings },
     templates: initial.templates ?? [
@@ -59,6 +59,11 @@ function quickmatchServer(initial: Partial<State> = {}, opts: { setReply?: Parti
   const warapp = (req: DecodedRequest): Partial<ReplyFrame> => {
     asked.push(req.method);
     const r = req.body;
+    // #660: the reads fail once a Set call has gone (the read-back).
+    const isRead = req.method === Method.GetQuickmatchSettings || req.method === Method.GetQuickmatchTemplates;
+    if (opts.readBackError !== undefined && isRead && sent.some((x) => x.method !== Method.GetQuickmatchLeaderboards)) {
+      return { error: { code: opts.readBackError, message: null } };
+    }
     switch (req.method) {
       case Method.GetQuickmatchSettings:
         expect(req.email).not.toBeNull();
@@ -274,6 +279,16 @@ describe('warapp_set_quickmatch_settings (#638)', () => {
     const res = await h.call('warapp_set_quickmatch_settings', { multi_day_games: 1 });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/not the signed-in account/);
+    // #660: both ids are in-game ids, so they can be compared (the GameFeed id is named as such).
+    expect(textOf(res)).toContain(`in-game player 999, not the signed-in account (in-game player ${ME.inGame}, GameFeed id ${ME.feed})`);
+  });
+
+  it('#660: a read-back that fails is unconfirmed, never resent', async () => {
+    const s = quickmatchServer({}, { readBackError: 999 });
+    h = await harness(s);
+    const p = payload(await confirmed('warapp_set_quickmatch_settings', { multi_day_games: 1 }));
+    expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
+    expect(s.sent.filter((x) => x.method === Method.SetQuickmatchSettings)).toHaveLength(1);
   });
 
   it('a read-back that differs is unconfirmed', async () => {
@@ -350,6 +365,15 @@ describe('warapp_vote_quickmatch_template (#638)', () => {
     h = await harness(s);
     const p = payload(await confirmed('warapp_vote_quickmatch_template', { template_id: 11, votes: 1 }));
     expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', readBack: 0 });
+  });
+
+  it('#660: a read-back that fails is unconfirmed, never resent', async () => {
+    const s = quickmatchServer({}, { readBackError: 999 });
+    h = await harness(s);
+    const p = payload(await confirmed('warapp_vote_quickmatch_template', { template_id: 11, votes: 1 }));
+    expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
+    expect(p).not.toHaveProperty('readBack');
+    expect(s.sent.filter((x) => x.method === Method.SetQuickmatchTemplateVotes)).toHaveLength(1);
   });
 });
 

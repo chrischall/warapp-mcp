@@ -147,6 +147,22 @@ describe('warapp_team_surrender (#630)', () => {
     expect(s.sent).toEqual([{ gameId: GAME, action: 3, left: 0 }]);
   });
 
+  it.each(['decline', 'withdraw'] as const)('#645: a finished game is no evidence that a %s happened', async (action) => {
+    const before = action === 'decline' ? team({ cat: 1 }) : team({ me: 1 });
+    const s = server({ details: [{ seats: before }], method: Method.TeamSurrender, read: readTeam });
+    const finished = feedGame([{ ...me, state: 'SurrenderAccepted' }, bob, { ...cat, state: 'SurrenderAccepted' }, dan], { state: 'Finished' });
+    h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame(FOUR), feedGame(FOUR), finished], warapp: s.warapp });
+    const p = payload(await confirmed('warapp_team_surrender', { game_id: GAME, action }));
+    expect(s.sent).toHaveLength(1);
+    expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', gameState: 'Finished' });
+  });
+
+  it('#645: a proposal is still read as surrendered once the game is finished', async () => {
+    const s = server({ details: [{ seats: team() }], method: Method.TeamSurrender, read: readTeam });
+    h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame(FOUR), feedGame(FOUR), feedGame(FOUR, { state: 'Finished' })], warapp: s.warapp });
+    expect(payload(await confirmed('warapp_team_surrender', { game_id: GAME, action: 'propose' }))).toMatchObject({ status: 'surrendered', outcome: 'confirmed' });
+  });
+
   it('is unconfirmed when nothing reads back changed, and unknown when war.app does not answer', async () => {
     let s = server({ details: [{ seats: team() }], method: Method.TeamSurrender, read: readTeam });
     h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame(FOUR)], warapp: s.warapp });
@@ -246,6 +262,15 @@ describe('warapp_vote_to_end (#631)', () => {
     const p = payload(await confirmed('warapp_vote_to_end', { game_id: GAME, withdraw: true }));
     expect(s.sent).toEqual([{ gameId: GAME, vote: false, left: 0 }]);
     expect(p).toMatchObject({ status: 'withdrawn', outcome: 'confirmed' });
+  });
+
+  it('#645: a take-back is not reported ended when the game finished meanwhile', async () => {
+    const s = server({ details: [{ seats: SEATS, endVotes: [ME.inGame] }], method: Method.VoteToEndGame, read: readVote });
+    const ended = feedGame(THREE.map((p) => ({ ...p, state: 'EndedByVote' })), { state: 'Finished' });
+    h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame(THREE), feedGame(THREE), ended], warapp: s.warapp });
+    const p = payload(await confirmed('warapp_vote_to_end', { game_id: GAME, withdraw: true }));
+    expect(s.sent).toEqual([{ gameId: GAME, vote: false, left: 0 }]);
+    expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', gameState: 'Finished' });
   });
 
   it('is unconfirmed when the vote does not read back, and words error 4', async () => {

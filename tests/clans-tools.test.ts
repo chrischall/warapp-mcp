@@ -44,12 +44,18 @@ interface Seen {
 }
 
 /** A fake war.app: GetClan answers the pages in turn (the last one repeats); `answer` handles every other method. */
-function server(pages: Array<SyntheticClanPage | null>, answer: (req: DecodedRequest) => Partial<ReplyFrame> = () => ({ body: () => {} })) {
+function server(
+  pages: Array<SyntheticClanPage | null>,
+  answer: (req: DecodedRequest) => Partial<ReplyFrame> = () => ({ body: () => {} }),
+  opts: { readBackError?: number } = {},
+) {
   const seen: Seen[] = [];
   let n = 0;
   const warapp = (req: DecodedRequest): Partial<ReplyFrame> => {
     if (req.method === Method.GetClan) {
       seen.push({ method: req.method, email: req.email, args: [req.body.int32()] });
+      // #660: GetClan fails once a write has gone (the read-back).
+      if (opts.readBackError !== undefined && seen.some((x) => x.method !== Method.GetClan)) return { error: { code: opts.readBackError, message: null } };
       const p = pages[Math.min(n++, pages.length - 1)]!;
       return { body: (w) => writeGetClanReturn(w, p) };
     }
@@ -330,6 +336,31 @@ describe('warapp_join_open_clan (#639)', () => {
     const s = server([page({ clan: { ...CLAN, openUntil: OPEN } })]);
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
     expect(payload(await confirmed('warapp_join_open_clan', { clan_id: 21 }))).toMatchObject({ outcome: 'unconfirmed' });
+  });
+});
+
+describe('clan writes: the preview account and a failed read-back (#660)', () => {
+  const mine = page({ members: [...page().members, { id: ME.inGame, name: 'Me' }] });
+  const cases = [
+    ['warapp_answer_clan_invite', { clan_id: 21, accept: true }, page({ invited: [ME.inGame] })],
+    ['warapp_join_open_clan', { clan_id: 21 }, page({ clan: { ...CLAN, openUntil: OPEN } })],
+    ['warapp_leave_clan', { clan_id: 21 }, mine],
+  ] as const;
+
+  it.each(cases)('%s previews the account as the ladder writes do', async (name, args, before) => {
+    const s = server([before]);
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const preview = payload<Record<string, any>>(await h.call(name, args));
+    expect((preview.preview ?? preview).account).toBe(`you (${ME.feed})`);
+  });
+
+  it.each(cases)('%s is unconfirmed when the clan does not read back, never resent', async (name, args, before) => {
+    const s = server([before], undefined, { readBackError: 999 });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const p = payload(await confirmed(name, args));
+    expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed', clan: { id: 21 } });
+    expect(String(p.warning)).toMatch(/could not be read back/);
+    expect(s.sends()).toHaveLength(1);
   });
 });
 

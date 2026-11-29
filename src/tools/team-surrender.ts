@@ -195,7 +195,10 @@ export function registerTeamSurrenderTool(server: McpServer, ctx: LiveContext): 
           classify: ({ after, seats }) => {
             const mine = after.players.find((p) => p.id === me);
             const state = { yourState: mine?.state ?? null, gameState: after.state };
-            if (mine?.state === 'SurrenderAccepted' || after.state === 'Finished') {
+            // #645: a surrendered seat or a finished game is evidence for a proposal or a yes only; a decline or a
+            // withdraw never ends the game, so on a finished one it is read from the vote like any other.
+            const ends = action === 'propose' || action === 'accept';
+            if (ends && (mine?.state === 'SurrenderAccepted' || after.state === 'Finished')) {
               return { status: 'surrendered' as const, outcome: 'confirmed' as const, game, action, ...state };
             }
             const ts = seats ? teamSurrenderOf(seats, meInGame) : undefined;

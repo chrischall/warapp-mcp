@@ -531,7 +531,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   shows the seat given up — never from the reply, whose bool means "your chat was removed"; a transport
   failure is `unknown`, never retried. 17, 4 and 7 are read back from game state (the client swallows
   them); 191 (your own open game) and 88 are refusals. After a leave GameFeed refuses the game ("This API
-  can only be used for games you are in…"), which confirms it.
+  can only be used for games you are in…"), which confirms it. **It also declines an invitation (#652, UNVERIFIED
+  live):** the bundle's lobby sends the same DeclineGame, with the same parameters, from its one Decline button for an
+  `Invited` or `Playing` seat, so `warapp_leave_game` takes an `Invited` seat (gate action `warapp.decline_invite`,
+  the game by id) and reports `declined` once `GetMyGames` shows the seat no longer `Invited`, or a list that is not
+  partial no longer carries the game (`confirmDeclined`; GameFeed's "no seat" proves nothing for a seat that never held one).
 - **Invitations (#633, `src/tools/invites.ts`, `src/invite-code.ts`; read from the bundle, UNVERIFIED live).**
   `warapp_accept_invite` (confirm-gated) sends `AcceptGame` (61: game id, optional GameColor, mod-hook bool false) for
   a game GetMyGames lists with my seat `Invited`; the game's GameInfo is read as the open-games list reads one
@@ -540,8 +544,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   screen and the attended-games count) is reported in the preview (`policy`, `policyBreaks`), never refused: an
   invitation is the owner's choice. The colour is none when GameInfoPlayer field 1 (`ColorLockedIn`) is set, else
   `color`, else `chooseJoinColor`. Read back as the join is (`confirmSeated`): `accepted` (`confirmed`) /
-  `unconfirmed`; 121 is a success; no answer `unknown`, never resent. Declining stays in war.app: `warapp_leave_game`
-  refuses an invited seat. `warapp_get_game_by_invite_code` (read-only) sends `GetGameByInviteCode` (295) and decodes
+  `unconfirmed`; 121 is a success; no answer `unknown`, never resent. Declining is `warapp_leave_game` (#652, above). `warapp_get_game_by_invite_code` (read-only) sends `GetGameByInviteCode` (295) and decodes
   `GameInviteCode` by type name (code, game id or `null` while not made, the player cap); 651 is `found: false`. The game
   is shown as the open-games list shows it when that list, else my GetMyGames list, carries it (`source`, `mySeat`),
   else `game: null` with its url. Joining through a code (AcceptOpenSeat, team -1, from the lobby) is not built.
