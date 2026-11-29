@@ -160,7 +160,7 @@ describe('breachWatch', () => {
   });
 
   it('flags broken when my orders cannot explain armies lost where only the partner borders', () => {
-    const flags = breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: noOrders }), at(4, { m4: 2 })] });
+    const flags = breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: noOrders }), at(4, { m4: 2 })], cards: [] });
     expect(flags).toEqual([expect.objectContaining({ kind: 'broken', territories: [4], evidence: expect.stringMatching(/attacked/) })]);
     // My own transfer out explains it: no flag but kept.
     const moved: MyOrders = { deploys: [], moves: [{ from: 4, to: 3, armies: 3 }] };
@@ -182,8 +182,45 @@ describe('breachWatch', () => {
     const hit = breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: fed }), turn4(mine(3, 0))] });
     expect(hit).toEqual([expect.objectContaining({ kind: 'massing', ambiguous: true, territories: [4] })]);
     // Its source intact: the transfer arrived, so the shortfall is the partner's.
-    const intact = breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: fed }), turn4(mine(3, 1))] });
+    const intact = breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: fed }), turn4(mine(3, 1))], cards: [] });
     expect(intact).toEqual([expect.objectContaining({ kind: 'broken', territories: [4] })]);
+  });
+
+  it('my own Airlift out of a covered territory is no attack (#665)', () => {
+    // Turn 3: I airlift 3 out of 4 (5 -> 2); the partner never touched it.
+    const lift = (armies?: number): MyOrders => ({
+      deploys: [],
+      moves: [],
+      cards: [{ card: 'Airlift', from: 4, to: 1, ...(armies !== undefined ? { armies } : {}) }],
+    });
+    const flags = (orders: MyOrders, cards?: readonly string[]) =>
+      breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders }), at(4, { m4: 2 })], ...(cards ? { cards } : {}) });
+    expect(flags(lift(3)).map((f) => f.kind)).toEqual(['kept']);
+    // Two more lost than the Airlift sent: still the partner's (only it borders 4).
+    expect(breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: lift(1) }), at(4, { m4: 2 })] })).toEqual([
+      expect.objectContaining({ kind: 'broken', territories: [4] }),
+    ]);
+    // An Airlift cached without its count: the shortfall is open, never a break.
+    expect(flags(lift())).toEqual([expect.objectContaining({ kind: 'massing', ambiguous: true, territories: [4] })]);
+    // Card plays not recorded (an older cache) in a game that may have Airlift: open too.
+    expect(flags(noOrders)).toEqual([expect.objectContaining({ kind: 'massing', ambiguous: true, territories: [4] })]);
+    expect(flags(noOrders, ['Airlift'])).toEqual([expect.objectContaining({ kind: 'massing', ambiguous: true })]);
+    // No Airlift in this game: my plain orders say it all, and the drop is the partner's.
+    expect(flags(noOrders, ['Reinforcement'])).toEqual([expect.objectContaining({ kind: 'broken', territories: [4] })]);
+  });
+
+  it('an Airlift into a covered territory counts as mine, and a territory I gave away is no capture (#665)', () => {
+    // 3 landed on 4 from 1: 5 + 3 = 8 expected, 6 stands — 2 lost to the partner.
+    const into: MyOrders = { deploys: [], moves: [], cards: [{ card: 'Airlift', from: 1, to: 4, armies: 3 }] };
+    expect(breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: into }), at(4, { m4: 6 })] })).toEqual([
+      expect.objectContaining({ kind: 'broken', territories: [4] }),
+    ]);
+    expect(breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: into }), at(4, { m4: 8 })] }).map((f) => f.kind)).toEqual(['kept']);
+    // My Gift of 4 to the partner: it shows as theirs, but I handed it over.
+    const gift: MyOrders = { deploys: [], moves: [], cards: [{ card: 'Gift', target: 4 }] };
+    expect(breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: gift }), at(4, { t4: theirs(4, 5) })] }).map((f) => f.kind)).toEqual([
+      'kept',
+    ]);
   });
 
   it('under fog, a covered territory lost to an unseen owner is massing, not broken', () => {

@@ -56,7 +56,7 @@ import { lookupMeta, mintMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
 import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
 import { mapOf } from './map.js';
-import { recordProfile } from './profile-hook.js';
+import { cardsInPlay, recordProfile } from './profile-hook.js';
 import { resolveBonus, resolvePlayer, resolveTerritory } from './resolve.js';
 import { boardHistory, plannerSettings } from './turn.js';
 import { captureObservation } from './decision-capture.js';
@@ -312,7 +312,7 @@ export async function updateAgreementRecord(o: {
   let context: BreakContext | undefined;
   if (agreement.status !== before?.status && (agreement.status === 'broken-by-them' || agreement.status === 'broken-by-me')) {
     const boards = await cachedBoards(dir, game, me);
-    breachFlag = strongestFlag(breachWatch({ agreement, graph, boards, me: me.id }));
+    breachFlag = strongestFlag(breachWatch({ agreement, graph, boards, me: me.id, ...cardsInPlay(game) }));
     const incomes = incomesOf(graph, boards, game, me, map);
     const partnerIncome = incomes.opponents.get(agreement.with) ?? null;
     context = {
@@ -641,6 +641,7 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
                 graph,
                 boards,
                 me: me.id,
+                ...cardsInPlay(game),
                 ...(live_ && incomes.mine !== null ? { incomes: { mine: incomes.mine, partner: incomes.opponents.get(a.with) ?? null } } : {}),
               })
             : [];

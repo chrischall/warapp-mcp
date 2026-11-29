@@ -359,7 +359,10 @@ function mineOn(board: BoardState, me: number): Set<number> {
   return new Set(board.territories.filter((t) => ownerShown(t) && ownerOn(t) === me).map((t) => t.territoryId));
 }
 
-/** What my orders say should stand on `t` after the turn (deploys, moves out, moves in from mine). */
+/**
+ * What my orders say should stand on `t` after the turn (deploys, moves out, moves in from mine, and
+ * #665: my Airlifts out and in, when the cache kept their count).
+ */
 function expectedArmies(t: number, before: number, orders: MyOrders, mine: ReadonlySet<number>): number {
   let n = before;
   for (const d of orders.deploys) if (d.territoryId === t) n += d.armies;
@@ -367,7 +370,30 @@ function expectedArmies(t: number, before: number, orders: MyOrders, mine: Reado
     if (m.from === t) n -= m.armies;
     if (m.to === t && mine.has(m.from)) n += m.armies;
   }
+  for (const c of orders.cards ?? []) {
+    if (c.card !== 'Airlift' || c.armies === undefined) continue;
+    if (c.from === t) n -= c.armies;
+    if (c.to === t && c.from !== undefined && mine.has(c.from)) n += c.armies;
+  }
   return n;
+}
+
+/** #665: my card plays that hand a territory over (to a player, or to the neutral). */
+const GIVES_AWAY = new Set(['Gift', 'Blockade', 'EmergencyBlockade']);
+
+/** #665: whether my own card play gave `t` away this turn (its new owner is no evidence against anyone). */
+function gaveAway(t: number, orders: MyOrders | undefined): boolean {
+  return (orders?.cards ?? []).some((c) => GIVES_AWAY.has(c.card) && c.target === t);
+}
+
+/**
+ * #665: whether an Airlift of mine may have moved armies on `t` that my orders do not count: one touching
+ * it cached without its count, or card plays not recorded at all (an older cache) in a game that may have
+ * Airlift (`cards` absent: the settings were not read, any card may be).
+ */
+function airliftUncounted(t: number, orders: MyOrders, cards: readonly string[] | undefined): boolean {
+  if (orders.cards === undefined) return cards === undefined || cards.includes('Airlift');
+  return orders.cards.some((c) => c.card === 'Airlift' && c.armies === undefined && (c.from === t || c.to === t));
 }
 
 /**
@@ -428,6 +454,11 @@ export interface BreachInput {
   me: number;
   /** Incomes for `outgrowing`: mine and the partner's tracked estimate (`null`: unknown). */
   incomes?: { mine: number; partner: number | null };
+  /**
+   * #665: the cards in play (GameFeed settings, by name); absent when the settings were not read, where any
+   * card may be. With my card plays not recorded, a shortfall in a game that may have Airlift is open.
+   */
+  cards?: readonly string[] | undefined;
 }
 
 /**
@@ -461,9 +492,10 @@ export function capSelfCheck(a: Pick<Agreement, 'caps' | 'agreedTurn'>, boards: 
 /**
  * What my boards say about the partner keeping `agreement`, over the consecutive turns from the
  * one it was agreed (and before it ended), as flags with their turn and evidence:
- * - `broken`: the partner took a covered territory of mine, or attacked one (my orders known,
- *   armies lost there, only the partner — visibly — borders it, and no transfer of mine in came
- *   from a source taken or hit, which may never have arrived);
+ * - `broken`: the partner took a covered territory of mine (not one my own Gift or Blockade handed
+ *   over, #665), or attacked one (my orders known, armies lost there beyond my deploys, moves and
+ *   Airlifts, only the partner — visibly — borders it, no transfer of mine in came from a source taken
+ *   or hit, which may never have arrived, and no Airlift of mine there went uncounted, #665);
  * - `cap-exceeded` (newest board): a visible partner territory beside a covered one holds more
  *   than the cap;
  * - `massing`: the partner's visible armies within {@link TRUCE_MASSING_REACH} steps of the
@@ -506,6 +538,8 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
       const shown = ownerShown(after);
       const neighbours = neighborsOf(graph, c);
       const partnerNext = neighbours.some((n) => ownerOn(ownerShown(was.get(n))) === partner || ownerOn(ownerShown(now.get(n))) === partner);
+      // #665: my own Gift or Blockade handed it over.
+      if (gaveAway(c, from.orders)) continue;
       if (shown && ownerOn(shown) === partner) {
         taken.push(c);
         continue;
@@ -523,8 +557,9 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
       // Armies lost on a territory still mine: who could have hit it? Mine and visible neutrals
       // cannot; a fogged neighbour or another player could.
       if (!partnerNext) continue;
-      // A transfer of mine in whose source was taken or hit may never have arrived: open, not a break.
-      if (fedByHitSource(c, from.orders, mine, was, now, me)) {
+      // A transfer of mine in whose source was taken or hit may never have arrived, and (#665) an Airlift of
+      // mine my orders cannot count may have moved them: open, not a break.
+      if (fedByHitSource(c, from.orders, mine, was, now, me) || airliftUncounted(c, from.orders, input.cards)) {
         ambiguous.push(c);
         continue;
       }
@@ -771,6 +806,8 @@ export interface PlanRelationsInput {
    * counts for next turn's look-ahead.
    */
   modAllies?: readonly number[];
+  /** #665: the cards in play, for {@link breachWatch} (absent: unread, any card may be). */
+  cards?: readonly string[] | undefined;
 }
 
 /** The flag kinds that make the trust `watch`, as the planner names them. */
@@ -847,6 +884,7 @@ export function planRelationsFrom(input: PlanRelationsInput): { relations: PlanR
       boards: input.boards,
       me,
       ...(incomes.mine !== null ? { incomes: { mine: incomes.mine, partner: partnerIncome ?? null } } : {}),
+      ...(input.cards ? { cards: input.cards } : {}),
     });
     const others = [...incomes.opponents].filter(([id]) => id !== a.with);
     const endgame =
@@ -1225,7 +1263,7 @@ export function truceVerdict(price: TrucePrice, income: number): TruceVerdict {
     return {
       verdict: 'no',
       reasons: [
-        `player ${p} broke the truce${b ? `: ${b.term} on turn ${b.turn} (${b.evidence})` : ''}; it is an ordinary opponent now, and no truce is priced as trusted (T8)`,
+        `player ${p} broke the truce${b ? `: ${b.term} on turn ${b.turn} (${b.evidence})` : ''}; it is an ordinary opponent now, and no truce is priced as trusted (T8). If the partner had agreed to that move, record a \`theirs\` exception with warapp_record_agreement instead (#665)`,
       ],
     };
   }
