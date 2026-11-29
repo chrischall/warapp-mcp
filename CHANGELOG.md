@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.23.0](https://github.com/chrischall/warapp-mcp/compare/v0.22.1...v0.23.0) (2026-11-29)
+
+
+### Features
+
+* **chat:** show reactions and shared images, and react to a message ([#646](https://github.com/chrischall/warapp-mcp/issues/646)) ([31c0834](https://github.com/chrischall/warapp-mcp/commit/31c083449871a93a46c3e5f888402895ff133d26))
+* invitations, game creation from templates, tournaments, Quickmatch, clans and forums (6.09) ([#659](https://github.com/chrischall/warapp-mcp/issues/659)) ([dd5c946](https://github.com/chrischall/warapp-mcp/commit/dd5c94695f2f03838d817852969eaafb593d8dc8))
+* **ladders:** read war.app ladders, standings and ladder players, and join or leave a ladder ([#654](https://github.com/chrischall/warapp-mcp/issues/654)) ([6776d8f](https://github.com/chrischall/warapp-mcp/commit/6776d8f1c176d69ce6f6a22df23dee65f7547058))
+* **mail:** read war.app private mail, flag unread mail, and reply, send, add players and delete (6.09) ([#648](https://github.com/chrischall/warapp-mcp/issues/648)) ([c02923b](https://github.com/chrischall/warapp-mcp/commit/c02923b501e277b03bdf94e52e237780150bb0fc))
+* **social:** read my friends and block list, and nudge a player holding a game up ([#643](https://github.com/chrischall/warapp-mcp/issues/643)) ([83d4925](https://github.com/chrischall/warapp-mcp/commit/83d49251036832c7b73ce08194d68fb6b41f022e))
+* **surrender:** team surrender, vote to end and boot a stalled player ([#644](https://github.com/chrischall/warapp-mcp/issues/644)) ([c854c66](https://github.com/chrischall/warapp-mcp/commit/c854c66105b8ebefd47f02c988f7f4c4e7d6c77b))
+
+
+### Bug Fixes
+
+* **outlook:** the surrender line skips the opening and turns where I am as strong ([#623](https://github.com/chrischall/warapp-mcp/issues/623)) ([#624](https://github.com/chrischall/warapp-mcp/issues/624)) ([1a9f385](https://github.com/chrischall/warapp-mcp/commit/1a9f385628f7b5a7ae4cd360a0e4dbc9f7166623))
+* **planner:** retake a cheap lost member of my bonus even when behind ([#662](https://github.com/chrischall/warapp-mcp/issues/662)) ([52ef5e0](https://github.com/chrischall/warapp-mcp/commit/52ef5e059ab105be344b36e0d81defb02d79512d))
+* **protocol:** speak war.app's 6.09 client protocol (244), so boards decode with the current client again ([#627](https://github.com/chrischall/warapp-mcp/issues/627)) ([d68f7f4](https://github.com/chrischall/warapp-mcp/commit/d68f7f4173803b00c4d71a654177a479437eb048))
+* **writes:** confirm only a new mail or forum reply, read declines and take-backs right, and decline invitations ([#663](https://github.com/chrischall/warapp-mcp/issues/663)) ([20a04a0](https://github.com/chrischall/warapp-mcp/commit/20a04a0a7b680f0f43279d58caaa23b002342ddd))
+
+
+### Documentation
+
+* **mint:** say once that every war.app change waits for a confirmation, instead of naming each write in the 300-character summary ([#651](https://github.com/chrischall/warapp-mcp/issues/651)) ([81d6865](https://github.com/chrischall/warapp-mcp/commit/81d6865a7366e771a13391bac40a5a2dcdeb5479))
+* **tools:** name the notification methods by their protocol 244 ids ([#642](https://github.com/chrischall/warapp-mcp/issues/642)) ([3a88e2b](https://github.com/chrischall/warapp-mcp/commit/3a88e2b7e9a1be3d78701865604197a71be71003))
+
 ## [0.22.1](https://github.com/chrischall/warapp-mcp/compare/v0.22.0...v0.22.1) (2026-11-28)
 
 
