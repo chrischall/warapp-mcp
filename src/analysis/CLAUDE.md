@@ -1138,6 +1138,15 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     as an advance (after units, below holds in a 1v1); other goals take it after completions and before advances; a
     "Stage toward …" line names both steps. Not when this turn already takes or borders the territory. Golden: no
     plan changed (6253; the corpus has no such bonus).
+  - **A bonus's worth counts every bonus its completion triggers (#664, `plan/targets.ts`).** Its `net` is its value
+    plus every negative bonus its missing members complete (#70) and, only when there is such a penalty, every other
+    positive bonus they complete too: a count-based district (map 74510) pays through its pairs and triples, a negative
+    "full" bonus and the district's own, and valued by the negatives alone every whole district read as a loss and was
+    skipped. Without a penalty the overlapping positives are regions planned in their own right and are not counted
+    (counting them read a Westeros board's The North +6 as +99, 1148 armies from done). Rule 4c(c)'s staging keeps the
+    old interim cost (`BonusPlan.interimPenalty`), and #438's "complete together" income is every bonus the capture
+    completes, each once. Golden: 42 of 6253 plans changed, 1 in its orders (one capture more), next income and
+    concessions unchanged on all.
   - **The economy test charges armies lost (#125).** A capture costs the economy the armies its
     attackers lose plus the one left on it (waived when an idle stack beside it, facing no enemy,
     takes it), not the armies sent; a bonus's worth adds its members' per-territory income; plain

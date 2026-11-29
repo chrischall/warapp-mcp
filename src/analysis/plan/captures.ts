@@ -1114,7 +1114,7 @@ export function bonusPasses(
       const st = state.get(x);
       restCost += !st || st.owner.kind === 'unknown' || st.armies === null ? Infinity : (captureCost(defenceAt(x), s) ?? Infinity);
     }
-    const penalty = p.value - p.net;
+    const penalty = p.interimPenalty;
     const step = gainWith([t]);
     // The income left once this step (and this turn's other captures) lands: the staging
     // capture itself lowers it, so the turns to finish are counted at that income (#70).

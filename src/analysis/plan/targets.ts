@@ -699,17 +699,32 @@ export function bonusScoring(
       if (!remaining.length) continue;
     }
     // Cluster as a unit (#70): the negative bonuses its missing members complete come off its
-    // worth (on a map without negative bonuses, net = value).
+    // worth (on a map without negative bonuses, net = value). #664: so do the positive bonuses they
+    // complete add to it — on a count-based map a district pays through its pairs and triples, a
+    // negative "full" bonus and the district's own: valued by the negatives alone, every whole
+    // district read as a loss.
     const rest = new Set(remaining);
-    const penalties = completedOver((x) => mineSet.has(x) || rest.has(x), remaining).filter((id) => id !== b.id && g.bonusById.get(id)!.value < 0);
-    const penalty = penalties.reduce((n, id) => n + g.bonusById.get(id)!.value, 0);
+    const others = completedOver((x) => mineSet.has(x) || rest.has(x), remaining).filter((id) => id !== b.id);
+    const valueOf = (id: number) => g.bonusById.get(id)!.value;
+    const penalties = others.filter((id) => valueOf(id) < 0);
+    const penalty = penalties.reduce((n, id) => n + valueOf(id), 0);
+    // Only beside a penalty: where no negative bonus is triggered, the overlapping positives are
+    // regions planned in their own right, and crediting them made a region hundreds of armies from
+    // done read as worth advancing into (a Westeros board: The North +6 read as +99).
+    const extras = penalty < 0 ? others.filter((id) => valueOf(id) > 0) : [];
+    const extra = extras.reduce((n, id) => n + valueOf(id), 0);
     // #125: its missing members' per-territory income (Extra Armies for Territories) is income too.
     const perGain = territoryShare(remaining.length);
-    const net = b.value + penalty + perGain;
-    if (penalty < 0 && remaining.some(bonusTarget))
+    const net = b.value + penalty + extra + perGain;
+    if (penalty < 0 && remaining.some(bonusTarget)) {
+      const also = [
+        ...(extras.length ? [`${extras.length} other positive bonus${extras.length === 1 ? '' : 'es'} (+${extra})`] : []),
+        `${penalties.length} negative bonus${penalties.length === 1 ? '' : 'es'} (${penalty})`,
+      ].join(' and ');
       rationale.push(
-        `Bonus ${b.name} (#${b.id}) (+${b.value}) is worth +${net} net once complete: its missing members also complete ${penalties.length} negative bonus${penalties.length === 1 ? '' : 'es'} (${penalty}), and each step short of completion only adds penalties.`,
+        `Bonus ${b.name} (#${b.id}) (+${b.value}) is worth ${net >= 0 ? '+' : ''}${net} net once complete: its missing members also complete ${also}${extras.length ? '' : ', and each step short of completion only adds penalties'}.`,
       );
+    }
     if (net <= 0 && !isFocus) {
       for (const t of remaining) uneconomicMember.add(t);
       if (remaining.some(bonusTarget))
@@ -885,6 +900,8 @@ export function bonusScoring(
       borders: analyzeBonus(g, b.id)!.borderTerritoryIds.length,
       defenseCost,
       net,
+      // #664: the income the steps short of completion cost (its penalties less per-territory income), as before.
+      interimPenalty: -penalty - perGain,
       frontier,
       fogged,
       fogEach,
@@ -1016,7 +1033,16 @@ export function closestBonus(
    * its own (a pair bonus beside a single-territory one) — with their net income added up.
    */
   const completesWith = (p: BonusPlan) => plans.filter((q) => q.remaining.every((t) => p.remaining.includes(t)));
-  const incomeOf = (p: BonusPlan) => completesWith(p).reduce((n, q) => n + q.net, 0);
+  /**
+   * #664: the income the capture adds — every bonus its missing members complete, each once (summing
+   * the plans' nets counted a penalty, a pair or a per-territory share once per plan that shares it),
+   * plus their per-territory income.
+   */
+  const incomeOf = (p: BonusPlan) => {
+    const rest = new Set(p.remaining);
+    const bonuses = pc.completedOver((x) => pc.mineSet.has(x) || rest.has(x), p.remaining);
+    return bonuses.reduce((n, id) => n + pc.g.bonusById.get(id)!.value, 0) + pc.territoryShare(p.remaining.length);
+  };
   /** #438: that income per army, on the score's cost (`ratio`, scaled from this bonus's net to the sum). */
   const perArmy = (p: BonusPlan) => {
     const r = prev.ratio(p);

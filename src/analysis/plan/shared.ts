@@ -1471,10 +1471,14 @@ export interface BonusPlan {
   /** Deploys its frontier needs next turn to hold once completed (0 when not judged). */
   defenseCost: number;
   /**
-   * Its worth once complete (#70): its value plus the (negative) value of every other negative
-   * bonus its missing members complete. Equal to `value` on a map without negative bonuses.
+   * Its worth once complete (#70): its value plus the value of every other bonus its missing
+   * members complete — the negative ones (#70) and the positive ones (#664: a count-based district's
+   * pairs and triples) — plus their per-territory income. Equal to `value` on a map without
+   * overlapping bonuses.
    */
   net: number;
+  /** The income each turn short of completion costs at most (#70's staging): its penalties less per-territory income. */
+  interimPenalty: number;
   /** The frontier its missing members add, in armies (rule 4d; negative when it closes gaps). */
   frontier: number;
   /** Missing members in the fog (#101), each counted in `cost` at `fogEach` armies. */
