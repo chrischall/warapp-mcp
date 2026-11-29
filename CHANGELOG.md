@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.23.1](https://github.com/chrischall/warapp-mcp/compare/v0.23.0...v0.23.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **calibration:** keep a long harness run alive with progress after each game ([#669](https://github.com/chrischall/warapp-mcp/issues/669)) ([6b3ee6b](https://github.com/chrischall/warapp-mcp/commit/6b3ee6b28e040126fc75ece7529713497b3fda37))
+* **planner:** value a count-based district by every bonus its completion triggers ([#668](https://github.com/chrischall/warapp-mcp/issues/668)) ([6af035c](https://github.com/chrischall/warapp-mcp/commit/6af035c7c3e330c941d378df111485456de2b94a))
+* **relations:** stop reading my own Airlift as a truce partner's attack ([#666](https://github.com/chrischall/warapp-mcp/issues/666)) ([a612896](https://github.com/chrischall/warapp-mcp/commit/a61289672d5e85dfac9a2feaad863d7cf4c230c1))
+
 ## [0.23.0](https://github.com/chrischall/warapp-mcp/compare/v0.22.1...v0.23.0) (2026-11-29)
 
 
