@@ -56,14 +56,32 @@ export const HARNESS_APPROXIMATIONS = [
   '1-4 is reported apart, never averaged in.',
 ];
 
-/** Run the harness over `dir`. `turns`: the opening benchmark's length (default the module's). Never requests. */
-export async function calibrationHarness(dir: string, opts: { turns?: number } = {}): Promise<HarnessResult> {
+export interface HarnessOptions {
+  /** The opening benchmark's length (default the module's). */
+  turns?: number;
+  /**
+   * Called after each game with the games done and the total. Each game replays the planner many times, so
+   * on a busy data dir the run outlasts the 300 s a call may stay silent (Claude Code's idle timeout and
+   * mcp-host's `UPSTREAM_TIMEOUT_MS`, both reset by a progress notification).
+   */
+  progress?: (done: number, total: number) => void;
+  /** Stops the run between games (the call was cancelled): rejects with the signal's reason. */
+  signal?: AbortSignal;
+}
+
+/** Lets the event loop run between games, so a progress notification or a cancellation gets through. */
+const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Run the harness over `dir`. Never requests. */
+export async function calibrationHarness(dir: string, opts: HarnessOptions = {}): Promise<HarnessResult> {
   const src = await calibrationSources(dir);
   const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0 };
   const byFormat: Record<string, Record<string, Calibration>> = {};
   const benchByFormat: Record<string, Benchmark[]> = {};
   const eraEntries: EraEntry[] = [];
+  let done = 0;
   for (const input of src.inputs) {
+    opts.signal?.throwIfAborted();
     const { history: h, settings, map, cached } = input;
     if (input.source === 'record-only') counts.recordOnly++;
     const me = h.me;
@@ -118,7 +136,10 @@ export async function calibrationHarness(dir: string, opts: { turns?: number } =
       });
       eraEntries.push({ era, basis, format, territories: graph.territoryById.size, flags, bench });
     }
+    opts.progress?.(++done, src.inputs.length);
+    await yieldToLoop();
   }
+  opts.signal?.throwIfAborted();
   const calibration: HarnessResult['calibration'] = {};
   for (const [format, ests] of Object.entries(byFormat))
     for (const [k, c] of Object.entries(ests))

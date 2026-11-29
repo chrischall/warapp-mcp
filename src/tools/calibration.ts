@@ -3,7 +3,7 @@
 // can run the calibration on a hosted server whose data directory no local script can reach. The pure part is
 // src/analysis/income-calibration.ts; `harness: true` adds the #318 harness (src/tools/calibration-harness.ts).
 // Name-free: games are numbered by their place in the report, never by id; no player is named or numbered.
-import { toolAnnotations } from '@chrischall/mcp-utils';
+import { callerWantsProgress, currentCallSignal, reportProgress, toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { incomeCalibration, incomeSamples, type CalibrationGame } from '../analysis/income-calibration.js';
@@ -97,7 +97,20 @@ export function registerCalibrationTool(server: McpServer, dataDir: () => string
       const games = format ? src.games.filter((g) => g.format === format) : src.games;
       const report = incomeCalibration(games);
       const rows = samples ? incomeSamples(games) : [];
-      const extra = harness ? await calibrationHarness(dir!) : undefined;
+      // The harness replays every finished game, which can outlast the 300 s a call may stay silent:
+      // progress after each game keeps the call alive, and a cancelled call stops between games.
+      const signal = currentCallSignal();
+      const extra = harness
+        ? await calibrationHarness(dir!, {
+            ...(callerWantsProgress()
+              ? {
+                  progress: (done: number, total: number) =>
+                    void reportProgress(done, total, `calibration harness: ${done} of ${total} games`).catch(() => undefined),
+                }
+              : {}),
+            ...(signal ? { signal } : {}),
+          })
+        : undefined;
       return respond(undefined, ['compact'], () => ({
         readAs: CALIBRATION_NOTE,
         sources: {
