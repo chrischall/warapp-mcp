@@ -14,6 +14,7 @@ import { normalizeMap, type Game } from '../src/normalize.js';
 import { playerSaltForWrite } from '../src/player-record-store.js';
 import { gameRecordPath, nameFreeSettings, writeGameRecord } from '../src/replay.js';
 import { writeBoardCache, writeOrdersCache } from '../src/trend.js';
+import { liveHarness } from './helpers.js';
 
 const ANN = 4412345677;
 const BOB = 7176543229;
@@ -107,6 +108,61 @@ describe('calibrationSources (#318)', () => {
     expect(r.byEra).toBeDefined();
     const text = JSON.stringify(r);
     for (const id of ['511', '512', String(ANN), String(BOB), 'Ann', 'Bob', 'Secret']) expect(text).not.toContain(id);
+  });
+
+  it('the harness reports progress after each game and stops when the call is cancelled (300 s idle timeout)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-calsrc-'));
+    const salt = (await playerSaltForWrite(dir))!;
+    await writeStoredMap(dir, MAP);
+    for (const id of [521, 522]) {
+      await writeGameRecord(dir, game(id));
+      await keep(dir, salt, id);
+    }
+    const seen: [number, number][] = [];
+    await calibrationHarness(dir, { turns: 1, progress: (done, total) => seen.push([done, total]) });
+    expect(seen).toEqual([
+      [1, 2],
+      [2, 2],
+    ]);
+    const stop = new AbortController();
+    const after: number[] = [];
+    await expect(
+      calibrationHarness(dir, {
+        turns: 1,
+        signal: stop.signal,
+        progress: (done) => {
+          after.push(done);
+          stop.abort(new Error('cancelled'));
+        },
+      }),
+    ).rejects.toThrow('cancelled');
+    expect(after).toEqual([1]);
+  });
+
+  it('warapp_calibration sends that progress to a caller that asks for it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-calsrc-'));
+    const salt = (await playerSaltForWrite(dir))!;
+    await writeStoredMap(dir, MAP);
+    for (const id of [531, 532]) {
+      await writeGameRecord(dir, game(id));
+      await keep(dir, salt, id);
+    }
+    const h = await liveHarness({ dataDir: dir });
+    try {
+      const progress: Array<{ progress: number; total?: number; message?: string }> = [];
+      const r = await h.harness.client.callTool({ name: 'warapp_calibration', arguments: { harness: true } }, {
+        onprogress: (p) => progress.push(p),
+      });
+      expect(r.isError).toBeFalsy();
+      expect(progress.map((p) => [p.progress, p.total])).toEqual([
+        [1, 2],
+        [2, 2],
+      ]);
+      expect(progress[1]!.message).toBe('calibration harness: 2 of 2 games');
+      expect(h.calls).toHaveLength(0);
+    } finally {
+      await h.harness.close();
+    }
   });
 
   it('skips a record without a stored map or settings, and says why', async () => {
