@@ -19,7 +19,7 @@
 // callers read them:
 //   warapp_begin_turn     begun → confirmed; not_begun → not_applied; unconfirmed; unknown
 //   warapp_join_game      joined → confirmed; unconfirmed; unknown
-//   warapp_leave_game     left → confirmed; unconfirmed; unknown
+//   warapp_leave_game     left, declined (an invitation, #652) → confirmed; unconfirmed; unknown
 //   warapp_close_finished_game  closed → confirmed; unconfirmed; unknown
 //   warapp_surrender      surrendered → confirmed; pending, still_playing → accepted;
 //                         unchanged → unconfirmed; unknown
@@ -49,6 +49,13 @@
 //   warapp_join_tournament joined → confirmed; unconfirmed; unknown
 //   warapp_decline_tournament declined → confirmed; not_applied (started meanwhile); unconfirmed; unknown
 //   warapp_set_favorite_tournament set → confirmed; unconfirmed; unknown
+//   warapp_create_game    created → confirmed; unconfirmed; unknown
+//   warapp_accept_invite  accepted → confirmed; unconfirmed; unknown
+//   warapp_create_forum_thread  created → confirmed; unconfirmed; unknown
+//   warapp_reply_forum_thread   sent → confirmed; unconfirmed; unknown
+//   warapp_vote_forum_post      voted → confirmed; unconfirmed; unknown
+//   warapp_watch_forum_thread   watching / not-watching → confirmed, or accepted when the thread's
+//                         watchers do not read; unconfirmed; unknown
 //   warapp_link_session   linked → confirmed
 import {
   defineWrite,

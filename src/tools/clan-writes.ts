@@ -14,7 +14,7 @@ import { z } from 'zod';
 import type { ClanDetail } from '../clans.js';
 import { Method, writeClanIdParams, writeRemoveFromClanParams } from '../protocol/methods.js';
 import { CLANS_UNVERIFIED, fetchClan, myClanStanding } from './clans.js';
-import { UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
+import { shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { BRIDGE_NOTE } from './live.js';
@@ -109,7 +109,7 @@ export function registerClanWriteTools(server: McpServer, ctx: LiveContext): voi
               warning: accept
                 ? `This joins clan ${clan_id} as account ${me}; it moves you out of any clan you are in now.`
                 : `This declines account ${me}'s invite to clan ${clan_id}; only the clan can invite you again.`,
-              account: me,
+              account: shownAccount(undefined, me),
               clan: shownClan(clan),
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
@@ -168,7 +168,7 @@ export function registerClanWriteTools(server: McpServer, ctx: LiveContext): voi
             willSend: { clan: clan_id },
             preview: {
               warning: `This joins clan ${clan_id} as account ${me}; it moves you out of any clan you are in now.`,
-              account: me,
+              account: shownAccount(undefined, me),
               clan: { ...shownClan(clan), openUntil: clan.openUntil },
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
@@ -216,7 +216,7 @@ export function registerClanWriteTools(server: McpServer, ctx: LiveContext): voi
             willSend: { clan: clan_id, player: standing.inGameId },
             preview: {
               warning: `This takes account ${me} out of clan ${clan_id}. Only the clan can take you back (or you rejoin, if it is open).`,
-              account: me,
+              account: shownAccount(undefined, me),
               clan: shownClan(clan),
               ...(standing.manager ? { manager: true } : {}),
               ...(soleManager ? { soleManagerNote: 'You are its only manager: war.app refuses to let the only manager leave.' } : {}),

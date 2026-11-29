@@ -6,8 +6,8 @@
 // An invited game is in GetMyGames' list (my seat `Invited`), as a GameInfo — the record the open-games page
 // carries — so it is read the way warapp_list_open_games reads a lobby (src/open-games.ts `openGameOf`) and checked
 // against the same joining policy warapp_join_game applies. An invitation is the owner's choice, so a break is
-// reported in the preview, never refused. Declining an invitation is not built here: warapp_leave_game (DeclineGame)
-// refuses a seat that is only Invited today, so an invitation is declined in war.app.
+// reported in the preview, never refused. Declining an invitation is warapp_leave_game (DeclineGame, #652): the
+// client's lobby sends the same call from the same Decline button for an invited seat as for a seated one.
 //
 // Joining a game through its invite code is not built: the client joins such a game from its lobby with
 // AcceptOpenSeat and team -1, but only after reading the lobby (its players' colours, its settings, a scenario
@@ -139,7 +139,7 @@ export function registerAcceptInviteTool(server: McpServer, ctx: LiveContext): v
         "15 games at once; no negative bonus) — each rule the game breaks is reported, never refused: an invitation " +
         "is the owner's choice. It accepts with your preferred colour, else your secondary, else a free standard " +
         "colour (or the color you pass); none when the host locked your colour in. Reported `accepted` only once " +
-        'GameFeed or your games list shows you seated. Declining an invitation is done in war.app.' +
+        'GameFeed or your games list shows you seated. Decline an invitation with warapp_leave_game.' +
         `${noBrowserNote(ctx.hosted)} ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Accept a war.app game invitation',

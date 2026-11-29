@@ -260,6 +260,25 @@ describe('warapp_reply_mail', () => {
     expect(await confirmed('warapp_reply_mail', { discussion_id: 9100, message: 'Deal.' })).toMatchObject({ outcome: 'unconfirmed' });
   });
 
+  it('#650: is not confirmed by my previous last post when it has the same text and nothing new arrived', async () => {
+    const s = mailServer({
+      postWorks: false,
+      thread: thread({ posts: [{ id: 1, author: BOB, text: 'Want a truce?' }, { id: 2, author: ME.inGame, text: 'Deal.' }] }),
+    });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const r = await confirmed('warapp_reply_mail', { discussion_id: 9100, message: 'Deal.' });
+    expect(s.writes()).toHaveLength(1);
+    expect(r).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
+  });
+
+  it('#650: confirms the same text again when it is a new post', async () => {
+    const s = mailServer({
+      thread: thread({ posts: [{ id: 1, author: BOB, text: 'Want a truce?' }, { id: 2, author: ME.inGame, text: 'Deal.' }] }),
+    });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    expect(await confirmed('warapp_reply_mail', { discussion_id: 9100, message: 'Deal.' })).toMatchObject({ outcome: 'confirmed', post: 3 });
+  });
+
   it('refuses an automated reply with the gate off, before any request', async () => {
     const s = mailServer();
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });

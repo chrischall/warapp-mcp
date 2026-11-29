@@ -98,7 +98,7 @@ describe('warapp_leave_game (#217)', () => {
     expect(s.sent).toEqual([]);
   });
 
-  it('sends DeclineGame (64) with the game id and the mod-hook flag false, and reports left once GameFeed shows the seat declined', async () => {
+  it('sends DeclineGame (65) with the game id and the mod-hook flag false, and reports left once GameFeed shows the seat declined', async () => {
     const s = leaveServer();
     h = await harness([SEATED, SEATED, LEFT], s.warapp);
     const p = payload(await confirmed({ game_id: GAME_ID }));
@@ -169,8 +169,8 @@ describe('warapp_leave_game (#217)', () => {
     expect(s.sent).toEqual([]);
   });
 
-  it('refuses a lobby the signed-in account holds no seat in (absent, invited or already declined)', async () => {
-    for (const players of [[host], [host, me('Invited')], [host, me('Declined')]]) {
+  it('refuses a lobby the signed-in account holds no seat in (absent or already declined)', async () => {
+    for (const players of [[host], [host, me('Declined')]]) {
       const s = leaveServer();
       h = await harness([feedGame(players)], s.warapp);
       const res = await h.call('warapp_leave_game', { game_id: GAME_ID });
@@ -259,5 +259,85 @@ describe('warapp_leave_game (#217)', () => {
     expect(calls).toBe(1);
     expect(String(p.warning)).toMatch(/warapp_my_games|warapp_get_game/);
     expect(String(p.warning)).not.toMatch(/try again|resend|retry/i);
+  });
+});
+
+describe('warapp_leave_game: declining an invitation (#652)', () => {
+  const INVITED = feedGame([host, me('Invited')]);
+  /** My games: the lobby with my seat in `state` (1 Invited, 5 Declined), or no lobby at all. */
+  const myGames = (state: number | null) => ({
+    [Method.GetMyGames]: () => ({
+      body: (w: Parameters<typeof writeMyGamesReturn>[0]) =>
+        writeMyGamesReturn(
+          w,
+          state === null
+            ? []
+            : [
+                {
+                  id: GAME_ID,
+                  name: 'Synthetic Lobby',
+                  lastTurn: -1,
+                  state: 2,
+                  players: [
+                    { id: 1000, name: 'Host', state: 2, committed: false },
+                    { id: ME.inGame, name: 'Me', state, committed: false },
+                  ],
+                  openSeats: [],
+                  maxPlayers: null,
+                },
+              ],
+        ),
+    }),
+  });
+
+  it('previews a decline by game id, saying only the host can invite again, and sends nothing until confirmed', async () => {
+    const s = leaveServer(undefined, myGames(1));
+    h = await harness([INVITED], s.warapp);
+    const preview = payload<Record<string, any>>(await h.call('warapp_leave_game', { game_id: GAME_ID }));
+    expect(preview.confirmToken).toEqual(expect.any(String));
+    const text = JSON.stringify(preview);
+    expect(text).toContain(`Decline the invitation to war.app game ${GAME_ID}`);
+    expect(text).toMatch(/only the host can invite you again/i);
+    expect(text).toContain('⟦Synthetic Lobby⟧');
+    expect(s.sent).toEqual([]);
+  });
+
+  it('sends the same DeclineGame (game id, mod hook false) and reports declined once my games shows the seat declined', async () => {
+    const s = leaveServer(undefined, myGames(5));
+    h = await harness([INVITED], s.warapp);
+    const p = payload(await confirmed({ game_id: GAME_ID }));
+    expect(s.sent).toEqual([{ gameId: GAME_ID, modHook: false, left: 0 }]);
+    expect(p).toMatchObject({ status: 'declined', outcome: 'confirmed', game: { id: GAME_ID } });
+  });
+
+  it('reports declined when the whole games list no longer carries the game', async () => {
+    const s = leaveServer(undefined, myGames(null));
+    h = await harness([INVITED], s.warapp);
+    expect(payload(await confirmed({ game_id: GAME_ID }))).toMatchObject({ status: 'declined', outcome: 'confirmed' });
+  });
+
+  it('is unconfirmed while my games still shows the invitation, or cannot be read; never resent', async () => {
+    let s = leaveServer(undefined, myGames(1));
+    h = await harness([INVITED], s.warapp);
+    const p = payload(await confirmed({ game_id: GAME_ID }));
+    expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
+    expect(String(p.warning)).toMatch(/still shows the invitation/);
+    expect(s.sent).toHaveLength(1);
+    await h.harness.close();
+    s = leaveServer(undefined, { [Method.GetMyGames]: () => ({ error: { code: 999, message: null } }) });
+    h = await harness([INVITED], s.warapp);
+    expect(payload(await confirmed({ game_id: GAME_ID }))).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it('still refuses an invitation to a game that has started, or a mod game', async () => {
+    for (const game of [feedGame([host, me('Invited')], 'Playing'), feedGame([host, me('Invited')], 'WaitingForPlayers', [{ id: 1 }])]) {
+      const s = leaveServer(undefined, myGames(1));
+      h = await harness([game], s.warapp);
+      expect((await h.call('warapp_leave_game', { game_id: GAME_ID })).isError).toBe(true);
+      expect(s.sent).toEqual([]);
+      await h.harness.close();
+      h = undefined;
+    }
   });
 });

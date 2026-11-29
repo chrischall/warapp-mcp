@@ -446,10 +446,12 @@ export function registerForumTools(server: McpServer, ctx: LiveContext, opts: { 
             ...marked,
             warning: `war.app did not confirm the reply (${failure}), so it may already be posted. ${check}`,
           }),
-          readBack: () => getThread(ctx, { discussionId, start: Math.max(0, postCountBefore - 1), count: 5, headerOnly: false }),
+          // #650 (as warapp_reply_mail): only a post past the count before the send is new.
+          readBack: () => getThread(ctx, { discussionId, start: postCountBefore, count: 5, headerOnly: false }),
           unreadable: (failure) => ({ status: 'unconfirmed' as const, outcome: 'unconfirmed' as const, thread, ...marked, warning: `war.app accepted the reply, but the thread did not read back (${failure}). ${check}` }),
           classify: (t) => {
-            const mine = t?.posts.filter((p) => p.author.inGameId === me).at(-1);
+            const grew = (t?.postCount ?? 0) > postCountBefore;
+            const mine = grew ? t?.posts.filter((p) => p.author.inGameId === me).at(-1) : undefined;
             const same = (a: string | null) => (a ?? '').replace(/\s+/g, ' ').trim() === text.replace(/\s+/g, ' ').trim();
             if (mine && same(mine.text)) return { status: 'sent' as const, outcome: 'confirmed' as const, thread, post: mine.id, ...marked };
             return { status: 'unconfirmed' as const, outcome: 'unconfirmed' as const, thread, ...marked, warning: `war.app accepted the reply, but the thread does not show it as your newest post. ${check}` };

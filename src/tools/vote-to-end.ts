@@ -131,7 +131,8 @@ export function registerVoteToEndTool(server: McpServer, ctx: LiveContext): void
           classify: ({ after, seats }) => {
             const mine = after.players.find((p) => p.id === me);
             const state = { yourState: mine?.state ?? null, gameState: after.state };
-            if (mine?.state === 'EndedByVote' || after.state === 'Finished') {
+            // #645: an ended game is evidence for a vote only; taking a vote back never ends it.
+            if (vote && (mine?.state === 'EndedByVote' || after.state === 'Finished')) {
               return { status: 'ended' as const, outcome: 'confirmed' as const, game, vote, ...state };
             }
             const votes = seats ? endVotesOf(seats, meInGame) : undefined;
