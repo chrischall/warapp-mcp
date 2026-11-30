@@ -20,9 +20,9 @@ import {
   type OrderMove,
 } from '../analysis/commitments.js';
 import { planTurn } from '../analysis/index.js';
-import { MAX_NOTICE_TURNS, type AgreementTerms } from '../analysis/relations.js';
+import { MAX_NOTICE_TURNS, MAX_PARTIES, PACT_RESTS, type AgreementTerms } from '../analysis/relations.js';
 import type { Game, GameMap, Player } from '../normalize.js';
-import { nextAgreementId, readLedger } from '../relations-store.js';
+import { nextAgreementId, nextPactId, readLedger } from '../relations-store.js';
 import { readCachedOrders } from '../trend.js';
 import { currentTurn } from './common.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
@@ -40,6 +40,16 @@ const scopeArgs = {
   territories: z.array(ref).max(MAX_SCOPE_ITEMS).optional().describe("Only these territories (names or ids); omit with `bonuses` for all of the player's."),
   bonuses: z.array(ref).max(MAX_SCOPE_ITEMS).optional().describe("Only these bonuses' territories (names or ids)."),
 };
+/** #685: a pact's other parties: two or more players besides you. */
+const playersArg = z
+  .array(ref)
+  .min(2)
+  .max(MAX_PARTIES - 1)
+  .optional()
+  .describe(
+    `#685: an n-way truce — the other parties (names or GameFeed ids, 2–${MAX_PARTIES - 1}; you make ${MAX_PARTIES} at most), instead of \`player\`. ` +
+      'One pact `p<n>` with you in it. Every party must read the message: a game group holding all of them, or the public channel.',
+  );
 const termsArgs = {
   ...scopeArgs,
   notice_turns: z.coerce.number().int().min(0).max(MAX_NOTICE_TURNS).optional().describe('Turns of notice before the truce ends (default 1).'),
@@ -68,7 +78,14 @@ export const commitmentArg = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('notice').describe('I am ending our truce.'),
-      agreement: z.string().trim().min(1).max(20).describe('The agreement (e.g. "a1") notice is given on.'),
+      agreement: z.string().trim().min(1).max(20).describe('The agreement (e.g. "a1") or pact ("p1") notice is given on.'),
+      rest: z
+        .enum(PACT_RESTS)
+        .optional()
+        .describe(
+          'A pact only, and required while three or more parties are bound: what becomes of the rest of the truce — ask the owner, it is ' +
+            'never decided automatically. `continue`: you leave once your notice has run, the others stay bound; `end`: the whole pact ends then.',
+        ),
       ends_turn: z.coerce
         .number()
         .int()
@@ -80,15 +97,17 @@ export const commitmentArg = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('propose').describe('I propose a truce on these terms.'),
-      player: ref.describe('The partner (name or GameFeed id).'),
+      player: ref.optional().describe('The partner (name or GameFeed id); or `players` for an n-way truce.'),
+      players: playersArg,
       ...termsArgs,
     })
     .describe('A truce proposed (or a counter-offer).'),
   z
     .object({
       kind: z.literal('accept').describe('I accept this truce.'),
-      agreement: z.string().trim().min(1).max(20).optional().describe('The recorded proposal accepted (e.g. "a1").'),
+      agreement: z.string().trim().min(1).max(20).optional().describe('The recorded proposal accepted (e.g. "a1", or a pact "p1").'),
       player: ref.optional().describe('The partner (name or GameFeed id), when no agreement id is given.'),
+      players: playersArg,
       ...termsArgs,
     })
     .describe(
@@ -160,14 +179,28 @@ export function resolveCommitments(game: Game, map: GameMap, args: readonly Comm
           ...(a.turn !== undefined ? { turn: a.turn } : {}),
         };
       case 'notice':
-        return { kind: 'notice', agreement: a.agreement, ...(a.ends_turn !== undefined ? { endsTurn: a.ends_turn } : {}) };
+        return {
+          kind: 'notice',
+          agreement: a.agreement,
+          ...(a.ends_turn !== undefined ? { endsTurn: a.ends_turn } : {}),
+          ...(a.rest !== undefined ? { rest: a.rest } : {}),
+        };
       case 'propose':
-        return { kind: 'propose', with: pid(a.player), terms: termsOf(map, a) };
+        if ((a.player === undefined) === (a.players === undefined))
+          throw new McpToolError(`A propose names \`player\` (a two-party truce) or \`players\` (an n-way truce), one of them: ${NOTHING_SENT}.`, {
+            hint: 'Give `player` for one partner, or `players` for two or more.',
+          });
+        return a.players !== undefined
+          ? { kind: 'propose', players: a.players.map(pid), terms: termsOf(map, a) }
+          : { kind: 'propose', with: pid(a.player!), terms: termsOf(map, a) };
       case 'accept':
+        if (a.player !== undefined && a.players !== undefined)
+          throw new McpToolError(`An accept names \`player\` or \`players\`, not both: ${NOTHING_SENT}.`, { hint: 'Give `players` for an n-way truce.' });
         return {
           kind: 'accept',
           ...(a.agreement !== undefined ? { agreement: a.agreement } : {}),
           ...(a.player !== undefined ? { with: pid(a.player) } : {}),
+          ...(a.players !== undefined ? { players: a.players.map(pid) } : {}),
           ...(termsGiven(a) ? { terms: givenTermsOf(map, a) } : {}),
         };
     }
@@ -239,6 +272,8 @@ export async function checkMessageCommitments(
     players,
     agreements: ledger?.agreements ?? [],
     nextAgreementId: (agreements) => nextAgreementId({ agreements }),
+    pacts: ledger?.pacts ?? [],
+    nextPactId: (pacts) => nextPactId({ pacts }),
     commitments,
     moves,
     source,
@@ -252,7 +287,8 @@ export async function checkMessageCommitments(
         'Promise only what the plan does: change or drop the commitment, and drop the promise from the message (an undeclared ' +
         'promise is not allowed). To promise an attack the plan does not make, submit those orders first (warapp_submit_turn); ' +
         'to change a truce, record it with warapp_record_agreement. A proposal, an acceptance or a notice goes to the ' +
-        'partner: privately to that player, or to the whole game.',
+        'partner: privately to that player, or to the whole game; on an n-way truce (`players`, a pact "p<n>") to every party — ' +
+        'a game group holding all of them, or the whole game. A notice on a pact of three or more needs `rest`: ask the owner.',
     });
   }
   return { turn, source, commitments, checks, players };

@@ -783,6 +783,8 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
         'orders already submitted) and the agreement ledger, a commitment they do not carry refuses the send, and once ' +
         'the message is confirmed or accepted they are recorded in the ledger as yours (a propose or accept creates or ' +
         'advances the agreement, a notice moves it to notice-by-me); warapp_submit_turn warns when later orders break one. ' +
+        'An n-way truce (a pact "p<n>"): propose or accept with `players`, or accept/notice by its id — every party must read ' +
+        'the message (a game group holding all of them, or public), and a notice on one of three or more needs `rest` (ask the owner). ' +
         'Pass `automated: true` for a reply the owner did not tell you to send (e.g. an advice\'s `send`): it is refused ' +
         'unless WARAPP_CHAT_AUTOMATION is on (off by default: the owner sends replies), and even then it is confirm-gated. ' +
         'Link a territory or bonus as players see it in the official client with `[[t:<id or name>]]` / `[[b:<id or name>]]` ' +

@@ -27,6 +27,12 @@
 // for a surprise break (D3). A no-attack or will-attack promise binds no agreement: it is a promise to
 // whoever reads it, recorded and warned on whoever that is.
 //
+// N-way truces (#685, pacts of src/analysis/pacts.ts): `propose` with `players` (two or more others) creates one
+// pact `p<n>` with me in it, `accept` agrees a pact proposal (by `agreement: "p<n>"` or by `players`), and
+// `notice` on `p<n>` records my own notice — with `rest`, the owner's choice for the others, required while three
+// or more parties are bound. Every party must read the message (a group holding all of them, or public), and no
+// order this turn may attack a territory any party's truce covers.
+//
 // Fog: a territory a promise names (an explicit scope) whose owner is not shown may be the player's,
 // so an order attacking it conflicts; under the scope `all`, orders into territories whose owner is not
 // shown are named in the carried sentence, and in `commitmentWarnings`' (soft) warning, as not checked.
@@ -37,9 +43,11 @@ import type { BoardState } from '../board.js';
 import type { MapGraph } from './graph.js';
 import { ownerShown } from './plan/shared.js';
 import { bonusTerritories } from './bonuses.js';
+import { isPact, noticeEnds, pactState, partiesOf } from './pacts.js';
 import {
   agreementState,
   coveredTerritories,
+  MAX_PARTIES,
   newAgreement,
   partyRefusal,
   scopeRefusal,
@@ -48,6 +56,7 @@ import {
   type Agreement,
   type AgreementScope,
   type AgreementTerms,
+  type PactRest,
   type RelationPlayer,
 } from './relations.js';
 
@@ -64,18 +73,22 @@ export const MAX_MESSAGE_COMMITMENTS = 10;
 export type Commitment =
   | { kind: 'no-attack'; with: number; scope: AgreementScope; turns: number }
   | { kind: 'will-attack'; with?: number; territory?: number; turn?: number }
-  | { kind: 'notice'; agreement: string; endsTurn?: number }
-  | { kind: 'propose'; with: number; terms: AgreementTerms }
-  /** `terms`: what the message restates; a field not given is not compared (new terms take the defaults). */
-  | { kind: 'accept'; agreement?: string; with?: number; terms?: Partial<AgreementTerms> };
+  /** `rest`: on a pact (#685), what becomes of the others (required while three or more parties are bound). */
+  | { kind: 'notice'; agreement: string; endsTurn?: number; rest?: PactRest }
+  | { kind: 'propose'; with: number; players?: undefined; terms: AgreementTerms }
+  /** #685: a pact with me and `players` (two or more others). */
+  | { kind: 'propose'; players: number[]; with?: undefined; terms: AgreementTerms }
+  /** `terms`: what the message restates; a field not given is not compared (new terms take the defaults). `players`: a pact's other parties (#685). */
+  | { kind: 'accept'; agreement?: string; with?: number; players?: number[]; terms?: Partial<AgreementTerms> };
 
 /** A commitment as the ledger keeps it: name-free, with the turn it was sent and the turns it binds. */
 export type RecordedCommitment = { id: string; sentTurn: number } & (
   | { kind: 'no-attack'; with: number; scope: AgreementScope; fromTurn: number; toTurn: number }
   | { kind: 'will-attack'; with?: number; territory?: number; turn: number }
-  | { kind: 'notice'; agreement: string; with: number; endsTurn: number }
-  | { kind: 'propose' | 'accept'; agreement: string; with: number }
+  | { kind: 'notice'; agreement: string; with: number; endsTurn: number; parties?: number[] }
+  | { kind: 'propose' | 'accept'; agreement: string; with: number; parties?: number[] }
 );
+// #685: `parties` (a pact's other parties, ascending) is set only on a pact's commitment; `with` is then its lowest.
 
 /** A recorded commitment before the ledger gives it an id. */
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
@@ -108,23 +121,26 @@ export type MessageAudience =
  * it. `undefined` when it reads it (the private recipient, a member of the game group, anyone on the public
  * channel, a player on the team the message goes to).
  */
-export function audienceRefusal(audience: MessageAudience, partner: number, players: readonly RelationPlayer[]): string | undefined {
+export function audienceRefusal(audience: MessageAudience, partner: number, players: readonly RelationPlayer[], role = "the truce's partner"): string | undefined {
+  const d3 = role === "the truce's partner" ? 'D3: a truce changes only with the partner told' : 'D3: a truce changes only with every party told';
   if (audience.kind === 'public') return undefined;
   if (audience.kind === 'private')
-    return audience.to === partner
-      ? undefined
-      : `the message goes privately to player ${audience.to}, so player ${partner}, the truce's partner, would never read it (D3: a truce changes only with the partner told)`;
+    return audience.to === partner ? undefined : `the message goes privately to player ${audience.to}, so player ${partner}, ${role}, would never read it (${d3})`;
   if (audience.kind === 'group') {
-    const ids = audience.to.length > 1 ? `${audience.to.slice(0, -1).join(', ')} and ${audience.to.at(-1)}` : String(audience.to[0]);
-    return audience.to.includes(partner)
-      ? undefined
-      : `the message goes to a group of players ${ids}, so player ${partner}, the truce's partner, would never read it (D3: a truce changes only with the partner told)`;
+    return audience.to.includes(partner) ? undefined : `the message goes to a group of players ${listIds(audience.to)}, so player ${partner}, ${role}, would never read it (${d3})`;
   }
   const p = players.find((x) => x.id === partner);
-  return p?.team === audience.team
-    ? undefined
-    : `the message goes to team ${audience.team} only, and player ${partner}, the truce's partner, is not on it: it would never read it (D3: a truce changes only with the partner told)`;
+  return p?.team === audience.team ? undefined : `the message goes to team ${audience.team} only, and player ${partner}, ${role}, is not on it: it would never read it (${d3})`;
 }
+
+/** Ids as a sentence lists them: `1`, `1 and 2`, `1, 2 and 3`. */
+const listIds = (ids: readonly number[]) => (ids.length > 1 ? `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}` : String(ids[0]));
+
+/** #685: the parties of `a` other than me, ascending: a pact's, else its partner. */
+const partnersOf = (a: Agreement, me: number): number[] => (isPact(a) ? partiesOf(a, me).filter((p) => p !== me) : [a.with]);
+
+/** #685: how a sentence names `a`: `pact p1 with players 20 and 30`, or `agreement a1 with player 20`. */
+const agreementName = (a: Agreement, me: number) => (isPact(a) ? `pact ${a.id} with players ${listIds(partnersOf(a, me))}` : `agreement ${a.id} with player ${a.with}`);
 
 export interface CommitmentContext {
   graph: MapGraph;
@@ -137,7 +153,14 @@ export interface CommitmentContext {
   agreements: readonly Agreement[];
   /** The next agreement id for a ledger holding `agreements`. */
   nextAgreementId: (agreements: readonly Agreement[]) => string;
+  /** #685: the ledger's pacts. */
+  pacts?: readonly Agreement[] | undefined;
+  /** #685: the next pact id for a ledger holding `pacts` (default: one above the highest). */
+  nextPactId?: ((pacts: readonly Agreement[]) => string) | undefined;
 }
+
+/** #685: `p<n>` one above the highest pact id. */
+export const defaultNextPactId = (pacts: readonly Agreement[]) => `p${pacts.reduce((m, a) => Math.max(m, Number(/^p(\d+)$/.exec(a.id)?.[1] ?? 0)), 0) + 1}`;
 
 export interface CommitmentCheck {
   /** Its place in the message's list (0-based). */
@@ -199,33 +222,135 @@ const pastUntil = (t: AgreementTerms, turn: number) =>
 
 const openWith = (agreements: readonly Agreement[], p: number) => agreements.find((a) => a.with === p && !TERMINAL_STATUSES.has(a.status));
 
+/** Options shared by {@link agreementChange}'s callers. */
+export interface AgreementChangeOptions {
+  agreements: readonly Agreement[];
+  turn: number;
+  me: number;
+  players?: readonly RelationPlayer[];
+  graph?: MapGraph;
+  nextAgreementId: (agreements: readonly Agreement[]) => string;
+  /** #685: the ledger's pacts. */
+  pacts?: readonly Agreement[] | undefined;
+  nextPactId?: ((pacts: readonly Agreement[]) => string) | undefined;
+}
+
+/** #685: a pact not ended that binds me and `p` (mine while my own notice has not run). */
+function pactBinding(o: AgreementChangeOptions, p: number, except?: string): Agreement | undefined {
+  return (o.pacts ?? []).find((a) => {
+    if (a.id === except || TERMINAL_STATUSES.has(a.status) || !a.parties?.includes(o.me) || !a.parties.includes(p)) return false;
+    if (!o.players) return true;
+    const st = pactState(a, o.turn, o.players, o.me);
+    return st.phase !== 'over' && st.includesMe && st.remaining.includes(p);
+  });
+}
+
+/** #685: why the other parties `ids` named for a new pact with me cannot be (me, twice, too few or many, not a party). */
+function pactPartiesRefusal(ids: readonly number[], o: AgreementChangeOptions): string | undefined {
+  if (ids.includes(o.me)) return 'you are a party already: name the other players only';
+  const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+  if (twice !== undefined) return `player ${twice} is named twice`;
+  if (ids.length < 2) return 'a pact names two or more other players: a truce with one is a propose or accept with `player`';
+  if (ids.length + 1 > MAX_PARTIES) return `a pact has at most ${MAX_PARTIES} parties, you included`;
+  if (o.players)
+    for (const p of [...ids].sort((x, y) => x - y)) {
+      const why = partyRefusal(o.players, o.me, p);
+      if (why) return why;
+    }
+  return undefined;
+}
+
+/** #685: why a party of a new pact is bound to me already: an open two-party truce, or another pact. */
+function alreadyBound(ids: readonly number[], o: AgreementChangeOptions, except?: string): string | undefined {
+  for (const p of [...ids].sort((x, y) => x - y)) {
+    const open = openWith(o.agreements, p);
+    if (open) return `agreement ${open.id} with player ${p} is still ${open.status}: end it before a pact with player ${p}`;
+    const pact = pactBinding(o, p, except);
+    if (pact) return `pact ${pact.id} already binds you and player ${p}: end it first`;
+  }
+  return undefined;
+}
+
+const samePartiesPact = (o: AgreementChangeOptions, parties: readonly number[]) =>
+  (o.pacts ?? []).find((a) => !TERMINAL_STATUSES.has(a.status) && a.parties?.length === parties.length && a.parties.every((p, i) => p === parties[i]));
+
 /**
- * The agreement change a `propose`, `accept` or `notice` makes to `agreements` on `turn`, or why it
- * cannot. Shared by the check (`checkCommitments`) and the write once the message is sent, so both
+ * The agreement change a `propose`, `accept` or `notice` makes to `agreements` (or, #685, to `pacts`) on `turn`, or
+ * why it cannot. Shared by the check (`checkCommitments`) and the write once the message is sent, so both
  * apply the same rule to the ledger as it then stands. `players` is checked for a new commitment
- * (`partyRefusal`) only when given.
+ * (`partyRefusal`) only when given. The change's agreement is a pact (`parties`) when the commitment is a pact's.
  */
-export function agreementChange(
-  c: Extract<Commitment, { kind: 'propose' | 'accept' | 'notice' }>,
-  o: { agreements: readonly Agreement[]; turn: number; me: number; players?: readonly RelationPlayer[]; graph?: MapGraph; nextAgreementId: (agreements: readonly Agreement[]) => string },
-): AgreementChange | { refused: string } {
+export function agreementChange(c: Extract<Commitment, { kind: 'propose' | 'accept' | 'notice' }>, o: AgreementChangeOptions): AgreementChange | { refused: string } {
   const { agreements, turn, me } = o;
+  const pacts = o.pacts ?? [];
   const party = (p: number) => (o.players ? partyRefusal(o.players, me, p) : undefined);
   const scopeBad = (t: AgreementTerms) => (o.graph ? scopeRefusal(o.graph, t.scope) : undefined);
   const move = (a: Agreement, status: Agreement['status']) => {
     const r = transitionAgreement(a, status, turn);
     return 'refused' in r ? r : { agreement: r.agreement, before: a, created: false };
   };
+  const newPact = (ids: readonly number[], status: 'proposed-by-me' | 'agreed', terms: AgreementTerms): AgreementChange => {
+    const others = [...ids].sort((x, y) => x - y);
+    const id = (o.nextPactId ?? defaultNextPactId)(pacts);
+    return {
+      agreement: { ...newAgreement(id, others[0]!, status, turn, terms), parties: [me, ...others].sort((x, y) => x - y), source: 'ledger' },
+      before: undefined,
+      created: true,
+    };
+  };
   if (c.kind === 'notice') {
+    const p = pacts.find((x) => x.id === c.agreement);
+    if (p) {
+      if (!p.parties?.includes(me)) return { refused: `pact ${p.id} does not include you: there is no notice of yours to give` };
+      if (p.notices?.some((n) => n.player === me)) return { agreement: p, before: p, created: false };
+      if (p.status !== 'agreed') return { refused: `pact ${p.id} is ${p.status}: notice is given on an agreed truce` };
+      const st = o.players ? pactState(p, turn, o.players, me) : undefined;
+      if (st && (st.phase === 'over' || !st.includesMe))
+        return { refused: `pact ${p.id} no longer binds you${st.reason ? ` (${st.reason})` : ''}: there is nothing to give notice on` };
+      const bound = st ? st.remaining.length : p.parties.length;
+      // The owner's decision: what becomes of the rest of a truce of three or more is never decided automatically.
+      if (c.rest === undefined && bound >= 3)
+        return {
+          refused:
+            `notice on pact ${p.id} (${bound} parties still bound) needs \`rest\`: what becomes of the rest of the truce. Ask the owner, then ` +
+            'declare rest "continue" (you leave once your notice has run; the others stay bound) or "end" (the whole pact ends then)',
+        };
+      const notice = { player: me, turn, ...(c.rest !== undefined ? { rest: c.rest } : {}) };
+      return {
+        agreement: { ...p, notices: [...(p.notices ?? []), notice], history: [...p.history, { turn, status: 'notice-by-me', by: me }] },
+        before: p,
+        created: false,
+      };
+    }
+    if (c.rest !== undefined) return { refused: '`rest` applies only to a pact (an agreement "p<n>"): a two-party truce ends with its notice' };
     const a = agreements.find((x) => x.id === c.agreement);
     if (!a) return { refused: `there is no agreement ${c.agreement} in the ledger` };
     if (a.status === 'notice-by-me') return { agreement: a, before: a, created: false };
     if (a.status !== 'agreed') return { refused: `agreement ${a.id} is ${a.status}: notice is given on an agreed truce` };
     return move(a, 'notice-by-me');
   }
+  if (c.kind === 'propose' && c.players !== undefined) {
+    const why = pactPartiesRefusal(c.players, o) ?? scopeBad(c.terms) ?? pastUntil(c.terms, turn);
+    if (why) return { refused: why };
+    const parties = [me, ...c.players].sort((x, y) => x - y);
+    const same = samePartiesPact(o, parties);
+    if (same) {
+      if (same.status !== 'proposed-by-me' && same.status !== 'proposed-by-them')
+        return { refused: `${agreementName(same, me)} is already ${same.status}: end it before proposing new terms` };
+      const withTerms = { ...same, terms: c.terms };
+      if (same.status === 'proposed-by-me') return { agreement: withTerms, before: same, created: false };
+      const r = transitionAgreement(withTerms, 'proposed-by-me', turn);
+      return 'refused' in r ? r : { agreement: r.agreement, before: same, created: false };
+    }
+    const bound = alreadyBound(c.players, o);
+    if (bound) return { refused: bound };
+    return newPact(c.players, 'proposed-by-me', c.terms);
+  }
   if (c.kind === 'propose') {
     const why = party(c.with) ?? scopeBad(c.terms) ?? pastUntil(c.terms, turn);
     if (why) return { refused: why };
+    const pact = pactBinding(o, c.with);
+    if (pact) return { refused: `pact ${pact.id} already binds you and player ${c.with}: end it first` };
     const open = openWith(agreements, c.with);
     if (!open) return { agreement: newAgreement(o.nextAgreementId(agreements), c.with, 'proposed-by-me', turn, c.terms), before: undefined, created: true };
     if (open.status !== 'proposed-by-me' && open.status !== 'proposed-by-them')
@@ -236,6 +361,7 @@ export function agreementChange(
     return 'refused' in r ? r : { agreement: r.agreement, before: open, created: false };
   }
   // accept
+  if (c.players !== undefined || (c.agreement !== undefined && pacts.some((x) => x.id === c.agreement))) return acceptPact(c, o, move, newPact);
   let target: Agreement | undefined;
   if (c.agreement !== undefined) {
     target = agreements.find((x) => x.id === c.agreement);
@@ -261,7 +387,52 @@ export function agreementChange(
   const terms = fullTerms(c.terms);
   const why = party(c.with!) ?? scopeBad(terms) ?? pastUntil(terms, turn);
   if (why) return { refused: why };
+  const pact = pactBinding(o, c.with!);
+  if (pact) return { refused: `pact ${pact.id} already binds you and player ${c.with}: end it first` };
   return { agreement: newAgreement(o.nextAgreementId(agreements), c.with!, 'agreed', turn, terms), before: undefined, created: true };
+}
+
+/** #685: an accept of a pact: a recorded pact proposal (by id or by its other parties), or offered terms as a new agreed pact. */
+function acceptPact(
+  c: Extract<Commitment, { kind: 'accept' }>,
+  o: AgreementChangeOptions,
+  move: (a: Agreement, status: Agreement['status']) => AgreementChange | { refused: string },
+  newPact: (ids: readonly number[], status: 'proposed-by-me' | 'agreed', terms: AgreementTerms) => AgreementChange,
+): AgreementChange | { refused: string } {
+  const { me, turn } = o;
+  let target: Agreement | undefined;
+  if (c.agreement !== undefined) {
+    target = (o.pacts ?? []).find((x) => x.id === c.agreement)!;
+    if (!target.parties?.includes(me)) return { refused: `pact ${target.id} does not include you: there is nothing of yours to accept` };
+    const named = c.players !== undefined ? [...c.players].sort((x, y) => x - y) : c.with !== undefined ? [c.with] : undefined;
+    const partners = partnersOf(target, me);
+    if (named && (named.length !== partners.length || named.some((p, i) => p !== partners[i])))
+      return { refused: `pact ${target.id} is with players ${listIds(partners)}, not ${named.length === 1 ? 'player' : 'players'} ${listIds(named)}` };
+  } else {
+    const why = pactPartiesRefusal(c.players!, o);
+    if (why) return { refused: why };
+    const open = samePartiesPact(o, [me, ...c.players!].sort((x, y) => x - y));
+    if (open && (open.status === 'proposed-by-me' || open.status === 'proposed-by-them')) target = open;
+    else if (open) return { refused: `${agreementName(open, me)} is already ${open.status}` };
+  }
+  if (target) {
+    if (target.status !== 'proposed-by-me' && target.status !== 'proposed-by-them') return { refused: `pact ${target.id} is ${target.status}: only a proposal is accepted` };
+    if (c.terms && !sameGivenTerms(c.terms, target.terms)) return { refused: `the terms differ from pact ${target.id}'s: a counter-offer is a propose, not an accept` };
+    const partners = partnersOf(target, me);
+    for (const p of partners) {
+      const why = o.players ? partyRefusal(o.players, me, p) : undefined;
+      if (why) return { refused: why };
+    }
+    const why = alreadyBound(partners, o, target.id) ?? pastUntil(target.terms, turn);
+    if (why) return { refused: why };
+    return move(target, 'agreed');
+  }
+  const ids = [...c.players!].sort((x, y) => x - y);
+  if (!c.terms) return { refused: `no pact proposal from players ${listIds(ids)} is recorded: give the terms accepted` };
+  const terms = fullTerms(c.terms);
+  const why = (o.graph ? scopeRefusal(o.graph, terms.scope) : undefined) ?? pastUntil(terms, turn) ?? alreadyBound(ids, o);
+  if (why) return { refused: why };
+  return newPact(ids, 'agreed', terms);
 }
 
 /**
@@ -273,9 +444,10 @@ export function agreementChange(
  */
 export function checkCommitments(
   input: CommitmentContext & { commitments: readonly Commitment[]; moves: readonly OrderMove[]; source: 'plan' | 'submitted'; audience: MessageAudience },
-): { checks: CommitmentCheck[]; agreements: Agreement[] } {
+): { checks: CommitmentCheck[]; agreements: Agreement[]; pacts: Agreement[] } {
   const { graph, board, me, turn, players, moves, source, audience } = input;
   let agreements = [...input.agreements];
+  let pacts = [...(input.pacts ?? [])];
   const orders = source === 'plan' ? 'planned' : 'submitted';
   const named = (a: { from: number; to: number; index: number }) => `the ${orders} move ${a.index + 1} (${a.from} → ${a.to})`;
   const checks: CommitmentCheck[] = [];
@@ -338,59 +510,86 @@ export function checkCommitments(
       });
     }
     // notice, propose, accept: the ledger first, then the orders against what the agreement covers.
-    const change = agreementChange(c, { agreements, turn, me, players, graph, nextAgreementId: input.nextAgreementId });
+    const change = agreementChange(c, { agreements, pacts, turn, me, players, graph, nextAgreementId: input.nextAgreementId, nextPactId: input.nextPactId });
     if ('refused' in change) return out({ refused: change.refused });
     const a = change.agreement;
-    const unread = audienceRefusal(audience, a.with, players);
-    if (unread) return out({ refused: unread });
-    const covered = new Set(coveredTerritories(graph, a.terms.scope, heldBy(board, a.with)));
+    const pactOne = isPact(a);
+    // #685: a pact binds every party: each must read the message, and no order may attack any party's covered land.
+    const partners = partnersOf(a, me);
+    for (const p of partners) {
+      const unread = audienceRefusal(audience, p, players, pactOne ? 'a party to the truce' : undefined);
+      if (unread) return out({ refused: unread });
+    }
+    const covered = new Set(partners.flatMap((p) => coveredTerritories(graph, a.terms.scope, heldBy(board, p))));
     const hit = attacksOn(moves, covered);
     const fog = attacksOn(moves, unseenNamed(graph, board, a.terms.scope));
-    const fogText = (what: string) => `${named(fog[0]!)} attacks territory ${fog[0]!.to}, which ${what} names and whose owner is not shown: it may be player ${a.with}'s`;
+    const whose = pactOne ? `a party's (players ${listIds(partners)})` : `player ${a.with}'s`;
+    const fogText = (what: string) => `${named(fog[0]!)} attacks territory ${fog[0]!.to}, which ${what} names and whose owner is not shown: it may be ${whose}`;
+    const name = agreementName(a, me);
+    const keep = () => {
+      if (pactOne) pacts = [...pacts.filter((x) => x.id !== a.id), a];
+      else agreements = [...agreements.filter((x) => x.id !== a.id), a];
+    };
+    const withParties = pactOne ? { parties: partners } : {};
     if (c.kind === 'notice') {
-      const state = agreementState(a, turn, players);
-      // A truce with no notice (0 turns, an agreed term) ends with the message: notice served this turn
-      // has already run, so it binds no more from this turn and an attack this turn breaks nothing.
-      const endsNow = a.status === 'notice-by-me' && a.noticeTurn === turn && state.phase === 'over' && state.reason === 'notice-served';
-      const endsTurn = endsNow ? turn : state.endsTurn;
-      if (endsTurn === undefined || (!endsNow && state.phase !== 'notice'))
-        return out({ refused: `agreement ${a.id} is over (${state.reason ?? state.phase}): there is nothing to give notice on` });
+      let endsNow: boolean;
+      let endsTurn: number | undefined;
+      let noticeTurn: number | undefined;
+      if (pactOne) {
+        // My own notice on a pact: it binds me until it has run (`noticeEnds`), whatever the rest choose.
+        const mine = a.notices?.find((n) => n.player === me);
+        noticeTurn = mine?.turn;
+        endsTurn = mine ? noticeEnds(a, mine) : undefined;
+        if (endsTurn !== undefined && endsTurn < turn) return out({ refused: `your notice on pact ${a.id} has run (turn ${endsTurn}): there is nothing to give notice on` });
+        endsNow = endsTurn === turn && mine?.turn === turn;
+      } else {
+        const state = agreementState(a, turn, players);
+        // A truce with no notice (0 turns, an agreed term) ends with the message: notice served this turn
+        // has already run, so it binds no more from this turn and an attack this turn breaks nothing.
+        endsNow = a.status === 'notice-by-me' && a.noticeTurn === turn && state.phase === 'over' && state.reason === 'notice-served';
+        endsTurn = endsNow ? turn : state.endsTurn;
+        noticeTurn = a.noticeTurn;
+        if (endsTurn === undefined || (!endsNow && state.phase !== 'notice'))
+          return out({ refused: `agreement ${a.id} is over (${state.reason ?? state.phase}): there is nothing to give notice on` });
+      }
+      if (endsTurn === undefined) return out({ refused: `pact ${a.id} carries no notice of yours` });
       if (c.endsTurn !== undefined && c.endsTurn !== endsTurn)
         return out({
           refused:
-            `agreement ${a.id} carries ${a.terms.noticeTurns} turn${a.terms.noticeTurns === 1 ? '' : 's'} of notice: given on turn ${a.noticeTurn}, ` +
+            `${pactOne ? 'pact' : 'agreement'} ${a.id} carries ${a.terms.noticeTurns} turn${a.terms.noticeTurns === 1 ? '' : 's'} of notice: given on turn ${noticeTurn}, ` +
             `it binds until turn ${endsTurn}, so the message cannot say it ends on turn ${c.endsTurn}` +
             (c.endsTurn > endsTurn ? ` (the ledger frees its territories on turn ${endsTurn}: to keep the truce longer, propose new terms)` : ''),
         });
-      const record: CommitmentRecord = { sentTurn: turn, kind: 'notice', agreement: a.id, with: a.with, endsTurn };
+      const record: CommitmentRecord = { sentTurn: turn, kind: 'notice', agreement: a.id, with: a.with, ...withParties, endsTurn };
+      const restSaid = pactOne && c.rest !== undefined ? (c.rest === 'end' ? '; the whole pact ends then (rest: end)' : '; the others stay bound (rest: continue)') : '';
       if (endsNow) {
-        agreements = [...agreements.filter((x) => x.id !== a.id), a];
+        keep();
         return out({
-          carried: `agreement ${a.id} with player ${a.with} carries no notice: it ends with this message, so it no longer binds from this turn (${turn}) and an attack on its territories this turn breaks nothing`,
+          carried: `${name} carries no notice: ${pactOne ? 'you leave it' : 'it ends'} with this message, so it no longer binds ${pactOne ? 'you ' : ''}from this turn (${turn}) and an attack on its territories this turn breaks nothing${restSaid}`,
           record,
           change,
         });
       }
-      if (hit.length) return out({ refused: `${named(hit[0]!)} attacks territory ${hit[0]!.to}, which agreement ${a.id} covers while its notice runs` });
-      if (fog.length) return out({ refused: fogText(`agreement ${a.id}`) });
-      agreements = [...agreements.filter((x) => x.id !== a.id), a];
+      if (hit.length) return out({ refused: `${named(hit[0]!)} attacks territory ${hit[0]!.to}, which ${pactOne ? 'pact' : 'agreement'} ${a.id} covers while its notice runs` });
+      if (fog.length) return out({ refused: fogText(`${pactOne ? 'pact' : 'agreement'} ${a.id}`) });
+      keep();
       return out({
-        carried: `agreement ${a.id} with player ${a.with}: notice from turn ${a.noticeTurn}, binding until turn ${endsTurn}, and no ${orders} order this turn attacks a territory it covers${unchecked(a.terms.scope)}`,
+        carried: `${name}: ${pactOne ? 'my ' : ''}notice from turn ${noticeTurn}, binding until turn ${endsTurn}${restSaid}, and no ${orders} order this turn attacks a territory it covers${unchecked(a.terms.scope)}`,
         record,
         change,
       });
     }
-    if (hit.length)
-      return out({ refused: `${named(hit[0]!)} attacks player ${a.with}'s territory ${hit[0]!.to}, which the ${c.kind === 'propose' ? 'proposed' : 'accepted'} truce covers` });
-    if (fog.length) return out({ refused: fogText(`the ${c.kind === 'propose' ? 'proposed' : 'accepted'} truce`) });
-    agreements = [...agreements.filter((x) => x.id !== a.id), a];
+    const what = `the ${c.kind === 'propose' ? 'proposed' : 'accepted'} truce`;
+    if (hit.length) return out({ refused: `${named(hit[0]!)} attacks player ${pactOne ? (ownerOf(board, hit[0]!.to) ?? a.with) : a.with}'s territory ${hit[0]!.to}, which ${what} covers` });
+    if (fog.length) return out({ refused: fogText(what) });
+    keep();
     return out({
-      carried: `agreement ${a.id} with player ${a.with} (${a.status}), and no ${orders} order this turn attacks a territory it covers${unchecked(a.terms.scope)}`,
-      record: { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with },
+      carried: `${name} (${a.status}), and no ${orders} order this turn attacks a territory it covers${unchecked(a.terms.scope)}`,
+      record: { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with, ...withParties },
       change,
     });
   });
-  return { checks, agreements };
+  return { checks, agreements, pacts };
 }
 
 /** One recorded commitment a list of orders breaks (`commitmentWarnings`). */
@@ -416,6 +615,8 @@ export interface CommitmentWarning {
 export function commitmentWarnings(input: {
   commitments: readonly RecordedCommitment[];
   agreements: readonly Agreement[];
+  /** #685: the ledger's pacts (a pact I proposed, still open). */
+  pacts?: readonly Agreement[] | undefined;
   graph: MapGraph;
   board: BoardState;
   me: number;
@@ -457,6 +658,18 @@ export function commitmentWarnings(input: {
         moves: [],
         text: `${said(c)} said you would attack ${what} this turn: no order here does`,
       });
+    } else if (c.kind === 'propose' && c.parties !== undefined) {
+      // #685: a pact I proposed, still open: an attack on any party's covered territory.
+      const a = input.pacts?.find((x) => x.id === c.agreement);
+      if (!a || (a.status !== 'proposed-by-me' && a.status !== 'proposed-by-them')) continue;
+      const partners = partnersOf(a, me);
+      const each = partners.map((p) => hitsOn(a.terms.scope, p));
+      const hit = [...new Map(each.flatMap((e) => e.hit).map((h) => [h.index, h])).values()].sort((x, y) => x.index - y.index);
+      const note = [...new Set(each.map((e) => e.note).filter(Boolean))].join('');
+      const said2 = `${said(c)} proposed pact ${a.id} to players ${listIds(partners)}, still open`;
+      if (hit.length) out.push({ commitment: c.id, kind: c.kind, with: a.with, moves: hit, text: `${said2}: ${list(hit)} attacks a territory it covers${note}` });
+      else if (each[0]?.fog.length)
+        out.push({ commitment: c.id, kind: c.kind, with: a.with, moves: each[0].fog, unchecked: true, text: `${said2}: ${intoFog(each[0].fog)} — it may be a party's, which was not checked` });
     } else if (c.kind === 'propose') {
       const a = input.agreements.find((x) => x.id === c.agreement);
       if (!a || (a.status !== 'proposed-by-me' && a.status !== 'proposed-by-them')) continue;

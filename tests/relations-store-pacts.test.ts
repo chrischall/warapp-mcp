@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { newAgreement, type Agreement } from '../src/analysis/relations.js';
-import { emptyLedger, ledgerTruces, nextAgreementId, nextPactId, pactOf, readLedger, readLedgerForWrite, relationsPath, writeLedger } from '../src/relations-store.js';
+import { commitmentOf, emptyLedger, ledgerTruces, nextAgreementId, nextPactId, pactOf, readLedger, readLedgerForWrite, relationsPath, writeLedger } from '../src/relations-store.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'warapp-pacts-'));
 const GAME = 4242;
@@ -53,6 +53,14 @@ describe('pacts in the ledger (#680)', () => {
     expect(pactOf({ ...ok, parties: [A, A, B] })).toBeUndefined();
     expect(pactOf({ ...ok, notices: [{ player: C, turn: 4 }] })!.notices).toBeUndefined();
     expect(pactOf({ ...ok, parties: [B, ME, A] })!.parties).toEqual([ME, A, B]);
+  });
+
+  it("#685: reads a pact commitment's other parties back, and drops an unusable list", () => {
+    const c = { id: 'c1', sentTurn: 3, kind: 'propose', agreement: 'p1', with: A, parties: [B, A] };
+    expect(commitmentOf(c)).toEqual({ ...c, parties: [A, B] });
+    expect(commitmentOf({ ...c, kind: 'notice', endsTurn: 4 })).toEqual({ ...c, kind: 'notice', endsTurn: 4, parties: [A, B] });
+    expect(commitmentOf({ ...c, parties: [A] })).toEqual({ id: 'c1', sentTurn: 3, kind: 'propose', agreement: 'p1', with: A });
+    expect(commitmentOf({ ...c, parties: [A, A] })).not.toHaveProperty('parties');
   });
 
   it("reads a notice's `rest` back, and drops one that is not continue or end", () => {

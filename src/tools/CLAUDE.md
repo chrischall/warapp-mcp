@@ -453,6 +453,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   via `commitmentWarnings`: an attack a no-attack still covers or an open proposal of mine covers (scope `all`:
   an attack into the fog, `unchecked`), and a will-attack for this turn the orders leave out; `warapp_plan_turn`
   gives the same warnings for its plan (the planner never reads commitments). A will-attack is only for the current turn.
+  **N-way truces (#685, the pacts of #680):** `propose` with `players` (2–9 others, instead of `player`; one of the two)
+  creates one pact `p<n>` with me in it, `proposed-by-me` (the same parties' open proposal is countered; a party already
+  bound to me by an open truce or another pact is refused, and a two-party propose/accept to a player a pact binds me to
+  is refused too); `accept` agrees a pact proposal by `agreement: "p<n>"` (any `players` given must be its other parties)
+  or by `players` (offered terms with no recorded proposal: a new agreed pact); `notice` on `p<n>` adds my own
+  `PartyNotice` (binding me until `noticeEnds`) and needs `rest` (`continue` | `end`) while three or more parties are
+  bound — the owner's call, refused before anything is sent otherwise; `rest` on a two-party truce is refused. Every
+  party must read the message (`audienceRefusal` per party: a game group holding all of them, or public) and no order
+  may attack a territory any party's truce covers. Recorded entries carry `parties` (the other parties); the change goes
+  to the ledger's `pacts`, the player record per partner (`updatePactRecord`); `commitmentWarnings` reads `pacts` for an
+  open pact proposal of mine. Every send stays confirmed by token (the gate's elicitation off).
 - **A pending surrender is read from the game details (#317, `src/surrender-pending.ts`, UNVERIFIED live).**
   GameFeed keeps a player who asked to surrender `Playing`, and GetMyGames / LatestGameInfo carry nothing:
   only GameRefresh (40) asked with `nonChat` does — `GameDetailsAndChat` → `GameWL` (14 fields, players at 7) →
