@@ -208,6 +208,31 @@ describe('warapp_record_agreement terms', () => {
   });
 });
 
+describe('warapp_get_relations: pacts between other players watched for breaches (#686)', () => {
+  // Bob's 158 borders Cat's 157 (turn 3); on turn 4 Bob holds 157, in view.
+  const catHolds157 = (bobTook: boolean): SyntheticTerritory[] => boardAt().map((t) => (t.id === 157 ? { id: 157, fogLevel: 1, owner: bobTook ? BOB.inGame : CAT.inGame, armies: 2 } : t));
+  type Pacts = { pactsBetweenOthers?: Array<{ agreement?: string; broken?: true; flags?: Array<{ kind: string; by: { id: number }; against: { id: number }; turn: number; territories: Array<{ id: number }> }> }> };
+  const noGift = (g: ReturnType<typeof game>) => ({ ...g, settings: { ...((g as { settings?: Record<string, unknown> }).settings ?? {}), Cards: {} } });
+
+  it("flags one party taking another's territory in view; the ledger keeps the reported pact as it was", async () => {
+    h = await liveHarness({ feed: [noGift(game('2'))], warapp: live(catHolds157(false)) });
+    payload(await record({ parties: ['Bob', 'Cat'], status: 'agreed' }));
+    const first = payload<Pacts>(await h.call('warapp_get_relations', { game_id: GAME, player: 'Ann' }));
+    expect(first.pactsBetweenOthers?.[0]?.broken).toBeUndefined();
+    const dir = h.dataDir;
+    await h.harness.close();
+    h = await liveHarness({ dataDir: dir, feed: [noGift(game('3'))], warapp: live(catHolds157(true)) });
+    const p = payload<Pacts>(await h.call('warapp_get_relations', { game_id: GAME, player: 'Ann' }));
+    const k = p.pactsBetweenOthers![0]!;
+    expect(k).toMatchObject({ agreement: 'p1', broken: true });
+    expect(k.flags).toEqual([
+      expect.objectContaining({ kind: 'broken', by: expect.objectContaining({ id: Number(BOB.feed) }), against: expect.objectContaining({ id: Number(CAT.feed) }), turn: 3, territories: [expect.objectContaining({ id: 157 })] }),
+    ]);
+    const ledger = JSON.parse(readFileSync(join(dir, 'relations', `${GAME}-${ANN.feed}.json`), 'utf8')) as { pacts: Array<{ status: string }> };
+    expect(ledger.pacts[0]!.status).toBe('agreed');
+  });
+});
+
 describe('warapp_get_relations', () => {
   it('watches the board: a covered territory taken is broken, the record keeps the break', async () => {
     // Turn 3: agree, and read the board (cached). Turn 4: Bob has taken 161.

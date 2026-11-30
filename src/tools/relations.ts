@@ -694,7 +694,11 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
           'partner in `partners`, as the pairwise truces it amounts to — or `reported` between other players (`leaving` and ' +
           '`notices` give each party\'s notice: a party leaves once its own has run). `pactsBetweenOthers` lists every pact ' +
           'between other players binding this turn: reported, one you left, a Diplomacy card between two others (`card`, ' +
-          'only when the decoder is sure) and a Diplomacy 2 alliance between two others (`mod`) — report only. In a game running the Diplomacy 2 ' +
+          'only when the decoder is sure) and a Diplomacy 2 alliance between two others (`mod`) — report only. #686: a reported pact or one you ' +
+          'left is watched over your boards as your own truces are: `flags` (`broken`: a party took, in view, a territory another party held; ' +
+          '`massing`: one lost into the fog beside another party, or a take a Gift may explain — never `broken`) and `broken: true`, after ' +
+          'which it no longer counts as a pact for the joint-attack check or the coalition advice. The ledger keeps its status unless you ' +
+          'record it; a `card` or `mod` pact follows the game. In a game running the Diplomacy 2 ' +
           'mod (mod 191) `modAlliances` lists the mod\'s alliances with you (`source: "mod"`, UNVERIFIED live) with `mismatches` ' +
           '(`mod-only`: allied with no agreement recorded; `ledger-only`: a truce the game does not enforce) and `notices` (an ' +
           `ally's break, shown once it applied). ${BRIDGE_NOTE} Read-only on war.app; it caches the board it read.`,
@@ -808,7 +812,16 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
       });
       const modRead = await readModAlliances(ctx, game, me);
       // #680: every pact between other players binding this turn (the ledger's, the cards', the mod's): report only.
-      const othersPacts = pactsWithoutMe({ pacts: ledger.pacts, me: me.id, turn, players: relationPlayers(game.players), diplomacy: diplomacyOthers, mod: modPacts(modRead) });
+      // #686: watched over my boards for breaches (report only: the ledger keeps a reported pact's status unless recorded).
+      const othersPacts = pactsWithoutMe({
+        pacts: ledger.pacts,
+        me: me.id,
+        turn,
+        players: relationPlayers(game.players),
+        diplomacy: diplomacyOthers,
+        mod: modPacts(modRead),
+        watch: { graph, boards, ...cardsInPlay(game) },
+      });
       const modView = modRelationsView(modRead, liveAgreements, (id) => {
         const p = game.players.find((x) => x.id === id);
         return { id, name: p ? untrustedText(p.name) : null };
@@ -860,6 +873,11 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
                 ...(k.agreement ? { agreement: k.agreement } : {}),
                 ...(k.untilTurn !== undefined ? { untilTurn: k.untilTurn } : {}),
                 ...(k.endsTurn !== undefined ? { endsTurn: k.endsTurn } : {}),
+                // #686: what my boards show of the parties keeping it; `broken`: it no longer counts as a pact.
+                ...(k.broken ? { broken: true } : {}),
+                ...(k.flags?.length
+                  ? { flags: k.flags.map((f) => ({ ...f, by: playerName(f.by), against: playerName(f.against), territories: f.territories.map(name) })) }
+                  : {}),
               })),
             }
           : {}),

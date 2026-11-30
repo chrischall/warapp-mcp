@@ -17,8 +17,9 @@
 //   outlook's basis and warapp_advise_diplomacy name them.
 import type { BoardState } from '../board.js';
 import { neighborsOf, type MapGraph } from './graph.js';
+import type { TurnBoard } from './opponents.js';
 import { ownerShown } from './plan/shared.js';
-import type { Agreement, AgreementPhase, OverReason, PactSource, PartyNotice, RelationPlayer } from './relations.js';
+import { breachWatch, type Agreement, type AgreementPhase, type OverReason, type PactSource, type PartyNotice, type RelationPlayer } from './relations.js';
 
 const byNum = (a: number, b: number) => a - b;
 const alive = (p: RelationPlayer | undefined) => p !== undefined && (p.state === undefined || p.state === 'Playing');
@@ -159,6 +160,79 @@ export interface KnownPact {
   untilTurn?: number;
   /** In notice: the first turn fewer than two parties are left. */
   endsTurn?: number;
+  /** #686: what my boards show of the parties keeping it (a ledger pact only: card and mod pacts follow the game). */
+  flags?: PactWatchFlag[];
+  /** #686: a party took, in view, a territory another party held while it bound them: it no longer counts as a pact. */
+  broken?: boolean;
+}
+
+/** #686: one event my boards show between two parties of a pact I am not in. */
+export interface PactWatchFlag {
+  /** `broken`: `by` took, in view, a territory `against` held; `massing`: one lost or hit beside `by` that the fog (or a possible Gift) leaves open. */
+  kind: 'broken' | 'massing';
+  by: number;
+  against: number;
+  /** The turn whose orders did it. */
+  turn: number;
+  territories: number[];
+  evidence: string;
+  ambiguous?: true;
+}
+
+/** #686: whether a Gift may be in play (`cards` from the settings; unknown: any card may be). */
+const giftPossible = (cards: readonly string[] | undefined) => cards === undefined || cards.includes('Gift');
+
+/**
+ * #686 (report only): what my boards show of the parties of `a` — a pact I am not in now — keeping it, over the turns it
+ * bound them: read exactly as my own truces (`breachWatch`, each party in turn as the one taken from): a party taking, in
+ * view, a territory another party held on the board before is `broken`; one lost into the fog beside the other party is
+ * `massing` (ambiguous), never `broken`, and a fog reveal is no event. With a Gift possibly in play (or the cards unknown)
+ * a take may be a gift: `massing`. A pair counts from the turn it was agreed until the pact ended, either party's own
+ * notice had run, or a `rest: 'end'` notice ended it. I am never a party watched here. Writes nothing: the ledger keeps a
+ * reported pact's status unless the owner records it.
+ */
+export function pactBreachWatch(
+  a: Agreement,
+  o: { graph: MapGraph; boards: readonly TurnBoard[]; me: number; turn: number; players: readonly RelationPlayer[]; cards?: readonly string[] | undefined },
+): PactWatchFlag[] {
+  if (a.agreedTurn === undefined) return [];
+  const parties = partiesOf(a, o.me).filter((p) => p !== o.me);
+  const leaves = new Map((a.notices ?? []).map((n) => [n.player, noticeEnds(a, n)]));
+  const endAll = pactEndByNotice(a);
+  const ends = [a.endedTurn, endAll].filter((t): t is number => t !== undefined);
+  const out: PactWatchFlag[] = [];
+  for (const against of parties)
+    for (const by of parties) {
+      if (by === against) continue;
+      const until = [...ends, leaves.get(by), leaves.get(against)].filter((t): t is number => t !== undefined);
+      const { parties: _p, notices: _n, exceptions: _e, caps: _c, source: _s, ...rest } = a;
+      // No cap: a border cap is a term of mine, never one between them.
+      const { borderCap: _b, ...terms } = a.terms;
+      const pair: Agreement = { ...rest, with: by, terms, ...(until.length ? { endedTurn: Math.min(...until) } : {}) };
+      // The party taken from stands where I stand in breachWatch; its orders are never known.
+      const boards = o.boards.map(({ turn, board }) => ({ turn, board }));
+      for (const f of breachWatch({ agreement: pair, graph: o.graph, boards, me: against, ...(o.cards !== undefined ? { cards: o.cards } : {}) })) {
+        if (f.kind === 'broken') {
+          const ids = f.territories.join(', ');
+          out.push(
+            giftPossible(o.cards)
+              ? { kind: 'massing', by, against, turn: f.turn, territories: f.territories, ambiguous: true, evidence: `player ${by} took territories ${ids} from player ${against} on turn ${f.turn}, but a Gift may have handed ${f.territories.length === 1 ? 'it' : 'them'} over` }
+              : { kind: 'broken', by, against, turn: f.turn, territories: f.territories, evidence: `player ${by} took territories ${ids} from player ${against} on turn ${f.turn}` },
+          );
+        } else if (f.kind === 'massing' && f.ambiguous) {
+          out.push({
+            kind: 'massing',
+            by,
+            against,
+            turn: f.turn,
+            territories: f.territories,
+            ambiguous: true,
+            evidence: `player ${against}'s territories ${f.territories.join(', ')} were lost or hit on turn ${f.turn} beside player ${by}, but the fog or another player leaves who did it open`,
+          });
+        }
+      }
+    }
+  return out.sort((x, y) => x.turn - y.turn || x.by - y.by || x.against - y.against || (x.kind < y.kind ? -1 : x.kind > y.kind ? 1 : 0));
 }
 
 /**
@@ -174,17 +248,21 @@ export function pactsWithoutMe(input: {
   players: readonly RelationPlayer[];
   diplomacy?: readonly { players: readonly [number, number]; untilTurn: number }[] | undefined;
   mod?: readonly (readonly [number, number])[] | undefined;
+  /** #686: my boards, to watch the ledger's pacts (`pactBreachWatch`); absent: not watched. */
+  watch?: { graph: MapGraph; boards: readonly TurnBoard[]; cards?: readonly string[] | undefined } | undefined;
 }): KnownPact[] {
   const { me, turn, players } = input;
   const out: KnownPact[] = [];
   for (const a of input.pacts ?? []) {
     const st = pactState(a, turn, players, me);
     if ((st.phase !== 'active' && st.phase !== 'notice') || st.includesMe) continue;
+    const flags = input.watch ? pactBreachWatch(a, { ...input.watch, me, turn, players }) : undefined;
     out.push({
       parties: st.remaining,
       source: a.source ?? 'ledger',
       agreement: a.id,
       ...(st.endsTurn !== undefined ? { endsTurn: st.endsTurn } : {}),
+      ...(flags ? { flags, ...(flags.some((f) => f.kind === 'broken') ? { broken: true } : {}) } : {}),
     });
   }
   const pair = (x: number, y: number) => (x === y || x === me || y === me || !bound(players, x) || !bound(players, y) ? undefined : [x, y].sort(byNum));
@@ -200,15 +278,18 @@ export function pactsWithoutMe(input: {
   return out.sort((x, y) => (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : x.source.localeCompare(y.source)));
 }
 
-/** The players `player` is at peace with by `pacts` (every other party of a pact naming it), ascending. */
+/** #686: the pacts that still count: a broken one does not. */
+export const pactsInForce = (pacts: readonly KnownPact[]): KnownPact[] => pacts.filter((k) => !k.broken);
+
+/** The players `player` is at peace with by `pacts` (every other party of a pact naming it, a broken one aside), ascending. */
 export function atPeaceWith(pacts: readonly KnownPact[], player: number): number[] {
-  return [...new Set(pacts.filter((k) => k.parties.includes(player)).flatMap((k) => k.parties.filter((p) => p !== player)))].sort(byNum);
+  return [...new Set(pactsInForce(pacts).filter((k) => k.parties.includes(player)).flatMap((k) => k.parties.filter((p) => p !== player)))].sort(byNum);
 }
 
-/** Pairs of players at peace with each other by `pacts`, as `a,b` keys (a < b). */
+/** Pairs of players at peace with each other by `pacts` (a broken one aside), as `a,b` keys (a < b). */
 export function pactPairs(pacts: readonly KnownPact[]): [number, number][] {
   const out = new Map<string, [number, number]>();
-  for (const k of pacts)
+  for (const k of pactsInForce(pacts))
     for (let i = 0; i < k.parties.length; i++)
       for (let j = i + 1; j < k.parties.length; j++) out.set(`${k.parties[i]},${k.parties[j]}`, [k.parties[i]!, k.parties[j]!]);
   return [...out.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1]);
@@ -249,7 +330,8 @@ export function pactJointThreats(graph: MapGraph, board: BoardState, me: number,
   };
   const mine = board.territories.filter((t) => ownerOf(t.territoryId) === me).map((t) => t.territoryId).sort(byNum);
   const out: PactThreat[] = [];
-  for (const pact of pacts) {
+  // #686: a broken pact is no longer a reason to expect a joint strike.
+  for (const pact of pactsInForce(pacts)) {
     const parties = new Set(pact.parties);
     for (const t of mine) {
       const best = new Map<number, { player: number; from: number; armies: number }>();
@@ -283,7 +365,8 @@ export function pactThreatWarnings(threats: readonly PactThreat[]): string[] {
 }
 
 /** #680: the sentence the outlook's basis gains when pacts between other players are known; `''` with none. */
-export function pactsBasis(pacts: readonly KnownPact[]): string {
+export function pactsBasis(all: readonly KnownPact[]): string {
+  const pacts = pactsInForce(all);
   if (!pacts.length) return '';
   const list = pacts.map((k) => `players ${k.parties.join(' and ')} (${pactLabel(k)})`).join('; ');
   return ` Known pacts between other players: ${list} — they may act together; each opponent's strength above is its own (report only, #680).`;
