@@ -478,6 +478,8 @@ export interface PlanGameContext {
    * Absent: tracked figures as the tracker reads them.
    */
   trackCalibration?: OutlookCalibration;
+  /** #568: the power {@link trackCalibration}'s factor is damped to (`trackCalibrationDampingFor`); absent: 0.5. */
+  trackCalibrationDamping?: number;
 }
 
 /**
@@ -1356,7 +1358,7 @@ export interface EnemyDeployEstimate {
    * `geoMean` over `n` samples): `raw` the tracker's own figure, `factor` the damped divisor, `figure` what
    * `tracked` and the estimate use (never above what it could earn). Absent when no band applied.
    */
-  trackCalibration?: { raw: number; band: string; geoMean: number; n: number; factor: number; figure: number } | null;
+  trackCalibration?: { raw: number; band: string; geoMean: number; n: number; factor: number; damping: number; figure: number } | null;
   /**
    * G2 (PLAN-TEAMS D3): the Sanctions in effect on it that the decoder is sure of. `before`: the
    * estimate's income (card left out) before the cut; `after`: what it is now (`estimate` less its card).

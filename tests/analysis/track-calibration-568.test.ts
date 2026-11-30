@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardState, TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
 import { trackOpponents } from '../../src/analysis/opponents.js';
-import { enemyDeployEstimates, planTurn, TRACK_CALIBRATION_DAMPING, trackCalibrationFactor, type PlannerSettings } from '../../src/analysis/planner.js';
+import { enemyDeployEstimates, FFA_TRACK_CALIBRATION_DAMPING, planTurn, TRACK_CALIBRATION_DAMPING, trackCalibrationDampingFor, trackCalibrationFactor, type PlannerSettings } from '../../src/analysis/planner.js';
 import type { OutlookCalibration } from '../../src/analysis/outlook.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board, fogged, mine } from './helpers.js';
@@ -38,8 +38,17 @@ describe('trackCalibrationFactor', () => {
   });
 
   it('the band of the share, its geometric mean to the damping power', () => {
-    expect(trackCalibrationFactor(band(0.25, 20, 'under-25'), 0.2)).toEqual({ band: 'under-25', geoMean: 0.25, n: 20, factor: 0.5 });
+    expect(trackCalibrationFactor(band(0.25, 20, 'under-25'), 0.2)).toEqual({ band: 'under-25', geoMean: 0.25, n: 20, factor: 0.5, damping: 0.5 });
     expect(trackCalibrationFactor({ none: { geoMean: 0.36, n: 9 } }, null)).toMatchObject({ band: 'none', factor: 0.6 });
+  });
+
+  it('a free-for-all damps less (0.75, owner decision 2026-11-29); team games keep the square root', () => {
+    expect(FFA_TRACK_CALIBRATION_DAMPING).toBe(0.75);
+    expect(trackCalibrationDampingFor('ffa')).toBe(0.75);
+    expect(trackCalibrationDampingFor('team')).toBe(0.5);
+    expect(trackCalibrationDampingFor('1v1')).toBe(0.5);
+    // 0.0625 ** 0.75 = 0.125, so a figure is divided by 0.125 (×8), against 0.25 (×4) at the square root.
+    expect(trackCalibrationFactor(band(0.0625), 0.3, 0.75)).toEqual({ band: '25-50', geoMean: 0.0625, n: 20, factor: 0.125, damping: 0.75 });
   });
 
   it('none: no calibration, another band, too few samples, or a band that read at least the truth', () => {
@@ -60,7 +69,7 @@ describe('the tracked figure, calibrated', () => {
 
   it('a band that read 0.25× raises tracked 15 to 30 (÷ 0.5), and thin evidence works from that', () => {
     const [e] = enemyDeployEstimates(g, at(55), ME, STD, at(40), tracks, undefined, { turn: 4, calibration: band(0.25) });
-    expect(e!.trackCalibration).toEqual({ raw: 15, band: '25-50', geoMean: 0.25, n: 20, factor: 0.5, figure: 30 });
+    expect(e!.trackCalibration).toEqual({ raw: 15, band: '25-50', geoMean: 0.25, n: 20, factor: 0.5, damping: 0.5, figure: 30 });
     // Lower 30, upper 40 (the most it could earn), midpoint 35; weight 0.5 from 30: 30 + ceil(2.5) = 33.
     expect(e).toMatchObject({ tracked: 30, estimate: 33 });
     expect(e!.thinEvidence).toMatchObject({ lower: 30, upper: 40, midpoint: 35, toward: 30, figure: 33 });
@@ -89,5 +98,24 @@ describe('the tracked figure, calibrated', () => {
       /Player 20's tracked income ~15 is raised to ~30 \(#568, draft\): past games' tracker read 0\.25× the true income at this frontier coverage \(25-50, 20 samples\), divided by its square root \(0\.50\)\./,
     );
     expect(plan.rationale.join('\n')).toMatch(/Tracked income for player 20: ~15\/turn/);
+  });
+
+  it('a free-for-all\'s damping raises the figure further, and the warning names the power', () => {
+    const [e] = enemyDeployEstimates(g, at(55), ME, STD, at(40), tracks, undefined, { turn: 4, calibration: band(0.4), damping: 0.75 });
+    // 0.4 ** 0.75 = 0.503: 15 / 0.503 = 30, against 15 / 0.632 = 24 at the square root.
+    expect(e!.trackCalibration).toMatchObject({ raw: 15, damping: 0.75, figure: 30 });
+    const plan = planTurn({
+      graph: g,
+      board: at(55),
+      previousBoard: at(40),
+      tracks,
+      me: ME,
+      income: 15,
+      settings: STD,
+      turn: 4,
+      game: { players: [{ id: ME }, { id: A }], turn: 4, symmetricStart: false, trackCalibration: band(0.4), trackCalibrationDamping: 0.75 },
+      options: { adapt: true },
+    });
+    expect(plan.warnings.join('\n')).toMatch(/raised to ~30 \(#568, draft\): .*divided by it to the 0\.75 power \(0\.50\)\./);
   });
 });

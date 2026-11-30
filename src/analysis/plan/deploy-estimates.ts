@@ -15,6 +15,7 @@ import type { EnemyDeployEstimate, EnemyIncomePrior, PlannerSettings, Reinforcem
 import { observeDeploy, ownerShown, trackCoverage, visibleState } from './observe.js';
 import { coverageBucket, type CoverageBucket } from '../game-lessons.js';
 import type { OutlookCalibration } from '../outlook.js';
+import type { ProfileFormat } from '../opponent-profile.js';
 
 /** #436's gate, repeated for the planner (#568): a band's calibration counts only from this many samples. */
 const MIN_TRACK_CALIBRATION_SAMPLES = 5;
@@ -25,21 +26,34 @@ const MIN_TRACK_CALIBRATION_SAMPLES = 5;
  * that the full correction would put half the estimates above the truth.
  */
 export const TRACK_CALIBRATION_DAMPING = 0.5;
+/**
+ * #568 (owner decision 2026-11-29): a free-for-all damps less. Its 11-game calibration read the plan's estimates
+ * at 0.51× the truth (half under 0.5×, none over 1.5×) against 1.06× in 1v1 and 0.83× in team games; leave one
+ * game out on its 4 free-for-alls, 0.75 lifted the 25–50% band's tracked figure from 0.48× to 0.57× the truth
+ * with no more over 1.5× (15%). Team games keep {@link TRACK_CALIBRATION_DAMPING}.
+ */
+export const FFA_TRACK_CALIBRATION_DAMPING = 0.75;
+
+/** #568: the damping a format's tracked figures are calibrated with ({@link FFA_TRACK_CALIBRATION_DAMPING}). */
+export function trackCalibrationDampingFor(format: ProfileFormat): number {
+  return format === 'ffa' ? FFA_TRACK_CALIBRATION_DAMPING : TRACK_CALIBRATION_DAMPING;
+}
 
 /**
  * #568: the factor a tracked figure read from `share` of its frontier is divided by: its coverage band's past
- * geometric mean of estimate ÷ truth (`calibration`, from lessons.json) to the {@link TRACK_CALIBRATION_DAMPING}
- * power; `undefined` when the band has under {@link MIN_TRACK_CALIBRATION_SAMPLES} samples or read at least the
+ * geometric mean of estimate ÷ truth (`calibration`, from lessons.json) to the `damping` power (by default
+ * {@link TRACK_CALIBRATION_DAMPING}; {@link trackCalibrationDampingFor}); `undefined` when the band has under {@link MIN_TRACK_CALIBRATION_SAMPLES} samples or read at least the
  * truth (the correction only ever raises).
  */
 export function trackCalibrationFactor(
   calibration: OutlookCalibration | undefined,
   share: number | null,
-): { band: CoverageBucket; geoMean: number; n: number; factor: number } | undefined {
+  damping: number = TRACK_CALIBRATION_DAMPING,
+): { band: CoverageBucket; geoMean: number; n: number; factor: number; damping: number } | undefined {
   const band = coverageBucket(share);
   const c = calibration?.[band];
   if (!c || c.n < MIN_TRACK_CALIBRATION_SAMPLES || !(c.geoMean > 0) || c.geoMean >= 1) return undefined;
-  return { band, geoMean: c.geoMean, n: c.n, factor: c.geoMean ** TRACK_CALIBRATION_DAMPING };
+  return { band, geoMean: c.geoMean, n: c.n, factor: c.geoMean ** damping, damping };
 }
 
 /**
@@ -147,6 +161,8 @@ export function enemyDeployEstimates(
     plays?: ReinforcementPlays | undefined;
     /** #568: past games' tracker estimate ÷ truth per coverage band ({@link trackCalibrationFactor}). */
     calibration?: OutlookCalibration | undefined;
+    /** #568: the power the band's factor is damped to ({@link trackCalibrationDampingFor}). */
+    damping?: number | undefined;
   } = {},
 ): EnemyDeployEstimate[] {
   const owner = new Map<number, number>();
@@ -339,10 +355,10 @@ export function enemyDeployEstimates(
     // lowered). The #123 bound above keeps the tracker's own figure.
     let trackCalibration: EnemyDeployEstimate['trackCalibration'] = null;
     if (usable && tracked !== null && tracked > 0) {
-      const c = trackCalibrationFactor(when.calibration, coverage ? coverage.share : null);
+      const c = trackCalibrationFactor(when.calibration, coverage ? coverage.share : null, when.damping);
       const figure = c ? Math.min(Math.max(couldEarn, tracked), Math.round(tracked / c.factor)) : tracked;
       if (c && figure > tracked) {
-        trackCalibration = { raw: tracked, band: c.band, geoMean: c.geoMean, n: c.n, factor: c.factor, figure };
+        trackCalibration = { raw: tracked, band: c.band, geoMean: c.geoMean, n: c.n, factor: c.factor, damping: c.damping, figure };
         tracked = figure;
       }
     }
