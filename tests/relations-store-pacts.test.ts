@@ -55,6 +55,15 @@ describe('pacts in the ledger (#680)', () => {
     expect(pactOf({ ...ok, parties: [B, ME, A] })!.parties).toEqual([ME, A, B]);
   });
 
+  it("reads a notice's `rest` back, and drops one that is not continue or end", () => {
+    const ok = pact('p1', [ME, A, B]);
+    expect(pactOf({ ...ok, notices: [{ player: A, turn: 4, rest: 'end' }, { player: B, turn: 5, rest: 'continue' }] })!.notices).toEqual([
+      { player: A, turn: 4, rest: 'end' },
+      { player: B, turn: 5, rest: 'continue' },
+    ]);
+    expect(pactOf({ ...ok, notices: [{ player: A, turn: 4, rest: 'maybe' }] })!.notices).toEqual([{ player: A, turn: 4 }]);
+  });
+
   it('numbers pacts apart from agreements, and reads the pacts I am in as pairwise truces', () => {
     const ledger = { ...emptyLedger(GAME, ME), agreements: [newAgreement('a3', C, 'agreed', 2, { scope: 'all', noticeTurns: 1 })], pacts: [pact('p2', [ME, A, B]), pact('p4', [B, C])] };
     expect(nextAgreementId(ledger)).toBe('a4');

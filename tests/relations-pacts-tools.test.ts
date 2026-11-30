@@ -66,15 +66,15 @@ describe('warapp_record_agreement: parties (#680)', () => {
     h = await liveHarness({ feed: [game('2')] });
     await record({ parties: [Number(ME), Number(P2), Number(P3)], status: 'agreed' });
     expect(textOf(await record({ agreement_id: 'p1', status: 'notice-by-them' }))).toMatch(/needs `notice_by`/);
-    const notice = payload<Recorded>(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P2) }));
-    expect(notice.agreement).toMatchObject({ status: 'agreed', state: 'active', notices: [{ player: { id: Number(P2) }, turn: 3 }], leaving: [{ player: { id: Number(P2) }, endsTurn: 4 }] });
-    expect(textOf(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P2) }))).toMatch(/already gave notice/);
-    expect(textOf(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P4) }))).toMatch(/not a party still bound/);
+    const notice = payload<Recorded>(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P2), rest: 'continue' }));
+    expect(notice.agreement).toMatchObject({ status: 'agreed', state: 'active', notices: [{ player: { id: Number(P2) }, turn: 3, rest: 'continue' }], leaving: [{ player: { id: Number(P2) }, endsTurn: 4 }] });
+    expect(textOf(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P2), rest: 'continue' }))).toMatch(/already gave notice/);
+    expect(textOf(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P4), rest: 'continue' }))).toMatch(/not a party still bound/);
     // Withdrawn: back to no notice.
     const back = payload<Recorded>(await record({ agreement_id: 'p1', status: 'agreed', notice_by: Number(P2) }));
     expect(back.agreement.notices).toBeUndefined();
-    const mine = payload<Recorded>(await record({ agreement_id: 'p1', status: 'notice-by-me' }));
-    expect(mine.agreement.notices).toEqual([{ player: expect.objectContaining({ id: Number(ME) }), turn: 3 }]);
+    const mine = payload<Recorded>(await record({ agreement_id: 'p1', status: 'notice-by-me', rest: 'continue' }));
+    expect(mine.agreement.notices).toEqual([{ player: expect.objectContaining({ id: Number(ME) }), turn: 3, rest: 'continue' }]);
     const pact = (ledgerFile().pacts as { history: unknown[] }[])[0]!;
     expect(pact.history).toEqual([
       { turn: 3, status: 'agreed' },
@@ -136,5 +136,42 @@ describe('warapp_get_relations: every agreement, with includesMe (#680)', () => 
       [Number(P2), Number(P3)].sort((a, b) => a - b).map((id) => [id, 'active']),
     );
     expect(p.pactsBetweenOthers).toEqual([{ parties: [expect.objectContaining({ id: Number(P4) }), expect.objectContaining({ id: Number(P5) })], source: 'reported', includesMe: false, agreement: 'p2' }]);
+  });
+});
+
+describe('warapp_record_agreement: what becomes of the rest of an n-way truce (`rest`)', () => {
+  it('refuses a notice on a pact of three or more without `rest`, before writing, asking the owner', async () => {
+    h = await liveHarness({ feed: [game('2')] });
+    await record({ parties: [Number(ME), Number(P2), Number(P3)], status: 'agreed' });
+    const them = textOf(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P2) }));
+    expect(them).toMatch(/needs `rest`/);
+    expect(them).toMatch(/nothing was recorded/);
+    expect(textOf(await record({ agreement_id: 'p1', status: 'notice-by-me' }))).toMatch(/needs `rest`/);
+    expect((ledgerFile().pacts as { notices?: unknown }[])[0]!.notices).toBeUndefined();
+  });
+
+  it('records `rest` on the notice: end puts the whole pact in notice, continue lets the rest go on', async () => {
+    h = await liveHarness({ feed: [game('2')] });
+    await record({ parties: [Number(ME), Number(P2), Number(P3)], status: 'agreed' });
+    const ended = payload<Recorded>(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P2), rest: 'end' }));
+    expect(ended.agreement).toMatchObject({ status: 'agreed', state: 'notice', endsTurn: 4, notices: [{ player: { id: Number(P2) }, turn: 3, rest: 'end' }] });
+    expect((ledgerFile().pacts as { notices: unknown[] }[])[0]!.notices).toEqual([{ player: Number(P2), turn: 3, rest: 'end' }]);
+    const rel = payload<{ agreements: Array<{ id: string; notices?: unknown[] }> }>(await h.call('warapp_get_relations', { game_id: GAME, player: Number(ME) }));
+    expect(rel.agreements.find((a) => a.id === 'p1')!.notices).toEqual([{ player: expect.objectContaining({ id: Number(P2) }), turn: 3, rest: 'end' }]);
+    await record({ agreement_id: 'p1', status: 'agreed', notice_by: Number(P2) });
+    const going = payload<Recorded>(await record({ agreement_id: 'p1', status: 'notice-by-me', rest: 'continue' }));
+    expect(going.agreement).toMatchObject({ state: 'active', notices: [{ player: { id: Number(ME) }, turn: 3, rest: 'continue' }] });
+  });
+
+  it('asks the same of a pact between other players; a two-party truce or pact needs no `rest` and takes none', async () => {
+    h = await liveHarness({ feed: [game('2')] });
+    await record({ parties: [Number(P2), Number(P3), Number(P4)], status: 'agreed' });
+    expect(textOf(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P4) }))).toMatch(/needs `rest`/);
+    expect(payload<Recorded>(await record({ agreement_id: 'p1', status: 'notice-by-them', notice_by: Number(P4), rest: 'continue' })).agreement).toMatchObject({ state: 'active' });
+    await record({ parties: [Number(P2), Number(P5)], status: 'agreed' });
+    expect(payload<Recorded>(await record({ agreement_id: 'p2', status: 'notice-by-them', notice_by: Number(P5) })).agreement).toMatchObject({ state: 'notice' });
+    await record({ with: Number(P5), status: 'agreed' });
+    expect(textOf(await record({ agreement_id: 'a1', status: 'notice-by-them', rest: 'end' }))).toMatch(/`rest` applies only to a notice on a pact/);
+    expect(textOf(await record({ agreement_id: 'p1', status: 'ended', rest: 'end' }))).toMatch(/`rest` applies only to a notice on a pact/);
   });
 });

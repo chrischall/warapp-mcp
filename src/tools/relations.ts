@@ -24,6 +24,7 @@ import {
   MAX_NOTICE_TURNS,
   MAX_PARTIES,
   newAgreement,
+  PACT_RESTS,
   OPENING_STATUSES,
   partyRefusal,
   scopeRefusal,
@@ -40,6 +41,7 @@ import {
   type AgreementException,
   type AgreementScope,
   type AgreementTerms,
+  type PartyNotice,
   type RelationPlayer,
   type WatchFlag,
   type WatchFlagKind,
@@ -217,7 +219,7 @@ function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, run
           includesMe: pact.includesMe,
           ...(pact.leaving.length ? { leaving: pact.leaving.map((l) => ({ player: player(l.player), endsTurn: l.endsTurn })) } : {}),
           ...(pact.left.length && pact.phase !== 'over' ? { left: pact.left.map(player) } : {}),
-          ...(a.notices?.length ? { notices: a.notices.map((n) => ({ player: player(n.player), turn: n.turn })) } : {}),
+          ...(a.notices?.length ? { notices: a.notices.map((n) => ({ player: player(n.player), turn: n.turn, ...(n.rest ? { rest: n.rest } : {}) })) } : {}),
         }
       : {}),
     kind: a.kind,
@@ -894,8 +896,10 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
           'per partner, a break of it by your orders breaking the whole pact — or other players only, recorded as `reported` ' +
           '(agreed only, no propose or accept, no terms of yours, no player record: `playerRecord` is not-mine), which is ' +
           'report only: never a change to your orders. On a pact each party gives its own notice (notice-by-me, or ' +
-          'notice-by-them with `notice_by`; status agreed with `notice_by` withdraws it): it leaves once its notice has ' +
-          'run, and the rest go on while two or more remain.',
+          'notice-by-them with `notice_by`; status agreed with `notice_by` withdraws it). On a pact of three or more still ' +
+          'bound a notice needs `rest` — ask the owner, it is never decided automatically: `continue` (the party leaves once ' +
+          'its notice has run, the rest go on while two or more remain) or `end` (the whole pact ends then); without it ' +
+          'nothing is recorded. A party out of the game or turned AI still leaves on its own, the rest going on.',
       ),
       annotations: toolAnnotations({ title: 'Record a war.app agreement', readOnly: false, destructive: false, idempotent: false, openWorld: true }),
       inputSchema: z.object({
@@ -915,6 +919,12 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
           .optional()
           .describe(
             "#680, a pact only: the party (name or id) whose notice this records (status notice-by-them) or withdraws (status agreed; default you). Each party's notice is its own: it leaves once its notice has run.",
+          ),
+        rest: z
+          .enum(PACT_RESTS)
+          .optional()
+          .describe(
+            "A notice on a pact of three or more still bound only, and required there: what becomes of the rest of the truce. Ask the owner — it is never decided automatically. `continue`: the leaver leaves once its notice has run, the others stay bound while two or more remain; `end`: the whole pact ends when that notice has run.",
           ),
         status: z.enum(AGREEMENT_STATUSES).optional().describe('The status to record. Required for a new agreement.'),
         territories: z.array(playerRef).max(MAX_SCOPE_ITEMS).optional().describe('Only these territories (names or ids) are covered.'),
@@ -1102,6 +1112,11 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
       const isPactChange = args.agreement_id !== undefined ? /^p\d+$/.test(args.agreement_id) : parties !== undefined && pairOnly === undefined;
       if (args.notice_by !== undefined && !isPactChange)
         refuse('`notice_by` applies only to a pact (an agreement with `parties`)', 'Record notice on a two-party truce with status notice-by-me or notice-by-them.');
+      if (args.rest !== undefined && (!isPactChange || args.agreement_id === undefined || (args.status !== 'notice-by-me' && args.status !== 'notice-by-them')))
+        refuse(
+          '`rest` applies only to a notice on a pact (status notice-by-me or notice-by-them with `agreement_id` "p<n>")',
+          'Omit `rest`: a two-party truce ends with its notice, and only a party\'s notice on a pact asks what becomes of the rest.',
+        );
 
       /** #680: the change `args` make to a pact in `ledger`. Refuses what cannot be recorded. */
       const changePact = (ledger: RelationsLedger): { agreement: Agreement; before: Agreement | undefined; created: boolean } => {
@@ -1186,7 +1201,14 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
           if (!now.remaining.includes(who!)) refuse(`Player ${who} is not a party still bound by pact ${pact.id}`, 'warapp_get_relations lists its parties.');
           if (pact.status !== 'agreed') refuse(`Pact ${pact.id} is ${pact.status}: notice applies only once it is agreed`, 'Record it as agreed first, or end it.');
           if (pact.notices?.some((n) => n.player === who)) refuse(`Player ${who} already gave notice on pact ${pact.id}`, 'Its notice is running.');
-          pact = { ...pact, notices: [...(pact.notices ?? []), { player: who!, turn }], history: [...pact.history, { turn, status, by: who! }] };
+          // The owner's decision: what becomes of the rest of a truce of three or more is never decided automatically.
+          if (args.rest === undefined && now.remaining.length >= 3)
+            refuse(
+              `A notice on pact ${pact.id} (${now.remaining.length} parties still bound) needs \`rest\`: what becomes of the rest of the truce`,
+              `Ask the owner how the rest of the truce should be handled, then record the notice again with rest "continue" (player ${who} leaves once its notice has run; the others stay bound) or rest "end" (the whole pact ends when the notice has run).`,
+            );
+          const notice: PartyNotice = { player: who!, turn, ...(args.rest !== undefined ? { rest: args.rest } : {}) };
+          pact = { ...pact, notices: [...(pact.notices ?? []), notice], history: [...pact.history, { turn, status, by: who! }] };
         } else if (status === 'agreed' && pact.status === 'agreed') {
           const who = by ?? me.id;
           if (!pact.notices?.some((n) => n.player === who)) refuse(`Player ${who} has no notice running on pact ${pact.id}`, 'Nothing to withdraw.');

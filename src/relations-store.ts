@@ -147,7 +147,8 @@ export function pactOf(v: unknown): Agreement | undefined {
   const notices = Array.isArray(v.notices)
     ? v.notices.filter((n): n is PartyNotice => isRec(n) && isInt(n.player) && isInt(n.turn) && a.parties!.includes(n.player))
     : [];
-  if (notices.length) a.notices = [...new Map(notices.map((n) => [n.player, { player: n.player, turn: n.turn }])).values()];
+  const restOf = (r: unknown): Pick<PartyNotice, 'rest'> => (r === 'continue' || r === 'end' ? { rest: r } : {});
+  if (notices.length) a.notices = [...new Map(notices.map((n) => [n.player, { player: n.player, turn: n.turn, ...restOf(n.rest) }])).values()];
   return a;
 }
 
