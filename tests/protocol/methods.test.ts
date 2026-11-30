@@ -5,6 +5,8 @@ import {
   readTerritoryPicks,
   writeGetLatestGameInfoParams,
   writeSendChatParams,
+  writeCreateGameGroupParams,
+  GAME_GROUP_COLOUR,
   writeGameRefreshParams,
   writeRegisterChatViewParams,
   writeSetReactionParams,
@@ -97,6 +99,36 @@ describe('SendChat params', () => {
     expect(hex((w) => writeSendChatParams(w, { gameId: 5, text: 'hi', recipient: 1234567 }))).toBe(
       '05000000' + str('hi') + 'FFFFFFFF' + '01' + '87D61200' + '00' + str('-1') + str('-1') + '00' + '00' + '00',
     );
+  });
+
+  it('a game group: channel -1, no recipient, the group id a present int32', () => {
+    expect(hex((w) => writeSendChatParams(w, { gameId: 5, text: 'hi', group: 300 }))).toBe(
+      '05000000' + str('hi') + 'FFFFFFFF' + '00' + '01' + '2C010000' + str('-1') + str('-1') + '00' + '00' + '00',
+    );
+    expect(() => writeSendChatParams(new Writer(), { gameId: 5, text: 'hi', group: 300, recipient: 7 })).toThrow(/both/);
+  });
+});
+
+describe('CreateGameGroup params (UNVERIFIED live, from the client serializer)', () => {
+  const str = (s: string) => {
+    const w = new Writer();
+    w.string(s);
+    return toHex(w.bytes());
+  };
+
+  it('game id, name, colour, then the members other than me as a present int32 list', () => {
+    expect(Method.CreateGameGroup).toBe(356);
+    expect(methodName(356)).toBe('CreateGameGroup');
+    const w = new Writer();
+    writeCreateGameGroupParams(w, { gameId: 5, name: 'Talks', members: [7, 300] });
+    expect(toHex(w.bytes())).toBe('05000000' + str('Talks') + toHex(new Writer().int32(GAME_GROUP_COLOUR).bytes()) + '01' + '02000000' + '07000000' + '2C010000');
+    expect(GAME_GROUP_COLOUR).toBe(13811880);
+  });
+
+  it('refuses no members, a bad id or an empty name', () => {
+    expect(() => writeCreateGameGroupParams(new Writer(), { gameId: 5, name: 'x', members: [] })).toThrow(/no members/);
+    expect(() => writeCreateGameGroupParams(new Writer(), { gameId: 5, name: 'x', members: [0] })).toThrow(/player id/);
+    expect(() => writeCreateGameGroupParams(new Writer(), { gameId: 5, name: ' ', members: [7] })).toThrow(/name/);
   });
 });
 

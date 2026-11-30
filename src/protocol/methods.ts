@@ -106,6 +106,8 @@ export const Method = {
   ForumVote: 204,
   WatchForumThread: 328,
   GetGroupForumThreads: 354,
+  /** A game group: a private conversation of several players in one game (the bundle's writer; UNVERIFIED live). */
+  CreateGameGroup: 356,
   Subscribe: 243,
   /** #633: the client's "Game Invite Code" screen (`GameInviteCode` reply); read from the bundle, UNVERIFIED live. */
   GetGameByInviteCode: 295,
@@ -600,6 +602,32 @@ function writeOptionalIntList(w: Writer, ids: readonly number[]): void {
   w.bool(true).list(ids, (ww, id) => ww.int32(id));
 }
 
+/** The colour a new game group gets: the client's default, "Normal". */
+export const GAME_GROUP_COLOUR = 13811880;
+
+/** What CreateGameGroup sends. */
+export interface CreateGameGroupParams {
+  gameId: number;
+  /** The group's name, shown to its members (the client refuses an empty one). */
+  name: string;
+  /** The members' in-game ids other than me (the client adds the creator). */
+  members: readonly number[];
+}
+
+/**
+ * CreateGameGroup(auth, …) — the client's "Create Game Group": the int32 game id, the name (string), the int32 colour
+ * ({@link GAME_GROUP_COLOUR}), then a present, counted list of the other members' int32 in-game ids. Reply: a present
+ * flag and the group's first `GameMessage`, whose game-group field is the new group's id. Read from the bundle's
+ * writer; UNVERIFIED live.
+ */
+export function writeCreateGameGroupParams(w: Writer, p: CreateGameGroupParams): void {
+  if (p.members.length === 0) throw new RangeError('no members');
+  checkIds(p.members, 'player id');
+  if (p.name.trim() === '') throw new RangeError('a game group needs a name');
+  w.int32(p.gameId).string(p.name).int32(GAME_GROUP_COLOUR);
+  writeOptionalIntList(w, p.members);
+}
+
 /** What CreatePrivateDiscussion sends. */
 export interface CreatePrivateDiscussionParams {
   subject: string;
@@ -1072,23 +1100,30 @@ interface SendChatParams {
   channel?: number;
   /** In-game player id of a private recipient. */
   recipient?: number;
+  /** A game group's id (a message to several players; the client then sends channel -1 and no recipient). */
+  group?: number;
 }
 
 /**
  * SendChat(auth, …) per docs/WEB-PROTOCOL.md (read from the client's
  * serializer; the owner verifies it live): game id, text, channel, optional
- * private recipient, optional game-group id (absent), two marker strings
+ * private recipient, optional game-group id, two marker strings
  * (`-1`: seen nothing), two optional "last seen" dicts (absent). An optional int32 is a
  * present flag then the value.
  */
 export function writeSendChatParams(w: Writer, p: SendChatParams): void {
+  if (p.group !== undefined && p.recipient !== undefined) throw new RangeError('a message cannot go both to a group and privately');
   w.int32(p.gameId).string(p.text).int32(p.channel ?? CHAT_CHANNEL_PUBLIC);
   if (p.recipient === undefined) w.bool(false);
   else w.bool(true).int32(p.recipient);
+  if (p.group === undefined) w.bool(false);
+  else {
+    checkIds([p.group], 'game group id');
+    w.bool(true).int32(p.group);
+  }
   // The two chat markers are the last message seen on each channel: war.app parses them as numbers
   // (ParseLongSafe), so a null one is refused (server error 1); a client that has seen nothing sends `-1`.
-  w.bool(false) // game-group id
-    .string(NO_CHAT_MARKER)
+  w.string(NO_CHAT_MARKER)
     .string(NO_CHAT_MARKER)
     .bool(false)
     .bool(false)

@@ -24,10 +24,15 @@ export const CHAT_BUNDLE = [
     'd.c2=a.Ua()?Gwl.Ha(a,d,b):null;var e=P.wc(a);d.c3=O.fA(e);' +
     // My mod data (a dict of mod id → XML text), fourth as in the real reader.
     'd.c4=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.wc(a)}):null;' +
-    // A list (absent here), then the reactions (243: a dict of message id → its reactions), then another list (absent).
+    // A list (absent here), then the reactions (243: a dict of message id → its reactions), then the game groups (a list of
+    // optional GameGroup records).
     'd.c5=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
     'd.c6=a.Ua()?P.ef(a,function(){return O.fA(P.wc(a))},function(){return a.Ua()?P.Sd(a,function(){return a.Ua()?Grx.Ha(a,d,b):null}):null}):null;' +
-    'd.c7=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;return d};',
+    'd.c7=a.Ua()?P.Sd(a,function(){return a.Ua()?Ggg.Ha(a,d,b):null}):null;return d};',
+  // GameGroup: colour, creator, moderator, game id (ints), the group id (int), metadata, name and the members (a JSON
+  // array of in-game ids, as text) — the order docs/WEB-PROTOCOL.md gives; the field names are made up.
+  'function Ggg(){}W["warlight.shared.GameGroup"]=Ggg;Ggg.Ha=function(a){var b=new Ggg;b.q0=P.Ya(a);b.q1=P.Ya(a);' +
+    'b.q2=P.Ya(a);b.q3=P.Ya(a);b.q4=P.Ya(a);b.q5=P.wc(a);b.q6=P.wc(a);b.q7=P.wc(a);return b};',
   // GameWL: 14 fields, the players (a dict of in-game id → GamePlayer) eighth (docs/WEB-PROTOCOL.md,
   // "Accepting a surrender"). The other fields are placeholders of this file's own choosing.
   'W["warlight.shared.GameWL"]=Gwl;Gwl.Ha=function(a,b,d){null==d&&(d=244);return Gwl.rd(a,d)};',
@@ -194,7 +199,7 @@ export function writeGameDetailsAndChat(
   messages: readonly SyntheticMessage[] | null,
   seats: readonly SyntheticSeat[] | null = null,
   mods: { public?: SyntheticModData; mine?: SyntheticModData; endVotes?: readonly number[] } = {},
-  extra: { reactions?: ReadonlyMap<number, readonly SyntheticReaction[] | null> } = {},
+  extra: { reactions?: ReadonlyMap<number, readonly SyntheticReaction[] | null>; groups?: readonly (SyntheticGroup | null)[] } = {},
 ): void {
   w.bool(true);
   writeMessages(w, messages);
@@ -210,7 +215,31 @@ export function writeGameDetailsAndChat(
       if (list === null) ww.bool(false);
       else ww.bool(true).list(list, (x, r) => writeReaction(x.bool(true), r));
     });
-  w.bool(false);
+  if (!extra.groups) w.bool(false);
+  else w.bool(true).list(extra.groups, (ww, g) => (g === null ? ww.bool(false) : writeGameGroup(ww.bool(true), g)));
+}
+
+/** One synthetic game group (a game's private group chat). */
+export interface SyntheticGroup {
+  id: number;
+  gameId: number;
+  creator: number;
+  name: string;
+  /** The members' in-game ids, the creator included (sent as a JSON array in a string); `raw` overrides the text. */
+  members: readonly number[];
+  raw?: string;
+}
+
+/** One GameGroup record (no present flag). */
+export function writeGameGroup(w: Writer, g: SyntheticGroup): void {
+  w.int32(13811880).int32(g.creator).int32(g.creator).int32(g.gameId).int32(g.id).string('{}').string(g.name);
+  w.string(g.raw ?? JSON.stringify(g.members));
+}
+
+/** The result of CreateGameGroup: a present flag, then the group's first message (`null`: no result). */
+export function writeCreateGameGroupReply(w: Writer, message: SyntheticMessage | null): void {
+  if (message === null) w.bool(false);
+  else writeGameMessage(w.bool(true), message);
 }
 
 /**

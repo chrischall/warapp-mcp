@@ -96,13 +96,17 @@ export interface AgreementChange {
   created: boolean;
 }
 
-/** Who reads a message: the whole game, one player privately (GameFeed id), or one team. */
-export type MessageAudience = { kind: 'public' } | { kind: 'private'; to: number } | { kind: 'team'; team: number };
+/** Who reads a message: the whole game, one player privately (GameFeed id), a game group of players, or one team. */
+export type MessageAudience =
+  | { kind: 'public' }
+  | { kind: 'private'; to: number }
+  | { kind: 'group'; to: readonly number[] }
+  | { kind: 'team'; team: number };
 
 /**
  * Why a propose, accept or notice with `partner` cannot go to `audience`: the partner would never read
- * it. `undefined` when it reads it (the private recipient, anyone on the public channel, a player on the
- * team the message goes to).
+ * it. `undefined` when it reads it (the private recipient, a member of the game group, anyone on the public
+ * channel, a player on the team the message goes to).
  */
 export function audienceRefusal(audience: MessageAudience, partner: number, players: readonly RelationPlayer[]): string | undefined {
   if (audience.kind === 'public') return undefined;
@@ -110,6 +114,12 @@ export function audienceRefusal(audience: MessageAudience, partner: number, play
     return audience.to === partner
       ? undefined
       : `the message goes privately to player ${audience.to}, so player ${partner}, the truce's partner, would never read it (D3: a truce changes only with the partner told)`;
+  if (audience.kind === 'group') {
+    const ids = audience.to.length > 1 ? `${audience.to.slice(0, -1).join(', ')} and ${audience.to.at(-1)}` : String(audience.to[0]);
+    return audience.to.includes(partner)
+      ? undefined
+      : `the message goes to a group of players ${ids}, so player ${partner}, the truce's partner, would never read it (D3: a truce changes only with the partner told)`;
+  }
   const p = players.find((x) => x.id === partner);
   return p?.team === audience.team
     ? undefined
