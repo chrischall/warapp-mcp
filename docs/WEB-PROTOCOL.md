@@ -768,13 +768,20 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
   last field (6, after the reactions dict) is an optional list of optional **`warlight.shared.GameGroup`**: int32
   colour, int32 creator (in-game id), int32 (the moderator; the creator on a new group), int32 gameId, int32 group id,
   string metadata (`{}` on a new group), string name, string members (a JSON array of in-game ids, the creator
-  included). The client applies the list on every GameRefresh; whether a chat-only read carries it is not known, so
-  `warapp_send_chat` asks with the game details (`nonChat` true). **`CreateGameGroup` (356):** auth, int32 gameId,
+  included). The client applies the list on every GameRefresh; which read carries it is not known (live 2026-11-30 a
+  details-only read carried none), so `warapp_send_chat` asks the chat read first, then the details read.
+  **`CreateGameGroup` (356):** auth, int32 gameId,
   string name (the client refuses an empty one), int32 colour (the client's default "Normal" is 13811880), then a
   present, counted list of the members' int32 in-game ids without the creator. Reply: a present flag, then one
-  `GameMessage`, whose game-group field (2) is the new group's id. Errors the client words: 227 a member has blocked
-  you; 751 `CannotCreateGameGroupForThisGame`, 752 `NotInGameGroup`, 753 `NotGameGroupModerator` and
-  `GameGroupNotFound` are named in its error table. A message to the group is SendChat with that id (above).
+  `GameMessage`, whose game-group field (2) is read as the new group's id. Errors the client words: 227 a member has
+  blocked you; 751 `CannotCreateGameGroupForThisGame`, 752 `NotInGameGroup`, 753 `NotGameGroupModerator` and
+  `GameGroupNotFound` are named in its error table. A message to the group is SendChat with its id (above). **Live
+  2026-11-30:** a group created and sent to in one call was refused with 752, most likely because the id read from that
+  reply was wrong; SendChat to the group's id as the chat read showed it (warapp_get_chat's `group`) then worked. So
+  after creating, `warapp_send_chat` reads the chat GameRefresh (chat only) and takes the id from there — the newest
+  group of the game with exactly those members and that name when the groups list is present, else the newest line in a
+  group with no sender whose text names it (the creation line) — and uses the reply's id only when the chat shows
+  neither. The client has no way to rename or delete a group (only Create 356, Leave 357, Add 358).
 - **Other chat methods** (not used): 47 RetrieveGameGroupMessageHistory, 357 LeaveGameGroup, 358 AddToGameGroup. Push 242
   `ChatRoomNewMessage` is the site's chat rooms, not a game's chat.
 - **Push:** `GameUpdated` (246 in 244, 245 in 243, 241 in 242) carries, after the game id, two bools the client's handler logs as

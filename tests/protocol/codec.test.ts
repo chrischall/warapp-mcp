@@ -104,6 +104,15 @@ describe('primitives', () => {
     expect(new Reader(new Writer().string(long).bytes()).string()).toBe(long);
   });
 
+  it('fork: a second reader from the same position, each moving on its own', () => {
+    const r = new Reader(new Writer().int32(1).int32(2).int32(3).bytes());
+    r.int32();
+    const f = r.fork();
+    expect([f.int32(), f.int32()]).toEqual([2, 3]);
+    expect(r.int32()).toBe(2);
+    expect(r.remaining).toBe(4);
+  });
+
   it('round-trips large varints', () => {
     const r = new Reader(new Writer().varint(0).varint(127).varint(128).varint(0xffffffff).bytes());
     expect([r.varint(), r.varint(), r.varint(), r.varint()]).toEqual([0, 127, 128, 0xffffffff]);

@@ -2,7 +2,7 @@
 // (`GetChat=true`, channels unknown), with what is new since the messages were last marked seen; send
 // through the web-client protocol (`SendChat`) publicly, to my team or privately, gated on the user's
 // confirmation — a message reaches other players and cannot be unsent.
-import type { WarappServerError } from '../protocol/rpc.js';
+import { WarappServerError } from '../protocol/rpc.js';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -76,8 +76,55 @@ const MAX_CHAT_LENGTH = 2000;
 export const MAX_GROUP_RECIPIENTS = 10;
 /** The most characters of a new game group's name. */
 const MAX_GROUP_NAME = 50;
-/** A new game group's name when none is given: it is shown to the members. */
+/** A new game group's name when no other can be made (the members' names unreadable): it is shown to the members. */
 export const DEFAULT_GROUP_NAME = 'Group chat';
+
+/**
+ * The waits before resending a message to a game group this call just created, after war.app refused it with 752
+ * (NotInGameGroup). Live 2026-11-30: right after CreateGameGroup war.app refused a message to the new group's right id
+ * (read back from the chat), and took the same message minutes later. A refusal posts nothing, so resending is safe.
+ * Mutable for tests only.
+ */
+export const GROUP_SEND_RETRY: { delaysMs: number[] } = { delaysMs: [2_000, 4_000, 8_000, 16_000] };
+const NOT_IN_GAME_GROUP = 752;
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const CONTROL_CHARS = /\p{Cc}/gu;
+
+/** A name for war.app: control characters out, whitespace runs one space, trimmed. */
+const cleanName = (name: string): string => name.replace(CONTROL_CHARS, '').replace(/\s+/g, ' ').trim();
+
+/** `text` cut to MAX_GROUP_NAME characters with an ellipsis, never splitting a surrogate pair. */
+function cutName(text: string): string {
+  if (text.length <= MAX_GROUP_NAME) return text;
+  let end = MAX_GROUP_NAME - 1;
+  const code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return `${text.slice(0, end)}…`;
+}
+
+/**
+ * A new game group's default name from its members' names, the first (me) first: "Ann, Bob and Cat". Over
+ * {@link MAX_GROUP_NAME} characters it names as many as fit, then "and N more"; still too long, it is cut to 49 and an
+ * ellipsis. The raw names (war.app shows the name; only the preview delimits it), control characters stripped; with
+ * fewer than two names left, {@link DEFAULT_GROUP_NAME}.
+ */
+export function defaultGroupName(names: readonly string[]): string {
+  const clean = names.map(cleanName).filter((n) => n !== '');
+  if (clean.length < 2) return DEFAULT_GROUP_NAME;
+  const and = (first: readonly string[], last: string) => `${first.join(', ')} and ${last}`;
+  const full = and(clean.slice(0, -1), clean.at(-1)!);
+  if (full.length <= MAX_GROUP_NAME) return full;
+  for (let k = clean.length - 1; k >= 1; k--) {
+    const some = and(clean.slice(0, k), `${clean.length - k} more`);
+    if (some.length <= MAX_GROUP_NAME) return some;
+  }
+  return cutName(and(clean.slice(0, 1), `${clean.length - 1} more`));
+}
+
+/** What the preview says of a new group's name: it cannot be changed. */
+const GROUP_NAME_NOTE =
+  'war.app cannot rename or delete a game group, and the members see its name and a creation line in the game chat, ' +
+  'so choose the name now (`group_name`).';
 /** CreateGameGroup's refusals as the client words them. */
 const GROUP_REFUSALS: Readonly<Record<number, string>> = {
   227: 'a player in it has blocked you',
@@ -88,6 +135,51 @@ const GROUP_REFUSALS: Readonly<Record<number, string>> = {
 
 /** Ids as "1, 2 and 3". */
 const listIds = (ids: readonly number[]): string => (ids.length > 1 ? `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}` : String(ids[0]));
+
+/** Whether a group holds exactly me and `members` (in-game ids). */
+const sameMembers = (g: GameGroupInfo, meInGame: number, members: readonly number[]): boolean => {
+  const want = new Set([meInGame, ...members]);
+  return g.members !== null && new Set(g.members).size === want.size && g.members.every((m) => want.has(m));
+};
+
+/**
+ * The id of the group this call just created, from the chat GameRefresh (the read warapp_get_chat makes): the game's
+ * newest group of exactly me and `members` under `name` when the reply lists the groups, else the newest line in a
+ * group with no sender whose text names it (the creation line). Live 2026-11-30 the id read from CreateGameGroup's
+ * reply was refused (752), and the chat's id worked. `undefined` when neither shows it or the read fails. Never throws.
+ */
+async function createdGroupInChat(
+  ctx: LiveContext,
+  gameId: number,
+  lobby: boolean,
+  meInGame: number,
+  members: readonly number[],
+  name: string,
+): Promise<number | undefined> {
+  try {
+    const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
+      writeGameRefreshParams(w, { gameId, chat: true, nonChat: false, lobby }),
+    );
+    const bundle = await ctx.bundle();
+    const groups = readGameGroups(bundle, env.body.fork());
+    const group = groups
+      ?.filter((g) => g.gameId === gameId && g.name === name && sameMembers(g, meInGame, members))
+      .sort((a, b) => b.id - a.id)[0];
+    if (group) return group.id;
+    // Message ids are decimal text, past a double's precision: the newest is the longest, then the greatest; else the last.
+    const newer = (a: ChatLine, b: ChatLine): boolean => {
+      const [x, y] = [a.id ?? '', b.id ?? ''];
+      return x.length !== y.length ? x.length > y.length : x >= y;
+    };
+    let line: ChatLine | undefined;
+    for (const l of readGameRefreshChat(bundle, env.body) ?? []) {
+      if (l.group !== undefined && l.sender === null && l.text.includes(name) && (!line || newer(l, line))) line = l;
+    }
+    return line?.group;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The game's newest group holding exactly me and `members` (in-game ids), from one GameRefresh with the game details.
@@ -114,10 +206,7 @@ async function existingGroup(
   try {
     const groups = (await read(true)) ?? (await read(false));
     if (!groups) return { read: false };
-    const want = new Set([meInGame, ...members]);
-    const same = groups
-      .filter((g) => g.gameId === game.id && g.members !== null && new Set(g.members).size === want.size && g.members.every((m) => want.has(m)))
-      .sort((a, b) => b.id - a.id);
+    const same = groups.filter((g) => g.gameId === game.id && sameMembers(g, meInGame, members)).sort((a, b) => b.id - a.id);
     return same[0] ? { read: true, group: same[0] } : { read: true };
   } catch {
     return { read: false };
@@ -627,8 +716,11 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
     channel: number;
     /** The recipient: in-game id, and the name delimited (`untrustedText`: never the raw name, which is their words). */
     recipient?: { id: number; name: string };
-    /** A group message: its recipients (GameFeed id, delimited name), and the group to reuse (`id`) or create. */
-    group?: { id?: number; name: string; members: number[]; recipients: Array<{ id: number; name: string }>; given?: true };
+    /**
+     * A group message: its recipients (GameFeed id, delimited name), and the group to reuse (`id`) or create (`name`
+     * raw, as it goes to war.app; `lobby` for the read that finds its id).
+     */
+    group?: { id?: number; name: string; members: number[]; recipients: Array<{ id: number; name: string }>; given?: true; lobby?: boolean };
     /** My in-game id, when my seat is known: the read-back finds my newest message by it. */
     meInGame?: number;
     /** The account the plan read and the gate bound (its GameFeed id). */
@@ -672,7 +764,9 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
       description:
         'Post a chat message in a war.app (Warzone) game — to the whole game, to your team (`channel: "team"`, in ' +
         'a team game), or privately to one named player (`to`), or to several together (`to` as a list: a war.app game ' +
-        'group, reused when one of exactly you and them exists, else created first, named by `group_name`; UNVERIFIED live); ' +
+        'group, reused when one of exactly you and them exists, else created first in the same call, named by `group_name` or ' +
+        "by default the members' names, yours first — war.app cannot rename or delete a group, so choose the name — and its id " +
+        'read back from the game chat before the message goes to it; UNVERIFIED live); ' +
         'private sends are refused when the game turns private messages off. The message reaches other players and cannot be unsent. Sent through your signed-in war.app tab ' +
         '(ContextMint Bridge); the game is read from GameFeed first, so the GameFeed credentials are needed too. ' +
         "The result's `outcome` is `confirmed` when war.app's reply lists it as your newest message on that " +
@@ -687,7 +781,8 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
         'Link a territory or bonus as players see it in the official client with `[[t:<id or name>]]` / `[[b:<id or name>]]` ' +
         'in the message, or set `link_territories` to link every territory name it mentions: names resolve against the ' +
         "game's map (exact, case-insensitive; an unknown or shared name is refused, listing the ids), and the preview shows " +
-        'the message as rendered with its `links`. ' +
+        'the message as rendered with its `links`. Every send is confirmed with the two-step preview and `confirmToken`, ' +
+        'never an elicitation prompt (live, a client accepted one the owner never saw). ' +
         `${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Send a war.app chat message',
@@ -730,8 +825,10 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
           .max(MAX_GROUP_NAME)
           .optional()
           .describe(
-            `A list \`to\` only: the name of the game group if one has to be created (default "${DEFAULT_GROUP_NAME}"; the members see it). ` +
-              'An existing group of exactly these players is reused, keeping its name.',
+            'A list `to` only (a list of one player with it makes a group of you and that player): the name of the game group if one has to be created (default: the members\' names, yours first, ' +
+              `e.g. "Ann, Bob and Cat", or "Ann, Bob and 2 more" past ${MAX_GROUP_NAME} characters). The members see it, and ` +
+              'war.app cannot rename or delete a group: choose it before confirming. An existing group of exactly these players ' +
+              'is reused, keeping its name.',
           ),
         group_id: z
           .number()
@@ -739,7 +836,7 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
           .positive()
           .optional()
           .describe(
-            'A list `to` only: send into this existing game group (its id, as warapp_get_chat shows a group message\'s `group`) ' +
+            'A list `to` only (a list of one player with it sends to a group of you and that player): send into this existing game group (its id, as warapp_get_chat shows a group message\'s `group`) ' +
               'instead of finding or creating one. war.app refuses it when you are not in that group.',
           ),
         commitments: commitmentsArg,
@@ -760,9 +857,11 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
           });
         }
         const gameId = parseGameId(game_id);
-        // A list `to` of two or more players is a game group; a list of one is a private message to that player.
+        // A list `to` of two or more players is a game group; a list of one is a private message to that player,
+        // unless `group_name` or `group_id` asks for a game group (of me and that player).
         const toList = Array.isArray(to) ? to.filter((x) => String(x).trim() !== '') : undefined;
-        const grouped = toList !== undefined && toList.length >= 2;
+        const grouped =
+          toList !== undefined && (toList.length >= 2 || (toList.length === 1 && (group_name !== undefined || group_id !== undefined)));
         const single: string | number | undefined = toList ? (toList.length === 1 ? toList[0] : undefined) : Array.isArray(to) ? undefined : to;
         const privately = grouped || (single !== undefined && String(single).trim() !== '');
         if (toList !== undefined && toList.length === 0) {
@@ -857,8 +956,13 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
           } else {
             const found = await existingGroup(ctx, game, meInGame, members);
             groupsRead = found.read;
+            // A new group's name: the one given, else the members' names, mine first (raw: war.app shows it).
+            const given = group_name === undefined ? '' : cleanName(group_name);
+            const name = given || defaultGroupName([seat?.name ?? '', ...people.map((p) => p.name)]);
             group = {
-              ...(found.group ? { id: found.group.id, name: untrustedText(found.group.name) } : { name: group_name ?? DEFAULT_GROUP_NAME }),
+              ...(found.group
+                ? { id: found.group.id, name: untrustedText(found.group.name) }
+                : { name, lobby: game.state === 'WaitingForPlayers' }),
               members,
               recipients,
             };
@@ -908,7 +1012,7 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
         const groupIds = group ? listIds(group.recipients.map((r) => r.id)) : '';
         const words =
           kind === 'group'
-            ? `privately to players ${groupIds} only, in a game group (${group!.id !== undefined ? `group ${group!.id}, which exists` : 'created first'})`
+            ? `privately to ${group!.recipients.length === 1 ? 'player' : 'players'} ${groupIds} only, in a game group (${group!.id !== undefined ? `group ${group!.id}, which exists` : 'created first'})`
             : kind === 'private'
             ? `privately to player ${shownRecipient!.id} only`
             : kind === 'team'
@@ -918,9 +1022,12 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
         return {
           gate: {
             action: 'warapp.send_chat',
+            // Live 2026-11-30 a client accepted the elicitation with no prompt shown to the owner: every send is the
+            // two-step preview + confirmToken, never an elicitation (every other confirm setting still applies).
+            env: { ...(opts.env ?? process.env), MCP_CONFIRM_ELICITATION: 'off' },
             summary:
               kind === 'group'
-                ? `Send a group chat message to players ${groupIds} in game ${gameId}`
+                ? `Send a group chat message to ${group!.recipients.length === 1 ? 'player' : 'players'} ${groupIds} in game ${gameId}`
                 : kind === 'private'
                 ? `Send a private chat message to player ${shownRecipient!.id} in game ${gameId}`
                 : kind === 'team'
@@ -970,9 +1077,13 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
                         : group.id !== undefined
                         ? `The game's group ${group.id} holds exactly you and these players: the message goes there.`
                         : groupsRead
-                          ? 'No game group of exactly you and these players exists: one is created first, named as shown (the members see the name).'
-                          : "The game's groups could not be read, so a new group is created first, named as shown (the members see the name), even if one of exactly these players exists.") +
+                          ? 'No game group of exactly you and these players exists: one is created first, named as shown, and the message goes to it.'
+                          : "The game's groups could not be read, so a new group is created first, named as shown, and the message goes to it, even if one of exactly these players exists.") +
+                      (group.id === undefined
+                        ? " The new group's id is read back from the game's chat before the message goes (war.app's reply's id was refused live)."
+                        : '') +
                       ` ${GROUP_UNVERIFIED}`,
+                    ...(group.id === undefined ? { nameNote: GROUP_NAME_NOTE } : {}),
                   }
                 : {}),
               ...(links
@@ -1024,8 +1135,21 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
         const to: string | Array<{ id: number; name: string }> =
           group?.recipients ?? recipient?.name ?? (kind === 'team' ? `your team (team ${channel})` : 'everyone in the game');
         const marked = automated ? { automated: true as const } : {};
-        // A group message: the group first (created when none of exactly these players exists), then the message to it.
+        // Like an unconfirmed send, a result whose message never left says what became of the commitments.
+        const withNotSentCommitments = <R extends object>(r: R) =>
+          commitments
+            ? {
+                ...r,
+                commitments: {
+                  recorded: [],
+                  why: 'The message was NOT sent (the game group could not be confirmed), so its commitments were not made: nothing to record.',
+                },
+              }
+            : r;
+        // A group message: the group first (created when none of exactly these players exists), its id read back from
+        // the game's chat, then the message to it.
         let groupId = group?.id;
+        let created: { idFrom: 'chat' | 'reply'; replyId?: number; warning?: string } | undefined;
         if (group && groupId === undefined) {
           let createReply: ReplyEnvelope | undefined;
           const notSent = (warning: string) => ({
@@ -1035,9 +1159,12 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
             channel: kind,
             to,
             ...marked,
-            group: { id: null, created: 'unknown' as const },
+            group: { id: null, created: 'unknown' as const, name: untrustedText(group.name) },
             warning,
           });
+          const findIt =
+            'Look for it with warapp_get_chat (a group message, or its creation line, shows its `group`), then send with ' +
+            '`group_id` and the same `to`, so no other group is made.';
           const made = await sendAndVerify({
             send: async () => {
               createReply = await ctx.rpc.call('CreateGameGroup', Method.CreateGameGroup, (w) =>
@@ -1050,50 +1177,78 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
                 { hint: 'Message each player privately instead, or post to the whole game.' },
               ),
             unanswered: (failure) =>
-              notSent(
-                `war.app did not answer the game group's creation (${failure}), so a group may now exist, but the message was NOT sent. ` +
-                  "Look at the game's groups in the web client before sending again.",
-              ),
-            readBack: async () => {
-              const id = createReply ? readCreateGameGroupReply(await ctx.bundle(), createReply.body) : undefined;
-              if (id === undefined) throw new Error('its reply named no group');
-              return id;
-            },
+              notSent(`war.app did not answer the game group's creation (${failure}), so a group may now exist, but the message was NOT sent. ${findIt}`),
+            // Both ids: the reply's, and the chat's (preferred: live 2026-11-30 the reply's was refused with 752).
+            readBack: async () => ({
+              replyId: createReply ? readCreateGameGroupReply(await ctx.bundle(), createReply.body) : undefined,
+              chatId: await createdGroupInChat(ctx, gameId, group.lobby ?? false, meInGame!, group.members, group.name),
+            }),
             unreadable: (failure) =>
-              notSent(
-                `war.app accepted the game group's creation, but ${failure}, so the message was NOT sent. ` +
-                  "Look at the game's groups in the web client, then send it again (an existing group of exactly these players is reused).",
-              ),
-            classify: (id) => id,
+              notSent(`war.app accepted the game group's creation, but ${failure}, so a group may now exist, but the message was NOT sent. ${findIt}`),
+            classify: (ids) => ids,
           });
-          if (typeof made !== 'number') {
-            // Like an unconfirmed send, the result says what became of the commitments: the message never left.
-            return commitments
-              ? {
-                  ...made,
-                  commitments: {
-                    recorded: [],
-                    why: 'The message was NOT sent (the game group could not be confirmed), so its commitments were not made: nothing to record.',
-                  },
-                }
-              : made;
+          if ('status' in made) return withNotSentCommitments(made);
+          const { replyId, chatId } = made;
+          if (chatId === undefined && replyId === undefined) {
+            return withNotSentCommitments(
+              notSent(
+                "war.app accepted the game group's creation, but neither its reply nor the game's chat names the group, so a group " +
+                  `may now exist, but the message was NOT sent. ${findIt}`,
+              ),
+            );
           }
-          groupId = made;
+          groupId = chatId ?? replyId!;
+          created =
+            chatId === undefined
+              ? {
+                  idFrom: 'reply',
+                  warning:
+                    `The chat read did not show the new group, so the message went to the id war.app's reply named (${replyId}); ` +
+                    'live 2026-11-30 a reply\'s id was refused. Check the group with warapp_get_chat.',
+                }
+              : replyId !== undefined && replyId !== chatId
+                ? {
+                    idFrom: 'chat',
+                    replyId,
+                    warning:
+                      `war.app's reply named group ${replyId}, but the game's chat shows group ${chatId} of exactly you and these ` +
+                      `players under that name: the message went to group ${chatId}.`,
+                  }
+                : { idFrom: 'chat' };
         }
-        const groupOut = group ? { group: { id: groupId!, created: group.id === undefined } } : {};
+        const groupOut = group
+          ? {
+              group: created
+                ? { id: groupId!, created: true, name: untrustedText(group.name), idFrom: created.idFrom, ...(created.replyId !== undefined ? { replyId: created.replyId } : {}) }
+                : { id: groupId!, created: false },
+            }
+          : {};
         const base = { status: 'sent' as const, game: gameId, channel: kind, to, ...groupOut, ...marked };
         let reply: ReplyEnvelope | undefined;
+        let retried = 0;
         const result = await sendAndVerify({
           send: async () => {
-            reply = await ctx.rpc.call('SendChat', Method.SendChat, (w) =>
-              writeSendChatParams(w, {
-                gameId,
-                text,
-                channel,
-                ...(recipient ? { recipient: recipient.id } : {}),
-                ...(groupId !== undefined ? { group: groupId } : {}),
-              }),
-            );
+            for (;;) {
+              try {
+                reply = await ctx.rpc.call('SendChat', Method.SendChat, (w) =>
+                  writeSendChatParams(w, {
+                    gameId,
+                    text,
+                    channel,
+                    ...(recipient ? { recipient: recipient.id } : {}),
+                    ...(groupId !== undefined ? { group: groupId } : {}),
+                  }),
+                );
+                return;
+              } catch (e) {
+                // A group this call created refuses messages for a while (752): wait and send again. Only a refusal,
+                // which posts nothing, is resent; never a group given by id or found, never any other failure.
+                const delay = GROUP_SEND_RETRY.delaysMs[retried];
+                if (!created || !(e instanceof WarappServerError) || e.code !== NOT_IN_GAME_GROUP || delay === undefined) throw e;
+                retried += 1;
+                await wait(delay);
+              }
+            }
           },
           // A refusal is rethrown (nothing was posted; 36, too many messages, is never retried). A group's refusal names
           // the group, and says so when this call created it (it stays).
@@ -1155,14 +1310,18 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
             };
           },
         });
-        if (!commitments) return result;
+        // How the new group's id was read, before anything the send itself warns of.
+        const warning = [created?.warning, 'warning' in result ? result.warning : undefined].filter(Boolean).join(' ');
+        const sent = retried ? { ...result, retriedAfterCreate: retried } : result;
+        const out = warning ? { ...sent, warning } : sent;
+        if (!commitments) return out;
         // B4: a message war.app confirmed or accepted made its promises: record them as mine. Otherwise
         // whether it went out is open, and so is whether the promises were made.
-        if (result.outcome === 'confirmed' || result.outcome === 'accepted') {
-          return { ...result, commitments: { recorded: await recordSent(gameId, Number(account), commitments), note: COMMITMENTS_NOTE } };
+        if (out.outcome === 'confirmed' || out.outcome === 'accepted') {
+          return { ...out, commitments: { recorded: await recordSent(gameId, Number(account), commitments), note: COMMITMENTS_NOTE } };
         }
         return {
-          ...result,
+          ...out,
           commitments: {
             recorded: [],
             why:

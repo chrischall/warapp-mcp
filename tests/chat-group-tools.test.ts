@@ -1,8 +1,10 @@
 // warapp_send_chat to several players at once: a war.app game group (the client's "Game Groups", one private
 // conversation of several players in one game). A group of exactly me and the players named is reused; otherwise one
-// is created first (CreateGameGroup, 356), then the message goes to it (SendChat with the group id). Read from the
-// client bundle, UNVERIFIED live. Every id and name here is made up.
-import { afterEach, describe, expect, it } from 'vitest';
+// is created first (CreateGameGroup, 356), its id read back from the chat (live 2026-11-30 the reply's id was refused
+// with 752), then the message goes to it (SendChat with the group id). Every send is confirmed by token, never by an
+// elicitation prompt. Every id and name here is made up.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_GROUP_NAME, defaultGroupName, GROUP_SEND_RETRY } from '../src/tools/chat.js';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { GAME_GROUP_COLOUR, Method } from '../src/protocol/methods.js';
 import { readLedger } from '../src/relations-store.js';
@@ -17,7 +19,13 @@ import {
 } from './protocol/chat-bundle.js';
 
 let h: Harness | undefined;
+// No real waiting between the retries of a message to a group just created.
+const RETRY_DELAYS = GROUP_SEND_RETRY.delaysMs;
+beforeEach(() => {
+  GROUP_SEND_RETRY.delaysMs = [0, 0, 0];
+});
 afterEach(async () => {
+  GROUP_SEND_RETRY.delaysMs = RETRY_DELAYS;
   await h?.harness.close();
   h = undefined;
 });
@@ -60,6 +68,11 @@ interface Opts {
   create?: Partial<ReplyFrame>;
   /** SendChat's answer (default: my message back in the group it went to). */
   send?: (group: number | null, text: string) => Partial<ReplyFrame>;
+  /**
+   * What GameRefresh carries once a group was created (default: `groups` plus the new group, NEW_GROUP, of me and the
+   * members named, under the name sent; with `groups` absent, the creation line in that group instead).
+   */
+  afterCreate?: { groups?: SyntheticGroup[]; messages?: SyntheticMessage[] };
 }
 
 function server(o: Opts = {}) {
@@ -71,7 +84,21 @@ function server(o: Opts = {}) {
     if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, quiet, [ANN.inGame]) };
     if (req.method === Method.GameRefresh) {
       refreshes.push({ gameId: r.int32(), chat: r.bool(), nonChat: r.bool() });
-      return { body: (w) => writeGameDetailsAndChat(w, o.messages ?? [], null, {}, o.groups ? { groups: o.groups } : {}) };
+      const made = created.at(-1);
+      const after: { groups?: SyntheticGroup[]; messages?: SyntheticMessage[] } | undefined = !made
+        ? undefined
+        : (o.afterCreate ??
+          (o.groups
+            ? {
+                groups: [
+                  ...o.groups,
+                  { id: NEW_GROUP, gameId: GAME, creator: ANN.inGame, name: String(made.name), members: [ANN.inGame, ...(made.members as number[])] },
+                ],
+              }
+            : { messages: [{ id: 899, group: NEW_GROUP, text: `Ann created the group ${String(made.name)}` }] }));
+      const groups = after ? after.groups : o.groups;
+      const messages = [...(o.messages ?? []), ...(after?.messages ?? [])];
+      return { body: (w) => writeGameDetailsAndChat(w, messages, null, {}, groups ? { groups } : {}) };
     }
     if (req.method === Method.CreateGameGroup) {
       const gameId = r.int32();
@@ -128,8 +155,10 @@ describe('warapp_send_chat to a game group (several players)', () => {
         { id: Number(BOB.feed), name: expect.stringContaining('Bob') },
         { id: Number(CAT.feed), name: expect.stringContaining('Cat') },
       ],
-      group: { create: true, name: expect.stringContaining('Group chat') },
+      // The default name is the members' names, mine first.
+      group: { create: true, name: expect.stringContaining('Ann, Bob and Cat') },
       groupNote: expect.stringMatching(/one is created first.*UNVERIFIED live/),
+      nameNote: expect.stringMatching(/cannot rename or delete a game group.*members see its name.*choose the name now/),
     });
     // The chat read first (the read warapp_get_chat makes); it carried the groups, so no details read.
     expect(s.refreshes).toEqual([{ gameId: GAME, chat: true, nonChat: false }]);
@@ -137,18 +166,63 @@ describe('warapp_send_chat to a game group (several players)', () => {
     expect(s.sent).toEqual([]);
   });
 
-  it('confirmed: creates the group (my id left out: the client adds the creator), then sends to it, read back as confirmed', async () => {
+  it('confirmed: creates the group (my id left out: the client adds the creator), reads its id from the chat, sends to it', async () => {
     const s = await start({ groups: [] });
     const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'], group_name: 'Talks' }));
     expect(s.created).toEqual([{ gameId: GAME, name: 'Talks', colour: GAME_GROUP_COLOUR, members: [BOB.inGame, CAT.inGame], left: 0 }]);
+    // The plan's chat read (once per call: preview and confirm), then the chat read after the creation.
+    expect(s.refreshes).toEqual([
+      { gameId: GAME, chat: true, nonChat: false },
+      { gameId: GAME, chat: true, nonChat: false },
+      { gameId: GAME, chat: true, nonChat: false },
+    ]);
     expect(s.sent).toEqual([{ gameId: GAME, text: 'a message', channel: -1, recipient: null, group: NEW_GROUP }]);
     expect(p).toMatchObject({
       status: 'sent',
       outcome: 'confirmed',
       channel: 'group',
       to: [{ id: Number(BOB.feed) }, { id: Number(CAT.feed) }],
-      group: { id: NEW_GROUP, created: true },
+      group: { id: NEW_GROUP, created: true, name: expect.stringContaining('Talks'), idFrom: 'chat' },
     });
+    expect(p.warning).toBeUndefined();
+  });
+
+  it('the default name goes out raw: the members\' names, mine first', async () => {
+    const s = await start({ groups: [] });
+    await confirmed({ to: ['Cat', 'Bob'] });
+    expect(s.created).toEqual([expect.objectContaining({ name: 'Ann, Cat and Bob' })]);
+  });
+
+  it("the reply names another id than the chat (live 2026-11-30): the chat's id wins, and the result names both", async () => {
+    const s = await start({ groups: [], create: { body: (w) => writeCreateGameGroupReply(w, { id: 900, from: ANN.inGame, group: 999, text: '' }) } });
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'], group_name: 'Talks' }));
+    expect(s.sent).toEqual([expect.objectContaining({ group: NEW_GROUP })]);
+    expect(p).toMatchObject({ outcome: 'confirmed', group: { id: NEW_GROUP, created: true, idFrom: 'chat', replyId: 999 } });
+    expect(p.warning).toMatch(new RegExp(`reply named group 999.*chat shows group ${NEW_GROUP}`));
+  });
+
+  it('the groups list absent: the creation line (no sender, in a group, naming it) gives the id', async () => {
+    const s = await start({
+      create: { body: (w) => w.bool(false) },
+      afterCreate: {
+        messages: [
+          { id: 880, group: 12, text: 'Ann created the group Other' },
+          { id: 881, from: BOB.inGame, group: 13, text: 'Talks soon' },
+          { id: 882, group: 66, text: 'Ann created the group Talks' },
+        ],
+      },
+    });
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'], group_name: 'Talks' }));
+    expect(s.sent).toEqual([expect.objectContaining({ group: 66 })]);
+    expect(p).toMatchObject({ group: { id: 66, created: true, idFrom: 'chat' } });
+  });
+
+  it("the chat does not show the group: the reply's id is used, and the result says so", async () => {
+    const s = await start({ groups: [], afterCreate: { groups: [] } });
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'] }));
+    expect(s.sent).toEqual([expect.objectContaining({ group: NEW_GROUP })]);
+    expect(p).toMatchObject({ group: { id: NEW_GROUP, created: true, idFrom: 'reply' } });
+    expect(p.warning).toMatch(/chat read did not show the new group/);
   });
 
   it('a group of exactly me and these players is reused (the newest), never one with others in it or of another game', async () => {
@@ -207,10 +281,32 @@ describe('warapp_send_chat to a game group (several players)', () => {
     expect([s.refreshes, s.created, s.sent]).toEqual([[], [], []]);
   });
 
+  it('live 2026-11-30: war.app refuses a message to a group just created (752) for a while, so the message is retried and goes through', async () => {
+    let refusals = 2;
+    const s = await start({
+      groups: [],
+      send: (group, text) =>
+        refusals-- > 0
+          ? { error: { code: 752, message: 'NotInGameGroup' } }
+          : { body: (w) => writeSendChatReply(w, [{ id: 901, from: ANN.inGame, group: group!, text }]) },
+    });
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'] }));
+    expect(p).toMatchObject({ outcome: 'confirmed', group: { created: true }, retriedAfterCreate: 2 });
+    expect(s.sent).toHaveLength(3);
+  });
+
+  it('a message to a group given by id is never retried on 752', async () => {
+    const s = await start({ groups: [], send: () => ({ error: { code: 752, message: 'NotInGameGroup' } }) });
+    expect((await confirmed({ to: ['Bob', 'Cat'], group_id: 77 })).isError).toBe(true);
+    expect(s.sent).toHaveLength(1);
+  });
+
   it('the message refused after the group was created: the error names the group, says it exists and that nothing was sent', async () => {
     const s = await start({ groups: [], send: () => ({ error: { code: 752, message: 'NotInGameGroup' } }) });
     const res = await confirmed({ to: ['Bob', 'Cat'] });
     expect(res.isError).toBe(true);
+    // Tried once, then once per retry delay.
+    expect(s.sent).toHaveLength(4);
     expect(textOf(res)).toMatch(
       new RegExp(`war.app refused the message to game group ${NEW_GROUP} \\(you are not in that group; war.app error 752\\)\\. The group was created and stays.*nothing was sent`),
     );
@@ -233,6 +329,18 @@ describe('warapp_send_chat to a game group (several players)', () => {
   it('my message not in the reply on that group: unconfirmed', async () => {
     await start({ groups: [], send: (_g, text) => ({ body: (w) => writeSendChatReply(w, [{ id: 5, from: ANN.inGame, group: 12, text }]) }) });
     expect(payload(await confirmed({ to: ['Bob', 'Cat'] }))).toMatchObject({ outcome: 'unconfirmed', group: { id: NEW_GROUP, created: true } });
+  });
+
+  it('a list of one player with `group_name` (or `group_id`) is a game group of me and that player', async () => {
+    const s = await start({ groups: [] });
+    const preview = payload<{ preview: Record<string, unknown> }>(await call({ to: ['Bob'], group_name: 'Talks' }));
+    expect(preview.preview).toMatchObject({ channel: 'group', recipients: [{ id: Number(BOB.feed) }] });
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob'], group_name: 'Talks' }));
+    expect(s.created).toEqual([expect.objectContaining({ name: 'Talks', members: [BOB.inGame] })]);
+    expect(s.sent).toEqual([expect.objectContaining({ recipient: null, group: expect.any(Number) })]);
+    expect(p).toMatchObject({ channel: 'group', group: { created: true } });
+    await confirmed({ to: ['Bob'], group_id: 77 });
+    expect(s.sent.at(-1)).toMatchObject({ recipient: null, group: 77 });
   });
 
   it('a list of one player is an ordinary private message', async () => {
@@ -274,16 +382,21 @@ describe('warapp_send_chat to a game group (several players)', () => {
       expect(s.sent).toEqual([]);
     });
 
-    it('its reply names no group: unknown, and the message is NOT sent', async () => {
-      const s = await start({ groups: [], create: { body: (w) => w.bool(false) } });
+    it('neither its reply nor the chat names the group: unknown, and the message is NOT sent', async () => {
+      const s = await start({ groups: [], create: { body: (w) => w.bool(false) }, afterCreate: { groups: [] } });
       const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'] }));
-      expect(p).toMatchObject({ status: 'unknown', outcome: 'unknown', group: { id: null, created: 'unknown' }, warning: expect.stringMatching(/message was NOT sent/) });
+      expect(p).toMatchObject({
+        status: 'unknown',
+        outcome: 'unknown',
+        group: { id: null, created: 'unknown' },
+        warning: expect.stringMatching(/a group may now exist.*message was NOT sent.*warapp_get_chat.*group_id/),
+      });
       expect(s.created).toHaveLength(1);
       expect(s.sent).toEqual([]);
     });
 
     it('with commitments: the result says none were recorded because the message was not sent (as an unconfirmed send does)', async () => {
-      const s = await start({ groups: [], create: { body: (w) => w.bool(false) } });
+      const s = await start({ groups: [], create: { body: (w) => w.bool(false) }, afterCreate: { groups: [] } });
       const commitments = [{ kind: 'propose', player: 'Bob', notice_turns: 1 }];
       const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'], commitments }));
       expect(p).toMatchObject({ outcome: 'unknown', commitments: { recorded: [], why: expect.stringMatching(/NOT sent.*nothing to record/) } });
@@ -322,5 +435,51 @@ describe('warapp_send_chat to a game group (several players)', () => {
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(new RegExp(`goes to a group of players ${BOB.feed} and ${CAT.feed}, so player 4434567822, the truce's partner, would never read it`));
     expect(s.sent).toEqual([]);
+  });
+});
+
+describe('warapp_send_chat is confirmed by token, never by an elicitation prompt (live 2026-11-30)', () => {
+  it('a client that declares elicitation gets the preview and a confirmToken, is never prompted, and nothing is sent until the token comes back', async () => {
+    const s = server({ groups: [] });
+    const asked: string[] = [];
+    h = await liveHarness({
+      feed: [game()],
+      pages: SIGNED_IN,
+      warapp: s.warapp,
+      elicitation: (req) => {
+        asked.push(JSON.stringify(req));
+        return { action: 'accept', content: { confirmed: true } };
+      },
+    });
+    const first = payload<Record<string, unknown>>(await call({ to: ['Bob', 'Cat'] }));
+    expect(first).toMatchObject({ status: 'confirmation-required', confirmToken: expect.any(String) });
+    expect(asked).toEqual([]);
+    expect([s.created, s.sent]).toEqual([[], []]);
+    const p = payload<Record<string, unknown>>(await call({ to: ['Bob', 'Cat'], confirmToken: first.confirmToken }));
+    expect(p).toMatchObject({ status: 'sent', outcome: 'confirmed' });
+    expect(asked).toEqual([]);
+    expect(s.sent).toHaveLength(1);
+  });
+});
+
+describe('defaultGroupName', () => {
+  it('names the members, the first (me) first', () => {
+    expect(defaultGroupName(['Ann', 'Bob'])).toBe('Ann and Bob');
+    expect(defaultGroupName(['Ann', 'Bob', 'Cat'])).toBe('Ann, Bob and Cat');
+  });
+
+  it('over 50 characters: as many names as fit, then "and N more"; still too long, cut to 49 and an ellipsis', () => {
+    const long = ['Annabelle Longname', 'Bob Longername', 'Cat Longestname', 'Dee', 'Eve'];
+    expect(defaultGroupName(long)).toBe('Annabelle Longname, Bob Longername and 3 more');
+    const huge = ['A'.repeat(60), 'Bob'];
+    const name = defaultGroupName(huge);
+    expect(name).toHaveLength(50);
+    expect(name).toBe(`${'A'.repeat(49)}…`);
+  });
+
+  it('strips control characters; with fewer than two names left, the fallback', () => {
+    expect(defaultGroupName(['An\u0007n', 'B\nob'])).toBe('Ann and Bob');
+    expect(defaultGroupName(['Ann', '\u0000 '])).toBe(DEFAULT_GROUP_NAME);
+    expect(defaultGroupName([])).toBe(DEFAULT_GROUP_NAME);
   });
 });

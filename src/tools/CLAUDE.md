@@ -134,21 +134,38 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (`confirmed` / `unconfirmed`, `accepted` when unreadable). `GameUpdated`'s first bool after the game id
   is the client's `chat` flag: `chatActivity` in `warapp_wait_for_turn`.
   **Game groups (several players, one message; UNVERIFIED live).** `to` as a list of 2–`MAX_GROUP_RECIPIENTS` (10)
-  players sends to a war.app game group (the client's "Game Groups"; a list of one is a plain private message). The
+  players sends to a war.app game group (the client's "Game Groups"; a list of one is a plain private message, unless `group_name` or `group_id` is given: then it is a group of me and
+  that player). The
   plan step reads the groups from GameRefresh — the chat read first, then the details read (live 2026-11-30 the
   details-only read carried none) — and reuses the newest group of the game whose members are
   exactly me and them (`readGameGroups`); none, or the groups unreadable (the preview says which), and the execute step
-  creates one first (CreateGameGroup 356, named by `group_name`, default `DEFAULT_GROUP_NAME`; my in-game id left out,
-  the client adds the creator) and sends to the id its reply names. A refusal of the creation throws (nothing sent; 227
-  and 751 in the client's words); no answer, or a reply naming no group, is `unknown` and the message is NOT sent (a
-  group may exist: the warning says so). The preview names every recipient by GameFeed id; the result carries
-  `channel: 'group'`, `to` (the recipients) and `group: {id, created}`. Read-back: `confirmed` when my newest message
-  in that group has the text. Refused before any request: me or a player twice in the list, `channel: 'team'`,
-  `group_name` without a list, and private messaging off. `group_id` (with the list) sends into that group with no
-  read and nothing created (`group_name` beside it is refused); warapp_get_chat shows a group message's `group`. A
-  refused message to a group names the group (752 NotInGameGroup, 753 in the client's words) and, when this call
-  created it, says it stays and how to retry into it. Live 2026-11-30: the first group send created the group, and
-  SendChat to it was refused with 752; why is open.
+  creates one first in the same call under the same confirmation (CreateGameGroup 356; my in-game id left out, the
+  client adds the creator). Its name is `group_name`, else `defaultGroupName`: the members' raw names, mine first ("Ann,
+  Bob and Cat"; past `MAX_GROUP_NAME` (50) "Ann, Bob and 2 more", then cut to 49 + "…"; control characters stripped;
+  `DEFAULT_GROUP_NAME` only when fewer than two names read). war.app cannot rename or delete a group (only Create 356,
+  Leave 357, Add 358: live 2026-11-30 a group named "Group chat" is stuck so), so the preview carries `nameNote`. **The
+  new id is read back from the chat (`createdGroupInChat`):** live 2026-11-30 SendChat to the id read from the creation
+  reply (`readCreateGameGroupReply`, GameMessage field 2) was refused with 752, and the id warapp_get_chat showed worked.
+  After creating, one chat GameRefresh (`chat` only) gives the newest group of the game with exactly those members and
+  that name (groups list present), else the newest line in a group with no sender whose text names it; that id wins,
+  the reply's only when the chat shows neither (a `warning` either way when they differ or the chat is silent; the
+  result's `group` carries `idFrom` and `replyId`). A refusal of the creation throws (nothing sent; 227 and 751 in the
+  client's words); no answer, or neither read naming a group, is `unknown` and the message is NOT sent (a group may
+  exist: the warning says to find it with warapp_get_chat and send with `group_id`). The preview names every recipient
+  by GameFeed id; the result carries `channel: 'group'`, `to` (the recipients) and `group: {id, created}`. Read-back:
+  `confirmed` when my newest message in that group has the text. Refused before any request: me or a player twice in
+  the list, `channel: 'team'`, `group_name` without a list, and private messaging off. `group_id` (with the list) sends
+  into that group with no read and nothing created (`group_name` beside it is refused); warapp_get_chat shows a group
+  message's `group`. A refused message to a group names the group (752 NotInGameGroup, 753 in the client's words) and,
+  when this call created it, says it stays and how to retry into it with `group_id`. **A group just created refuses
+  messages for a while (752), whatever the id** (live 2026-11-30: the new group's id read back from the chat was refused
+  at once, and the same message to it went through minutes later), so a message to a group this call created is sent
+  again after each of `GROUP_SEND_RETRY.delaysMs` (2, 4, 8, 16 s) while war.app answers 752 (a refusal posts nothing);
+  the result counts them (`retriedAfterCreate`). A group given by id or found is never retried.
+  **Every `warapp_send_chat` is token-confirmed, never by elicitation** (live 2026-11-30 a local Claude Code client
+  accepted the elicitation with no dialog the owner saw, and two sends went out unconfirmed by him): its gate passes
+  `env` with `MCP_CONFIRM_ELICITATION: 'off'` over the server's env (every other confirm setting still applies), so a
+  client that declares elicitation gets the phase-1 preview and `confirmToken`. Other writes keep the elicitation rail.
   **Chat links (`src/chat-links.ts`, docs/WEB-PROTOCOL.md "Territory and bonus links in chat").** The client sends a
   link as the bare token `<a t=<territoryId>>` / `<a b=<bonusId>>` in the text (its editor span and name are dropped
   before posting) and renders the name from the map: territory and bonus links VERIFIED live (owner, 2026-11-23:
