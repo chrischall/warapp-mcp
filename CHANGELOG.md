@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.25.0](https://github.com/chrischall/warapp-mcp/compare/v0.24.0...v0.25.0) (2026-11-30)
+
+
+### Features
+
+* **chat:** propose, accept and give notice on n-way truces in a chat message ([#689](https://github.com/chrischall/warapp-mcp/issues/689)) ([dd36c23](https://github.com/chrischall/warapp-mcp/commit/dd36c23a7226efdd2f0fe016ef0d5ee13fc59550))
+* **relations:** record n-way truces, with me and between other players ([#683](https://github.com/chrischall/warapp-mcp/issues/683)) ([e18a226](https://github.com/chrischall/warapp-mcp/commit/e18a2267032b3026d042cea5540d9bd62ec60cb7))
+* **relations:** watch pacts between other players for breaches ([#691](https://github.com/chrischall/warapp-mcp/issues/691)) ([f148939](https://github.com/chrischall/warapp-mcp/commit/f148939fdf3d7c030263b5373285e04e1c1788c1))
+
+
+### Bug Fixes
+
+* **chat:** confirm every chat send by preview, name new groups from their members, and retry a new group's first message ([#681](https://github.com/chrischall/warapp-mcp/issues/681)) ([3deb471](https://github.com/chrischall/warapp-mcp/commit/3deb4716b0d3ecd2563bc833411380e216a96208))
+* **chat:** never take an older same-named group's creation line for a new group's ([#684](https://github.com/chrischall/warapp-mcp/issues/684)) ([af4bd89](https://github.com/chrischall/warapp-mcp/commit/af4bd89b5ae7525e96927b8eb911ee7ec5480fa2))
+* **chat:** send into an existing game group by id, and name the group when war.app refuses a message to it ([#678](https://github.com/chrischall/warapp-mcp/issues/678)) ([9dad994](https://github.com/chrischall/warapp-mcp/commit/9dad9948b84e708fe42e95c80c81dfd8f9037fff))
+* **relations:** ask the owner what becomes of an n-way truce when one party gives notice ([#687](https://github.com/chrischall/warapp-mcp/issues/687)) ([090c138](https://github.com/chrischall/warapp-mcp/commit/090c1382a9c17352eb4419077d89ac048ffc5efd))
+
 ## [0.24.0](https://github.com/chrischall/warapp-mcp/compare/v0.23.2...v0.24.0) (2026-11-30)
 
 
