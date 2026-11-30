@@ -54,6 +54,8 @@ const quiet: SyntheticTerritory[] = [
 interface Opts {
   /** The game's groups as GameRefresh gives them (`undefined`: the list absent). */
   groups?: SyntheticGroup[];
+  /** The chat GameRefresh carries (default none). */
+  messages?: SyntheticMessage[];
   /** CreateGameGroup's answer (default: a message in the new group). */
   create?: Partial<ReplyFrame>;
   /** SendChat's answer (default: my message back in the group it went to). */
@@ -69,7 +71,7 @@ function server(o: Opts = {}) {
     if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, quiet, [ANN.inGame]) };
     if (req.method === Method.GameRefresh) {
       refreshes.push({ gameId: r.int32(), chat: r.bool(), nonChat: r.bool() });
-      return { body: (w) => writeGameDetailsAndChat(w, [], null, {}, o.groups ? { groups: o.groups } : {}) };
+      return { body: (w) => writeGameDetailsAndChat(w, o.messages ?? [], null, {}, o.groups ? { groups: o.groups } : {}) };
     }
     if (req.method === Method.CreateGameGroup) {
       const gameId = r.int32();
@@ -129,7 +131,8 @@ describe('warapp_send_chat to a game group (several players)', () => {
       group: { create: true, name: expect.stringContaining('Group chat') },
       groupNote: expect.stringMatching(/one is created first.*UNVERIFIED live/),
     });
-    expect(s.refreshes).toEqual([{ gameId: GAME, chat: false, nonChat: true }]);
+    // The chat read first (the read warapp_get_chat makes); it carried the groups, so no details read.
+    expect(s.refreshes).toEqual([{ gameId: GAME, chat: true, nonChat: false }]);
     expect(s.created).toEqual([]);
     expect(s.sent).toEqual([]);
   });
@@ -169,9 +172,62 @@ describe('warapp_send_chat to a game group (several players)', () => {
     const s = await start();
     const preview = payload<{ preview: Record<string, unknown> }>(await call({ to: ['Bob', 'Cat'] }));
     expect(preview.preview).toMatchObject({ group: { create: true }, groupNote: expect.stringMatching(/could not be read/) });
+    // Neither the chat read nor the details read carried them.
+    expect(s.refreshes).toEqual([
+      { gameId: GAME, chat: true, nonChat: false },
+      { gameId: GAME, chat: false, nonChat: true },
+    ]);
     await confirmed({ to: ['Bob', 'Cat'] });
     expect(s.created).toHaveLength(1);
     expect(s.sent).toHaveLength(1);
+  });
+
+  it('`group_id`: sends into that group, no group read and none created; the preview names it', async () => {
+    const s = await start({ groups: [] });
+    const preview = payload<{ preview: Record<string, unknown> }>(await call({ to: ['Bob', 'Cat'], group_id: 77 }));
+    expect(preview.preview).toMatchObject({ group: { id: 77, given: true }, groupNote: expect.stringMatching(/group 77.*war\.app refuses/) });
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'], group_id: 77 }));
+    expect(s.refreshes).toEqual([]);
+    expect(s.created).toEqual([]);
+    expect(s.sent).toEqual([{ gameId: GAME, text: 'a message', channel: -1, recipient: null, group: 77 }]);
+    expect(p).toMatchObject({ outcome: 'confirmed', group: { id: 77, created: false } });
+  });
+
+  it('`group_id` without a list of players in `to`, or with `group_name`: refused before any request', async () => {
+    const s = await start({ groups: [] });
+    for (const [args, why] of [
+      [{ to: 'Bob', group_id: 77 }, /`group_id` names a game group/],
+      [{ group_id: 77 }, /`group_id` names a game group/],
+      [{ to: ['Bob', 'Cat'], group_id: 77, group_name: 'Talks' }, /`group_name` is for a group this call creates/],
+    ] as const) {
+      const res = await call(args);
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(why);
+    }
+    expect([s.refreshes, s.created, s.sent]).toEqual([[], [], []]);
+  });
+
+  it('the message refused after the group was created: the error names the group, says it exists and that nothing was sent', async () => {
+    const s = await start({ groups: [], send: () => ({ error: { code: 752, message: 'NotInGameGroup' } }) });
+    const res = await confirmed({ to: ['Bob', 'Cat'] });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(
+      new RegExp(`war.app refused the message to game group ${NEW_GROUP} \\(you are not in that group; war.app error 752\\)\\. The group was created and stays.*nothing was sent`),
+    );
+    expect(s.created).toHaveLength(1);
+  });
+
+  it('the message refused in a group given by id: the error names it, no group was created', async () => {
+    await start({ groups: [], send: () => ({ error: { code: 752, message: 'NotInGameGroup' } }) });
+    const res = await confirmed({ to: ['Bob', 'Cat'], group_id: 77 });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/war.app refused the message to game group 77 \(you are not in that group; war.app error 752\): nothing was sent/);
+  });
+
+  it('warapp_get_chat names each group message\'s group', async () => {
+    await start({ groups: [], messages: [{ id: 3, from: BOB.inGame, group: 77, text: 'hi all' }] });
+    const res = payload<{ messages: Array<Record<string, unknown>> }>(await h!.call('warapp_get_chat', { game_id: GAME }));
+    expect(res.messages).toEqual([expect.objectContaining({ channel: 'unknown', group: 77 })]);
   });
 
   it('my message not in the reply on that group: unconfirmed', async () => {
