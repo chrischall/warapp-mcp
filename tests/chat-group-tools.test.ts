@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_GROUP_NAME, defaultGroupName, GROUP_SEND_RETRY } from '../src/tools/chat.js';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { GAME_GROUP_COLOUR, Method } from '../src/protocol/methods.js';
-import { readLedger } from '../src/relations-store.js';
+import { newAgreement, type Agreement } from '../src/analysis/relations.js';
+import { emptyLedger, readLedger, writeLedger } from '../src/relations-store.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import {
@@ -457,6 +458,70 @@ describe('warapp_send_chat to a game group (several players)', () => {
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(new RegExp(`goes to a group of players ${BOB.feed} and ${CAT.feed}, so player 4434567822, the truce's partner, would never read it`));
     expect(s.sent).toEqual([]);
+  });
+});
+
+describe('warapp_send_chat commitments on an n-way truce (#685)', () => {
+  const sorted = (...ids: string[]) => ids.map(Number).sort((a, b) => a - b);
+  const seed = async (pact: Partial<Agreement>) => {
+    const p: Agreement = {
+      ...newAgreement('p1', sorted(BOB.feed, CAT.feed)[0]!, 'agreed', 2, { scope: 'all', noticeTurns: 1 }),
+      parties: sorted(ANN.feed, BOB.feed, CAT.feed),
+      source: 'ledger',
+      ...pact,
+    };
+    expect(await writeLedger(h!.dataDir, { ...emptyLedger(GAME, Number(ANN.feed)), pacts: [p] })).toBe(true);
+  };
+
+  it('propose with `players`: one pact with me in it, recorded once the group message is confirmed', async () => {
+    const s = await start({ groups: [] });
+    const commitments = [{ kind: 'propose', players: ['Bob', 'Cat'], notice_turns: 1 }];
+    const preview = payload<{ preview: { commitments: { carried: Array<{ carried: string }> } } }>(await call({ to: ['Bob', 'Cat'], commitments }));
+    expect(preview.preview.commitments.carried[0]!.carried).toMatch(/^pact p1 with players \d+ and \d+ \(proposed-by-me\)/);
+    expect(s.sent).toEqual([]);
+    const p = payload<{ outcome: string; commitments: { recorded: Array<{ kind: string; agreement?: { id: string; status: string } }> } }>(
+      await confirmed({ to: ['Bob', 'Cat'], commitments }),
+    );
+    expect(p.outcome).toBe('confirmed');
+    expect(p.commitments.recorded).toEqual([expect.objectContaining({ kind: 'propose', agreement: expect.objectContaining({ id: 'p1', status: 'proposed-by-me' }) })]);
+    const l = await readLedger(h!.dataDir, GAME, Number(ANN.feed));
+    expect(l?.agreements).toEqual([]);
+    expect(l?.pacts).toEqual([expect.objectContaining({ id: 'p1', parties: sorted(ANN.feed, BOB.feed, CAT.feed), source: 'ledger', status: 'proposed-by-me' })]);
+    expect(l?.commitments).toEqual([expect.objectContaining({ kind: 'propose', agreement: 'p1', parties: sorted(BOB.feed, CAT.feed) })]);
+  });
+
+  it('every party must read it: a group without one of them is refused, nothing sent; `player` and `players` together too', async () => {
+    const s = await start({ groups: [] });
+    const res = await call({ to: ['Bob'], group_name: 'two of us', commitments: [{ kind: 'propose', players: ['Bob', 'Cat'] }] });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(new RegExp(`player ${CAT.feed}, a party to the truce, would never read it`));
+    const both = await call({ to: ['Bob', 'Cat'], commitments: [{ kind: 'propose', player: 'Bob', players: ['Bob', 'Cat'] }] });
+    expect(textOf(both)).toMatch(/names `player` .* or `players` .*one of them/);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('accept a recorded pact proposal by its id', async () => {
+    await start({ groups: [] });
+    await seed({ status: 'proposed-by-them' });
+    const p = payload<{ outcome: string }>(await confirmed({ to: ['Bob', 'Cat'], commitments: [{ kind: 'accept', agreement: 'p1' }] }));
+    expect(p.outcome).toBe('confirmed');
+    expect((await readLedger(h!.dataDir, GAME, Number(ANN.feed)))?.pacts?.[0]).toMatchObject({ id: 'p1', status: 'agreed' });
+  });
+
+  it("notice on a pact of three needs `rest` (the owner's choice); with it, my notice is recorded", async () => {
+    const s = await start({ groups: [] });
+    await seed({});
+    const res = await call({ to: ['Bob', 'Cat'], commitments: [{ kind: 'notice', agreement: 'p1' }] });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/needs `rest`.*Ask the owner/);
+    expect(s.sent).toEqual([]);
+    const p = payload<{ outcome: string }>(
+      await confirmed({ to: ['Bob', 'Cat'], commitments: [{ kind: 'notice', agreement: 'p1', rest: 'end', ends_turn: TURN + 1 }] }),
+    );
+    expect(p.outcome).toBe('confirmed');
+    const l = await readLedger(h!.dataDir, GAME, Number(ANN.feed));
+    expect(l?.pacts?.[0]?.notices).toEqual([{ player: Number(ANN.feed), turn: TURN, rest: 'end' }]);
+    expect(l?.commitments).toEqual([expect.objectContaining({ kind: 'notice', agreement: 'p1', endsTurn: TURN + 1, parties: sorted(BOB.feed, CAT.feed) })]);
   });
 });
 

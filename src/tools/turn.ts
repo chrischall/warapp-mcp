@@ -1779,6 +1779,7 @@ async function promiseWarnings(
   return commitmentWarnings({
     commitments: ledger.commitments,
     agreements: ledger.agreements,
+    pacts: ledger.pacts,
     graph: a.graph,
     board: a.board,
     me: a.me.id,
@@ -4819,6 +4820,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
         const promises = commitmentWarnings({
           commitments: ledger?.commitments ?? [],
           agreements: ledger?.agreements ?? [],
+          pacts: ledger?.pacts,
           graph: graphOf(map),
           board,
           me: me.id,

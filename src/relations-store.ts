@@ -202,6 +202,12 @@ function exceptionOf(v: unknown): AgreementException | undefined {
 
 const COMMITMENT_ID = /^c(\d{1,9})$/;
 
+/** #685: a pact commitment's other parties (2+ distinct ids, ascending); nothing when absent or unusable. */
+function partiesOf(v: unknown): { parties?: number[] } {
+  const ids = ints(v);
+  return ids && ids.length >= 2 && ids.length < MAX_PARTIES && new Set(ids).size === ids.length ? { parties: [...ids].sort((x, y) => x - y) } : {};
+}
+
 /** A commitment read back, or `undefined` when it is unusable. */
 export function commitmentOf(v: unknown): RecordedCommitment | undefined {
   if (!isRec(v) || typeof v.id !== 'string' || !COMMITMENT_ID.test(v.id) || !isInt(v.sentTurn)) return undefined;
@@ -218,10 +224,10 @@ export function commitmentOf(v: unknown): RecordedCommitment | undefined {
       return { ...base, kind: 'will-attack', turn: v.turn, ...(isInt(v.with) ? { with: v.with } : {}), ...(isInt(v.territory) ? { territory: v.territory } : {}) };
     case 'notice':
       if (typeof v.agreement !== 'string' || !isInt(v.with) || !isInt(v.endsTurn)) return undefined;
-      return { ...base, kind: 'notice', agreement: v.agreement, with: v.with, endsTurn: v.endsTurn };
+      return { ...base, kind: 'notice', agreement: v.agreement, with: v.with, ...partiesOf(v.parties), endsTurn: v.endsTurn };
     default:
       if (typeof v.agreement !== 'string' || !isInt(v.with)) return undefined;
-      return { ...base, kind: v.kind as 'propose' | 'accept', agreement: v.agreement, with: v.with };
+      return { ...base, kind: v.kind as 'propose' | 'accept', agreement: v.agreement, with: v.with, ...partiesOf(v.parties) };
   }
 }
 

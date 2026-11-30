@@ -613,18 +613,29 @@ export async function recordCommitments(o: {
       for (const [index, { commitment: c, record }] of o.commitments.entries()) {
         let entry: CommitmentRecord = record;
         if (c.kind === 'propose' || c.kind === 'accept' || c.kind === 'notice') {
-          const change = agreementChange(c, { agreements: ledger.agreements, turn, me: meId, players, nextAgreementId: (agreements) => nextAgreementId({ agreements }) });
+          const change = agreementChange(c, {
+            agreements: ledger.agreements,
+            pacts: ledger.pacts,
+            turn,
+            me: meId,
+            players,
+            nextAgreementId: (agreements) => nextAgreementId({ agreements }),
+            nextPactId: (pacts) => nextPactId({ pacts }),
+          });
           if ('refused' in change) {
             out.push({ index, kind: c.kind, why: change.refused });
             continue;
           }
           const a = change.agreement;
-          ledger = { ...ledger, agreements: [...ledger.agreements.filter((x) => x.id !== a.id), a] };
+          // #685: a pact's change lands in the ledger's own `pacts` list.
+          if (a.parties !== undefined) ledger = { ...ledger, pacts: [...(ledger.pacts ?? []).filter((x) => x.id !== a.id), a] };
+          else ledger = { ...ledger, agreements: [...ledger.agreements.filter((x) => x.id !== a.id), a] };
           if (change.agreement !== change.before) changes.push({ ...change, at: out.length });
+          const parties = a.parties !== undefined ? { parties: a.parties.filter((p) => p !== meId) } : {};
           entry =
             c.kind === 'notice'
-              ? { sentTurn: turn, kind: 'notice', agreement: a.id, with: a.with, endsTurn: record.kind === 'notice' ? record.endsTurn : turn + a.terms.noticeTurns }
-              : { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with };
+              ? { sentTurn: turn, kind: 'notice', agreement: a.id, with: a.with, ...parties, endsTurn: record.kind === 'notice' ? record.endsTurn : turn + a.terms.noticeTurns }
+              : { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with, ...parties };
           out.push({ index, kind: c.kind, agreement: { id: a.id, status: a.status } });
         } else {
           out.push({ index, kind: c.kind });
@@ -641,6 +652,11 @@ export async function recordCommitments(o: {
           continue;
         }
         const { game, me, map } = o.game;
+        if (ch.agreement.parties !== undefined) {
+          const r = await updatePactRecord({ dir, env, game, me, map, graph: graphOf(map), pact: ch.agreement, before: ch.before, created: ch.created });
+          shown.playerRecord = r === 'not-mine' ? 'failed' : r;
+          continue;
+        }
         const others = ledger.agreements.filter((a) => a.id !== ch.agreement.id);
         shown.playerRecord = await updateAgreementRecord({ dir, env, game, me, map, graph: graphOf(map), agreement: ch.agreement, before: ch.before, created: ch.created, others });
       }
