@@ -13,6 +13,8 @@ import {
   openingBenchmark,
   openingEra,
   openingFlags,
+  openingLosses,
+  earlyLossesByEra,
   overlayHistory,
   PRE_RULE_4F_AT,
   PRE_RULE_4F_GAME_ID,
@@ -298,6 +300,45 @@ describe('the harness edges (#318)', () => {
       opponents: [FOE, OTHER],
     });
     expect(samples.map((s) => [s.opponent, s.truth, s.prior])).toEqual([[FOE, 5, null]]);
+  });
+});
+
+describe('territory lost to a player in the opening (#506)', () => {
+  const ALLY = 4_000_002;
+  // Turn 1: FOE takes my 2. Turn 2: a neutral is not a player. Turn 3: my ALLY takes my 3 (a teammate). Turn 4:
+  // FOE takes my 4. Turn 5 (past the window): FOE takes my 1.
+  const h0 = board(t(1, ME, 5), t(2, ME, 2), t(3, ME, 2), t(4, ME, 2), t(5, 'neutral', 2), t(6, FOE, 5));
+  const h1 = board(t(1, ME, 5), t(2, FOE, 2), t(3, ME, 2), t(4, ME, 2), t(5, 'neutral', 2), t(6, FOE, 5));
+  const h2 = board(t(1, ME, 5), t(2, FOE, 2), t(3, ME, 2), t(4, ME, 2), t(5, 'neutral', 2), t(6, FOE, 5));
+  const h3 = board(t(1, ME, 5), t(2, FOE, 2), t(3, ALLY, 2), t(4, ME, 2), t(5, 'neutral', 2), t(6, FOE, 5));
+  const h4 = board(t(1, ME, 5), t(2, FOE, 2), t(3, ALLY, 2), t(4, FOE, 2), t(5, 'neutral', 2), t(6, FOE, 5));
+  const h5 = board(t(1, FOE, 5), t(2, FOE, 2), t(3, ALLY, 2), t(4, FOE, 2), t(5, 'neutral', 2), t(6, FOE, 5));
+  const hist = [h0, h1, h2, h3, h4, h5].map((b, turn) => ({ turn, board: b }));
+
+  it('counts the territories a player took from me on turns 1 to 4, never a teammate, a neutral or a later turn', () => {
+    expect(openingLosses({ player: ME, history: hist, allies: [ALLY] })).toEqual({ territories: 2, turns: [1, 4] });
+    // Without the team, the ally's capture counts.
+    expect(openingLosses({ player: ME, history: hist })).toEqual({ territories: 3, turns: [1, 3, 4] });
+    expect(openingLosses({ player: FOE, history: hist })).toEqual({ territories: 0, turns: [] });
+    expect(openingLosses({ player: ME, history: hist, window: 2, allies: [ALLY] })).toEqual({ territories: 1, turns: [1] });
+    // A turn the history lacks is not read.
+    expect(openingLosses({ player: ME, history: hist.filter((b) => b.turn !== 1), allies: [ALLY] })).toEqual({ territories: 1, turns: [4] });
+  });
+
+  it('by era and format: the games I lost land in, against the games the winner did', () => {
+    const none = { territories: 0, turns: [] };
+    const lost = (n: number) => ({ territories: n, turns: [1] });
+    const r = earlyLossesByEra([
+      { era: 'current', format: 'ffa', mine: lost(2), winner: none, iWon: false },
+      { era: 'current', format: 'ffa', mine: none, winner: lost(1), iWon: false },
+      { era: 'current', format: '1v1', mine: lost(1), winner: lost(1), iWon: true },
+      { era: 'current', format: '1v1', mine: none, winner: null, iWon: false },
+      { era: 'pre-tool', format: '1v1', mine: lost(3), winner: none, iWon: false },
+    ]);
+    expect(r.current!.all).toEqual({ games: 4, withWinner: 3, iWon: 1, iLost: 2, winnerLost: 2, myTerritories: 3, winnerTerritories: 2 });
+    expect(r.current!.byFormat.ffa).toEqual({ games: 2, withWinner: 2, iWon: 0, iLost: 1, winnerLost: 1, myTerritories: 2, winnerTerritories: 1 });
+    expect(r['pre-tool']!.all).toMatchObject({ games: 1, iLost: 1, winnerLost: 0 });
+    expect(r['pre-rule-4f']).toBeUndefined();
   });
 });
 

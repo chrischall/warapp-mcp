@@ -10,14 +10,17 @@ import {
   aggregateBenchmarks,
   aggregateEstimates,
   benchmarkByEra,
+  earlyLossesByEra,
   estimateSamples,
   openingBenchmark,
   openingEra,
   openingFlags,
+  openingLosses,
   ratioSummary,
   type Benchmark,
   type BenchmarkAggregate,
   type EraEntry,
+  type LossEntry,
   type RatioSummary,
 } from '../analysis/calibrate.js';
 import { addCalibration, type Calibration } from '../analysis/game-lessons.js';
@@ -42,6 +45,11 @@ export interface HarnessResult {
   calibration: Record<string, Record<string, Record<string, RatioSummary | null>>>;
   benchmark: Record<string, BenchmarkAggregate>;
   byEra: ReturnType<typeof benchmarkByEra>;
+  /**
+   * #506: per era and format, the games I lost a territory to a player in turns 1 to 4 against the games the winner
+   * did, read from every finished game's history boards (a teammate's capture is no loss).
+   */
+  earlyLosses: ReturnType<typeof earlyLossesByEra>;
 }
 
 /** What the opening benchmark approximates: printed by the script and reported by the tool. */
@@ -79,6 +87,7 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
   const byFormat: Record<string, Record<string, Calibration>> = {};
   const benchByFormat: Record<string, Benchmark[]> = {};
   const eraEntries: EraEntry[] = [];
+  const lossEntries: LossEntry[] = [];
   let done = 0;
   for (const input of src.inputs) {
     opts.signal?.throwIfAborted();
@@ -120,13 +129,28 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
       winners: seated.filter((p) => p.state === 'Won').map((p) => p.id),
       ...(opts.turns ? { turns: opts.turns } : {}),
     });
+    // #503: the era (turn-1 time where known — no record keeps one yet — else the game id).
+    const o = input.opening;
+    const { era, basis } = openingEra({ planned: o.planned, ...(o.gameId !== undefined ? { gameId: o.gameId } : {}) });
+    // #506: land lost to a player in the opening, mine against the winner's (a teammate's capture is no loss).
+    const allies = (id: number) => {
+      const team = seated.find((p) => p.id === id)?.team;
+      return typeof team === 'number' && team >= 0 ? seated.filter((p) => p.id !== id && p.team === team).map((p) => p.id) : [];
+    };
+    const won = seated.filter((p) => p.state === 'Won').map((p) => p.id);
+    const iWon = won.includes(me);
+    const winner = iWon ? me : won[0];
+    lossEntries.push({
+      era,
+      format,
+      mine: openingLosses({ player: me, history: h.boards, allies: allies(me) }),
+      winner: winner === undefined ? null : openingLosses({ player: winner, history: h.boards, allies: allies(winner) }),
+      iWon,
+    });
     if (bench.turns.length) {
       counts.benchmarked++;
       (benchByFormat[format] ??= []).push(bench);
-      // #503: the era (turn-1 time where known — no record keeps one yet — else the game id) and the
-      // opening window's flags (turns with no orders of mine, a boot of my seat).
-      const o = input.opening;
-      const { era, basis } = openingEra({ planned: o.planned, ...(o.gameId !== undefined ? { gameId: o.gameId } : {}) });
+      // #503: the opening window's flags (turns with no orders of mine, a boot of my seat).
       const flags = openingFlags({
         me,
         history: h.boards,
@@ -147,5 +171,5 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
   const benchmark: Record<string, BenchmarkAggregate> = {};
   for (const [format, list] of Object.entries(benchByFormat)) benchmark[format] = aggregateBenchmarks(list);
   benchmark.all = aggregateBenchmarks(Object.values(benchByFormat).flat());
-  return { counts, calibration, benchmark, byEra: benchmarkByEra(eraEntries) };
+  return { counts, calibration, benchmark, byEra: benchmarkByEra(eraEntries), earlyLosses: earlyLossesByEra(lossEntries) };
 }

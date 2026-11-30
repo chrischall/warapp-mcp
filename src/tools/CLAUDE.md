@@ -1219,6 +1219,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   #503: the opening benchmark is split by era (`openingEra`: turn-1 time, else game id vs `PRE_RULE_4F_GAME_ID`;
   pre-tool when nothing local names the game), with medians beside means and `n` per figure; games with a turn 1–4
   without orders or a boot (`openingFlags`) are reported apart (`benchmarkByEra`).
+  #506: every finished game's history boards also give its opening losses (`openingLosses`: the territories a player
+  held on board N − 1 that another player, not a teammate, held on board N, for turns 1 to `OPENING_WINDOW`), mine and
+  the winner's (me when I won), aggregated per era and format as `earlyLosses` (`earlyLossesByEra`: games, games with a
+  winner read, games I won, the games each lost land in and the territories). Every game counts, benchmarked or not.
 - **Friends, blocks and nudges (#641; read from the 6.09 bundle, UNVERIFIED live).** `warapp_get_friends`
   (read-only) asks `GetFriends` (0; auth only) and decodes `GetFriendsReturn` → `PlayerInfo` through an
   allowlist (`src/friends.ts`: the player id and the name, nothing else — never the clan, last-online time, level

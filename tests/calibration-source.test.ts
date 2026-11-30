@@ -108,6 +108,11 @@ describe('calibrationSources (#318)', () => {
     expect(r.counts.benchmarked).toBeGreaterThan(0);
     expect(r.benchmark).toHaveProperty('all');
     expect(r.byEra).toBeDefined();
+    // #506: both games' openings read; I won both (the winner is me), and a player took none of my land.
+    const losses = Object.values(r.earlyLosses);
+    expect(losses.reduce((n, e) => n + e!.all.games, 0)).toBe(2);
+    expect(losses.reduce((n, e) => n + e!.all.iWon, 0)).toBe(2);
+    expect(losses.reduce((n, e) => n + e!.all.iLost, 0)).toBe(0);
     const text = JSON.stringify(r);
     for (const id of ['511', '512', String(ANN), String(BOB), 'Ann', 'Bob', 'Secret']) expect(text).not.toContain(id);
   });
