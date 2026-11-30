@@ -147,7 +147,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   new id is read back from the chat (`createdGroupInChat`):** live 2026-11-30 SendChat to the id read from the creation
   reply (`readCreateGameGroupReply`, GameMessage field 2) was refused with 752, and the id warapp_get_chat showed worked.
   After creating, one chat GameRefresh (`chat` only) gives the newest group of the game with exactly those members and
-  that name (groups list present), else the newest line in a group with no sender whose text names it; that id wins,
+  that name (groups list present), else the newest line in a group with no sender whose text names it — only when that
+  group is the highest the read shows and not below the reply's id (#682: an older group may share the name, and war.app
+  numbers groups upwards); that id wins,
   the reply's only when the chat shows neither (a `warning` either way when they differ or the chat is silent; the
   result's `group` carries `idFrom` and `replyId`). A refusal of the creation throws (nothing sent; 227 and 751 in the
   client's words); no answer, or neither read naming a group, is `unknown` and the message is NOT sent (a group may

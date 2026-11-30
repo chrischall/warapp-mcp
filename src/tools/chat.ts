@@ -155,6 +155,7 @@ async function createdGroupInChat(
   meInGame: number,
   members: readonly number[],
   name: string,
+  replyId?: number,
 ): Promise<number | undefined> {
   try {
     const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
@@ -171,11 +172,17 @@ async function createdGroupInChat(
       const [x, y] = [a.id ?? '', b.id ?? ''];
       return x.length !== y.length ? x.length > y.length : x >= y;
     };
+    // #682: a creation line only names the group by its name, which an older group may share. War.app numbers groups
+    // upwards (live: 11193, then 11194), so only the line of the game's highest group read, at or above the reply's id,
+    // can be the new group's: else the line is an older group's, and its players must not get the message.
+    const lines = readGameRefreshChat(bundle, env.body) ?? [];
+    const highest = Math.max(-Infinity, ...lines.flatMap((l) => (l.group !== undefined ? [l.group] : [])));
     let line: ChatLine | undefined;
-    for (const l of readGameRefreshChat(bundle, env.body) ?? []) {
+    for (const l of lines) {
       if (l.group !== undefined && l.sender === null && l.text.includes(name) && (!line || newer(l, line))) line = l;
     }
-    return line?.group;
+    if (line?.group === undefined || line.group !== highest || (replyId !== undefined && line.group < replyId)) return undefined;
+    return line.group;
   } catch {
     return undefined;
   }
@@ -1179,10 +1186,10 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
             unanswered: (failure) =>
               notSent(`war.app did not answer the game group's creation (${failure}), so a group may now exist, but the message was NOT sent. ${findIt}`),
             // Both ids: the reply's, and the chat's (preferred: live 2026-11-30 the reply's was refused with 752).
-            readBack: async () => ({
-              replyId: createReply ? readCreateGameGroupReply(await ctx.bundle(), createReply.body) : undefined,
-              chatId: await createdGroupInChat(ctx, gameId, group.lobby ?? false, meInGame!, group.members, group.name),
-            }),
+            readBack: async () => {
+              const replyId = createReply ? readCreateGameGroupReply(await ctx.bundle(), createReply.body) : undefined;
+              return { replyId, chatId: await createdGroupInChat(ctx, gameId, group.lobby ?? false, meInGame!, group.members, group.name, replyId) };
+            },
             unreadable: (failure) =>
               notSent(`war.app accepted the game group's creation, but ${failure}, so a group may now exist, but the message was NOT sent. ${findIt}`),
             classify: (ids) => ids,
