@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.2](https://github.com/chrischall/warapp-mcp/compare/v0.23.1...v0.23.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **calibration:** run the harness in the background so a long run is never cut off ([#672](https://github.com/chrischall/warapp-mcp/issues/672)) ([a30af7f](https://github.com/chrischall/warapp-mcp/commit/a30af7f5750b22d264301211e310c43a46c917d5))
+* **planner:** raise a free-for-all opponent's tracked income further toward past games' truth ([#670](https://github.com/chrischall/warapp-mcp/issues/670)) ([ee12dc3](https://github.com/chrischall/warapp-mcp/commit/ee12dc39aaa095c82f5af7c2a8161acd57e8cc14))
+
 ## [0.23.1](https://github.com/chrischall/warapp-mcp/compare/v0.23.0...v0.23.1) (2026-11-29)
 
 
