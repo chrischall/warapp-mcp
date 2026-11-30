@@ -2,6 +2,7 @@
 // (`GetChat=true`, channels unknown), with what is new since the messages were last marked seen; send
 // through the web-client protocol (`SendChat`) publicly, to my team or privately, gated on the user's
 // confirmation — a message reaches other players and cannot be unsent.
+import type { WarappServerError } from '../protocol/rpc.js';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -81,6 +82,8 @@ export const DEFAULT_GROUP_NAME = 'Group chat';
 const GROUP_REFUSALS: Readonly<Record<number, string>> = {
   227: 'a player in it has blocked you',
   751: 'this game does not allow game groups',
+  752: 'you are not in that group',
+  753: 'you do not moderate that group',
 };
 
 /** Ids as "1, 2 and 3". */
@@ -96,11 +99,20 @@ async function existingGroup(
   meInGame: number,
   members: readonly number[],
 ): Promise<{ read: boolean; group?: GameGroupInfo }> {
+  // Which GameRefresh carries the groups is UNVERIFIED live (live, the details-only read did not): the chat read
+  // warapp_get_chat makes first, then the details read.
+  const read = async (chat: boolean) => {
+    try {
+      const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
+        writeGameRefreshParams(w, { gameId: game.id, chat, nonChat: !chat, lobby: game.state === 'WaitingForPlayers' }),
+      );
+      return readGameGroups(await ctx.bundle(), env.body);
+    } catch {
+      return undefined;
+    }
+  };
   try {
-    const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-      writeGameRefreshParams(w, { gameId: game.id, chat: false, nonChat: true, lobby: game.state === 'WaitingForPlayers' }),
-    );
-    const groups = readGameGroups(await ctx.bundle(), env.body);
+    const groups = (await read(true)) ?? (await read(false));
     if (!groups) return { read: false };
     const want = new Set([meInGame, ...members]);
     const same = groups
@@ -499,6 +511,8 @@ export function shown(
     channel: line.channel,
     ...(line.team !== undefined ? { team: line.team } : {}),
     ...(to ? { to } : {}),
+    // A game-group message's group id (warapp_send_chat's `group_id` sends into it).
+    ...(line.group !== undefined ? { group: line.group } : {}),
     // #387: a private message addressed to me, so a watcher can flag diplomacy the moment it arrives.
     ...(line.channel === 'private' && me !== undefined && line.to === me.inGameId ? { toMe: true } : {}),
     // #634: what the sender shared and who reacted, all their own words (delimited).
@@ -614,7 +628,7 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
     /** The recipient: in-game id, and the name delimited (`untrustedText`: never the raw name, which is their words). */
     recipient?: { id: number; name: string };
     /** A group message: its recipients (GameFeed id, delimited name), and the group to reuse (`id`) or create. */
-    group?: { id?: number; name: string; members: number[]; recipients: Array<{ id: number; name: string }> };
+    group?: { id?: number; name: string; members: number[]; recipients: Array<{ id: number; name: string }>; given?: true };
     /** My in-game id, when my seat is known: the read-back finds my newest message by it. */
     meInGame?: number;
     /** The account the plan read and the gate bound (its GameFeed id). */
@@ -719,6 +733,15 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
             `A list \`to\` only: the name of the game group if one has to be created (default "${DEFAULT_GROUP_NAME}"; the members see it). ` +
               'An existing group of exactly these players is reused, keeping its name.',
           ),
+        group_id: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe(
+            'A list `to` only: send into this existing game group (its id, as warapp_get_chat shows a group message\'s `group`) ' +
+              'instead of finding or creating one. war.app refuses it when you are not in that group.',
+          ),
         commitments: commitmentsArg,
         automated: z
           .boolean()
@@ -728,7 +751,7 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
               'WARAPP_CHAT_AUTOMATION is on; default false (a send the owner asked for).',
           ),
       }),
-      async plan({ game_id, message, channel, to, group_name, commitments, automated, link_territories }) {
+      async plan({ game_id, message, channel, to, group_name, group_id, commitments, automated, link_territories }) {
         // #415: an automated reply is refused with the gate off, before any request.
         const auto = automated === true;
         if (auto && (ctx.chatAutomation ?? chatAutomationMode(opts.env ?? process.env)) !== 'on') {
@@ -748,6 +771,16 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
         if (group_name !== undefined && !grouped) {
           throw new McpToolError('`group_name` names a game group, which only a list of two or more players in `to` uses: nothing was sent.', {
             hint: 'Pass `to` as a list of the players to message together, or drop `group_name`.',
+          });
+        }
+        if (group_id !== undefined && !grouped) {
+          throw new McpToolError('`group_id` names a game group, which only a list of two or more players in `to` uses: nothing was sent.', {
+            hint: 'Pass `to` as the list of the players in that group (not you), or drop `group_id`.',
+          });
+        }
+        if (group_id !== undefined && group_name !== undefined) {
+          throw new McpToolError('`group_name` is for a group this call creates, and `group_id` sends into an existing one: nothing was sent.', {
+            hint: 'Drop `group_name` (the group keeps its name) or drop `group_id`.',
           });
         }
         if (privately && channel === 'team') {
@@ -817,13 +850,19 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
           }
           kind = 'group';
           const members = people.map((p) => inGameId(p));
-          const found = await existingGroup(ctx, game, meInGame, members);
-          groupsRead = found.read;
-          group = {
-            ...(found.group ? { id: found.group.id, name: untrustedText(found.group.name) } : { name: group_name ?? DEFAULT_GROUP_NAME }),
-            members,
-            recipients: people.map((p) => ({ id: p.id, name: untrustedText(p.name) })),
-          };
+          const recipients = people.map((p) => ({ id: p.id, name: untrustedText(p.name) }));
+          if (group_id !== undefined) {
+            // The caller names the group: no read, nothing created; war.app checks I am in it.
+            group = { id: group_id, name: '', members, recipients, given: true };
+          } else {
+            const found = await existingGroup(ctx, game, meInGame, members);
+            groupsRead = found.read;
+            group = {
+              ...(found.group ? { id: found.group.id, name: untrustedText(found.group.name) } : { name: group_name ?? DEFAULT_GROUP_NAME }),
+              members,
+              recipients,
+            };
+          }
         } else if (privately) {
           const p = resolvePlayer(game.players, single);
           if (p.id === me) {
@@ -920,12 +959,15 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
               ...(group
                 ? {
                     recipients: group.recipients,
-                    group:
-                      group.id !== undefined
+                    group: group.given
+                      ? { id: group.id, given: true }
+                      : group.id !== undefined
                         ? { id: group.id, name: group.name, reused: true }
                         : { create: true, name: untrustedText(group.name) },
                     groupNote:
-                      (group.id !== undefined
+                      (group.given
+                        ? `The message goes into game group ${group.id}, as given (its members are not read here: war.app refuses it when you are not in that group).`
+                        : group.id !== undefined
                         ? `The game's group ${group.id} holds exactly you and these players: the message goes there.`
                         : groupsRead
                           ? 'No game group of exactly you and these players exists: one is created first, named as shown (the members see the name).'
@@ -1053,7 +1095,25 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
               }),
             );
           },
-          // A refusal is rethrown (nothing was posted; 36, too many messages, is never retried).
+          // A refusal is rethrown (nothing was posted; 36, too many messages, is never retried). A group's refusal names
+          // the group, and says so when this call created it (it stays).
+          ...(groupId !== undefined
+            ? {
+                refused: (e: WarappServerError) =>
+                  new McpToolError(
+                    `war.app refused the message to game group ${groupId} (${GROUP_REFUSALS[e.code] ?? e.message}; war.app error ${e.code})` +
+                      (group?.id === undefined
+                        ? '. The group was created and stays (its members see it), but nothing was sent.'
+                        : ': nothing was sent.'),
+                    {
+                      hint:
+                        group?.id === undefined
+                          ? `To try again in that group, pass \`group_id: ${groupId}\` with the same \`to\`, so no other group is made.`
+                          : 'Check the group id with warapp_get_chat (a group message shows its `group`).',
+                    },
+                  ),
+              }
+            : {}),
           unanswered: (failure) => ({
             status: 'unknown' as const,
             outcome: 'unknown' as const,

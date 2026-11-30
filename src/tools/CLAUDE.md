@@ -135,7 +135,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   is the client's `chat` flag: `chatActivity` in `warapp_wait_for_turn`.
   **Game groups (several players, one message; UNVERIFIED live).** `to` as a list of 2–`MAX_GROUP_RECIPIENTS` (10)
   players sends to a war.app game group (the client's "Game Groups"; a list of one is a plain private message). The
-  plan step makes one GameRefresh (game details, no chat) and reuses the newest group of the game whose members are
+  plan step reads the groups from GameRefresh — the chat read first, then the details read (live 2026-11-30 the
+  details-only read carried none) — and reuses the newest group of the game whose members are
   exactly me and them (`readGameGroups`); none, or the groups unreadable (the preview says which), and the execute step
   creates one first (CreateGameGroup 356, named by `group_name`, default `DEFAULT_GROUP_NAME`; my in-game id left out,
   the client adds the creator) and sends to the id its reply names. A refusal of the creation throws (nothing sent; 227
@@ -143,7 +144,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   group may exist: the warning says so). The preview names every recipient by GameFeed id; the result carries
   `channel: 'group'`, `to` (the recipients) and `group: {id, created}`. Read-back: `confirmed` when my newest message
   in that group has the text. Refused before any request: me or a player twice in the list, `channel: 'team'`,
-  `group_name` without a list, and private messaging off.
+  `group_name` without a list, and private messaging off. `group_id` (with the list) sends into that group with no
+  read and nothing created (`group_name` beside it is refused); warapp_get_chat shows a group message's `group`. A
+  refused message to a group names the group (752 NotInGameGroup, 753 in the client's words) and, when this call
+  created it, says it stays and how to retry into it. Live 2026-11-30: the first group send created the group, and
+  SendChat to it was refused with 752; why is open.
   **Chat links (`src/chat-links.ts`, docs/WEB-PROTOCOL.md "Territory and bonus links in chat").** The client sends a
   link as the bare token `<a t=<territoryId>>` / `<a b=<bonusId>>` in the text (its editor span and name are dropped
   before posting) and renders the name from the map: territory and bonus links VERIFIED live (owner, 2026-11-23:
