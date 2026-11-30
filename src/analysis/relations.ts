@@ -115,7 +115,8 @@ export interface Agreement {
   source?: 'ledger' | 'reported';
   /**
    * #680: on a pact, each party's notice (the latest, one per party): the party leaves once its notice has run,
-   * and the rest continue while two or more remain. The pact's `status` stays `agreed` meanwhile.
+   * and the rest continue while two or more remain — unless the notice's `rest` is `end`, which ends the whole
+   * pact then. The pact's `status` stays `agreed` meanwhile.
    */
   notices?: PartyNotice[];
   kind: 'truce';
@@ -154,10 +155,23 @@ export const MAX_PARTIES = 10;
 export const PACT_SOURCES = ['ledger', 'reported', 'card', 'mod'] as const;
 export type PactSource = (typeof PACT_SOURCES)[number];
 
-/** #680: one party's notice on a pact: given on `turn`, it leaves once the pact's notice turns have run. */
+/**
+ * What becomes of the rest of a pact of three or more when one party gives notice — the owner's choice, never
+ * decided automatically: `continue` (the leaver leaves once its notice has run; the others stay bound while two or
+ * more remain) or `end` (the whole pact ends when that notice has run).
+ */
+export const PACT_RESTS = ['continue', 'end'] as const;
+export type PactRest = (typeof PACT_RESTS)[number];
+
+/**
+ * #680: one party's notice on a pact: given on `turn`, it leaves once the pact's notice turns have run. `rest` is the
+ * owner's choice for the others (see {@link PACT_RESTS}); a notice recorded without one (before the choice existed,
+ * or on a pact of two) reads as `continue`.
+ */
 export interface PartyNotice {
   player: number;
   turn: number;
+  rest?: PactRest;
 }
 
 /** Territory caps kept per agreement. */

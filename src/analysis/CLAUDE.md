@@ -311,12 +311,20 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `Agreement` with `parties` (GameFeed ids, ascending, 2–`MAX_PARTIES` 10; `with` kept for compatibility, the lowest party
   other than me), a `source` (`ledger`: recorded with me in it; `reported`: between other players, by hand; `card` and `mod`
   are read from the board, never stored) and per-party `notices` (`PartyNotice`; the history names the party, `by`).
-  `pactState`: `over` when recorded ended or broken, two left in the game, its `untilPlayerOut` out, past `untilTurn`, or fewer
-  than two parties still bound (`too-few-parties`: a party leaves once its own notice has run — `noticeEnds`, capped by
-  `untilTurn` + 1 — or when out or turned AI); else `proposed`, `active`, or `notice` when the notices running would leave
-  fewer than two (`endsTurn`); `includesMe` when I am among the remaining. **With me, exactly as pairwise:** `pactViews` /
+  `pactState`: `over` when recorded ended or broken, two left in the game, its `untilPlayerOut` out, past `untilTurn`, once a
+  notice whose `rest` is `end` has run (`notice-served`, `pactEndByNotice`), or fewer than two parties still bound
+  (`too-few-parties`: a party leaves once its own notice has run — `noticeEnds`, capped by `untilTurn` + 1 — or when out or
+  turned AI); else `proposed`, `active`, or `notice` when a notice running would end it (`rest: 'end'`, or leaving fewer
+  than two; `endsTurn`); `includesMe` when I am among the remaining. **What becomes of the rest is the owner's call**
+  (decision of 2026-11-30): each `PartyNotice` on a pact of three or more carries `rest` — `continue` (the leaver leaves
+  once its notice has run, the others stay bound while two or more remain) or `end` (the whole pact ends then); a notice
+  without it (recorded before the choice existed, or on a pact of two) reads as `continue`. Still automatic, unchanged: a
+  party out of the game or turned AI leaves and the rest go on; a break of a pact by my orders lands on the whole pact;
+  `card` and `mod` pacts are two-party and follow the game. **With me, exactly as pairwise:** `pactViews` /
   `pairwiseView` read a pact I am in as one two-party agreement per partner (`with` the partner; while agreed, in notice
-  when either of us gave notice — the earlier, mine on a tie; the history without the other parties' notices), and
+  when either of us gave notice — the earlier, mine on a tie; the history without the other parties' notices; a third
+  party's `rest: 'end'` notice caps the view's `terms.untilTurn` at the turn before it runs, so the truce ends `until-turn`
+  without crediting the partner with a notice), and
   `trucesWithMe` (the store's `ledgerTruces`) feeds those to `planRelationsFrom`, `truceBreaksIn`, the tacit exclusion,
   `atWarWith`, the chat truce labels and warapp_advise_diplomacy, so T1–T9, the submit refusal and check_plan's marks see a
   set of pairwise truces and nothing else; `tests/analysis/pacts-680.test.ts` plans both and compares relations and

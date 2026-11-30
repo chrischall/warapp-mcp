@@ -397,7 +397,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `border_cap` / `exceptions` / `caps` / `coordination`, every party human and still playing, no two of them teammates, no
   open pact on the same parties; it touches no record (`playerRecord: 'not-mine'`) and may later only be `ended` or take a
   party's notice. On any pact, notice is per party: notice-by-me, or notice-by-them with `notice_by`; `agreed` with
-  `notice_by` (default me) withdraws one; the pact's status stays `agreed`. A break of a pact by my orders
+  `notice_by` (default me) withdraws one; the pact's status stays `agreed`. On a pact with three or more parties still
+  bound (mine or reported) a notice needs `rest` (`continue` | `end`, stored on the `PartyNotice`; owner decision of
+  2026-11-30: what becomes of the rest is never decided automatically) — without it the call is refused before anything
+  is written, its hint asking the owner; `rest` anywhere else (a two-party truce or pact, a status other than a notice)
+  is refused. `warapp_get_relations` shows each notice's `rest`. A break of a pact by my orders
   (`warapp_submit_turn` `break_agreement`, the ids deduplicated) or `partner_approved` lands on the whole pact.
   `warapp_get_relations` lists every agreement with `source` and `includesMe` — a pact I am in with `partners` (each one's
   state, flags, trust and record from its pairwise view), `leaving` / `left` / `notices` — and `pactsBetweenOthers`

@@ -6,7 +6,10 @@
 // - **N-way with me.** Every party other than me is planned exactly as a two-party partner is today: the pact
 //   is read as one pairwise agreement per partner (`pairwiseView`), so T1–T9, the submit refusal and
 //   warapp_check_plan's truce marks see a set of pairwise truces and nothing else changes. A party's notice is
-//   its own (`notices`): it leaves once its notice has run, the rest continue while two or more remain.
+//   its own (`notices`), and on a pact of three or more it carries the owner's choice for the rest (`rest`, never
+//   decided automatically): `continue` — it leaves once its notice has run, the rest go on while two or more
+//   remain — or `end`, the whole pact ends then. A party out of the game or turned AI still leaves automatically,
+//   the rest going on.
 // - **Without me** (`reported` by hand, a pact I left, a Diplomacy card between two others, a Diplomacy 2
 //   alliance between two others): report only (owner decision P1 for every unmeasured hook). The planner never
 //   reads them and no order changes; warapp_plan_turn warns of a joint threat, warapp_check_plan's stress test
@@ -38,6 +41,12 @@ export function noticeEnds(a: Pick<Agreement, 'terms'>, n: PartyNotice): number 
   return a.terms.untilTurn !== undefined ? Math.min(ends, a.terms.untilTurn + 1) : ends;
 }
 
+/** The first turn the whole pact no longer binds because a notice chose `rest: 'end'` (the earliest such); `undefined` with none. */
+export function pactEndByNotice(a: Pick<Agreement, 'terms' | 'notices'>): number | undefined {
+  const ends = (a.notices ?? []).filter((n) => n.rest === 'end').map((n) => noticeEnds(a, n));
+  return ends.length ? Math.min(...ends) : undefined;
+}
+
 /** A pact's state on a turn (see {@link pactState}). */
 export interface PactState {
   phase: AgreementPhase;
@@ -56,9 +65,11 @@ export interface PactState {
 
 /**
  * A pact's state on `turn`: `over` when recorded ended or broken, once two players remain in the game, its
- * `untilPlayerOut` player is out, past its `untilTurn`, or fewer than two parties are still bound (each party
- * leaves once its own notice has run, or when it is out of the game or turned AI); else `proposed`, or
- * `active` — `notice` when the notices running would leave fewer than two (`endsTurn`, the first turn that is so).
+ * `untilPlayerOut` player is out, past its `untilTurn`, once a notice whose `rest` is `end` has run
+ * (`notice-served`), or fewer than two parties are still bound (each party leaves once its own notice has run, or
+ * when it is out of the game or turned AI — automatically, the rest going on); else `proposed`, or `active` —
+ * `notice` when a notice running would end it, by `rest: 'end'` or by leaving fewer than two (`endsTurn`, the first
+ * turn that is so).
  */
 export function pactState(a: Agreement, turn: number, players: readonly RelationPlayer[], me: number): PactState {
   const parties = partiesOf(a, me);
@@ -70,6 +81,9 @@ export function pactState(a: Agreement, turn: number, players: readonly Relation
   if (out !== undefined && !alive(players.find((p) => p.id === out))) return over('player-out');
   if (a.terms.untilTurn !== undefined && turn > a.terms.untilTurn) return over('until-turn');
   const ends = new Map((a.notices ?? []).map((n) => [n.player, noticeEnds(a, n)]));
+  // A notice whose `rest` is `end` ends the whole pact once it has run (the owner's choice; never decided here).
+  const endAll = pactEndByNotice(a);
+  if (endAll !== undefined && turn >= endAll) return over('notice-served');
   const left = parties.filter((p) => !bound(players, p) || (ends.has(p) && turn >= ends.get(p)!));
   const remaining = parties.filter((p) => !left.includes(p));
   if (remaining.length < 2) return over('too-few-parties');
@@ -80,11 +94,11 @@ export function pactState(a: Agreement, turn: number, players: readonly Relation
     .map((player) => ({ player, endsTurn: ends.get(player)! }))
     .sort((x, y) => x.endsTurn - y.endsTurn || x.player - y.player);
   let count = remaining.length;
-  let endsTurn: number | undefined;
+  let endsTurn: number | undefined = endAll;
   for (const l of leaving) {
     count--;
     if (count < 2) {
-      endsTurn = l.endsTurn;
+      endsTurn = endsTurn === undefined ? l.endsTurn : Math.min(endsTurn, l.endsTurn);
       break;
     }
   }
@@ -95,7 +109,9 @@ export function pactState(a: Agreement, turn: number, players: readonly Relation
  * The pairwise agreement between me and `partner` that a pact I am in amounts to — what a two-party truce with
  * the same terms would be: `with` the partner; while agreed, in notice when either of us gave notice (the
  * earlier, mine on a tie), `notice-by-me` or `notice-by-them` from that turn; the history without the other
- * parties' notices. Everything else (id, terms, exceptions, caps, turns) is the pact's.
+ * parties' notices. A third party's notice whose `rest` is `end` ends the truce with this partner too: its
+ * `terms.untilTurn` is capped at the turn before that notice runs, so it ends on its own (`until-turn`) without
+ * crediting the partner with a notice it never gave. Everything else (id, terms, exceptions, caps, turns) is the pact's.
  */
 export function pairwiseView(a: Agreement, me: number, partner: number): Agreement {
   const { parties: _p, notices, source: _s, ...rest } = a;
@@ -111,6 +127,8 @@ export function pairwiseView(a: Agreement, me: number, partner: number): Agreeme
       view.status = pick.player === me ? 'notice-by-me' : 'notice-by-them';
       view.noticeTurn = pick.turn;
     }
+    const end = pactEndByNotice({ terms: a.terms, notices: notices?.filter((n) => n.player !== me && n.player !== partner) });
+    if (end !== undefined && (view.terms.untilTurn === undefined || end - 1 < view.terms.untilTurn)) view.terms = { ...view.terms, untilTurn: end - 1 };
   }
   return view;
 }
