@@ -54,7 +54,8 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   which callers still read. `warapp_submit_picks` validates against the live board and reports
   `verified` only when `GetTerritoryPicks` reads back exactly what was sent. `warapp_record_agreement`
   also writes, but only the server's own agreement ledger and player record (nothing reaches war.app or a
-  player), so it is not confirm-gated and not counted above. Nor is `warapp_sign_in` (hosted only, the
+  player), so it is not confirm-gated and not counted above (#680: it records two-party truces, n-way truces with me and
+  pacts `reported` between other players, the last report only: never a change to my orders). Nor is `warapp_sign_in` (hosted only, the
   sign-in mcp-host's authFlow calls; see the direct transport below): it starts a war.app session and
   reaches no player. `mark_seen: true` on `warapp_get_chat` and
   `warapp_chat_inbox` writes only this machine's chat cursor: both stay read-only, and war.app's own read mark is

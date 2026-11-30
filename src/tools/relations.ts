@@ -5,7 +5,8 @@
 // and hosted, name-free per-agreement entries and tallies) — nothing is sent to war.app or to any
 // player, so it is not confirm-gated. An agreement exists only because the player recorded it here with
 // structured terms: chat is never parsed into one, and words change no flag — only the board does.
-import { modRelationsView, readModAlliances } from './mod-alliances.js';
+import { modPacts, modRelationsView, readModAlliances } from './mod-alliances.js';
+import { boardCardsInEffect } from './card-effects.js';
 import { McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -21,6 +22,7 @@ import {
   MAX_CAPS,
   MAX_EXCEPTION_NOTE,
   MAX_NOTICE_TURNS,
+  MAX_PARTIES,
   newAgreement,
   OPENING_STATUSES,
   partyRefusal,
@@ -42,13 +44,25 @@ import {
   type WatchFlag,
   type WatchFlagKind,
 } from '../analysis/relations.js';
+import { pactState, pactsWithoutMe, pactViews, pairwiseView } from '../analysis/pacts.js';
 import { AVOID_REASONS, emptyIntel, INCOME_STALE_TURNS, intelIsEmpty, type StoredIntel } from '../analysis/intel.js';
 import type { BoardState } from '../board.js';
 import { boardStateFromLive } from '../live.js';
 import type { Game, GameMap, Player } from '../normalize.js';
 import { entryKey, legacyEntryKey, playerRecordEnabled, playerRecordState, readPlayerRecord, updatePlayerRecord } from '../player-record-store.js';
-import { emptyLedger, nextAgreementId, nextCommitmentId, readLedger, readLedgerForWrite, withLedgerLock, writeLedger, type RelationsLedger } from '../relations-store.js';
-import { isTeamGame, teammatesOf } from '../teams.js';
+import {
+  emptyLedger,
+  ledgerTruces,
+  nextAgreementId,
+  nextCommitmentId,
+  nextPactId,
+  readLedger,
+  readLedgerForWrite,
+  withLedgerLock,
+  writeLedger,
+  type RelationsLedger,
+} from '../relations-store.js';
+import { carriesTeam, isTeamGame, teammatesOf } from '../teams.js';
 import { readBoardHistory, readCachedOrders, writeBoardCache } from '../trend.js';
 import { writeGameRecord } from '../replay.js';
 import { currentTurn, gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
@@ -179,18 +193,33 @@ export function scopeFrom(
   return 'all';
 }
 
-/** An agreement as a result shows it: players by id with a delimited name, territories and bonuses by id and name. */
-function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, rung: string) {
+/**
+ * An agreement as a result shows it: players by id with a delimited name, territories and bonuses by id and name.
+ * #680: a pact (`parties`) adds its parties, source, whether it includes me now (`me`), each party's notice and
+ * those gone; its state is the pact's (`pactState`).
+ */
+function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, rung: string, me?: number) {
   const name = namer(map);
   const player = (id: number) => {
     const p = game.players.find((x) => x.id === id);
     return { id, name: p ? untrustedText(p.name) : null };
   };
   const scope = a.terms.scope;
-  const state = agreementState(a, turn, relationPlayers(game.players));
+  const pact = a.parties !== undefined ? pactState(a, turn, relationPlayers(game.players), me ?? 0) : undefined;
+  const state = pact ?? agreementState(a, turn, relationPlayers(game.players));
   return {
     id: a.id,
     with: player(a.with),
+    ...(pact
+      ? {
+          parties: a.parties!.map(player),
+          source: a.source ?? 'ledger',
+          includesMe: pact.includesMe,
+          ...(pact.leaving.length ? { leaving: pact.leaving.map((l) => ({ player: player(l.player), endsTurn: l.endsTurn })) } : {}),
+          ...(pact.left.length && pact.phase !== 'over' ? { left: pact.left.map(player) } : {}),
+          ...(a.notices?.length ? { notices: a.notices.map((n) => ({ player: player(n.player), turn: n.turn })) } : {}),
+        }
+      : {}),
     kind: a.kind,
     status: a.status,
     state: state.phase,
@@ -349,6 +378,39 @@ export async function updateAgreementRecord(o: {
   );
 }
 
+/**
+ * #680: the cross-game record for one change to a pact. A pact I am a party to keeps today's record per partner:
+ * one entry per other party, the change read as the pairwise agreement it amounts to (`pairwiseView`); a pact
+ * without me touches no record (`not-mine`). `failed` when any partner's write failed.
+ */
+export async function updatePactRecord(o: {
+  dir: string;
+  env: EnvSource | undefined;
+  game: Game;
+  me: Player;
+  map: GameMap;
+  graph: MapGraph;
+  pact: Agreement;
+  before: Agreement | undefined;
+  created: boolean;
+}): Promise<'updated' | 'off' | 'failed' | 'not-mine'> {
+  const { pact, before, me } = o;
+  const parties = pact.parties ?? [];
+  if (!parties.includes(me.id)) return 'not-mine';
+  if (!playerRecordEnabled(o.env)) return 'off';
+  let result: 'updated' | 'failed' = 'updated';
+  for (const partner of parties.filter((p) => p !== me.id)) {
+    const r = await updateAgreementRecord({
+      ...o,
+      agreement: pairwiseView(pact, me.id, partner),
+      before: before ? pairwiseView(before, me.id, partner) : undefined,
+      others: [],
+    });
+    if (r === 'failed') result = 'failed';
+  }
+  return result;
+}
+
 /** One agreement `recordBrokenByMe` was asked to mark, and what became of it. */
 export interface BrokenByMe {
   agreement: string;
@@ -383,7 +445,26 @@ export async function recordBrokenByMe(o: {
       }
       let ledger = read;
       const out: BrokenByMe[] = [];
-      for (const id of o.agreements) {
+      // #680: a pact's views share its id: each id is marked once.
+      for (const id of [...new Set(o.agreements)]) {
+        const pact = ledger.pacts?.find((a) => a.id === id);
+        if (pact) {
+          // #680: breaking the truce with one partner of a pact breaks the whole pact (record a new one among the rest).
+          const moved = transitionAgreement(pact, 'broken-by-me', turn);
+          if ('refused' in moved) {
+            out.push({ agreement: id, ledger: 'refused', why: moved.refused });
+            continue;
+          }
+          const next = { ...ledger, pacts: [...(ledger.pacts ?? []).filter((a) => a.id !== id), moved.agreement] };
+          if (!(await writeLedger(dir, next))) {
+            out.push({ agreement: id, ledger: 'refused', why: 'the ledger could not be written' });
+            continue;
+          }
+          ledger = next;
+          const recorded = await updatePactRecord({ dir, env, game, me, map, graph, pact: moved.agreement, before: pact, created: false });
+          out.push({ agreement: id, ledger: 'recorded', playerRecord: recorded === 'not-mine' ? 'off' : recorded });
+          continue;
+        }
         const found = ledger.agreements.find((a) => a.id === id);
         if (!found) {
           out.push({ agreement: id, ledger: 'refused', why: 'not in the ledger' });
@@ -448,6 +529,21 @@ export async function recordPartnerApproved(o: {
       const out: ExceptionRecorded[] = [];
       for (const x of o.exceptions) {
         const territories = [...new Set(x.territories)].sort((a, b) => a - b);
+        const pact = ledger.pacts?.find((a) => a.id === x.agreement);
+        if (pact) {
+          // #680: a pact's exception applies to every partner's view of it.
+          const ex: Omit<AgreementException, 'id'> = { direction: 'mine', territories, fromTurn: turn, toTurn: turn, recordedTurn: turn, ...(x.note ? { note: x.note } : {}) };
+          const moved = withExceptions(pact, [ex]);
+          const next = { ...ledger, pacts: [...(ledger.pacts ?? []).filter((a) => a.id !== pact.id), moved] };
+          if (!(await writeLedger(dir, next))) {
+            out.push({ agreement: x.agreement, territories, ledger: 'refused', why: 'the ledger could not be written' });
+            continue;
+          }
+          ledger = next;
+          const recorded = await updatePactRecord({ dir, env, game, me, map, graph, pact: moved, before: pact, created: false });
+          out.push({ agreement: x.agreement, territories, ledger: 'recorded', id: moved.exceptions!.at(-1)!.id, playerRecord: recorded === 'not-mine' ? 'off' : recorded });
+          continue;
+        }
         const found = ledger.agreements.find((a) => a.id === x.agreement);
         if (!found) {
           out.push({ agreement: x.agreement, territories, ledger: 'refused', why: 'not in the ledger' });
@@ -575,7 +671,12 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
           '`record`: how it kept earlier agreements — tallies, a kept rate, its notices honoured or broken, its breaks in ' +
           'the endgame or while leading, retaliation, proposing again and turns to a break (`full` adds the entries) — keyed ' +
           'by a salted hash, never its id or name. `playerRecord` says on, off or unreadable. Words in chat never change a ' +
-          'flag or the trust: only the board does. Each agreement carries `source: "ledger"`; in a game running the Diplomacy 2 ' +
+          'flag or the trust: only the board does. Each agreement carries its `source` and `includesMe`: a two-party truce ' +
+          'is `ledger`; a pact (#680, id `p<n>`, with `parties`) is `ledger` when recorded with you in it — watched per ' +
+          'partner in `partners`, as the pairwise truces it amounts to — or `reported` between other players (`leaving` and ' +
+          '`notices` give each party\'s notice: a party leaves once its own has run). `pactsBetweenOthers` lists every pact ' +
+          'between other players binding this turn: reported, one you left, a Diplomacy card between two others (`card`, ' +
+          'only when the decoder is sure) and a Diplomacy 2 alliance between two others (`mod`) — report only. In a game running the Diplomacy 2 ' +
           'mod (mod 191) `modAlliances` lists the mod\'s alliances with you (`source: "mod"`, UNVERIFIED live) with `mismatches` ' +
           '(`mod-only`: allied with no agreement recorded; `ledger-only`: a truce the game does not enforce) and `notices` (an ' +
           `ally's break, shown once it applied). ${BRIDGE_NOTE} Read-only on war.app; it caches the board it read.`,
@@ -603,10 +704,13 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
       const notes: string[] = [RELATIONS_NOTE];
       let boards: TurnBoard[] = [];
       let live = false;
+      // #680: the Diplomacy cards between two other players on the live board (the decoder's "only when sure").
+      let diplomacyOthers: { players: [number, number]; untilTurn: number }[] | undefined;
       if (game.state === 'Playing' && currentTurn(game) !== null) {
         boards = (await boardHistory(ctx, game, me, turn)).boards;
         try {
-          const { territories } = await loadLiveGame(ctx, game);
+          const { territories, info } = await loadLiveGame(ctx, game);
+          diplomacyOthers = boardCardsInEffect(game, me, turn, info).diplomacyOthers;
           const board: BoardState = boardStateFromLive(territories, me, game.players);
           boards = [...boards.filter((b) => b.turn !== turn), { turn, board }];
           live = true;
@@ -631,6 +735,24 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
         record: ReturnType<typeof playerRecord> | null | 'off' | 'unreadable';
         entries?: RecordEntry[];
       }[] = [];
+      // #680: a pact I am in is watched per partner, as the pairwise truce it amounts to.
+      const partnersOf = new Map<string, typeof agreements>();
+      for (const p of ledger.pacts ?? []) {
+        const views: typeof agreements = [];
+        for (const v of pactViews(p, me.id)) {
+          const state = agreementState(v, turn, relationPlayers(game.players));
+          const live_ = state.phase === 'active' || state.phase === 'notice';
+          const flags = v.agreedTurn !== undefined && live_ ? breachWatch({ agreement: v, graph, boards, me: me.id, ...cardsInPlay(game), ...(incomes.mine !== null ? { incomes: { mine: incomes.mine, partner: incomes.opponents.get(v.with) ?? null } } : {}) }) : [];
+          const endgame = live_ ? endgameOf(incomes, v.with) : null;
+          views.push({
+            agreement: v,
+            flags: live_ ? [...flags, ...capSelfCheck(v, boards, me.id)] : flags,
+            ...(live_ ? { trust: trust(v, flags, { endgame: endgame === true }), endgame } : {}),
+            ...(await recordFor(ctx.dataDir, v.with, env)),
+          });
+        }
+        partnersOf.set(p.id, views);
+      }
       for (const a of ledger.agreements) {
         const state = agreementState(a, turn, relationPlayers(game.players));
         const live_ = state.phase === 'active' || state.phase === 'notice';
@@ -656,17 +778,20 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
       }
       // A teammate's quiet border is no tacit truce (#246): left out like a partner with an agreement.
       const excluded = new Set([
-        ...ledger.agreements.filter((a) => !TERMINAL_STATUSES.has(a.status)).map((a) => a.with),
+        ...ledgerTruces(ledger).filter((a) => !TERMINAL_STATUSES.has(a.status)).map((a) => a.with),
         ...teammatesOf(game.players, me).map((p) => p.id),
       ]);
       const tacit = tacitTruces({ graph, boards, me: me.id, exclude: excluded });
       const recordState = await playerRecordState(ctx.dataDir, env);
       // The Diplomacy 2 mod's alliances beside the ledger's (a game without the mod: no request, no field).
-      const liveAgreements = ledger.agreements.filter((a) => {
+      const liveAgreements = ledgerTruces(ledger).filter((a) => {
         const st = agreementState(a, turn, relationPlayers(game.players));
         return st.phase === 'active' || st.phase === 'notice';
       });
-      const modView = modRelationsView(await readModAlliances(ctx, game, me), liveAgreements, (id) => {
+      const modRead = await readModAlliances(ctx, game, me);
+      // #680: every pact between other players binding this turn (the ledger's, the cards', the mod's): report only.
+      const othersPacts = pactsWithoutMe({ pacts: ledger.pacts, me: me.id, turn, players: relationPlayers(game.players), diplomacy: diplomacyOthers, mod: modPacts(modRead) });
+      const modView = modRelationsView(modRead, liveAgreements, (id) => {
         const p = game.players.find((x) => x.id === id);
         return { id, name: p ? untrustedText(p.name) : null };
       });
@@ -678,14 +803,48 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
       return respond(view, VIEWS, (rung) => ({
         game: { id: game.id, name: game.name === undefined ? null : untrustedText(game.name), state: game.state, turn },
         player: { id: me.id, name: untrustedText(me.name) },
-        agreements: agreements.map((x) => ({
-          source: 'ledger' as const,
-          ...agreementView(x.agreement, game, map, turn, rung),
-          ...(x.trust ? { trust: x.trust, endgame: x.endgame } : {}),
-          flags: x.flags.map((f) => ({ ...f, territories: f.territories.map(name) })),
-          record: x.record,
-          ...(rung === 'full' && x.entries ? { recordEntries: x.entries.map(entryView) } : {}),
-        })),
+        agreements: [
+          ...agreements.map((x) => ({
+            source: 'ledger' as const,
+            includesMe: true,
+            ...agreementView(x.agreement, game, map, turn, rung),
+            ...(x.trust ? { trust: x.trust, endgame: x.endgame } : {}),
+            flags: x.flags.map((f) => ({ ...f, territories: f.territories.map(name) })),
+            record: x.record,
+            ...(rung === 'full' && x.entries ? { recordEntries: x.entries.map(entryView) } : {}),
+          })),
+          // #680: the pacts, each with its parties, source and whether it includes me now; one I am in is watched per partner.
+          ...(ledger.pacts ?? []).map((p) => {
+            const partners = partnersOf.get(p.id) ?? [];
+            return {
+              ...agreementView(p, game, map, turn, rung, me.id),
+              ...(partners.length
+                ? {
+                    partners: partners.map((x) => ({
+                      player: playerName(x.agreement.with),
+                      state: agreementState(x.agreement, turn, relationPlayers(game.players)).phase,
+                      ...(x.trust ? { trust: x.trust, endgame: x.endgame } : {}),
+                      flags: x.flags.map((f) => ({ ...f, territories: f.territories.map(name) })),
+                      record: x.record,
+                      ...(rung === 'full' && x.entries ? { recordEntries: x.entries.map(entryView) } : {}),
+                    })),
+                  }
+                : {}),
+            };
+          }),
+        ],
+        ...(othersPacts.length
+          ? {
+              pactsBetweenOthers: othersPacts.map((k) => ({
+                parties: k.parties.map(playerName),
+                source: k.source,
+                includesMe: false,
+                ...(k.agreement ? { agreement: k.agreement } : {}),
+                ...(k.untilTurn !== undefined ? { untilTurn: k.untilTurn } : {}),
+                ...(k.endsTurn !== undefined ? { endsTurn: k.endsTurn } : {}),
+              })),
+            }
+          : {}),
         tacit: tacit.map((t) => ({ player: playerName(t.player), quietTurns: t.quietTurns, border: t.border.map(name) })),
         ...(ledger.coordination?.length ? { coordination: ledger.coordination.map((c) => coordinationView(c, game, map, turn)) } : {}),
         ...(modView ? { modAlliances: modView } : {}),
@@ -730,14 +889,33 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
           'hosted), each agreement is also kept per partner under a salted hash, name-free (no id, no name, no game, no ' +
           'message): the format, the turns agreed and ended, the shape of the terms, the outcome, a break\'s turn, flag and ' +
           'context (endgame, who led, outgrowing), retaliation and proposing again, with tallies; `playerRecord` says ' +
-          'updated, off or failed.',
+          'updated, off or failed. #680: `parties` (instead of `with`, 2–10 names or ids) records a pact (id `p<n>`): you and ' +
+          'two or more others — every partner planned exactly as a two-party truce with the same terms, the player record kept ' +
+          'per partner, a break of it by your orders breaking the whole pact — or other players only, recorded as `reported` ' +
+          '(agreed only, no propose or accept, no terms of yours, no player record: `playerRecord` is not-mine), which is ' +
+          'report only: never a change to your orders. On a pact each party gives its own notice (notice-by-me, or ' +
+          'notice-by-them with `notice_by`; status agreed with `notice_by` withdraws it): it leaves once its notice has ' +
+          'run, and the rest go on while two or more remain.',
       ),
       annotations: toolAnnotations({ title: 'Record a war.app agreement', readOnly: false, destructive: false, idempotent: false, openWorld: true }),
       inputSchema: z.object({
         game_id: gameIdArg,
         player: playerArg,
         agreement_id: z.string().trim().min(1).max(20).optional().describe('The agreement to update (e.g. "a1"). Omit to record a new one.'),
-        with: playerRef.optional().describe('The partner (name or GameFeed id). Required for a new agreement.'),
+        with: playerRef.optional().describe('The partner (name or GameFeed id). A new agreement needs it or `parties`.'),
+        parties: z
+          .array(playerRef)
+          .min(2)
+          .max(MAX_PARTIES)
+          .optional()
+          .describe(
+            `#680: every party (names or GameFeed ids, 2–${MAX_PARTIES}) of a new agreement, instead of \`with\`: you and two or more others (an n-way truce, a pact \`p<n>\`), or other players only (a pact between them, recorded as \`reported\`: status agreed only, no propose or accept). You and one other is an ordinary two-party truce.`,
+          ),
+        notice_by: playerRef
+          .optional()
+          .describe(
+            "#680, a pact only: the party (name or id) whose notice this records (status notice-by-them) or withdraws (status agreed; default you). Each party's notice is its own: it leaves once its notice has run.",
+          ),
         status: z.enum(AGREEMENT_STATUSES).optional().describe('The status to record. Required for a new agreement.'),
         territories: z.array(playerRef).max(MAX_SCOPE_ITEMS).optional().describe('Only these territories (names or ids) are covered.'),
         bonuses: z.array(playerRef).max(MAX_SCOPE_ITEMS).optional().describe("Only these bonuses' territories (names or ids) are covered."),
@@ -829,12 +1007,17 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
         args.until_player_out !== undefined ||
         args.against !== undefined;
       const capsGiven = !!args.caps?.length || !!args.caps_remove?.length;
-      const otherPlayer = (ref: string | number, what: string, partner: number): number => {
+      const otherPlayer = (ref: string | number, what: string, partner: number | readonly number[]): number => {
         const p = resolvePlayer(game.players, ref);
-        if (p.id === me.id || p.id === partner) refuse(`${what} must be a third player, not you or the partner`, `Name the player ${what === '`against`' ? 'the truce is aimed at' : 'whose fall ends it'}.`);
+        const party = typeof partner === 'number' ? p.id === partner : partner.includes(p.id);
+        if (p.id === me.id || party)
+          refuse(
+            `${what} must be a third player, not you or ${typeof partner === 'number' ? 'the partner' : 'a party'}`,
+            `Name the player ${what === '`against`' ? 'the truce is aimed at' : 'whose fall ends it'}.`,
+          );
         return p.id;
       };
-      const termsFrom = (base: AgreementTerms | undefined, partner: number): AgreementTerms => {
+      const termsFrom = (base: AgreementTerms | undefined, partner: number | readonly number[]): AgreementTerms => {
         const scope =
           args.territories !== undefined || args.bonuses !== undefined ? scopeFrom(map, args.territories, args.bonuses) : (base?.scope ?? 'all');
         const why = scopeRefusal(graph, scope);
@@ -903,22 +1086,164 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
         return list;
       };
 
+      /** #680: the parties `args` name, resolved (no one twice); `undefined` without `parties`. */
+      const partiesArg = (): number[] | undefined => {
+        if (args.parties === undefined) return undefined;
+        if (args.with !== undefined) refuse('Give `with` or `parties`, not both', 'Name every party in `parties`, you included when you are one.');
+        const ids = args.parties.map((r) => resolvePlayer(game.players, r).id);
+        const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+        if (twice !== undefined) refuse(`${twice === me.id ? 'You are' : `Player ${twice} is`} named twice among the parties`, 'Name each party once.');
+        return ids.sort((a, b) => a - b);
+      };
+      if (args.parties !== undefined && args.agreement_id !== undefined) refuse("A pact's parties cannot change", 'End it and record a new one with the new parties.');
+      const parties = args.agreement_id === undefined ? partiesArg() : undefined;
+      // You and one other is an ordinary two-party truce: recorded exactly as `with` records it.
+      const pairOnly = parties !== undefined && parties.length === 2 && parties.includes(me.id) ? parties.find((p) => p !== me.id)! : undefined;
+      const isPactChange = args.agreement_id !== undefined ? /^p\d+$/.test(args.agreement_id) : parties !== undefined && pairOnly === undefined;
+      if (args.notice_by !== undefined && !isPactChange)
+        refuse('`notice_by` applies only to a pact (an agreement with `parties`)', 'Record notice on a two-party truce with status notice-by-me or notice-by-them.');
+
+      /** #680: the change `args` make to a pact in `ledger`. Refuses what cannot be recorded. */
+      const changePact = (ledger: RelationsLedger): { agreement: Agreement; before: Agreement | undefined; created: boolean } => {
+        if (args.agreement_id === undefined) {
+          const ids = parties!;
+          if (args.status === undefined) refuse('A new agreement needs `status`', 'Pass `agreement_id` to update one already recorded.');
+          if (args.retaliated !== undefined) refuse('`retaliated` applies only after broken-by-me', 'Record it on the broken agreement.');
+          if (coordGiven) refuse('A coordination is agreed with one partner', 'Record it with `with` (the partner), not on a pact.');
+          const withMe = ids.includes(me.id);
+          const others = ids.filter((p) => p !== me.id);
+          if (withMe) {
+            if (!OPENING_STATUSES.includes(args.status!))
+              refuse(`A new agreement starts as ${OPENING_STATUSES.join(', ')}, not ${args.status}`, 'Record it as agreed first, then update it.');
+            for (const x of others) {
+              const why = partyRefusal(players, me.id, x);
+              if (why) refuse(`No truce with player ${x}: ${why}`, 'A truce is with other human players still in a free-for-all.');
+              const open = ledger.agreements.find((a) => a.with === x && !TERMINAL_STATUSES.has(a.status));
+              if (open) refuse(`Agreement ${open.id} with player ${x} is still ${open.status}`, `End it first (agreement_id "${open.id}"), then record the pact.`);
+              const pact = (ledger.pacts ?? []).find((a) => !TERMINAL_STATUSES.has(a.status) && pactState(a, turn, players, me.id).includesMe && a.parties!.includes(x));
+              if (pact) refuse(`Pact ${pact.id} already binds you and player ${x}`, `End it first (agreement_id "${pact.id}"), then record the new one.`);
+            }
+          } else {
+            if (args.status !== 'agreed')
+              refuse(
+                `An agreement between other players is recorded only as agreed (reported), not ${args.status}`,
+                'There is no propose or accept flow for a pact you are not in: record it once they have agreed.',
+              );
+            if (args.territories !== undefined || args.bonuses !== undefined || args.border_cap !== undefined)
+              refuse('A pact between other players covers everything between them: no `territories`, `bonuses` or `border_cap`', 'Omit them.');
+            if (args.exceptions?.length || capsGiven)
+              refuse('A pact between other players takes no `exceptions` or `caps`', 'Those are your own promises: record them on a truce of yours.');
+            for (const x of ids) {
+              const p = players.find((q) => q.id === x)!;
+              if (p.isAI || p.humanTurnedIntoAI) refuse(`Player ${x} is an AI: it keeps no agreement`, 'A pact is between human players.');
+              if (p.state !== undefined && p.state !== 'Playing') refuse(`Player ${x} is no longer playing (${p.state})`, 'A pact is between players still in the game.');
+            }
+            for (const x of ids)
+              for (const y of ids) {
+                const [px, py] = [players.find((q) => q.id === x)!, players.find((q) => q.id === y)!];
+                if (x < y && carriesTeam(px.team) && px.team === py.team)
+                  refuse(`Players ${x} and ${y} are teammates`, 'Teammates are allies already: a pact between them changes nothing.');
+              }
+            const same = (ledger.pacts ?? []).find(
+              (a) => !TERMINAL_STATUSES.has(a.status) && a.parties!.length === ids.length && a.parties!.every((p, i) => p === ids[i]),
+            );
+            if (same) refuse(`Pact ${same.id} between these players is still ${same.status}`, `Update it with agreement_id "${same.id}".`);
+          }
+          const terms = termsFrom(undefined, ids);
+          const pact: Agreement = {
+            ...newAgreement(nextPactId(ledger), others[0]!, args.status!, turn, terms),
+            parties: ids,
+            source: withMe ? 'ledger' : 'reported',
+          };
+          return { agreement: pact, before: undefined, created: true };
+        }
+        const found = (ledger.pacts ?? []).find((a) => a.id === args.agreement_id);
+        if (!found) refuse(`Game ${game.id} has no agreement ${JSON.stringify(args.agreement_id)}`, 'warapp_get_relations lists the agreements recorded.');
+        let pact = found!;
+        if (args.with !== undefined) refuse(`${pact.id} is a pact: it has \`parties\`, not \`with\``, 'Omit `with` when updating a pact.');
+        if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.exceptions?.length && !capsGiven && !coordGiven)
+          refuse('Nothing to record: give a new `status`, terms, `retaliated`, `exceptions` or `caps`', 'Pass the status the agreement moved to.');
+        if (coordGiven) refuse('A coordination is agreed with one partner', 'Record it with `with` (the partner), not on a pact.');
+        const now = pactState(pact, turn, players, me.id);
+        // Mine while I am a party and my own notice has not run; a pact I left or never joined is report only.
+        const mine = pact.parties!.includes(me.id) && !now.left.includes(me.id);
+        if (!mine && (args.exceptions?.length || capsGiven))
+          refuse(`Pact ${pact.id} does not include you: it takes no \`exceptions\` or \`caps\``, 'Those are your own promises: record them on a truce of yours.');
+        if (termsGiven) {
+          if (pact.status !== 'proposed-by-me' && pact.status !== 'proposed-by-them')
+            refuse(`The terms of agreement ${pact.id} (${pact.status}) can no longer change`, 'End it and record a new agreement with the new terms.');
+          pact = { ...pact, terms: termsFrom(pact.terms, pact.parties!) };
+        }
+        const by = args.notice_by !== undefined ? resolvePlayer(game.players, args.notice_by).id : undefined;
+        const status = args.status;
+        if (status === 'notice-by-me' || status === 'notice-by-them') {
+          if (status === 'notice-by-me' && !mine)
+            refuse(`Pact ${pact.id} does not include you: there is no notice of yours to give`, 'Record theirs with notice-by-them and `notice_by`.');
+          if (status === 'notice-by-me' && by !== undefined && by !== me.id) refuse('notice-by-me is your own notice', 'Record theirs with notice-by-them and `notice_by`.');
+          const who = status === 'notice-by-me' ? me.id : by;
+          if (who === undefined) refuse('notice-by-them on a pact needs `notice_by`: the party that gave it', 'Name the party giving notice.');
+          if (who === me.id && status === 'notice-by-them') refuse('notice-by-them names another party', 'Record your own with notice-by-me.');
+          if (!now.remaining.includes(who!)) refuse(`Player ${who} is not a party still bound by pact ${pact.id}`, 'warapp_get_relations lists its parties.');
+          if (pact.status !== 'agreed') refuse(`Pact ${pact.id} is ${pact.status}: notice applies only once it is agreed`, 'Record it as agreed first, or end it.');
+          if (pact.notices?.some((n) => n.player === who)) refuse(`Player ${who} already gave notice on pact ${pact.id}`, 'Its notice is running.');
+          pact = { ...pact, notices: [...(pact.notices ?? []), { player: who!, turn }], history: [...pact.history, { turn, status, by: who! }] };
+        } else if (status === 'agreed' && pact.status === 'agreed') {
+          const who = by ?? me.id;
+          if (!pact.notices?.some((n) => n.player === who)) refuse(`Player ${who} has no notice running on pact ${pact.id}`, 'Nothing to withdraw.');
+          const rest = pact.notices!.filter((n) => n.player !== who);
+          const { notices: _n, ...base } = pact;
+          pact = { ...base, ...(rest.length ? { notices: rest } : {}), history: [...pact.history, { turn, status: 'agreed', by: who }] };
+        } else if (status !== undefined && status !== pact.status) {
+          if (!mine && status !== 'ended')
+            refuse(`Pact ${pact.id} does not include you: it can only be recorded as ended (or a party's notice)`, 'Record ended, or notice-by-them with `notice_by`.');
+          const moved = transitionAgreement(pact, status, turn);
+          if ('refused' in moved) refuse(moved.refused, 'warapp_get_relations shows its status.');
+          pact = (moved as { agreement: Agreement }).agreement;
+          if (status === 'agreed' || status === 'proposed-by-me' || status === 'proposed-by-them')
+            for (const x of now.remaining.filter((p) => p !== me.id)) {
+              const why = partyRefusal(players, me.id, x);
+              if (why) refuse(`Pact ${pact.id} cannot become ${status}: ${why}`, 'Record it as ended instead.');
+            }
+        }
+        if (args.retaliated !== undefined) {
+          if (pact.status !== 'broken-by-me') refuse('`retaliated` applies only after broken-by-me', 'Record it on the agreement you broke.');
+          pact = { ...pact, retaliated: args.retaliated };
+        }
+        if (args.exceptions?.length) pact = withExceptions(pact, exceptionsFrom());
+        if (capsGiven) {
+          if (TERMINAL_STATUSES.has(pact.status))
+            refuse(`Agreement ${pact.id} is ${pact.status}: caps apply only while it is proposed, agreed or in notice`, 'Record a new agreement to promise a cap.');
+          const remove = (args.caps_remove ?? []).map((t) => resolveTerritory(map, t).id);
+          for (const t of remove)
+            if (!pact.caps?.some((c) => c.territory === t)) refuse(`Agreement ${pact.id} has no cap on territory ${t}`, 'warapp_get_relations lists the caps recorded.');
+          const caps = (args.caps ?? []).map((c): AgreementCap => {
+            const note = exceptionNote(c.note, game);
+            return { territory: resolveTerritory(map, c.territory).id, max: c.max, addedTurn: turn, ...(note ? { note } : {}) };
+          });
+          pact = withCaps(pact, caps, remove);
+        }
+        return { agreement: pact, before: found, created: false };
+      };
+
       /** The change `args` make to `ledger`: the agreement after it, and as it stood. Refuses what cannot be recorded. */
       const change = (ledger: RelationsLedger): { agreement: Agreement; before: Agreement | undefined; created: boolean } => {
         let agreement: Agreement;
         let before: Agreement | undefined;
         let created = false;
         if (args.agreement_id === undefined) {
-          if (args.with === undefined || args.status === undefined)
-            refuse('A new agreement needs `with` (the partner) and `status`', 'Pass `agreement_id` to update one already recorded.');
+          if ((args.with === undefined && pairOnly === undefined) || args.status === undefined)
+            refuse('A new agreement needs `with` (the partner) or `parties`, and `status`', 'Pass `agreement_id` to update one already recorded.');
           if (!OPENING_STATUSES.includes(args.status!))
             refuse(`A new agreement starts as ${OPENING_STATUSES.join(', ')}, not ${args.status}`, 'Record it as agreed first, then update it.');
-          const partner = resolvePlayer(game.players, args.with);
+          const partner = resolvePlayer(game.players, pairOnly ?? args.with!);
           const why = partyRefusal(players, me.id, partner.id);
           if (why) refuse(`No truce with player ${partner.id}: ${why}`, 'A truce is with another human player still in a free-for-all.');
           const open = ledger.agreements.find((a) => a.with === partner.id && !TERMINAL_STATUSES.has(a.status));
           if (open)
             refuse(`Agreement ${open.id} with player ${partner.id} is still ${open.status}`, `Update it with agreement_id "${open.id}", or end it first.`);
+          // #680: a pact of mine that already binds the partner.
+          const pact = (ledger.pacts ?? []).find((a) => !TERMINAL_STATUSES.has(a.status) && pactState(a, turn, players, me.id).includesMe && a.parties!.includes(partner.id));
+          if (pact) refuse(`Pact ${pact.id} already binds you and player ${partner.id}`, `Update it with agreement_id "${pact.id}", or end it first.`);
           if (args.retaliated !== undefined) refuse('`retaliated` applies only after broken-by-me', 'Record it on the broken agreement.');
           agreement = newAgreement(nextAgreementId(ledger), partner.id, args.status!, turn, termsFrom(undefined, partner.id));
           created = true;
@@ -974,7 +1299,13 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
       // Read, change and write the ledger under its in-process lock: two calls never lose each other's change.
       const result = await withLedgerLock(dir, game.id, me.id, async (): Promise<
         | { coordination: Coordination[] }
-        | { agreement: Agreement; before: Agreement | undefined; created: boolean; coordination: Coordination[] | undefined; recorded: Awaited<ReturnType<typeof updateRecord>> }
+        | {
+            agreement: Agreement;
+            before: Agreement | undefined;
+            created: boolean;
+            coordination: Coordination[] | undefined;
+            recorded: Awaited<ReturnType<typeof updateRecord>> | 'not-mine';
+          }
       > => {
         const read = await readLedgerForWrite(dir, game.id, me.id);
         if (read === 'unreadable') {
@@ -994,6 +1325,13 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
           if (!(await writeLedger(dir, { ...ledger, coordination }))) throw unwritable();
           return { coordination };
         }
+        if (isPactChange) {
+          const c = changePact(ledger);
+          const pacts = [...(ledger.pacts ?? []).filter((a) => a.id !== c.agreement.id), c.agreement];
+          if (!(await writeLedger(dir, { ...ledger, pacts }))) throw unwritable();
+          const recorded = await updatePactRecord({ dir, env, game, me, map, graph, pact: c.agreement, before: c.before, created: c.created });
+          return { ...c, coordination: ledger.coordination, recorded };
+        }
         const c = change(ledger);
         const coordination = coordGiven ? coordinationFrom(ledger, c.agreement.with) : ledger.coordination;
         const rest = ledger.agreements.filter((a) => a.id !== c.agreement.id);
@@ -1008,7 +1346,7 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
       return respond(undefined, ['compact'], () => ({
         game: { id: game.id, turn },
         recorded: created ? 'created' : 'updated',
-        agreement: agreementView(agreement, game, map, turn, 'full'),
+        agreement: agreementView(agreement, game, map, turn, 'full', me.id),
         ...coordView,
         playerRecord: recorded,
         written: LEDGER_NOTE,

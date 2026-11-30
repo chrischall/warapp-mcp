@@ -20,6 +20,11 @@
 // `intel` (#386): avoid targets and stated incomes from diplomacy (warapp_record_intel), applied by
 // warapp_plan_turn and warapp_check_plan by default.
 //
+// `pacts` (#680): agreements among three or more with me, or between other players (`parties`, ids `p<n>`, a
+// `source` of ledger or reported, each party's notice), kept apart from `agreements` so that every reader of
+// the two-party truces reads exactly what it did; `ledgerTruces` adds the pacts I am in as one pairwise
+// agreement per partner for the planner, the submit refusal and the checks. Files written before it have none.
+//
 // `usage` (part B2): per planned turn, what each honoured truce freed and what a break would have
 // cost (rule T6: the armies and the income); warapp_plan_turn calls `recordTruceUsage`.
 import { randomUUID } from 'node:crypto';
@@ -39,7 +44,10 @@ import {
   type AgreementScope,
   type AgreementStatus,
   type AgreementTerms,
+  MAX_PARTIES,
+  type PartyNotice,
 } from './analysis/relations.js';
+import { trucesWithMe } from './analysis/pacts.js';
 import { COMMITMENT_KINDS, type RecordedCommitment } from './analysis/commitments.js';
 import { coordinationOf, MAX_COORDINATION, type Coordination } from './analysis/coordination.js';
 import { AVOID_REASONS, intelIsEmpty, type AvoidReason, type StoredIntel } from './analysis/intel.js';
@@ -75,6 +83,8 @@ export interface RelationsLedger {
   /** My GameFeed id: the ledger is mine. */
   playerId: number;
   agreements: Agreement[];
+  /** #680: the pacts (n-way with me, or between other players), ids `p<n>`; absent when none. */
+  pacts?: Agreement[];
   /** Per planned turn (as a string key), each truce's {@link TruceUsage}. */
   usage: Record<string, TruceUsage[]>;
   /** B4: what my sent messages committed me to, oldest first (absent when none). */
@@ -89,8 +99,10 @@ export const relationsDir = (dir: string) => join(dir, 'relations');
 export const relationsPath = (dir: string, gameId: number, playerId: number) => join(relationsDir(dir), `${gameId}-${playerId}.json`);
 
 const AGREEMENT_ID = /^a(\d{1,9})$/;
-/** An agreement id's number (`a7` is 7); ids are made by {@link nextAgreementId}. */
-const idNumber = (id: string) => Number(AGREEMENT_ID.exec(id)?.[1] ?? 0);
+/** #680: a pact's id. */
+const PACT_ID = /^p(\d{1,9})$/;
+/** An agreement or pact id's number (`a7` and `p7` are 7); ids are made by {@link nextAgreementId} and {@link nextPactId}. */
+const idNumber = (id: string) => Number((AGREEMENT_ID.exec(id) ?? PACT_ID.exec(id))?.[1] ?? 0);
 
 function scopeOf(v: unknown): AgreementScope | undefined {
   if (v === 'all') return 'all';
@@ -115,13 +127,39 @@ function termsOf(v: unknown): AgreementTerms | undefined {
   return t;
 }
 
-/** An agreement read back, or `undefined` when it is unusable. */
+/**
+ * An agreement read back, or `undefined` when it is unusable. A two-party agreement (`a<n>`) reads exactly as
+ * before #680: any `parties`, `source` or `notices` on it is ignored.
+ */
 export function agreementOf(v: unknown): Agreement | undefined {
-  if (!isRec(v) || typeof v.id !== 'string' || !AGREEMENT_ID.test(v.id) || !isInt(v.with) || v.kind !== 'truce' || !isStatus(v.status) || !isInt(v.createdTurn))
+  return agreementLike(v, AGREEMENT_ID);
+}
+
+/** #680: a pact read back (`p<n>`, 2–{@link MAX_PARTIES} distinct parties), or `undefined` when it is unusable. */
+export function pactOf(v: unknown): Agreement | undefined {
+  const a = agreementLike(v, PACT_ID);
+  if (!a || !isRec(v)) return undefined;
+  const parties = ints(v.parties);
+  if (!parties || parties.length < 2 || parties.length > MAX_PARTIES || new Set(parties).size !== parties.length) return undefined;
+  a.parties = [...parties].sort((x, y) => x - y);
+  if (v.source === 'reported') a.source = 'reported';
+  else if (v.source === 'ledger') a.source = 'ledger';
+  const notices = Array.isArray(v.notices)
+    ? v.notices.filter((n): n is PartyNotice => isRec(n) && isInt(n.player) && isInt(n.turn) && a.parties!.includes(n.player))
+    : [];
+  if (notices.length) a.notices = [...new Map(notices.map((n) => [n.player, { player: n.player, turn: n.turn }])).values()];
+  return a;
+}
+
+function agreementLike(v: unknown, idPattern: RegExp): Agreement | undefined {
+  if (!isRec(v) || typeof v.id !== 'string' || !idPattern.test(v.id) || !isInt(v.with) || v.kind !== 'truce' || !isStatus(v.status) || !isInt(v.createdTurn))
     return undefined;
   const terms = termsOf(v.terms);
   if (!terms || !Array.isArray(v.history)) return undefined;
-  const history = v.history.filter((h): h is { turn: number; status: AgreementStatus } => isRec(h) && isInt(h.turn) && isStatus(h.status));
+  const pact = idPattern === PACT_ID;
+  const history = v.history
+    .filter((h): h is { turn: number; status: AgreementStatus; by?: unknown } => isRec(h) && isInt(h.turn) && isStatus(h.status))
+    .map((h) => (pact && isInt(h.by) ? { turn: h.turn, status: h.status, by: h.by } : { turn: h.turn, status: h.status }));
   const a: Agreement = { id: v.id, with: v.with, kind: 'truce', status: v.status, createdTurn: v.createdTurn, terms, history };
   if (isInt(v.agreedTurn)) a.agreedTurn = v.agreedTurn;
   if (isInt(v.noticeTurn)) a.noticeTurn = v.noticeTurn;
@@ -193,6 +231,13 @@ function commitmentsOf(v: unknown): { commitments?: RecordedCommitment[] } {
   return list.length ? { commitments: list } : {};
 }
 
+/** #680: the pacts of a ledger file, the unusable dropped; absent when none. */
+function pactsOf(v: unknown): { pacts?: Agreement[] } {
+  if (!Array.isArray(v)) return {};
+  const list = v.map(pactOf).filter((a): a is Agreement => a !== undefined);
+  return list.length ? { pacts: list } : {};
+}
+
 /** The next commitment id in `ledger`: `c1`, `c2`, … */
 export function nextCommitmentId(ledger: Pick<RelationsLedger, 'commitments'>): string {
   const n = (ledger.commitments ?? []).reduce((m, c) => Math.max(m, Number(COMMITMENT_ID.exec(c.id)?.[1] ?? 0)), 0);
@@ -254,7 +299,7 @@ export async function readLedger(dir: string, gameId: number, playerId: number):
     const c: unknown = JSON.parse(await readFile(relationsPath(dir, gameId, playerId), 'utf8'));
     if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !Array.isArray(c.agreements)) return undefined;
     const agreements = c.agreements.map(agreementOf).filter((a): a is Agreement => a !== undefined);
-    return { gameId, playerId, agreements, usage: usageOf(c.usage), ...commitmentsOf(c.commitments), ...intelOf(c.intel), ...coordinationsOf(c.coordination) };
+    return { gameId, playerId, agreements, ...pactsOf(c.pacts), usage: usageOf(c.usage), ...commitmentsOf(c.commitments), ...intelOf(c.intel), ...coordinationsOf(c.coordination) };
   } catch {
     return undefined;
   }
@@ -280,7 +325,7 @@ export async function readLedgerForWrite(
     const c: unknown = JSON.parse(text);
     if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !Array.isArray(c.agreements)) return 'unreadable';
     const agreements = c.agreements.map(agreementOf).filter((a): a is Agreement => a !== undefined);
-    return { gameId, playerId, agreements, usage: usageOf(c.usage), ...commitmentsOf(c.commitments), ...intelOf(c.intel), ...coordinationsOf(c.coordination) };
+    return { gameId, playerId, agreements, ...pactsOf(c.pacts), usage: usageOf(c.usage), ...commitmentsOf(c.commitments), ...intelOf(c.intel), ...coordinationsOf(c.coordination) };
   } catch {
     return 'unreadable';
   }
@@ -291,19 +336,24 @@ export async function readLedgerForWrite(
  * dropped oldest first), and at most {@link MAX_USAGE_TURNS} usage turns.
  */
 export function boundLedger(ledger: RelationsLedger): RelationsLedger {
-  let agreements = [...ledger.agreements].sort((a, b) => idNumber(a.id) - idNumber(b.id) || (a.id < b.id ? -1 : 1));
-  if (agreements.length > MAX_AGREEMENTS) {
-    const over = agreements.filter((a) => a.endedTurn !== undefined).sort((a, b) => a.endedTurn! - b.endedTurn! || (a.id < b.id ? -1 : 1));
-    const drop = new Set(over.slice(0, agreements.length - MAX_AGREEMENTS).map((a) => a.id));
-    agreements = agreements.filter((a) => !drop.has(a.id)).slice(-MAX_AGREEMENTS);
-  }
+  const bounded = (list: readonly Agreement[]): Agreement[] => {
+    let out = [...list].sort((a, b) => idNumber(a.id) - idNumber(b.id) || (a.id < b.id ? -1 : 1));
+    if (out.length > MAX_AGREEMENTS) {
+      const over = out.filter((a) => a.endedTurn !== undefined).sort((a, b) => a.endedTurn! - b.endedTurn! || (a.id < b.id ? -1 : 1));
+      const drop = new Set(over.slice(0, out.length - MAX_AGREEMENTS).map((a) => a.id));
+      out = out.filter((a) => !drop.has(a.id)).slice(-MAX_AGREEMENTS);
+    }
+    return out;
+  };
+  const agreements = bounded(ledger.agreements);
+  const pacts = ledger.pacts?.length ? { pacts: bounded(ledger.pacts) } : {};
   const turns = Object.keys(ledger.usage)
     .map(Number)
     .sort((a, b) => b - a)
     .slice(0, MAX_USAGE_TURNS)
     .sort((a, b) => a - b);
   const commitments = ledger.commitments?.length ? { commitments: ledger.commitments.slice(-MAX_COMMITMENTS) } : {};
-  const { commitments: _all, intel: _intel, coordination: _coord, ...rest } = ledger;
+  const { commitments: _all, intel: _intel, coordination: _coord, pacts: _pacts, ...rest } = ledger;
   const coordination = ledger.coordination?.length ? { coordination: ledger.coordination.slice(-MAX_COORDINATION) } : {};
   const intel = intelIsEmpty(ledger.intel)
     ? {}
@@ -314,7 +364,7 @@ export function boundLedger(ledger: RelationsLedger): RelationsLedger {
           incomes: ledger.intel!.incomes.slice(-MAX_INTEL_PLAYERS),
         },
       };
-  return { ...rest, agreements, usage: Object.fromEntries(turns.map((t) => [String(t), ledger.usage[String(t)]!])), ...commitments, ...intel, ...coordination };
+  return { ...rest, agreements, ...pacts, usage: Object.fromEntries(turns.map((t) => [String(t), ledger.usage[String(t)]!])), ...commitments, ...intel, ...coordination };
 }
 
 /** Write the ledger (bounded), atomically, 0600. `true` when written; never throws. */
@@ -336,6 +386,19 @@ export function nextAgreementId(ledger: { agreements: readonly Agreement[] }): s
   const n = ledger.agreements.reduce((m, a) => Math.max(m, idNumber(a.id)), 0);
   return `a${n + 1}`;
 }
+
+/** #680: the next pact id in `ledger`: `p1`, `p2`, … */
+export function nextPactId(ledger: { pacts?: readonly Agreement[] | undefined }): string {
+  const n = (ledger.pacts ?? []).reduce((m, a) => Math.max(m, idNumber(a.id)), 0);
+  return `p${n + 1}`;
+}
+
+/**
+ * #680: every truce with me in `ledger` as the planner, the submit refusal and the checks read it: the two-party
+ * agreements, then each pact I am a party to as one pairwise agreement per partner (`trucesWithMe`). `[]` without a ledger.
+ */
+export const ledgerTruces = (ledger: Pick<RelationsLedger, 'agreements' | 'pacts' | 'playerId'> | undefined): Agreement[] =>
+  ledger ? trucesWithMe(ledger.agreements, ledger.pacts, ledger.playerId) : [];
 
 /**
  * Part B2: record what each truce freed and would cost on `turn`. Writes only when a ledger

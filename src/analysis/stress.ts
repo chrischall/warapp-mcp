@@ -35,7 +35,8 @@
 //   joint       (#180) two opponents strike one territory of mine (now, or after my orders)
 //               together, each from its largest stack beside it with its deploy: teammates
 //               always, any two opponents in a free-for-all only when I lead (`leader`, the
-//               caller's call: they gang up on the leader). Both relative orders are tried, with
+//               caller's call: they gang up on the leader), and #680 any two at peace by a pact I am not
+//               in (`pacts`, marked `pact`: counted in `safe` as teammates are). Both relative orders are tried, with
 //               me first and with me last. `jointFalls` lists the territories that fall to some
 //               pair, with the armies they would need to hold (luck-free: one more than the two
 //               attacks together kill; armies alone, a commander of mine there not counted).
@@ -149,6 +150,12 @@ export interface StressInput {
   /** I lead a free-for-all: any two opponents may strike one territory of mine together (#180). */
   leader?: boolean;
   /**
+   * #680: pairs of opponents at peace by a pact I am not in (a reported pact, a Diplomacy card or a Diplomacy 2
+   * alliance between them): each pair is tried striking one territory of mine together, as teammates are, and the
+   * joint reply and fall are marked `pact`. They count in `safe` as a teammates' joint strike does.
+   */
+  pacts?: readonly (readonly [number, number])[];
+  /**
    * B2 T6: the truces in force — each partner and the territories of mine its truce covers. A partner
    * is still tried; replies that break a truce are marked, and `safeIfTruceHolds` leaves them out.
    */
@@ -190,6 +197,8 @@ export interface StressReply {
   partnerDeploy?: number;
   /** `joint`: which of the two moved first for this outcome; absent when it ends the same either way. */
   firstOpponent?: number;
+  /** #680 `joint`: the two are at peace by a pact I am not in (not teammates). */
+  pact?: true;
   /** `chain`: the stack, then every territory it attacks in turn. */
   path?: number[];
   /** Who has to move first for this outcome; absent when it ends the same either way. */
@@ -247,6 +256,8 @@ export interface StressJoint {
   needs: number;
   bonusesLost: { id: number; value: number }[];
   incomeLost: number;
+  /** #680: the two are at peace by a pact I am not in (not teammates). */
+  pact?: true;
 }
 
 /** A territory of mine that a stack two steps away could take next turn (see the header). */
@@ -333,6 +344,8 @@ interface Candidate extends Side {
   kind: StressReplyKind;
   /** `joint`: the second opponent. */
   partner?: Side;
+  /** #680 `joint`: the pair is at peace by a pact. */
+  pact?: true;
   path?: number[];
   /** Read as a dodge too (an `attack` reply into my territory is one, moving first). */
   dodge?: { stack: number; exit: number; exitOwner: StressDodge['exitOwner'] };
@@ -600,6 +613,7 @@ export function stressPlan(input: StressInput): StressReport {
   }
 
   // Joint (#180): two opponents on one territory of mine.
+  const pactKeys = new Set((input.pacts ?? []).map(([x, y]) => `${Math.min(x, y)},${Math.max(x, y)}`));
   const largestBeside = (id: number, t: number): number | undefined =>
     stacksOf(id)
       .filter((s) => neighborsOf(graph, s).includes(t))
@@ -607,7 +621,8 @@ export function stressPlan(input: StressInput): StressReport {
   for (let i = 0; i < opponents.length; i++) {
     for (let j = i + 1; j < opponents.length; j++) {
       const [a, b] = [opponents[i]!, opponents[j]!];
-      if (!sameTeam(a.id, b.id) && !input.leader) continue;
+      const atPeace = !sameTeam(a.id, b.id) && pactKeys.has(`${Math.min(a.id, b.id)},${Math.max(a.id, b.id)}`);
+      if (!sameTeam(a.id, b.id) && !input.leader && !atPeace) continue;
       for (const t of [...mineEither].sort(byNum)) {
         const [sa, sb] = [largestBeside(a.id, t), largestBeside(b.id, t)];
         if (sa === undefined || sb === undefined) continue;
@@ -615,7 +630,7 @@ export function stressPlan(input: StressInput): StressReport {
           const dep = deployOn(o, s);
           return { player: o.id, deployTo: s, deploy: dep, orders: [{ from: s, to: t, armies: allOf(s, dep), withCommander: true }] };
         };
-        candidates.push({ ...side(a, sa), kind: 'joint', partner: side(b, sb) });
+        candidates.push({ ...side(a, sa), kind: 'joint', partner: side(b, sb), ...(atPeace ? { pact: true as const } : {}) });
       }
     }
   }
@@ -692,6 +707,7 @@ export function stressPlan(input: StressInput): StressReport {
       ...(c.kind === 'all-attack' || c.kind === 'joint' ? { attacks: sides.flatMap((x) => x.orders.map((o) => ({ from: o.from, to: o.to }))) } : {}),
       ...(c.partner ? { partner: c.partner.player, partnerDeployTo: c.partner.deployTo, partnerDeploy: c.partner.deploy } : {}),
       ...(run.firstOpponent !== undefined ? { firstOpponent: run.firstOpponent } : {}),
+      ...(c.pact ? { pact: true as const } : {}),
       ...(c.path ? { path: c.path } : {}),
       firstMover: run.firstMover,
       lost,
@@ -793,6 +809,7 @@ export function stressPlan(input: StressInput): StressReport {
         needs: straightKills(pa.power, off) + straightKills(pb.power, off) + 1,
         bonusesLost,
         incomeLost: bonusesLost.reduce((n, b) => n + b.value, 0),
+        ...(c.pact ? { pact: true as const } : {}),
       };
       const known = joints.get(t);
       if (!known || j.needs > known.needs) joints.set(t, j);

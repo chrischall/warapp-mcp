@@ -386,7 +386,20 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   different path), so entries land in the order the ledger changed; `warapp_submit_turn`'s `break_agreement`
   goes through the same path (`recordBrokenByMe` / `updateAgreementRecord`, `src/tools/relations.ts`). `WARAPP_PLAYER_RECORD=off` switches it off. The tools report `playerRecord`
   (`warapp_record_agreement`: `updated` / `off` / `failed`; `warapp_get_relations`: `on` / `off` /
-  `unreadable`).
+  `unreadable`). **Pacts (#680; the model in `src/analysis/pacts.ts`):** `warapp_record_agreement` `parties` (2–10, instead
+  of `with`; me and one other is the ordinary `a<n>` truce) records a pact in the ledger's own `pacts` list (ids `p<n>`,
+  `nextPactId`; `pactOf` reads it loosely, `agreementOf` ignores pact fields on an `a<n>` agreement, so old files and every
+  reader of `agreements` read exactly as before). With me: each other party passes `partyRefusal` and must not be bound to
+  me already (an open truce or pact); opening statuses as today; the player record kept per partner on the pairwise view
+  (`updatePactRecord`). Without me: `reported`, status `agreed` only (no propose or accept), no `territories` / `bonuses` /
+  `border_cap` / `exceptions` / `caps` / `coordination`, every party human and still playing, no two of them teammates, no
+  open pact on the same parties; it touches no record (`playerRecord: 'not-mine'`) and may later only be `ended` or take a
+  party's notice. On any pact, notice is per party: notice-by-me, or notice-by-them with `notice_by`; `agreed` with
+  `notice_by` (default me) withdraws one; the pact's status stays `agreed`. A break of a pact by my orders
+  (`warapp_submit_turn` `break_agreement`, the ids deduplicated) or `partner_approved` lands on the whole pact.
+  `warapp_get_relations` lists every agreement with `source` and `includesMe` — a pact I am in with `partners` (each one's
+  state, flags, trust and record from its pairwise view), `leaving` / `left` / `notices` — and `pactsBetweenOthers`
+  (`pactsWithoutMe`: reported, one I left, `card`, `mod`). `warapp_uncommit_turn`'s `agreementsStillBroken` includes pacts.
 - **Deals outside the ledger (#375): `avoid_territories` / `avoid_players`** on `warapp_plan_turn` and
   `warapp_check_plan`, for this call only (`PlanOptions.avoid`). The planner treats each like a truce's covered
   territory for T1 (`truceOf` wraps `noTarget`; `Truce.avoided` names it in the "Not attacking" line), a neutral
@@ -412,7 +425,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   no-deal plan never holds it: a shared `without` is reused only for a partner with no relation in the input
   (`priceTruce` ignores one given otherwise). It writes nothing: no board cache, and `livePlanSetup` is called
   with `award: false` (the award shapes only a two-player plan; reading it on turn 1 writes it). The host's
-  description key is UNVERIFIED, shown through `untrustedText`.
+  description key is UNVERIFIED, shown through `untrustedText`. #680: an n-way truce I am in is priced per partner as
+  its pairwise truce; `pactsBetweenOthers` lists the pacts between other players, and a neighbour at peace with another
+  carries `atPeaceWith` and a reason line (report only: no price or verdict reads it).
 - **A message promises only what the plan does (B4, `src/analysis/commitments.ts`, pure; `src/tools/commitments.ts`).**
   `warapp_send_chat` takes `commitments` (no-attack, will-attack, notice, propose, accept), declared — the text is
   never parsed — and its plan step checks each against this turn's orders (`livePlanSetup` with `award: false` and the teams as resolved — unknown, no #275 tripwire, as in warapp_plan_turn —,
@@ -461,7 +476,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   agreement) with `enforcedUntil` turn + 1 (an unseen break this turn frees the ally next turn); check_plan warns and
   submit_turn refuses an attack on an ally unless `attack_ally`; get_relations / advise_diplomacy carry `modAlliances`
   (mismatches, notices). Propose/accept/decline go through `SendGameCustomMessage` and a break is a custom order this
-  server cannot encode: mod diplomacy is manual only, no tool sends it.
+  server cannot encode: mod diplomacy is manual only, no tool sends it. #680: the alliances between two other players
+  (`othersAlliances`, by GameFeed id `modPacts`, both mapped) are `mod` pacts, report only (`truceRelations`' `pacts`).
 - **Accepting another player's surrender is `AcceptSurrender` (69) via `warapp_accept_surrender`, confirm-gated**
   (#317; encoder read from the bundle's writer, golden-pinned, UNVERIFIED live). `player` names the surrendering
   player (optional with one pending). The plan reads the game details and refuses a finished game, a lobby, a game
@@ -765,7 +781,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `src/analysis/cards-in-effect.ts` (pure) keeps a decoded ActiveCard only when sure: turn known, the card
   in play with a `Duration`, its `untilTurn` after this turn and at most Duration turns ahead (the
   bundle's ActiveCard: ExpiresAfterTurn = Duration + turn number + 1, worn off at the end of the turn
-  that reaches it), every named player a distinct player still playing. A Diplomacy between me and an
+  that reaches it), every named player a distinct player still playing. #680: a Diplomacy between two other
+  players that is sure by the same rules is kept in `diplomacyOthers` (the longest per pair; absent when none,
+  never in `unsure`): a `card` pact, report only. A Diplomacy between me and an
   opponent (never a teammate) is T9: `planRelationsFrom`'s `diplomacy` marks a ledger truce with it
   enforced, else adds a relation `card: 'Diplomacy'` covering everything; an enforced relation binds in
   any format, its player is no foe this turn, and when the card is gone by next turn (`lookAheadFoes`) still

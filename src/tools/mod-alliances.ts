@@ -20,6 +20,7 @@ import {
   diplomacy2From,
   modPairs,
   myAllies,
+  othersAlliances,
   readModData,
   runsDiplomacy2,
   type AllyAttack,
@@ -88,6 +89,18 @@ export async function readModAlliances(
   const ids = mine === undefined ? [] : myAllies(state, mine);
   const allies = ids.map(feedOf).filter((x): x is number => x !== null);
   return { status: 'read', state, me: mine, allies, unmapped: ids.length - allies.length, feedOf };
+}
+
+/**
+ * #680: the Diplomacy 2 alliances between two other players, by GameFeed id (each pair ascending): pacts between
+ * them, report only. Only a read that worked; a player whose in-game id maps to no GameFeed player is left out.
+ */
+export function modPacts(read: ModAlliancesRead): [number, number][] {
+  if (read.status !== 'read') return [];
+  return othersAlliances(read.state, read.me).flatMap(([x, y]) => {
+    const [a, b] = [read.feedOf(x), read.feedOf(y)];
+    return a === null || b === null || a === b ? [] : [[a, b].sort((p, q) => p - q) as [number, number]];
+  });
 }
 
 /** The warnings a turn tool adds for a mod-191 game (none for `no-mod`). */

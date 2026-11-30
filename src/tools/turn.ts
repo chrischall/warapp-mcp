@@ -106,7 +106,7 @@ import { FACT_PARTS, FACTS_AVAILABLE, MORE_ON_REQUEST, OWN_PLAN_STEPS, pickFacts
 import { stressPlan } from '../analysis/stress.js';
 import { baitAttackWarning } from './bait.js';
 import { breaksInOrders } from '../mod-alliances.js';
-import { allyAttackLine, attacksOnAllies, MOD_ALLIANCES_NOTE, modAllianceWarnings, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
+import { allyAttackLine, attacksOnAllies, MOD_ALLIANCES_NOTE, modAllianceWarnings, modPacts, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
 import { adviseCards, cardGame, cardPieceOption, giftInOrders, intelOrders, handOwners, lastTurnPlays, opponentCanHold, opponentReinforcement, reinforcementPlaysShown, seenReinforcementPlays, TEAM_HAND } from './card-advice.js';
 import {
   currentTurn,
@@ -182,7 +182,7 @@ import { readPickRecord } from '../pick-list.js';
 import type { BoardState } from '../board.js';
 import { commitmentWarnings } from '../analysis/commitments.js';
 import { MAX_EXCEPTION_NOTE, planRelationsFrom, truceBreaksIn, type TacitTruce, type TruceBreak } from '../analysis/relations.js';
-import { coordinationView, exceptionNote, recordBrokenByMe, recordPartnerApproved } from './relations.js';
+import { coordinationView, exceptionNote, recordBrokenByMe, recordPartnerApproved, relationPlayers } from './relations.js';
 import { readPlayerRecord } from '../player-record-store.js';
 import { withTeammateOrders } from '../team-orders.js';
 import {
@@ -196,7 +196,8 @@ import {
   type TeamCardLimit,
 } from '../team-cards.js';
 import { isTeamGame, teammatesOf } from '../teams.js';
-import { readLedger, recordTruceUsage } from '../relations-store.js';
+import { ledgerTruces, readLedger, recordTruceUsage } from '../relations-store.js';
+import { atPeaceWith, pactJointThreats, pactsBasis, pactsWithoutMe, pactThreatWarnings, type KnownPact } from '../analysis/pacts.js';
 import { coordinationDue, coordinationLine } from '../analysis/coordination.js';
 import { resolveIntel } from '../analysis/intel.js';
 import { readSiegeMemory, writeSiegeMemory } from '../siege-store.js';
@@ -1810,15 +1811,21 @@ export async function truceRelations(
     tracks: readonly OpponentTrack[] | undefined;
     /** PLAN-TEAMS D3: the Diplomacy cards with me the decoder is sure of (`boardCardsInEffect`). */
     diplomacy?: readonly SureDiplomacy[];
+    /** #680: the Diplomacy cards between two other players the decoder is sure of (report only). */
+    diplomacyOthers?: readonly { players: readonly [number, number]; untilTurn: number }[] | undefined;
   },
-): Promise<{ relations: PlanRelation[]; tacit: TacitTruce[]; mod: ModAlliancesRead } | undefined> {
+): Promise<{ relations: PlanRelation[]; tacit: TacitTruce[]; mod: ModAlliancesRead; pacts: KnownPact[] } | undefined> {
   const { game, me, turn, graph, tracks } = a;
   if (turn === null) return undefined;
   const ledger = ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me.id) : undefined;
   // T9: the Diplomacy 2 mod's alliances (no request in a game without the mod).
   const mod = await readModAlliances(ctx, game, me);
+  const players = relationPlayers(game.players);
+  // #680: the pacts between other players (the ledger's, the cards', the mod's): report only, never planned on.
+  const pacts = pactsWithoutMe({ pacts: ledger?.pacts, me: me.id, turn, players, diplomacy: a.diplomacyOthers, mod: modPacts(mod) });
   const resolved = planRelationsFrom({
-    agreements: ledger?.agreements ?? [],
+    // #680: a pact I am in reads as one pairwise truce per partner, exactly as the same truces recorded apart.
+    agreements: ledgerTruces(ledger),
     graph,
     board: a.board,
     boards: [...a.boards, { turn, board: a.board }],
@@ -1846,7 +1853,19 @@ export async function truceRelations(
     ...(a.diplomacy?.length ? { diplomacy: a.diplomacy } : {}),
     ...(mod.status === 'read' && mod.allies.length ? { modAllies: mod.allies } : {}),
   });
-  return { ...resolved, mod };
+  return { ...resolved, mod, pacts };
+}
+
+/**
+ * #680: the pacts between other players as threats to me: each with my teammates left out of its parties (their
+ * stacks are no threat), and only those still naming two players or more.
+ */
+export function foePacts(pacts: readonly KnownPact[], players: readonly Player[], me: Player): KnownPact[] {
+  const mates = new Set(teammatesOf(players, me).map((p) => p.id));
+  return pacts.flatMap((k) => {
+    const parties = k.parties.filter((p) => !mates.has(p));
+    return parties.length >= 2 ? [{ ...k, parties }] : [];
+  });
 }
 
 
@@ -2106,7 +2125,7 @@ export async function livePlanSetup(
   // B2: the truces in force, from the agreement ledger (warapp_record_agreement) and my board
   // history, and the tacit truces (reported, never planned on).
   const truces = await truceRelations(ctx, {
-    game, me, turn, graph, board: seen, boards: history.boards, myIncome: boardIncome, tracks, diplomacy: effect.diplomacy,
+    game, me, turn, graph, board: seen, boards: history.boards, myIncome: boardIncome, tracks, diplomacy: effect.diplomacy, diplomacyOthers: effect.diplomacyOthers,
   });
   // The per-opponent estimates the plan works from (as planTurn reads them), for the tripwire and the border guess.
   const estimateArgs: Parameters<typeof planEnemyEstimates>[0] = {
@@ -2967,6 +2986,9 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
           'With an army cap, `income` is what the cap leaves, min(income, cap × income − your armies on the board) (verified by ' +
           'six live cases; the line names a cut), and `incomeCapped` gives the arithmetic; Reinforcement card armies come on top. ' +
           'In a free-for-all, `relations` reports each truce recorded with warapp_record_agreement as the plan treated it ' +
+          '(#680: an n-way truce you are in, once per partner, exactly as the same two-party truces; a pact between other ' +
+          'players is report only — a warning where two of its parties each have a stack beside one territory of yours, the ' +
+          "outlook's basis naming it, and a coalition partner at peace with the leader left out — never a change to the orders) " +
           '(no covered territory of the partner attacked while it is active or in notice; a covered border facing only ' +
           'the partner held against its stacks with no deploy, except your commander\'s, a valuable border, or while trust ' +
           'is watch; a border cap kept; a partner-approved truce exception on this turn makes its territories normal ' +
@@ -3684,6 +3706,11 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
       // #385: siege_target only means something under goal siege; say so rather than drop it silently.
       if (siege_target !== undefined && goal !== 'siege')
         warnings.push(`siege_target is ignored: it applies only with goal "siege" (this plan's goal is ${goal ?? 'chosen by the game profile'}).`);
+      // #680: pacts I am not in, report only: two parties each with a stack beside one territory of mine may strike
+      // together (no order changes), and the outlook's basis names the pacts.
+      const otherPacts = foePacts(truces?.pacts ?? [], game.players, me);
+      warnings.push(...pactThreatWarnings(pactJointThreats(graph, seen, me.id, otherPacts)));
+      const outlookBasis = outlook.basis + pactsBasis(otherPacts);
       // #317: a surrender waiting on my acceptance is the first thing said, before the commander's line.
       // #436: the surrender line, advice only (the server never acts on it): said up front once crossed.
       // #445 (owner, 2026-11-23): in a free-for-all with three or more still playing, once the line is crossed, a
@@ -3704,7 +3731,10 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
                   if (rec && rec !== 'off' && rec !== 'unreadable' && rec.tallies.brokenByThem > 0) breakers.add(p);
                 }
               const ledger = ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me.id) : undefined;
-              const atWar = atWarWith(ledger, trailing);
+              // #680: a pact I am in counts per partner, as the same truces recorded apart would.
+              const atWar = atWarWith(ledger ? { ...ledger, agreements: ledgerTruces(ledger) } : undefined, trailing);
+              // #680: a player at peace with the leader (a pact I am not in) is no partner against it.
+              const atPeace = new Set(atPeaceWith(truces?.pacts ?? [], leader));
               const leaderLand = new Set<number>();
               for (const t of board.territories) if (t.owner.kind === 'player' && t.owner.playerId === leader) leaderLand.add(t.territoryId);
               const beside = new Set<number>();
@@ -3721,6 +3751,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
                 bordersLeader: beside,
                 out: new Set(game.players.filter((p) => !holdsSeat(p.state)).map((p) => Number(p.id))),
                 atWar,
+                ...(atPeace.size ? { atPeace } : {}),
                 breakers,
                 bonuses: leaderBonuses(graph, board, leader, new Set([me.id, ...trailing])),
                 turnsBelow: Math.max(line.turnsBelow, streak?.turns ?? 0),
@@ -3767,7 +3798,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
             meId: me.id,
             board: seen,
             neighbors: graph.neighbors,
-            truces: chatTruces(planLedger?.agreements, turn, game.players),
+            truces: chatTruces(planLedger ? ledgerTruces(planLedger) : undefined, turn, game.players),
             surrenders,
           })
         : [];
@@ -3784,7 +3815,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
               territories: map.territories.map((t) => ({ id: t.id, name: t.name })),
               bonuses: map.bonuses.map((b) => ({ id: b.id, name: b.name })),
               standing: planStanding({ profile: plan.profile, me: me.id, myIncome, estimates, players: game.players }),
-              truces: chatTruces(planLedger?.agreements, turn, game.players),
+              truces: chatTruces(planLedger ? ledgerTruces(planLedger) : undefined, turn, game.players),
             },
             view === 'full' ? 'full' : 'compact',
           )
@@ -3863,12 +3894,12 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
         // #304: the compact view keeps what the state rests on beside it (`evidence`).
         outlook:
           rung === 'full'
-            ? outlook
+            ? { ...outlook, basis: outlookBasis }
             : {
                 state: outlook.state,
                 // #454: the income lean beside an even state (additive; the state keeps its four values).
                 ...(outlook.lean ? { lean: outlook.lean } : {}),
-                basis: outlook.basis,
+                basis: outlookBasis,
                 ...(outlook.evidence ? { evidence: outlook.evidence } : {}),
                 // #368: even while bonuses kept falling.
                 ...(outlook.leaning ? { leaning: outlook.leaning } : {}),
@@ -4626,7 +4657,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
               meId: me.id,
               board,
               neighbors: graphOf(map).neighbors,
-              truces: chatTruces(ledger?.agreements, turnNumber, game.players),
+              truces: chatTruces(ledger ? ledgerTruces(ledger) : undefined, turnNumber, game.players),
             })
           : [];
         const blocksGate = chatBlocksTurnFor(ctx, opts.env);
@@ -4647,7 +4678,8 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
         );
         const breaks = ctx.dataDir
           ? truceBreaksIn({
-              agreements: ledger?.agreements ?? [],
+              // #680: a pact I am in reads per partner, as the same truces recorded apart would.
+              agreements: ledgerTruces(ledger),
               graph: graphOf(map),
               board,
               me: me.id,

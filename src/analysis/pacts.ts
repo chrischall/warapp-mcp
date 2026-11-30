@@ -1,0 +1,272 @@
+// #680: pacts — agreements among three or more players with me, and agreements between other players.
+//
+// A pact is an `Agreement` with `parties` (src/analysis/relations.ts). Pure and deterministic like the rest of
+// the ledger's model (ties on ascending id, no I/O).
+//
+// - **N-way with me.** Every party other than me is planned exactly as a two-party partner is today: the pact
+//   is read as one pairwise agreement per partner (`pairwiseView`), so T1–T9, the submit refusal and
+//   warapp_check_plan's truce marks see a set of pairwise truces and nothing else changes. A party's notice is
+//   its own (`notices`): it leaves once its notice has run, the rest continue while two or more remain.
+// - **Without me** (`reported` by hand, a pact I left, a Diplomacy card between two others, a Diplomacy 2
+//   alliance between two others): report only (owner decision P1 for every unmeasured hook). The planner never
+//   reads them and no order changes; warapp_plan_turn warns of a joint threat, warapp_check_plan's stress test
+//   tries their joint attack, the coalition advice leaves a player at peace with the leader out, and the
+//   outlook's basis and warapp_advise_diplomacy name them.
+import type { BoardState } from '../board.js';
+import { neighborsOf, type MapGraph } from './graph.js';
+import { ownerShown } from './plan/shared.js';
+import type { Agreement, AgreementPhase, OverReason, PactSource, PartyNotice, RelationPlayer } from './relations.js';
+
+const byNum = (a: number, b: number) => a - b;
+const alive = (p: RelationPlayer | undefined) => p !== undefined && (p.state === undefined || p.state === 'Playing');
+const turnedAI = (p: RelationPlayer) => p.isAI === true || p.humanTurnedIntoAI === true;
+const bound = (players: readonly RelationPlayer[], id: number) => {
+  const p = players.find((x) => x.id === id);
+  return alive(p) && !turnedAI(p!);
+};
+
+/** Whether `a` is a pact (it carries `parties`), not a two-party agreement between me and `with`. */
+export const isPact = (a: Pick<Agreement, 'parties'>): boolean => a.parties !== undefined;
+
+/** Every party of `a`, ascending: its `parties`, else me and `with`. */
+export const partiesOf = (a: Pick<Agreement, 'parties' | 'with'>, me: number): number[] =>
+  a.parties ? [...a.parties] : [me, a.with].sort(byNum);
+
+/** The first turn a party's notice on `a` no longer binds it: the notice turn + the notice turns, capped by `untilTurn` + 1. */
+export function noticeEnds(a: Pick<Agreement, 'terms'>, n: PartyNotice): number {
+  const ends = n.turn + a.terms.noticeTurns;
+  return a.terms.untilTurn !== undefined ? Math.min(ends, a.terms.untilTurn + 1) : ends;
+}
+
+/** A pact's state on a turn (see {@link pactState}). */
+export interface PactState {
+  phase: AgreementPhase;
+  reason?: OverReason;
+  /** In notice: the first turn fewer than two parties are left, so the pact no longer binds anyone. */
+  endsTurn?: number;
+  /** The parties it still binds this turn, ascending. */
+  remaining: number[];
+  /** Remaining parties whose notice is running, with the first turn each is gone. */
+  leaving: { player: number; endsTurn: number }[];
+  /** Parties gone: their notice ran, or they are out of the game or an AI. */
+  left: number[];
+  /** I am among the remaining parties. */
+  includesMe: boolean;
+}
+
+/**
+ * A pact's state on `turn`: `over` when recorded ended or broken, once two players remain in the game, its
+ * `untilPlayerOut` player is out, past its `untilTurn`, or fewer than two parties are still bound (each party
+ * leaves once its own notice has run, or when it is out of the game or turned AI); else `proposed`, or
+ * `active` — `notice` when the notices running would leave fewer than two (`endsTurn`, the first turn that is so).
+ */
+export function pactState(a: Agreement, turn: number, players: readonly RelationPlayer[], me: number): PactState {
+  const parties = partiesOf(a, me);
+  const over = (reason: OverReason): PactState => ({ phase: 'over', reason, remaining: [], leaving: [], left: parties, includesMe: false });
+  const s = a.status;
+  if (s === 'ended' || s === 'broken-by-them' || s === 'broken-by-me') return over(s);
+  if (players.filter(alive).length <= 2) return over('two-left');
+  const out = a.terms.untilPlayerOut;
+  if (out !== undefined && !alive(players.find((p) => p.id === out))) return over('player-out');
+  if (a.terms.untilTurn !== undefined && turn > a.terms.untilTurn) return over('until-turn');
+  const ends = new Map((a.notices ?? []).map((n) => [n.player, noticeEnds(a, n)]));
+  const left = parties.filter((p) => !bound(players, p) || (ends.has(p) && turn >= ends.get(p)!));
+  const remaining = parties.filter((p) => !left.includes(p));
+  if (remaining.length < 2) return over('too-few-parties');
+  const includesMe = remaining.includes(me);
+  if (s === 'proposed-by-me' || s === 'proposed-by-them') return { phase: 'proposed', remaining, leaving: [], left, includesMe };
+  const leaving = remaining
+    .filter((p) => ends.has(p))
+    .map((player) => ({ player, endsTurn: ends.get(player)! }))
+    .sort((x, y) => x.endsTurn - y.endsTurn || x.player - y.player);
+  let count = remaining.length;
+  let endsTurn: number | undefined;
+  for (const l of leaving) {
+    count--;
+    if (count < 2) {
+      endsTurn = l.endsTurn;
+      break;
+    }
+  }
+  return { phase: endsTurn !== undefined ? 'notice' : 'active', ...(endsTurn !== undefined ? { endsTurn } : {}), remaining, leaving, left, includesMe };
+}
+
+/**
+ * The pairwise agreement between me and `partner` that a pact I am in amounts to — what a two-party truce with
+ * the same terms would be: `with` the partner; while agreed, in notice when either of us gave notice (the
+ * earlier, mine on a tie), `notice-by-me` or `notice-by-them` from that turn; the history without the other
+ * parties' notices. Everything else (id, terms, exceptions, caps, turns) is the pact's.
+ */
+export function pairwiseView(a: Agreement, me: number, partner: number): Agreement {
+  const { parties: _p, notices, source: _s, ...rest } = a;
+  const history = a.history
+    .filter((h) => h.by === undefined || h.by === me || h.by === partner)
+    .map(({ by: _by, ...h }) => h);
+  const view: Agreement = { ...rest, with: partner, history };
+  if (view.status === 'agreed') {
+    const mine = notices?.find((n) => n.player === me);
+    const theirs = notices?.find((n) => n.player === partner);
+    const pick = [mine, theirs].filter((n): n is PartyNotice => n !== undefined).sort((x, y) => x.turn - y.turn)[0];
+    if (pick) {
+      view.status = pick.player === me ? 'notice-by-me' : 'notice-by-them';
+      view.noticeTurn = pick.turn;
+    }
+  }
+  return view;
+}
+
+/** The pairwise views of a pact I am a party to, one per other party (ascending); `[]` when I am not one. */
+export function pactViews(a: Agreement, me: number): Agreement[] {
+  const parties = partiesOf(a, me);
+  if (!parties.includes(me)) return [];
+  return parties.filter((p) => p !== me).map((p) => pairwiseView(a, me, p));
+}
+
+/**
+ * Every truce with me as the planner, the submit refusal and the checks read it: the two-party agreements as they
+ * are, then each pact I am a party to as one pairwise agreement per partner. A pact without me is left out.
+ */
+export function trucesWithMe(agreements: readonly Agreement[], pacts: readonly Agreement[] | undefined, me: number): Agreement[] {
+  return [...agreements, ...(pacts ?? []).flatMap((p) => pactViews(p, me))];
+}
+
+/** A pact between other players that binds this turn, from any source (report only). */
+export interface KnownPact {
+  /** The parties it binds now, ascending (never me). */
+  parties: number[];
+  source: PactSource;
+  /** The ledger's pact (`reported`, or `ledger` for one I left). */
+  agreement?: string;
+  /** `card`: the turn the card is gone by. */
+  untilTurn?: number;
+  /** In notice: the first turn fewer than two parties are left. */
+  endsTurn?: number;
+}
+
+/**
+ * The pacts between other players that bind this turn, report only: the ledger's pacts that do not include me
+ * now (reported, or one whose notice of mine has run), the Diplomacy cards between two other players that the
+ * decoder is sure of (`diplomacy`, src/analysis/cards-in-effect.ts) and the Diplomacy 2 alliances between two
+ * other players (`mod`, GameFeed ids). A party out of the game is never named. Sorted by parties, then source.
+ */
+export function pactsWithoutMe(input: {
+  pacts?: readonly Agreement[] | undefined;
+  me: number;
+  turn: number;
+  players: readonly RelationPlayer[];
+  diplomacy?: readonly { players: readonly [number, number]; untilTurn: number }[] | undefined;
+  mod?: readonly (readonly [number, number])[] | undefined;
+}): KnownPact[] {
+  const { me, turn, players } = input;
+  const out: KnownPact[] = [];
+  for (const a of input.pacts ?? []) {
+    const st = pactState(a, turn, players, me);
+    if ((st.phase !== 'active' && st.phase !== 'notice') || st.includesMe) continue;
+    out.push({
+      parties: st.remaining,
+      source: a.source ?? 'ledger',
+      agreement: a.id,
+      ...(st.endsTurn !== undefined ? { endsTurn: st.endsTurn } : {}),
+    });
+  }
+  const pair = (x: number, y: number) => (x === y || x === me || y === me || !bound(players, x) || !bound(players, y) ? undefined : [x, y].sort(byNum));
+  for (const d of input.diplomacy ?? []) {
+    const p = pair(d.players[0], d.players[1]);
+    if (p && d.untilTurn > turn) out.push({ parties: p, source: 'card', untilTurn: d.untilTurn });
+  }
+  for (const m of input.mod ?? []) {
+    const p = pair(m[0], m[1]);
+    if (p) out.push({ parties: p, source: 'mod' });
+  }
+  const key = (k: KnownPact) => k.parties.join(',');
+  return out.sort((x, y) => (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : x.source.localeCompare(y.source)));
+}
+
+/** The players `player` is at peace with by `pacts` (every other party of a pact naming it), ascending. */
+export function atPeaceWith(pacts: readonly KnownPact[], player: number): number[] {
+  return [...new Set(pacts.filter((k) => k.parties.includes(player)).flatMap((k) => k.parties.filter((p) => p !== player)))].sort(byNum);
+}
+
+/** Pairs of players at peace with each other by `pacts`, as `a,b` keys (a < b). */
+export function pactPairs(pacts: readonly KnownPact[]): [number, number][] {
+  const out = new Map<string, [number, number]>();
+  for (const k of pacts)
+    for (let i = 0; i < k.parties.length; i++)
+      for (let j = i + 1; j < k.parties.length; j++) out.set(`${k.parties[i]},${k.parties[j]}`, [k.parties[i]!, k.parties[j]!]);
+  return [...out.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+}
+
+/** A pact as a sentence names its source. */
+export function pactLabel(k: KnownPact): string {
+  switch (k.source) {
+    case 'reported':
+      return `a reported pact, ${k.agreement}`;
+    case 'ledger':
+      return `pact ${k.agreement}, which you left`;
+    case 'card':
+      return `a Diplomacy card${k.untilTurn !== undefined ? ` until turn ${k.untilTurn}` : ''}`;
+    case 'mod':
+      return 'a Diplomacy 2 alliance';
+  }
+}
+
+/** One territory of mine two or more parties of one pact each have a stack beside (see {@link pactJointThreats}). */
+export interface PactThreat {
+  territory: number;
+  pact: KnownPact;
+  /** Per party with a stack beside it: its largest stack there (armies shown). */
+  stacks: { player: number; from: number; armies: number }[];
+}
+
+/**
+ * #680 (report only): each territory of mine on `board` beside which two or more parties of one pact each show a
+ * stack (a territory of theirs with 2 armies or more, owner and armies shown) — they may strike it together. By
+ * pact, then territory. Changes nothing.
+ */
+export function pactJointThreats(graph: MapGraph, board: BoardState, me: number, pacts: readonly KnownPact[]): PactThreat[] {
+  const at = new Map(board.territories.map((t) => [t.territoryId, t]));
+  const ownerOf = (id: number): number | undefined => {
+    const t = at.get(id);
+    return t && ownerShown(t) && t.owner.kind === 'player' ? t.owner.playerId : undefined;
+  };
+  const mine = board.territories.filter((t) => ownerOf(t.territoryId) === me).map((t) => t.territoryId).sort(byNum);
+  const out: PactThreat[] = [];
+  for (const pact of pacts) {
+    const parties = new Set(pact.parties);
+    for (const t of mine) {
+      const best = new Map<number, { player: number; from: number; armies: number }>();
+      for (const n of [...neighborsOf(graph, t)].sort(byNum)) {
+        const owner = ownerOf(n);
+        const armies = at.get(n)?.armies;
+        if (owner === undefined || !parties.has(owner) || armies === null || armies === undefined || armies < 2) continue;
+        const was = best.get(owner);
+        if (!was || armies > was.armies) best.set(owner, { player: owner, from: n, armies });
+      }
+      if (best.size >= 2) out.push({ territory: t, pact, stacks: [...best.values()].sort((x, y) => x.player - y.player) });
+    }
+  }
+  return out;
+}
+
+/** #680: the warnings warapp_plan_turn adds for {@link pactJointThreats}, one per pact (report only). */
+export function pactThreatWarnings(threats: readonly PactThreat[]): string[] {
+  const byPact = new Map<KnownPact, PactThreat[]>();
+  for (const t of threats) byPact.set(t.pact, [...(byPact.get(t.pact) ?? []), t]);
+  return [...byPact].map(([pact, ts]) => {
+    const who = pact.parties.length === 2 ? `Players ${pact.parties[0]} and ${pact.parties[1]}` : `Players ${pact.parties.join(', ')}`;
+    const where = ts
+      .map((t) => `territory ${t.territory} (${t.stacks.map((s) => `player ${s.player} from ${s.from} with ${s.armies}`).join(', ')})`)
+      .join('; ');
+    return (
+      `${who} are at peace (${pactLabel(pact)}), and two or more of them each have a stack beside ${ts.length === 1 ? 'a territory' : `${ts.length} territories`} ` +
+      `of yours: ${where}. They may strike together (#680). Report only: the plan's orders do not change — warapp_check_plan tries their joint attack.`
+    );
+  });
+}
+
+/** #680: the sentence the outlook's basis gains when pacts between other players are known; `''` with none. */
+export function pactsBasis(pacts: readonly KnownPact[]): string {
+  if (!pacts.length) return '';
+  const list = pacts.map((k) => `players ${k.parties.join(' and ')} (${pactLabel(k)})`).join('; ');
+  return ` Known pacts between other players: ${list} — they may act together; each opponent's strength above is its own (report only, #680).`;
+}

@@ -76,6 +76,11 @@ export interface CardsInEffect {
   sanctionsOnOthers: SureSanction[];
   /** Why a Diplomacy with me, or Sanctions on me, was read but not relied on. */
   unsure: string[];
+  /**
+   * #680: Diplomacy cards between two other players (GameFeed ids, ascending; the longest card per pair) that are
+   * sure by the same rules — a pact between them, report only. Absent when none.
+   */
+  diplomacyOthers?: { players: [number, number]; untilTurn: number }[];
 }
 
 /** The most a sanctioned income can be (the client bundle's cap). */
@@ -168,7 +173,8 @@ const playing = (p: EffectPlayer) => (p.state ?? 'Playing') === 'Playing';
 
 /**
  * PLAN-TEAMS D3: which decoded active cards the planner may rely on. Only a Diplomacy that names me
- * and Sanctions on me are reasoned about in `unsure`; cards between other players are left out.
+ * and Sanctions on me are reasoned about in `unsure`; a Diplomacy between two other players is kept, when
+ * sure, in `diplomacyOthers` (#680, report only) and is otherwise left out.
  */
 export function cardsInEffect(input: CardsInEffectInput): CardsInEffect {
   const { players, me, turn, settings } = input;
@@ -176,6 +182,7 @@ export function cardsInEffect(input: CardsInEffectInput): CardsInEffect {
   const myInGame = mine?.[0];
   const myTeam = mine && carriesTeam(mine[1].team) ? mine[1].team : undefined;
   const diplomacy = new Map<number, number>();
+  const others = new Map<string, { players: [number, number]; untilTurn: number }>();
   const sanctionsOnMe: SureSanction[] = [];
   const sanctionsOnOthers: SureSanction[] = [];
   const unsure: string[] = [];
@@ -184,8 +191,18 @@ export function cardsInEffect(input: CardsInEffectInput): CardsInEffect {
   for (const a of input.active) {
     if (a.card === 'Diplomacy' && a.players) {
       const [x, y] = a.players;
-      if (myInGame === undefined || (x !== myInGame && y !== myInGame)) continue;
       if (x === y) continue;
+      if (myInGame !== undefined && x !== myInGame && y !== myInGame) {
+        // #680: a card between two other players is a pact between them, kept only when sure; never in `unsure`.
+        const [px, py] = [players.get(x), players.get(y)];
+        if (!settings?.cards.includes('Diplomacy') || !px || !py || px.id === py.id || !playing(px) || !playing(py)) continue;
+        if (timingDoubt(a, turn, durationOf(dipSettings), 'Diplomacy')) continue;
+        const pair = [px.id, py.id].sort((p, q) => p - q) as [number, number];
+        const was = others.get(pair.join(','));
+        if (!was || a.untilTurn! > was.untilTurn) others.set(pair.join(','), { players: pair, untilTurn: a.untilTurn! });
+        continue;
+      }
+      if (myInGame === undefined) continue;
       const otherIn = x === myInGame ? y : x;
       const other = players.get(otherIn);
       const label = `Diplomacy with player ${other?.id ?? `(in-game ${otherIn})`}`;
@@ -233,5 +250,6 @@ export function cardsInEffect(input: CardsInEffectInput): CardsInEffect {
     sanctionsOnMe,
     sanctionsOnOthers,
     unsure,
+    ...(others.size ? { diplomacyOthers: [...others.values()].sort((p, q) => p.players[0] - q.players[0] || p.players[1] - q.players[1]) } : {}),
   };
 }

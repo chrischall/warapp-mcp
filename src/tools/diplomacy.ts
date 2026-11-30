@@ -33,7 +33,8 @@ import {
   type TrucePrice,
 } from '../analysis/relations.js';
 import type { Game, GameMap, Player } from '../normalize.js';
-import { readLedger } from '../relations-store.js';
+import { ledgerTruces, readLedger } from '../relations-store.js';
+import { atPeaceWith, pactLabel } from '../analysis/pacts.js';
 import { isTeamGame } from '../teams.js';
 import { bonusNamer, currentTurn, gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
@@ -103,7 +104,10 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
           'proposed — never parsed from chat), the same price and three checks: do I gain only if they keep it, do I ' +
           'lose if I comply and they do not, do they gain from my compliance; all three true means run warapp_check_plan ' +
           'first. `facts`: true statements about third players you may cite to each neighbour, each with whether it can ' +
-          `see them under the game's fog. Refused outside a free-for-all. ${BRIDGE_NOTE} Sends nothing and records ` +
+          "see them under the game's fog. #680: `pactsBetweenOthers` lists the pacts between other players binding this " +
+          'turn (reported, one you left, a Diplomacy card or a Diplomacy 2 alliance between two others), and a neighbour ' +
+          'already at peace with another player carries `atPeaceWith` and a reason saying so — report only, no price reads it. ' +
+          `Refused outside a free-for-all. ${BRIDGE_NOTE} Sends nothing and records ` +
           'nothing: record an agreement with warapp_record_agreement, and send a message with warapp_send_chat.',
       ),
       _meta: lookupMeta(['truce advice', 'should i make a truce', 'diplomacy', 'price a deal', 'they offered a truce', 'alliance']),
@@ -298,7 +302,8 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
           continue;
         }
         const border = sharedBorder(graph, board, me.id, partner, chokepoints);
-        const open = ledger?.agreements.find((a) => a.with === partner && !TERMINAL_STATUSES.has(a.status));
+        // #680: a pact I am in counts per partner, as the same truce recorded apart would.
+        const open = ledgerTruces(ledger).find((a) => a.with === partner && !TERMINAL_STATUSES.has(a.status));
         const terms = open ? open.terms : suggestedTerms(border, turn);
         const { priced, verdict, recordState, related: rel } = await price(partner, terms, open?.id);
         built.push({ partner, ...(open ? { agreement: open.id } : {}), border, terms, priced, verdict, recordState, related: rel, facts });
@@ -312,11 +317,20 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
 
       const description = game.description !== undefined ? untrustedText(game.description, DESCRIPTION_MAX) : null;
       // The Diplomacy 2 mod's alliances beside the ledger (the read warapp_plan_turn's setup made; none without the mod).
-      const liveAgreements = (ledger?.agreements ?? []).filter((a) => {
+      const liveAgreements = ledgerTruces(ledger).filter((a) => {
         const st = agreementState(a, turn ?? 0, players);
         return st.phase === 'active' || st.phase === 'notice';
       });
       const modView = setup.truces ? modRelationsView(setup.truces.mod, liveAgreements, playerRef) : undefined;
+      // #680: the pacts between other players this turn (report only): who each neighbour is already at peace with.
+      const pacts = setup.truces?.pacts ?? [];
+      const peaceOf = (partner: number): string | undefined => {
+        const with_ = pacts.filter((k) => k.parties.includes(partner));
+        if (!with_.length) return undefined;
+        return `Player ${partner} is already at peace with ${with_
+          .map((k) => `player${k.parties.length > 2 ? 's' : ''} ${k.parties.filter((x) => x !== partner).join(', ')} (${pactLabel(k)})`)
+          .join('; ')}: a truce with it does not free it from them, and they may act together (#680, report only).`;
+      };
       return respond(view, VIEWS, (rung) => {
         const neighbours = built.map((b) => ({
             player: playerRef(b.partner),
@@ -336,7 +350,8 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
                   terms: { ...termsView(b.terms!), source: b.agreement ? 'recorded' : 'suggested' },
                   price: priceView(b.priced!, rung),
                   verdict: b.verdict!.verdict,
-                  reasons: b.verdict!.reasons,
+                  reasons: peaceOf(b.partner) ? [...b.verdict!.reasons, peaceOf(b.partner)!] : b.verdict!.reasons,
+                  ...(atPeaceWith(pacts, b.partner).length ? { atPeaceWith: atPeaceWith(pacts, b.partner).map(playerRef) } : {}),
                   record: b.recordState,
                   ...(habitsOf(b.partner) ? { habits: habitsOf(b.partner) } : {}),
                 }),
@@ -352,6 +367,17 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
             description,
           },
           ...(modView ? { modAlliances: modView } : {}),
+          ...(pacts.length
+            ? {
+                pactsBetweenOthers: pacts.map((k) => ({
+                  parties: k.parties.map(playerRef),
+                  source: k.source,
+                  ...(k.agreement ? { agreement: k.agreement } : {}),
+                  ...(k.untilTurn !== undefined ? { untilTurn: k.untilTurn } : {}),
+                  ...(k.endsTurn !== undefined ? { endsTurn: k.endsTurn } : {}),
+                })),
+              }
+            : {}),
           income: setup.income,
           neighbours,
           ...(offerResult

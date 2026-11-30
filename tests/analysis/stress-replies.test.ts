@@ -161,6 +161,19 @@ describe('stressPlan: two opponents together (#180)', () => {
     const r = stress(MAP, [mine(1, 5), mine(2, 7), foe(3, 4), foe(4, 4, OTHER)], { opponents, teams });
     expect(r.jointFalls).toEqual([]);
   });
+
+  it('#680: pairs two free-for-all opponents at peace by a pact, as it pairs teammates (counted in `safe`), marked `pact`', () => {
+    const r = stress(MAP, entries, { opponents, pacts: [[FOE, OTHER]] });
+    expect(r.jointFalls).toEqual([expect.objectContaining({ territory: 2, opponents: [FOE, OTHER], needs: 7, pact: true })]);
+    expect(r.replies.find((x) => x.kind === 'joint')).toMatchObject({ lost: [2], partner: OTHER, pact: true });
+    expect(r.safe).toBe(false);
+    // A pact naming only one of them, or me, pairs nobody.
+    expect(stress(MAP, entries, { opponents, pacts: [[FOE, 999]] }).jointFalls).toEqual([]);
+    // Teammates stay teammates: no pact mark.
+    expect(stress(MAP, entries, { opponents, teams, pacts: [[FOE, OTHER]] }).jointFalls[0]!.pact).toBeUndefined();
+    // When I lead every pair is tried already: still marked when they are at peace.
+    expect(stress(MAP, entries, { opponents, leader: true, pacts: [[FOE, OTHER]] }).jointFalls[0]!.pact).toBe(true);
+  });
 });
 
 describe('stressPlan: chains under Multi-Attack (#180)', () => {
