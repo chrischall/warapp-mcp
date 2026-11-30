@@ -260,6 +260,11 @@ export class Reader {
     return this.buf.length - this.pos;
   }
 
+  /** A second reader over the same bytes from this position, so one reply can be read two ways. */
+  fork(): Reader {
+    return new Reader(this.buf, this.pos);
+  }
+
   private need(n: number): void {
     if (this.pos + n > this.buf.length) {
       throw new ProtocolError('truncated', `read past end: need ${n} byte(s) at offset ${this.pos} of ${this.buf.length}`);
