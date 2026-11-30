@@ -217,6 +217,28 @@ describe('warapp_send_chat to a game group (several players)', () => {
     expect(p).toMatchObject({ group: { id: 66, created: true, idFrom: 'chat' } });
   });
 
+  it("#682: an older group's creation line with the same name is never taken for the new group's (the new group's id is the game's highest)", async () => {
+    // The new group's line is missing from the read; an older "Talks" (group 20) of other players is there, and so is
+    // a newer group (30) than it: the older line is not the newest group, so the reply's id (NEW_GROUP) is used.
+    const s = await start({
+      afterCreate: {
+        messages: [
+          { id: 880, group: 20, text: 'Ann created the group Talks' },
+          { id: 881, group: 30, text: 'Ann created the group Other' },
+        ],
+      },
+    });
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'], group_name: 'Talks' }));
+    expect(s.sent).toEqual([expect.objectContaining({ group: NEW_GROUP })]);
+    expect(p).toMatchObject({ group: { id: NEW_GROUP, idFrom: 'reply' } });
+  });
+
+  it("#682: a creation line whose group is below the reply's id is not the new group's", async () => {
+    const s = await start({ afterCreate: { messages: [{ id: 880, group: NEW_GROUP - 1, text: 'Ann created the group Talks' }] } });
+    await confirmed({ to: ['Bob', 'Cat'], group_name: 'Talks' });
+    expect(s.sent).toEqual([expect.objectContaining({ group: NEW_GROUP })]);
+  });
+
   it("the chat does not show the group: the reply's id is used, and the result says so", async () => {
     const s = await start({ groups: [], afterCreate: { groups: [] } });
     const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'] }));
