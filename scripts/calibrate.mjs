@@ -100,6 +100,16 @@ function print(r) {
     out.push(`    apart: ${f.games} game(s) with turns 1-4 flagged (${f.noOrderTurns} turn(s) with no orders, ${f.boots} boot(s))`);
     if (f.benchmark) bench('flagged', f.benchmark, '      ');
   }
+  out.push('', '(c) land lost to a player in turns 1-4 (#506): games I lost a territory in, against the games the winner did;');
+  out.push('    every finished game, a teammate\'s capture no loss');
+  const loss = (label, a, pad) =>
+    out.push(
+      `${pad}${label}: ${a.games} games (${a.iWon} won): I lost land in ${a.iLost} (${a.myTerritories} territories); the winner in ${a.winnerLost} of ${a.withWinner} (${a.winnerTerritories})`,
+    );
+  for (const [era, e] of Object.entries(r.earlyLosses ?? {})) {
+    loss(era, e.all, '  ');
+    if (Object.keys(e.byFormat).length > 1) for (const [format, a] of Object.entries(e.byFormat)) loss(format, a, '    ');
+  }
   out.push('', ...APPROX, ...skippedLines(r.counts));
   if (!r.counts.histories.captured) out.push('', ...NO_TRUTH);
   return out.join('\n');

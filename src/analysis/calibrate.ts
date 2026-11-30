@@ -454,6 +454,89 @@ export function openingFlags(input: {
   return { noOrderTurns, bootedTurn: bt !== null && bt >= 1 && bt <= window ? bt : null };
 }
 
+/** #506: the territories a player lost to another player in the opening window. */
+export interface OpeningLosses {
+  territories: number;
+  /** The turns (completed + 1 = the turn played, as board N is after turn N) it lost land on. */
+  turns: number[];
+}
+
+/**
+ * #506: the territories `player` held on history board N − 1 and another player (not a neutral, not one of
+ * `allies`) held on board N, for N in 1..`window` — land taken from it in the opening. A turn the history lacks
+ * is not read. Pure.
+ */
+export function openingLosses(input: { player: number; history: HistoryBoards; window?: number; allies?: readonly number[] }): OpeningLosses {
+  const window = input.window ?? OPENING_WINDOW;
+  const boards = new Map(input.history.map((b) => [b.turn, b.board]));
+  const friends = new Set([input.player, ...(input.allies ?? [])]);
+  let territories = 0;
+  const turns: number[] = [];
+  for (let n = 1; n <= window; n++) {
+    const before = boards.get(n - 1);
+    const after = boards.get(n);
+    if (!before || !after) continue;
+    const had = landOf(before, input.player);
+    let lost = 0;
+    for (const t of after.territories)
+      if (had.has(t.territoryId) && t.owner.kind === 'player' && !friends.has(t.owner.playerId)) lost++;
+    if (lost) {
+      territories += lost;
+      turns.push(n);
+    }
+  }
+  return { territories, turns };
+}
+
+/** #506: one finished game's opening losses, mine and the winner's (`null`: no winner read). */
+export interface LossEntry {
+  era: OpeningEra;
+  format: string;
+  mine: OpeningLosses;
+  winner: OpeningLosses | null;
+  /** I am the winner (the two are then the same seat). */
+  iWon: boolean;
+}
+
+export interface LossAggregate {
+  games: number;
+  /** Games with a winner read: the comparison's base. */
+  withWinner: number;
+  iWon: number;
+  /** Games I lost land to a player in the opening window. */
+  iLost: number;
+  /** Games (with a winner read) the winner did. */
+  winnerLost: number;
+  myTerritories: number;
+  winnerTerritories: number;
+}
+
+function lossAggregate(entries: readonly LossEntry[]): LossAggregate {
+  const won = entries.filter((e) => e.winner !== null);
+  return {
+    games: entries.length,
+    withWinner: won.length,
+    iWon: entries.filter((e) => e.iWon).length,
+    iLost: entries.filter((e) => e.mine.territories > 0).length,
+    winnerLost: won.filter((e) => e.winner!.territories > 0).length,
+    myTerritories: entries.reduce((n, e) => n + e.mine.territories, 0),
+    winnerTerritories: won.reduce((n, e) => n + e.winner!.territories, 0),
+  };
+}
+
+/** #506: the opening losses by era, then format. Pure. */
+export function earlyLossesByEra(entries: readonly LossEntry[]): Partial<Record<OpeningEra, { all: LossAggregate; byFormat: Record<string, LossAggregate> }>> {
+  const out: Partial<Record<OpeningEra, { all: LossAggregate; byFormat: Record<string, LossAggregate> }>> = {};
+  for (const era of ['pre-tool', 'pre-rule-4f', 'current'] as const) {
+    const of = entries.filter((e) => e.era === era);
+    if (!of.length) continue;
+    const byFormat: Record<string, LossAggregate> = {};
+    for (const f of [...new Set(of.map((e) => e.format))].sort()) byFormat[f] = lossAggregate(of.filter((e) => e.format === f));
+    out[era] = { all: lossAggregate(of), byFormat };
+  }
+  return out;
+}
+
 /** One benchmarked game as {@link benchmarkByEra} groups it. */
 export interface EraEntry {
   era: OpeningEra;
