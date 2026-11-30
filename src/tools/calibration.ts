@@ -3,7 +3,7 @@
 // can run the calibration on a hosted server whose data directory no local script can reach. The pure part is
 // src/analysis/income-calibration.ts; `harness: true` adds the #318 harness (src/tools/calibration-harness.ts).
 // Name-free: games are numbered by their place in the report, never by id; no player is named or numbered.
-import { callerWantsProgress, currentCallSignal, reportProgress, toolAnnotations } from '@chrischall/mcp-utils';
+import { toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { incomeCalibration, incomeSamples, type CalibrationGame } from '../analysis/income-calibration.js';
@@ -11,10 +11,30 @@ import { profileFormatOf } from '../analysis/opponent-profile.js';
 import { listDecisionLogs, readDecisionLog, type DecisionLog } from '../decision-log.js';
 import { holdsSeat } from '../player-states.js';
 import { readGameRecord } from '../replay.js';
-import { calibrationHarness, HARNESS_APPROXIMATIONS } from './calibration-harness.js';
+import { HARNESS_APPROXIMATIONS } from './calibration-harness.js';
+import { harnessJob, type HarnessJobView } from './calibration-job.js';
 import { respond } from './common.js';
 import { mintMeta } from './hints.js';
 import { refuse } from './write-kit.js';
+
+/** How long a call waits for a harness run before answering with its progress (a small data dir answers at once). */
+export const HARNESS_WAIT_MS = 25_000;
+
+/**
+ * The harness job (src/tools/calibration-job.ts) as one call reads it: started or read, then waited on up to
+ * `waitMs` for the result. Never waits longer, so no call outlasts a client's timeout.
+ */
+export async function harnessView(dir: string, rerun: boolean, waitMs = HARNESS_WAIT_MS): Promise<HarnessJobView> {
+  let view = await harnessJob(dir, { rerun });
+  const until = Date.now() + waitMs;
+  while ((view.status === 'started' || view.status === 'running') && Date.now() < until) {
+    await new Promise((r) => setTimeout(r, Math.min(500, Math.max(0, until - Date.now()))));
+    const peek = await harnessJob(dir, { peek: true });
+    if (peek.status === 'none') break;
+    view = peek.status === 'failed' ? await harnessJob(dir) : peek;
+  }
+  return view;
+}
 
 /** Scored rows returned at most with `samples: true`. */
 export const MAX_SAMPLES = 2000;
@@ -79,38 +99,31 @@ export function registerCalibrationTool(server: McpServer, dataDir: () => string
         'two thirds of the truth, the tracker step that held it (rise cap, tripwire, window, could-earn ceiling, ' +
         'ambiguous armies, readings, a later stage, or no track; logged since #586); and what correcting the ' +
         'tracked figure by its coverage band would have read at dampings 0 to 1 (leave one game out). `samples: true` adds the scored rows ' +
-        `(at most ${MAX_SAMPLES}), name-free, as a fixture set; \`harness: true\` also runs the #318 harness over the ` +
-        'cached boards (tracker, fog prior and plan estimate by coverage band, and the opening benchmark), which can ' +
-        'take a while on many games. Games are numbered by their place in the report, never by id, and no player is ' +
-        'named. Makes no war.app request and writes nothing. Read-only.',
+        `(at most ${MAX_SAMPLES}), name-free, as a fixture set; \`harness: true\` adds the #318 harness over the ` +
+        'cached boards (tracker, fog prior and plan estimate by coverage band, and the opening benchmark): it runs in the ' +
+        'background, since it can take most of an hour on many games, so the first call starts it and later calls say ' +
+        '`running` (games done of total) until it is `done`; the result is kept, so a later call returns it at once ' +
+        '(`rerun: true` starts a fresh run). Games are numbered by their place in the report, never by id, and no player ' +
+        'is named. Makes no war.app request; writes only the harness result, in this server\'s own data. Read-only.',
       annotations: toolAnnotations({ title: 'Income estimate calibration', readOnly: true, destructive: false, idempotent: true, openWorld: false }),
       inputSchema: z.object({
         samples: z.boolean().optional().describe(`Also return the scored rows, name-free (default false; at most ${MAX_SAMPLES}).`),
-        harness: z.boolean().optional().describe('Also run the #318 harness over the cached boards and the opening benchmark (default false).'),
+        harness: z
+          .boolean()
+          .optional()
+          .describe('Also the #318 harness over the cached boards and the opening benchmark (default false): started in the background on the first call; call again until its status is `done`.'),
+        rerun: z.boolean().optional().describe('With `harness`, start a fresh harness run over a kept result (default false).'),
         format: z.enum(['1v1', 'ffa', 'team']).optional().describe('Only games of this format.'),
       }),
     },
-    async ({ samples, harness, format }) => {
+    async ({ samples, harness, rerun, format }) => {
       const dir = dataDir();
       if (!dir) refuse('This server has no data directory, so there is nothing to score.', 'Nothing to do here.');
       const src = await calibrationGames(dir!);
       const games = format ? src.games.filter((g) => g.format === format) : src.games;
       const report = incomeCalibration(games);
       const rows = samples ? incomeSamples(games) : [];
-      // The harness replays every finished game, which can outlast the 300 s a call may stay silent:
-      // progress after each game keeps the call alive, and a cancelled call stops between games.
-      const signal = currentCallSignal();
-      const extra = harness
-        ? await calibrationHarness(dir!, {
-            ...(callerWantsProgress()
-              ? {
-                  progress: (done: number, total: number) =>
-                    void reportProgress(done, total, `calibration harness: ${done} of ${total} games`).catch(() => undefined),
-                }
-              : {}),
-            ...(signal ? { signal } : {}),
-          })
-        : undefined;
+      const job = harness ? await harnessView(dir!, rerun === true) : undefined;
       return respond(undefined, ['compact'], () => ({
         readAs: CALIBRATION_NOTE,
         sources: {
@@ -129,8 +142,27 @@ export function registerCalibrationTool(server: McpServer, dataDir: () => string
                 "game's history is read (warapp_backfill_history, warapp_my_games' sweep, warapp_get_game on it).",
             }),
         ...(samples ? { samples: rows.slice(0, MAX_SAMPLES), ...(rows.length > MAX_SAMPLES ? { samplesLeftOut: rows.length - MAX_SAMPLES } : {}) } : {}),
-        ...(extra ? { harness: { ...extra, approximations: HARNESS_APPROXIMATIONS } } : {}),
+        ...(job ? { harness: harnessOut(job) } : {}),
       }));
     },
   );
+}
+
+/** The job as the tool reports it: the result with its approximations, or where the run stands and what to do. */
+function harnessOut(job: HarnessJobView) {
+  switch (job.status) {
+    case 'done':
+      return { status: 'done', finishedAt: job.finishedAt, ...job.result, approximations: HARNESS_APPROXIMATIONS, note: 'A kept result: `rerun: true` starts a fresh run.' };
+    case 'failed':
+      return { status: 'failed', error: job.error, note: 'Call again with `harness: true` to start a fresh run.' };
+    case 'started':
+    case 'running':
+      return {
+        ...job,
+        ...(job.previous ? { previous: { finishedAt: job.previous.finishedAt, ...job.previous.result, approximations: HARNESS_APPROXIMATIONS } } : {}),
+        note: 'The harness runs in the background: call warapp_calibration with `harness: true` again in a few minutes for its progress, then its result.',
+      };
+    default:
+      return job;
+  }
 }

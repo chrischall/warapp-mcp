@@ -1,13 +1,15 @@
 // What the calibration harness (#318, scripts/calibrate.mjs) scores: the end-of-game records alone, the
 // one history read per finished game (P2), matched to the game's settings record when it is still kept,
 // read on their own (their own settings, the stored map) when it aged out. Synthetic only.
-import { mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BoardState } from '../src/board.js';
 import { calibrationSources } from '../src/calibration-source.js';
 import { calibrationHarness } from '../src/tools/calibration-harness.js';
+import { harnessResultPath, resetHarnessJobs } from '../src/tools/calibration-job.js';
+import { harnessView } from '../src/tools/calibration.js';
 import { finishedDir, finishedPath, finishedRecordOf, writeFinishedRecord } from '../src/finished-store.js';
 import { writeStoredMap } from '../src/map-store.js';
 import { normalizeMap, type Game } from '../src/normalize.js';
@@ -139,7 +141,8 @@ describe('calibrationSources (#318)', () => {
     expect(after).toEqual([1]);
   });
 
-  it('warapp_calibration sends that progress to a caller that asks for it', async () => {
+  it('warapp_calibration runs the harness as a background job: a small run answers at once and is kept', async () => {
+    resetHarnessJobs();
     const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-calsrc-'));
     const salt = (await playerSaltForWrite(dir))!;
     await writeStoredMap(dir, MAP);
@@ -149,20 +152,31 @@ describe('calibrationSources (#318)', () => {
     }
     const h = await liveHarness({ dataDir: dir });
     try {
-      const progress: Array<{ progress: number; total?: number; message?: string }> = [];
-      const r = await h.harness.client.callTool({ name: 'warapp_calibration', arguments: { harness: true } }, {
-        onprogress: (p) => progress.push(p),
-      });
-      expect(r.isError).toBeFalsy();
-      expect(progress.map((p) => [p.progress, p.total])).toEqual([
-        [1, 2],
-        [2, 2],
-      ]);
-      expect(progress[1]!.message).toBe('calibration harness: 2 of 2 games');
+      const call = async (args: Record<string, unknown>) => {
+        const r = await h.harness.client.callTool({ name: 'warapp_calibration', arguments: args });
+        expect(r.isError).toBeFalsy();
+        return JSON.parse((r.content as Array<{ text: string }>)[0]!.text).harness;
+      };
+      const first = await call({ harness: true });
+      expect(first).toMatchObject({ status: 'done', counts: { histories: { captured: 2 } } });
+      expect(first.approximations.length).toBeGreaterThan(0);
+      expect(existsSync(harnessResultPath(dir))).toBe(true);
+      // Kept: the next call returns it as it was.
+      expect((await call({ harness: true })).finishedAt).toBe(first.finishedAt);
+      const text = readFileSync(harnessResultPath(dir), 'utf8');
+      for (const id of ['531', '532', String(ANN), String(BOB), 'Ann', 'Bob', 'Secret']) expect(text).not.toContain(id);
       expect(h.calls).toHaveLength(0);
     } finally {
       await h.harness.close();
     }
+  });
+
+  it('a harness run that outlasts the wait answers with its progress, never waiting it out', async () => {
+    resetHarnessJobs();
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-calsrc-'));
+    const view = await harnessView(dir, false, 0);
+    expect(['started', 'running', 'done']).toContain(view.status);
+    await vi.waitFor(async () => expect((await harnessView(dir, false, 0)).status).toBe('done'));
   });
 
   it('skips a record without a stored map or settings, and says why', async () => {
