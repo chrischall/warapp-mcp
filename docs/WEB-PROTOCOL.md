@@ -190,6 +190,9 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 294 | **CreateGameInviteCode** | #635: params: optional int32; reply: present GameInviteCode — UNVERIFIED live |
 | 328 | **WatchForumThread** | params: int32 thread id, bool watch; no result (UNVERIFIED live) |
 | 354 | **GetGroupForumThreads** | params: int32 group id, int32 first thread, int32 count (50); reply `DiscussionInfos` (UNVERIFIED live) |
+| 356 | **CreateGameGroup** | params: int32 gameId, string name, int32 colour, present list of int32 member ids (not the creator); reply: one `GameMessage` whose game-group field is the new group — see [Chat](#chat) (UNVERIFIED live) |
+| 357 | LeaveGameGroup | in the method table; not sent |
+| 358 | AddToGameGroup | in the method table; not sent |
 | 331 | **GetFavoriteTournaments** | params: none after the auth block; reply `GetFavoriteTournamentsReturn` (UNVERIFIED live) |
 | 332 | **SetFavoriteTournament** | params: int32 tournament id, bool favourite; no result (UNVERIFIED live) |
 | 243 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
@@ -724,7 +727,8 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
 - **Send:** `SendChat` (42): auth, int32 gameId, string text, int32 channel (`-1` = public,
   otherwise the sender's team: the client sends its own player's team), optional int32 private
   recipient (the client then sends channel `-1`; server error 201 is "cannot specify team in a
-  private message"), optional int32 game-group id, two marker strings (the last message seen on
+  private message"), optional int32 game-group id (a message to a game group: the client sends channel `-1` and no
+  recipient), two marker strings (the last message seen on
   each channel, `-1` for none: war.app parses them as numbers, and null markers are refused with
   server error 1, `ParseLongSafe(null)`, seen live 2026-11-19), two optional "last seen"
   dicts. With `-1` markers a team-channel send was verified live on 2026-11-19: the message shows in
@@ -759,7 +763,19 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
   synthetic tests until a game with a private message is read. Whether one RetrieveChat page holds every older message is not known (the client asks again
   on each press): one page is read. A private message addressed to me carries `toMe: true`, and an inbox entry
   counts them in `toMe`.
-- **Other chat methods** (not used): 47 RetrieveGameGroupMessageHistory. Push 242
+- **Game groups (UNVERIFIED live).** A game group is a private conversation of several players in one game (the
+  client's "Game Groups": "the creator of the group specifies which players are included"). `GameDetailsAndChat`'s
+  last field (6, after the reactions dict) is an optional list of optional **`warlight.shared.GameGroup`**: int32
+  colour, int32 creator (in-game id), int32 (the moderator; the creator on a new group), int32 gameId, int32 group id,
+  string metadata (`{}` on a new group), string name, string members (a JSON array of in-game ids, the creator
+  included). The client applies the list on every GameRefresh; whether a chat-only read carries it is not known, so
+  `warapp_send_chat` asks with the game details (`nonChat` true). **`CreateGameGroup` (356):** auth, int32 gameId,
+  string name (the client refuses an empty one), int32 colour (the client's default "Normal" is 13811880), then a
+  present, counted list of the members' int32 in-game ids without the creator. Reply: a present flag, then one
+  `GameMessage`, whose game-group field (2) is the new group's id. Errors the client words: 227 a member has blocked
+  you; 751 `CannotCreateGameGroupForThisGame`, 752 `NotInGameGroup`, 753 `NotGameGroupModerator` and
+  `GameGroupNotFound` are named in its error table. A message to the group is SendChat with that id (above).
+- **Other chat methods** (not used): 47 RetrieveGameGroupMessageHistory, 357 LeaveGameGroup, 358 AddToGameGroup. Push 242
   `ChatRoomNewMessage` is the site's chat rooms, not a game's chat.
 - **Push:** `GameUpdated` (246 in 244, 245 in 243, 241 in 242) carries, after the game id, two bools the client's handler logs as
   `chat=` and `nonChat=`. `src/push/socketio.ts` reads the first when present: a push with it set is

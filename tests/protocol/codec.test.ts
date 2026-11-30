@@ -543,6 +543,7 @@ describe('methods', () => {
       ForumVote: 204,
       WatchForumThread: 328,
       GetGroupForumThreads: 354,
+      CreateGameGroup: 356,
       Subscribe: 243,
       GetGameByInviteCode: 295,
       GetFreeModGameStatus: 266,

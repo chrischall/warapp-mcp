@@ -1,0 +1,261 @@
+// warapp_send_chat to several players at once: a war.app game group (the client's "Game Groups", one private
+// conversation of several players in one game). A group of exactly me and the players named is reused; otherwise one
+// is created first (CreateGameGroup, 356), then the message goes to it (SendChat with the group id). Read from the
+// client bundle, UNVERIFIED live. Every id and name here is made up.
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
+import { GAME_GROUP_COLOUR, Method } from '../src/protocol/methods.js';
+import { readLedger } from '../src/relations-store.js';
+import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
+import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
+import {
+  writeCreateGameGroupReply,
+  writeGameDetailsAndChat,
+  writeSendChatReply,
+  type SyntheticGroup,
+  type SyntheticMessage,
+} from './protocol/chat-bundle.js';
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await h?.harness.close();
+  h = undefined;
+});
+
+const GAME = 12345678;
+const ANN = { feed: '3312345644', inGame: 123456 };
+const BOB = { feed: '7176543229', inGame: 765432 };
+const CAT = { feed: '5523456788', inGame: 234567 };
+const SIGNED_IN = { 'https://war.app/InviteToken': `<p>Your invite token is ${ANN.feed}</p>` };
+const TURN = 3;
+const NEW_GROUP = 55;
+
+/** The lobby fixture as a game on turn 3, played by Ann, Bob and Cat; private messages as `pm` says. */
+function game(pm = true) {
+  const f = lobbyFixture();
+  const named = [
+    { id: ANN.feed, name: 'Ann' },
+    { id: BOB.feed, name: 'Bob' },
+    { id: CAT.feed, name: 'Cat' },
+  ];
+  const players = (f.players as Array<Record<string, string>>).map((p, i) => ({ ...p, ...named[i] })).slice(0, 3);
+  return { ...f, state: 'Playing', numberOfTurns: String(TURN - 1), players, settings: { ...(f.settings as Record<string, unknown>), PrivateMessaging: pm } };
+}
+
+// Ann holds 159 and 161; Bob's 158 borders both; 157 neutral. The plan expands into 157 and leaves Bob be.
+const quiet: SyntheticTerritory[] = [
+  { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
+  { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 3 },
+  { id: 157, fogLevel: 2, owner: 0, armies: 2 },
+  { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 7 },
+  { id: 135, fogLevel: 4, owner: -1, armies: 0, fogged: true },
+];
+
+interface Opts {
+  /** The game's groups as GameRefresh gives them (`undefined`: the list absent). */
+  groups?: SyntheticGroup[];
+  /** CreateGameGroup's answer (default: a message in the new group). */
+  create?: Partial<ReplyFrame>;
+  /** SendChat's answer (default: my message back in the group it went to). */
+  send?: (group: number | null, text: string) => Partial<ReplyFrame>;
+}
+
+function server(o: Opts = {}) {
+  const created: Array<Record<string, unknown>> = [];
+  const sent: Array<Record<string, unknown>> = [];
+  const refreshes: Array<Record<string, unknown>> = [];
+  const warapp = (req: DecodedRequest): Partial<ReplyFrame> => {
+    const r = req.body;
+    if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, quiet, [ANN.inGame]) };
+    if (req.method === Method.GameRefresh) {
+      refreshes.push({ gameId: r.int32(), chat: r.bool(), nonChat: r.bool() });
+      return { body: (w) => writeGameDetailsAndChat(w, [], null, {}, o.groups ? { groups: o.groups } : {}) };
+    }
+    if (req.method === Method.CreateGameGroup) {
+      const gameId = r.int32();
+      const name = r.string();
+      const colour = r.int32();
+      const members = r.bool() ? r.list((x) => x.int32()) : null;
+      created.push({ gameId, name, colour, members, left: r.remaining });
+      return o.create ?? { body: (w) => writeCreateGameGroupReply(w, { id: 900, from: ANN.inGame, group: NEW_GROUP, text: '' }) };
+    }
+    if (req.method === Method.SendChat) {
+      const gameId = r.int32();
+      const text = r.string() ?? '';
+      const channel = r.int32();
+      const recipient = r.bool() ? r.int32() : null;
+      const group = r.bool() ? r.int32() : null;
+      sent.push({ gameId, text, channel, recipient, group });
+      if (o.send) return o.send(group, text);
+      const mine: SyntheticMessage = { id: 901, from: ANN.inGame, ...(group !== null ? { group } : {}), text };
+      return { body: (w) => writeSendChatReply(w, [mine]) };
+    }
+    throw new Error(`unexpected method ${req.method}`);
+  };
+  return { created, sent, refreshes, warapp };
+}
+
+async function start(o: Opts = {}, pm = true) {
+  const s = server(o);
+  h = await liveHarness({ feed: [game(pm)], pages: SIGNED_IN, warapp: s.warapp });
+  return s;
+}
+
+const call = (args: Record<string, unknown>) => h!.call('warapp_send_chat', { game_id: GAME, message: 'a message', ...args });
+async function confirmed(args: Record<string, unknown>) {
+  const preview = payload(await call(args));
+  expect(preview.confirmToken).toEqual(expect.any(String));
+  return call({ ...args, confirmToken: preview.confirmToken });
+}
+
+describe('warapp_send_chat to a game group (several players)', () => {
+  it('the description offers `to` as a list of players, one game group', async () => {
+    h = await liveHarness();
+    const tool = (await h.harness.client.listTools()).tools.find((t) => t.name === 'warapp_send_chat')!;
+    expect(JSON.stringify(tool.inputSchema)).toMatch(/game group/);
+    expect(JSON.stringify(tool.inputSchema)).toContain('group_name');
+  });
+
+  it('no group of exactly these players: the preview names each by id and says one is created; nothing is sent until confirmed', async () => {
+    const s = await start({ groups: [{ id: 7, gameId: GAME, creator: ANN.inGame, name: 'Old', members: [ANN.inGame, BOB.inGame] }] });
+    const preview = payload<{ preview: Record<string, unknown> }>(await call({ to: ['Bob', CAT.feed] }));
+    expect(preview.preview).toMatchObject({
+      channel: 'group',
+      sends: `This message goes privately to players ${BOB.feed} and ${CAT.feed} only, in a game group (created first).`,
+      recipients: [
+        { id: Number(BOB.feed), name: expect.stringContaining('Bob') },
+        { id: Number(CAT.feed), name: expect.stringContaining('Cat') },
+      ],
+      group: { create: true, name: expect.stringContaining('Group chat') },
+      groupNote: expect.stringMatching(/one is created first.*UNVERIFIED live/),
+    });
+    expect(s.refreshes).toEqual([{ gameId: GAME, chat: false, nonChat: true }]);
+    expect(s.created).toEqual([]);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('confirmed: creates the group (my id left out: the client adds the creator), then sends to it, read back as confirmed', async () => {
+    const s = await start({ groups: [] });
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'], group_name: 'Talks' }));
+    expect(s.created).toEqual([{ gameId: GAME, name: 'Talks', colour: GAME_GROUP_COLOUR, members: [BOB.inGame, CAT.inGame], left: 0 }]);
+    expect(s.sent).toEqual([{ gameId: GAME, text: 'a message', channel: -1, recipient: null, group: NEW_GROUP }]);
+    expect(p).toMatchObject({
+      status: 'sent',
+      outcome: 'confirmed',
+      channel: 'group',
+      to: [{ id: Number(BOB.feed) }, { id: Number(CAT.feed) }],
+      group: { id: NEW_GROUP, created: true },
+    });
+  });
+
+  it('a group of exactly me and these players is reused (the newest), never one with others in it or of another game', async () => {
+    const s = await start({
+      groups: [
+        { id: 30, gameId: GAME, creator: BOB.inGame, name: 'Ours', members: [BOB.inGame, ANN.inGame, CAT.inGame] },
+        { id: 31, gameId: GAME, creator: CAT.inGame, name: 'Ours too', members: [CAT.inGame, BOB.inGame, ANN.inGame] },
+        { id: 40, gameId: GAME, creator: ANN.inGame, name: 'Bigger', members: [ANN.inGame, BOB.inGame, CAT.inGame, 999] },
+        { id: 41, gameId: 99, creator: ANN.inGame, name: 'Elsewhere', members: [ANN.inGame, BOB.inGame, CAT.inGame] },
+      ],
+    });
+    const preview = payload<{ preview: Record<string, unknown> }>(await call({ to: ['Cat', 'Bob'] }));
+    expect(preview.preview).toMatchObject({ group: { id: 31, reused: true }, groupNote: expect.stringMatching(/group 31 holds exactly you/) });
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Cat', 'Bob'] }));
+    expect(s.created).toEqual([]);
+    expect(s.sent).toEqual([{ gameId: GAME, text: 'a message', channel: -1, recipient: null, group: 31 }]);
+    expect(p).toMatchObject({ outcome: 'confirmed', group: { id: 31, created: false } });
+  });
+
+  it("the groups unreadable: the preview says so and a group is created", async () => {
+    const s = await start();
+    const preview = payload<{ preview: Record<string, unknown> }>(await call({ to: ['Bob', 'Cat'] }));
+    expect(preview.preview).toMatchObject({ group: { create: true }, groupNote: expect.stringMatching(/could not be read/) });
+    await confirmed({ to: ['Bob', 'Cat'] });
+    expect(s.created).toHaveLength(1);
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it('my message not in the reply on that group: unconfirmed', async () => {
+    await start({ groups: [], send: (_g, text) => ({ body: (w) => writeSendChatReply(w, [{ id: 5, from: ANN.inGame, group: 12, text }]) }) });
+    expect(payload(await confirmed({ to: ['Bob', 'Cat'] }))).toMatchObject({ outcome: 'unconfirmed', group: { id: NEW_GROUP, created: true } });
+  });
+
+  it('a list of one player is an ordinary private message', async () => {
+    const s = await start();
+    const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob'] }));
+    expect(p).toMatchObject({ channel: 'private' });
+    expect(s.refreshes).toEqual([]);
+    expect(s.sent).toEqual([{ gameId: GAME, text: 'a message', channel: -1, recipient: BOB.inGame, group: null }]);
+  });
+
+  describe('refused before any request to war.app', () => {
+    const refused = async (args: Record<string, unknown>, why: RegExp, pm = true) => {
+      const s = await start({ groups: [] }, pm);
+      const res = await call(args);
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(why);
+      expect([s.refreshes, s.created, s.sent]).toEqual([[], [], []]);
+      await h!.harness.close();
+      h = undefined;
+    };
+
+    it('me in the list, a player twice, an unknown player, a blank list, the team channel, a name without a list, private messaging off', async () => {
+      await refused({ to: ['Bob', 'Ann'] }, /is you: list only the other players/);
+      await refused({ to: ['Bob', BOB.feed] }, new RegExp(`Player ${BOB.feed} is named twice`));
+      await refused({ to: ['Bob', 'Zed'] }, /Zed/);
+      await refused({ to: [' '] }, /lists no player/);
+      await refused({ to: ['Bob', 'Cat'], channel: 'team' }, /cannot also go to the team channel/);
+      await refused({ to: 'Bob', group_name: 'Talks' }, /`group_name` names a game group/);
+      await refused({ to: ['Bob', 'Cat'] }, /turns private messaging off/, false);
+    });
+  });
+
+  describe('the group cannot be made', () => {
+    it("war.app refuses it (a player blocked me): nothing was sent, in the client's words", async () => {
+      const s = await start({ groups: [], create: { error: { code: 227, message: 'Blocked' } } });
+      const res = await confirmed({ to: ['Bob', 'Cat'] });
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(/refused to create the game group \(a player in it has blocked you; war.app error 227\): nothing was sent/);
+      expect(s.sent).toEqual([]);
+    });
+
+    it('its reply names no group: unknown, and the message is NOT sent', async () => {
+      const s = await start({ groups: [], create: { body: (w) => w.bool(false) } });
+      const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'] }));
+      expect(p).toMatchObject({ status: 'unknown', outcome: 'unknown', group: { id: null, created: 'unknown' }, warning: expect.stringMatching(/message was NOT sent/) });
+      expect(s.created).toHaveLength(1);
+      expect(s.sent).toEqual([]);
+    });
+  });
+
+  it('commitments: a truce proposed to each member (notice 1 turn) is carried and recorded per player', async () => {
+    const s = await start({ groups: [] });
+    const commitments = [
+      { kind: 'propose', player: 'Bob', notice_turns: 1 },
+      { kind: 'propose', player: 'Cat', notice_turns: 1 },
+    ];
+    const p = payload<{ outcome: string; commitments: { recorded: Array<{ kind: string; id: string }> } }>(
+      await confirmed({ to: ['Bob', 'Cat'], commitments }),
+    );
+    expect(p.outcome).toBe('confirmed');
+    expect(p.commitments.recorded.map((r) => r.kind)).toEqual(['propose', 'propose']);
+    expect(s.sent).toHaveLength(1);
+    const l = await readLedger(h!.dataDir, GAME, Number(ANN.feed));
+    expect(l?.agreements.map((a) => [a.with, a.terms.noticeTurns, a.status])).toEqual([
+      [Number(BOB.feed), 1, 'proposed-by-me'],
+      [Number(CAT.feed), 1, 'proposed-by-me'],
+    ]);
+  });
+
+  it('commitments: a propose to a player outside the group is refused, nothing sent', async () => {
+    // Four seats: Dee is not in the group.
+    const s = server({ groups: [] });
+    const g = game();
+    const f = lobbyFixture();
+    const dee = { ...(f.players as Array<Record<string, string>>)[3]!, id: '4434567822', name: 'Dee' };
+    h = await liveHarness({ feed: [{ ...g, players: [...g.players, dee] }], pages: SIGNED_IN, warapp: s.warapp });
+    const res = await call({ to: ['Bob', 'Cat'], commitments: [{ kind: 'propose', player: 'Dee' }] });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(new RegExp(`goes to a group of players ${BOB.feed} and ${CAT.feed}, so player 4434567822, the truce's partner, would never read it`));
+    expect(s.sent).toEqual([]);
+  });
+});

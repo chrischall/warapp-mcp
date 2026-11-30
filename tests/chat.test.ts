@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { chatViewMarks, feedChatLines, fillFromFeed, readGameRefreshChat, readSendChatReply, type ChatLine } from '../src/chat.js';
+import { chatViewMarks, feedChatLines, fillFromFeed, readCreateGameGroupReply, readGameGroups, readGameRefreshChat, readSendChatReply, type ChatLine } from '../src/chat.js';
 import { Reader, Writer } from '../src/protocol/codec.js';
 import { WarappBundle } from '../src/protocol/bundle.js';
-import { CHAT_BUNDLE, writeGameDetailsAndChat, writeSendChatReply, type SyntheticMessage } from './protocol/chat-bundle.js';
+import {
+  CHAT_BUNDLE,
+  writeCreateGameGroupReply,
+  writeGameDetailsAndChat,
+  writeSendChatReply,
+  type SyntheticGroup,
+  type SyntheticMessage,
+} from './protocol/chat-bundle.js';
 
 const bundle = new WarappBundle(CHAT_BUNDLE, 'test');
 const bytes = (write: (w: Writer) => void) => {
@@ -338,5 +345,35 @@ describe('fillFromFeed (#313)', () => {
 
   it('a different sender at the same time is another message', () => {
     expect(fillFromFeed([web(ANN, 5_000, 'x')], [feed(BOB, 'x', 5_000)]).added).toBe(1);
+  });
+});
+
+describe('game groups (several players, one conversation)', () => {
+  const g = (over: Partial<SyntheticGroup> = {}): SyntheticGroup => ({ id: 41, gameId: 777, creator: ANN, name: 'Talks', members: [ANN, BOB, 3333], ...over });
+
+  it("reads the game's groups from GameRefresh's details: id, game, creator, name and members", () => {
+    const groups = readGameGroups(bundle, bytes((w) => writeGameDetailsAndChat(w, [], null, {}, { groups: [g(), null, g({ id: 42, members: [ANN, BOB] })] })));
+    expect(groups).toEqual([
+      { id: 41, gameId: 777, creator: ANN, name: 'Talks', members: [ANN, BOB, 3333] },
+      { id: 42, gameId: 777, creator: ANN, name: 'Talks', members: [ANN, BOB] },
+    ]);
+  });
+
+  it('no group list: an empty list is none, an absent one is unknown', () => {
+    expect(readGameGroups(bundle, bytes((w) => writeGameDetailsAndChat(w, [], null, {}, { groups: [] })))).toEqual([]);
+    expect(readGameGroups(bundle, bytes((w) => writeGameDetailsAndChat(w, [])))).toBeUndefined();
+    expect(readGameGroups(bundle, bytes((w) => w.bool(false)))).toBeUndefined();
+  });
+
+  it('a members text that is not a JSON list of ids reads as unknown members, never a guess', () => {
+    const groups = readGameGroups(bundle, bytes((w) => writeGameDetailsAndChat(w, [], null, {}, { groups: [g({ raw: 'not json' }), g({ id: 43, raw: '["x"]' })] })));
+    expect(groups?.map((x) => x.members)).toEqual([null, null]);
+  });
+
+  it("reads CreateGameGroup's reply: the new group's id from the message it returns", () => {
+    expect(readCreateGameGroupReply(bundle, bytes((w) => writeCreateGameGroupReply(w, { id: 9, from: ANN, group: 55, text: 'created' })))).toBe(55);
+    expect(readCreateGameGroupReply(bundle, bytes((w) => writeCreateGameGroupReply(w, { id: 9, from: ANN, text: 'no group' })))).toBeUndefined();
+    expect(readCreateGameGroupReply(bundle, bytes((w) => writeCreateGameGroupReply(w, null)))).toBeUndefined();
+    expect(readCreateGameGroupReply(bundle, bytes(() => undefined))).toBeUndefined();
   });
 });

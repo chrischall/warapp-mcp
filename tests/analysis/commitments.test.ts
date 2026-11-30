@@ -351,6 +351,13 @@ describe('the audience: a truce changes only with its partner told (D3)', () => 
     expect(audienceRefusal({ kind: 'team', team: 2 }, P, teams)).toBeUndefined();
   });
 
+  it('a game group: the partner reads it when it is one of the members', () => {
+    expect(audienceRefusal({ kind: 'group', to: [OTHER, P] }, P, [])).toBeUndefined();
+    expect(audienceRefusal({ kind: 'group', to: [OTHER, 31] }, P, [])).toBe(
+      `the message goes to a group of players ${OTHER} and 31, so player 20, the truce's partner, would never read it (D3: a truce changes only with the partner told)`,
+    );
+  });
+
   it('a no-attack or will-attack promise binds no agreement: it may go to anyone', () => {
     expect(check([{ kind: 'no-attack', with: P, scope: 'all', turns: 1 }], [], [], 'plan', toOther).checks[0]!.refused).toBeUndefined();
     expect(check([{ kind: 'will-attack', with: P }], [ATTACK_5], [], 'plan', toOther).checks[0]!.refused).toBeUndefined();

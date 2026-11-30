@@ -133,6 +133,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   one) and refuses `to` when `PrivateMessaging` is false; it reads the reply's message list back
   (`confirmed` / `unconfirmed`, `accepted` when unreadable). `GameUpdated`'s first bool after the game id
   is the client's `chat` flag: `chatActivity` in `warapp_wait_for_turn`.
+  **Game groups (several players, one message; UNVERIFIED live).** `to` as a list of 2–`MAX_GROUP_RECIPIENTS` (10)
+  players sends to a war.app game group (the client's "Game Groups"; a list of one is a plain private message). The
+  plan step makes one GameRefresh (game details, no chat) and reuses the newest group of the game whose members are
+  exactly me and them (`readGameGroups`); none, or the groups unreadable (the preview says which), and the execute step
+  creates one first (CreateGameGroup 356, named by `group_name`, default `DEFAULT_GROUP_NAME`; my in-game id left out,
+  the client adds the creator) and sends to the id its reply names. A refusal of the creation throws (nothing sent; 227
+  and 751 in the client's words); no answer, or a reply naming no group, is `unknown` and the message is NOT sent (a
+  group may exist: the warning says so). The preview names every recipient by GameFeed id; the result carries
+  `channel: 'group'`, `to` (the recipients) and `group: {id, created}`. Read-back: `confirmed` when my newest message
+  in that group has the text. Refused before any request: me or a player twice in the list, `channel: 'team'`,
+  `group_name` without a list, and private messaging off.
   **Chat links (`src/chat-links.ts`, docs/WEB-PROTOCOL.md "Territory and bonus links in chat").** The client sends a
   link as the bare token `<a t=<territoryId>>` / `<a b=<bonusId>>` in the text (its editor span and name are dropped
   before posting) and renders the name from the map: territory and bonus links VERIFIED live (owner, 2026-11-23:
@@ -389,7 +400,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   this turn — the truce ends with the message and this turn's attacks are free); an accept compares only
   the terms it restates; a truce whose `until_turn` is past is refused; an attack on a territory a promise names
   whose owner is fogged conflicts (scope `all`: named as unchecked). A propose/accept/notice whose partner does
-  not read the message (`audience`: private to another player, or the team channel with the partner off the team)
+  not read the message (`audience`: private to another player, a game group without the partner, or the team channel with the partner off the team)
   is refused (D3: no truce changes unseen); a no-attack/will-attack binds no agreement and may go to anyone. The
   preview's `checkedAgainst` names the default plan (no goal, focus, reserve, first mover or award). The submitted orders are `MyOrders.sent`
   (every move, Transfer Only flagged), not `moves`. With commitments the game is read with its map and the turn must be in play. Once

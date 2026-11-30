@@ -21,6 +21,7 @@ import { asInt } from './scalars.js';
 export const GAME_DETAILS_AND_CHAT = 'warlight.shared.GameDetailsAndChat';
 export const GAME_MESSAGE = 'warlight.shared.GameMessage';
 export const MESSAGE_REACTION = 'warlight.shared.MessageReaction';
+export const GAME_GROUP = 'warlight.shared.GameGroup';
 
 /**
  * `warlight.shared.ReactionType`, one byte, by its value (#634): the client's reaction menu lists exactly these five
@@ -42,6 +43,27 @@ export interface ChatReaction {
 
 /** GameDetailsAndChat's reactions (243): a dict of message id → that message's reactions, read by position. */
 const GDC_REACTIONS = 5;
+/** GameDetailsAndChat's game groups: a list of optional `GameGroup`, last. */
+const GDC_GROUPS = 6;
+
+/**
+ * GameGroup field positions in read order (docs/WEB-PROTOCOL.md, Chat): colour, creator, moderator, game id, the group
+ * id, metadata, name, then the members as text (a JSON array of in-game ids, the creator included).
+ */
+const GG = { creator: 1, gameId: 3, id: 4, name: 6, members: 7 } as const;
+const GAME_GROUP_FIELDS = 8;
+
+/** A game group: a private conversation of several players in one game (war.app's "Game Groups"). */
+export interface GameGroupInfo {
+  id: number;
+  gameId: number;
+  /** Its creator's in-game id. */
+  creator: number;
+  /** Its name: the creator's words (untrusted). */
+  name: string;
+  /** Its members' in-game ids, the creator included; `null` when the text is not a JSON list of ids. */
+  members: number[] | null;
+}
 
 /**
  * GameMessage field positions in read order, and its whole field count (protocol 243: the shared images,
@@ -224,6 +246,60 @@ function applyReactionsDict(lines: ChatLine[], dict: unknown): void {
   }
   for (const line of lines) {
     if (line.id !== undefined && byId.has(line.id)) setReactions(line, byId.get(line.id)!);
+  }
+}
+
+/** The members text of a GameGroup: a JSON array of in-game ids, else `null`. */
+function groupMembers(text: unknown): number[] | null {
+  if (typeof text !== 'string') return null;
+  try {
+    const v: unknown = JSON.parse(text);
+    if (!Array.isArray(v)) return null;
+    const ids = v.map((x) => (typeof x === 'string' && /^-?\d+$/.test(x) ? Number(x) : x));
+    return ids.every(isInt) ? (ids as number[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The game's groups from a GameRefresh reply (the body at the result-present flag): `[]` when the list is there and
+ * empty, `undefined` when it is absent, there is no result, or the shape is not understood. Never throws.
+ */
+export function readGameGroups(bundle: ClassReader, body: Reader): GameGroupInfo[] | undefined {
+  try {
+    if (!body.bool()) return undefined;
+    const ret = bundle.readClass(GAME_DETAILS_AND_CHAT, body);
+    if (!isObj(ret) || ret.$type !== GAME_DETAILS_AND_CHAT) return undefined;
+    const list = fields(ret)[GDC_GROUPS];
+    if (!Array.isArray(list)) return undefined;
+    const out: GameGroupInfo[] = [];
+    for (const g of list) {
+      if (g === null) continue;
+      if (!isObj(g) || g.$type !== GAME_GROUP) return undefined;
+      const f = fields(g);
+      if (f.length !== GAME_GROUP_FIELDS) return undefined;
+      const [id, gameId, creator, name] = [f[GG.id], f[GG.gameId], f[GG.creator], f[GG.name]];
+      if (!isInt(id) || !isInt(gameId) || !isInt(creator) || typeof name !== 'string') return undefined;
+      out.push({ id, gameId, creator, name, members: groupMembers(f[GG.members]) });
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The CreateGameGroup reply: a present flag, then the group's first message, whose game-group field is the new group's
+ * id. `undefined` when there is no result or no group id in it. Never throws.
+ */
+export function readCreateGameGroupReply(bundle: ClassReader, body: Reader): number | undefined {
+  try {
+    if (!body.bool()) return undefined;
+    const line = webLine(bundle.readClass(GAME_MESSAGE, body));
+    return line?.group;
+  } catch {
+    return undefined;
   }
 }
 
