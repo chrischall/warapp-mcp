@@ -10,9 +10,11 @@ import {
   DIPLOMACY2_MOD_ID,
   modPairs,
   myAllies,
+  othersAlliances,
   readModData,
   runsDiplomacy2,
 } from '../src/mod-alliances.js';
+import { modPacts } from '../src/tools/mod-alliances.js';
 import { CHAT_BUNDLE, writeGameDetailsAndChat } from './protocol/chat-bundle.js';
 
 const bundle = new WarappBundle(CHAT_BUNDLE, 'test');
@@ -75,6 +77,14 @@ describe('readModData + diplomacy2From', () => {
     expect(myAllies(st, 11)).toEqual([22]);
     expect(myAllies(st, 22)).toEqual([11]);
     expect(myAllies(st, 99)).toEqual([]);
+    // #680: the alliances between other players (in-game ids), a pact between them.
+    expect(othersAlliances(st, 11)).toEqual([[33, 44]]);
+    expect(othersAlliances(st, 99)).toEqual([[11, 22], [33, 44]]);
+  });
+
+  it('#680: lists each pair between other players once, never one with me or a player with itself', () => {
+    const st = { alliances: [{ id: 5, proposer: 44, accepter: 33 }, { id: 6, proposer: 33, accepter: 44 }, { id: 7, proposer: 55, accepter: 55 }, { id: 8, proposer: 11, accepter: 33 }], proposalsToMe: [], alerts: [] };
+    expect(othersAlliances(st, 11)).toEqual([[33, 44]]);
   });
 
   it('reads no data for the mod as nothing stored yet (a lobby: verified shape)', () => {
@@ -155,5 +165,18 @@ describe('allianceMismatches', async () => {
       { player: 9, kind: 'ledger-only', agreement: 'a2' },
     ]);
     expect(allianceMismatches([], [])).toEqual([]);
+  });
+});
+
+describe('modPacts (#680)', () => {
+  const state = { alliances: [{ id: 2, proposer: 11, accepter: 22 }, { id: 4, proposer: 44, accepter: 33 }, { id: 6, proposer: 33, accepter: 77 }], proposalsToMe: [], alerts: [] };
+  const feed = new Map([[11, 1011], [22, 1022], [33, 1033], [44, 1044]]);
+  it('gives the alliances between other players by GameFeed id, leaving out one it cannot map', () => {
+    const read = { status: 'read' as const, state, me: 11, allies: [1022], unmapped: 0, feedOf: (x: number) => feed.get(x) ?? null };
+    expect(modPacts(read)).toEqual([[1033, 1044]]);
+  });
+  it('gives none without a read', () => {
+    expect(modPacts({ status: 'no-mod' })).toEqual([]);
+    expect(modPacts({ status: 'unreadable', reason: 'x' })).toEqual([]);
   });
 });

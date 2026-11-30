@@ -36,6 +36,7 @@ import {
   bordersBelowPlan,
   currentTurn,
   truceRelations,
+  foePacts,
   friendsOf,
   guardOffWarnings,
   modsWarning,
@@ -45,6 +46,7 @@ import {
   turnOrdersArg,
 } from './turn.js';
 import { resolveTeamsFor } from './team-source.js';
+import { pactPairs } from '../analysis/pacts.js';
 import { stressOpponents } from './stress-opponents.js';
 import { observedLowWarning } from '../analysis/opponents.js';
 import { statedShiftWarning } from '../analysis/plan/estimates.js';
@@ -117,7 +119,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           '`movedIn` names each), or every stack attacking at once; a stack you attack moving out ' +
           'first (a dodge: into its own territory, or a neutral or one of yours it can take — `dodges` lists each ' +
           'with the armies that got away and what your strike then hit); two opponents striking one of your ' +
-          'territories together (teammates always; any two in a free-for-all when you lead — `jointFalls` gives the ' +
+          'territories together (teammates always; two at peace by a pact you are not in — a reported pact, a Diplomacy ' +
+          'card or a Diplomacy 2 alliance between them, marked `pact`; any two in a free-for-all when you lead — `jointFalls` gives the ' +
           'armies each such territory needs to hold); and, under Multi-Attack, each stack\'s most damaging chain ' +
           'of captures. Under Local Deployment each deploy is bounded by where its bonus armies may land. Each ' +
           'reply is tried with you moving first and with the opponent moving first unless `first_mover` says ' +
@@ -454,7 +457,13 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
       // PLAN-TEAMS D3: a Diplomacy card in effect that the decoder is sure of is a truce here in any format
       // (T9: the game enforces it). Its player stays among the opponents too: the decoder is unverified.
       // T9 too: a Diplomacy 2 mod alliance (read only in a game that runs the mod) is a truce the game enforces.
-      const resolvedTruces = await truceRelations(ctx, { game, me, turn, graph, board: seen, boards: history.boards, myIncome: income, tracks, diplomacy: effect.diplomacy });
+      const resolvedTruces = await truceRelations(ctx, {
+        game, me, turn, graph, board: seen, boards: history.boards, myIncome: income, tracks, diplomacy: effect.diplomacy, diplomacyOthers: effect.diplomacyOthers,
+      });
+      // #680: two opponents at peace by a pact I am not in (reported, a Diplomacy card, a Diplomacy 2 alliance) are
+      // tried striking one territory of mine together, as teammates are (counted in `safe` the same way).
+      const opponentIds = new Set(opponents.map((o) => o.id));
+      const pacts = pactPairs(foePacts(resolvedTruces?.pacts ?? [], game.players, me)).filter(([x, y]) => opponentIds.has(x) && opponentIds.has(y));
       const truces = resolvedTruces?.relations ?? [];
       const modRead = resolvedTruces?.mod;
       const binding = truces.filter(
@@ -498,6 +507,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ...(settings.localDeployments && (settings.bonusArmyPer ?? 0) > 0 ? { perTerritoryIncome: true } : {}),
         leader,
         ...(binding.length ? { truces: binding.map((r) => ({ player: r.player, covered: r.coveredMine })) } : {}),
+        ...(pacts.length ? { pacts } : {}),
       });
       // #274: my commander, by the check warapp_submit_turn refuses on (commander-check.ts): the same
       // opponents, each reply at the larger of its estimate and my income (enemy_deploy only raises it,
@@ -640,7 +650,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
       });
       /** #180: a territory two opponents take together, in a sentence. */
       const jointText = (j: StressJoint): string =>
-        `Players ${j.opponents[0]} and ${j.opponents[1]} together take territory ${j.territory} (${j.armies} there) with ${j.attackers[0]} from ` +
+        `Players ${j.opponents[0]} and ${j.opponents[1]}${j.pact ? ' (at peace by a pact, #680)' : ''} together take territory ${j.territory} (${j.armies} there) with ${j.attackers[0]} from ` +
         `territory ${j.from[0]} and ${j.attackers[1]} from territory ${j.from[1]}: it needs ${j.needs} to hold${
           j.bonusesLost.length ? `, or bonus${j.bonusesLost.length === 1 ? '' : 'es'} ${j.bonusesLost.map((b) => `${b.id} (${signed(b.value)})`).join(', ')} goes with it` : ''
         }.`;
@@ -654,6 +664,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         attackers: j.attackers,
         bonusesLost: j.bonusesLost.map((b) => bonusOf(b.id)),
         incomeLost: j.incomeLost,
+        ...(j.pact ? { pact: true } : {}),
       });
       /** One exposure in a sentence, by id. */
       const exposure = (e: StressExposure): string =>

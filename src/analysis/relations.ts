@@ -95,10 +95,29 @@ export interface AgreementTerms {
 }
 
 export interface Agreement {
-  /** Unique within its game's ledger. */
+  /** Unique within its game's ledger: `a<n>` for a truce between me and one partner, `p<n>` for a pact (#680). */
   id: string;
-  /** The partner's GameFeed id. */
+  /**
+   * The partner's GameFeed id. On a pact (#680, `parties` set) kept for compatibility: the lowest party other
+   * than me; read `parties` instead.
+   */
   with: number;
+  /**
+   * #680: every party (GameFeed ids, ascending, 2–{@link MAX_PARTIES}), me included when I am one. Set only on a
+   * pact: an agreement among three or more with me, or one between other players. Absent: me and `with`.
+   */
+  parties?: number[];
+  /**
+   * #680: where it comes from: `ledger` (recorded by me; absent reads as it) or `reported` (between other
+   * players, recorded by hand from chat or a player's word). `card` and `mod` pacts are read from the board,
+   * never stored.
+   */
+  source?: 'ledger' | 'reported';
+  /**
+   * #680: on a pact, each party's notice (the latest, one per party): the party leaves once its notice has run,
+   * and the rest continue while two or more remain. The pact's `status` stays `agreed` meanwhile.
+   */
+  notices?: PartyNotice[];
   kind: 'truce';
   status: AgreementStatus;
   /** The turn it was first recorded. */
@@ -114,8 +133,8 @@ export interface Agreement {
   enforced?: boolean;
   /** After `broken-by-me`: whether the partner retaliated (recorded by the player). */
   retaliated?: boolean;
-  /** Every status it was recorded in, oldest first. */
-  history: { turn: number; status: AgreementStatus }[];
+  /** Every status it was recorded in, oldest first (on a pact, a party's notice or its withdrawal names the party: `by`). */
+  history: { turn: number; status: AgreementStatus; by?: number }[];
   /**
    * Partner-approved exceptions (oldest first; absent when none): attacks on covered territories the
    * partner agreed to, for some turns, that are no break. Never a status change.
@@ -126,6 +145,19 @@ export interface Agreement {
    * more than `max` armies of mine on `territory`. Recorded on an agreed truce without rewriting its terms.
    */
   caps?: AgreementCap[];
+}
+
+/** #680: the most parties a pact can have. */
+export const MAX_PARTIES = 10;
+
+/** #680: where a pact comes from: recorded by me, reported between others, a Diplomacy card, a Diplomacy 2 alliance. */
+export const PACT_SOURCES = ['ledger', 'reported', 'card', 'mod'] as const;
+export type PactSource = (typeof PACT_SOURCES)[number];
+
+/** #680: one party's notice on a pact: given on `turn`, it leaves once the pact's notice turns have run. */
+export interface PartyNotice {
+  player: number;
+  turn: number;
 }
 
 /** Territory caps kept per agreement. */
@@ -302,7 +334,9 @@ export type OverReason =
   | 'two-left'
   | 'player-out'
   | 'until-turn'
-  | 'notice-served';
+  | 'notice-served'
+  /** #680: a pact with fewer than two parties still bound. */
+  | 'too-few-parties';
 
 export interface AgreementState {
   phase: AgreementPhase;

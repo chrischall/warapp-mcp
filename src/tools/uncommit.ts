@@ -175,13 +175,12 @@ export function registerUncommitTool(server: McpServer, ctx: LiveContext): void 
               if (ctx.dataDir && turn !== null) await dropOrdersCache(ctx.dataDir, gameId, me, turn);
               // B2: warapp_submit_turn's break_agreement recorded a truce broken-by-me when these orders
               // were committed. They never ran now, but broken-by-me is final: say so, never undo it.
-              const stillBroken =
-                ctx.dataDir && turn !== null
-                  ? ((await readLedger(ctx.dataDir, gameId, me))?.agreements ?? [])
-                      .filter((a) => a.status === 'broken-by-me' && a.endedTurn === turn)
-                      .map((a) => a.id)
-                      .sort()
-                  : [];
+              // #680: a pact broken by these orders too.
+              const recorded = ctx.dataDir && turn !== null ? await readLedger(ctx.dataDir, gameId, me) : undefined;
+              const stillBroken = [...(recorded?.agreements ?? []), ...(recorded?.pacts ?? [])]
+                .filter((a) => a.status === 'broken-by-me' && a.endedTurn === turn)
+                .map((a) => a.id)
+                .sort();
               return {
                 status: 'uncommitted' as const,
                 outcome: 'confirmed' as const,

@@ -226,6 +226,20 @@ export function myAllies(state: Diplomacy2State, me: number): number[] {
   return [...out].sort((x, y) => x - y);
 }
 
+/**
+ * #680: the alliances between two other players (in-game ids, each pair ascending, once), by pair — a pact
+ * between them, report only. Never a pair with `me` in it, nor a player with itself.
+ */
+export function othersAlliances(state: Diplomacy2State, me: number | undefined): [number, number][] {
+  const out = new Map<string, [number, number]>();
+  for (const a of state.alliances) {
+    if (a.proposer === a.accepter || a.proposer === me || a.accepter === me) continue;
+    const pair = [a.proposer, a.accepter].sort((x, y) => x - y) as [number, number];
+    out.set(pair.join(','), pair);
+  }
+  return [...out.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+}
+
 /** The alerts that report a break of an alliance with me (the mod's own wording). */
 export const breakAlerts = (state: Diplomacy2State): ModAlert[] =>
   state.alerts.filter((a) => / has broken their alliance with you$/.test(a.message));

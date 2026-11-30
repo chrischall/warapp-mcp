@@ -19,7 +19,7 @@ import type { GameProfile } from '../analysis/profile.js';
 import { carriesTeam } from '../teams.js';
 import type { Game } from '../normalize.js';
 import { readOutlookLog, type OutlookLog } from '../outlook-log.js';
-import { readLedger } from '../relations-store.js';
+import { ledgerTruces, readLedger } from '../relations-store.js';
 import { shown } from './chat.js';
 import { currentTurn } from './common.js';
 import type { LiveContext } from './live-context.js';
@@ -105,7 +105,7 @@ export async function chatAdviceContext(ctx: Pick<LiveContext, 'dataDir' | 'chat
   try {
     const [log, ledger] = await Promise.all([readOutlookLog(ctx.dataDir, game.id, meId), readLedger(ctx.dataDir, game.id, meId)]);
     const standing = standingFromOutlook(log);
-    const truces = chatTruces(ledger?.agreements, currentTurn(game), game.players);
+    const truces = chatTruces(ledger ? ledgerTruces(ledger) : undefined, currentTurn(game), game.players);
     return { ...base, ...(standing ? { standing } : {}), ...(truces.size ? { truces } : {}) };
   } catch {
     return base;

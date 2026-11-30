@@ -1,0 +1,92 @@
+// #680: a pact between two other players is report only in the turn tools — warapp_plan_turn warns of their joint
+// threat and names the pact in the outlook's basis (no order changes), warapp_check_plan's stress test tries their
+// joint attack (marked `pact`), and warapp_advise_diplomacy notes it. Synthetic game, made-up ids.
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
+import { Method } from '../src/protocol/methods.js';
+import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
+import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await h?.harness.close();
+  h = undefined;
+});
+
+const GAME = 12345678;
+const ME = { feed: '3312345644', inGame: 123456 };
+const P2 = { feed: '7176543229', inGame: 765432 };
+const P3 = { feed: '5523456788', inGame: 234567 };
+
+function game(numberOfTurns: string) {
+  const f = lobbyFixture();
+  const ids = [ME.feed, P2.feed, P3.feed];
+  const players = (f.players as Array<Record<string, string>>).map((p, i) => ({ ...p, ...(ids[i] ? { id: ids[i] } : {}) })).slice(0, 3);
+  return { ...f, state: 'Playing', numberOfTurns, players };
+}
+
+// My 159 (6) and 161 (3); P2's 158 (7) borders both; P3's 135 (5) borders 159 only. 157 neutral.
+const BOARD: SyntheticTerritory[] = [
+  { id: 159, fogLevel: 1, owner: ME.inGame, armies: 6 },
+  { id: 161, fogLevel: 1, owner: ME.inGame, armies: 3 },
+  { id: 157, fogLevel: 2, owner: 0, armies: 2 },
+  { id: 158, fogLevel: 1, owner: P2.inGame, armies: 7 },
+  { id: 135, fogLevel: 1, owner: P3.inGame, armies: 5 },
+];
+const live = (req: DecodedRequest): Partial<ReplyFrame> => {
+  if (req.method !== Method.GetLatestGameInfo) throw new Error(`unexpected method ${req.method}`);
+  return { body: (w) => writeLatestGameInfo(w, BOARD, [ME.inGame]) };
+};
+
+interface Plan {
+  warnings: string[];
+  orders: unknown[];
+  outlook: { basis: string };
+}
+interface Check {
+  jointFalls: Array<{ text: string; territory: { id: number }; pact?: true }>;
+}
+interface Advice {
+  neighbours: Array<{ player: { id: number }; reasons: string[]; atPeaceWith?: { id: number }[] }>;
+  pactsBetweenOthers?: Array<{ parties: { id: number }[]; source: string; agreement?: string }>;
+}
+
+const plan = () => h!.call('warapp_plan_turn', { game_id: GAME, player: Number(ME.feed) });
+
+describe('pacts between other players in the turn tools (#680, report only)', () => {
+  it('warapp_plan_turn: the same orders, a joint-threat warning and the pact in the outlook basis', async () => {
+    h = await liveHarness({ feed: [game('2')], warapp: live });
+    const before = payload<Plan>(await plan());
+    expect(before.warnings.join('\n')).not.toMatch(/#680/);
+    expect(before.outlook.basis).not.toMatch(/Known pacts/);
+    await h.call('warapp_record_agreement', { game_id: GAME, player: Number(ME.feed), parties: [Number(P2.feed), Number(P3.feed)], status: 'agreed' });
+    const after = payload<Plan>(await plan());
+    expect(after.orders).toEqual(before.orders);
+    const pair = [P2.feed, P3.feed].map(Number).sort((a, b) => a - b);
+    expect(after.warnings.join('\n')).toMatch(
+      new RegExp(`Players ${pair[0]} and ${pair[1]} are at peace \\(a reported pact, p1\\).*territory 159 .*may strike together \\(#680\\)`),
+    );
+    expect(after.outlook.basis).toMatch(new RegExp(`Known pacts between other players: players ${pair[0]} and ${pair[1]} \\(a reported pact, p1\\)`));
+  });
+
+  it('warapp_check_plan: tries the two parties striking together, marked as a pact', async () => {
+    h = await liveHarness({ feed: [game('2')], warapp: live });
+    const orders = [{ kind: 'deploy', territory: 159, armies: 5 }];
+    const free = payload<Check>(await h.call('warapp_check_plan', { game_id: GAME, player: Number(ME.feed), orders }));
+    expect(free.jointFalls.filter((j) => j.pact)).toEqual([]);
+    await h.call('warapp_record_agreement', { game_id: GAME, player: Number(ME.feed), parties: [Number(P2.feed), Number(P3.feed)], status: 'agreed' });
+    const bound = payload<Check>(await h.call('warapp_check_plan', { game_id: GAME, player: Number(ME.feed), orders }));
+    expect(bound.jointFalls).toEqual([expect.objectContaining({ territory: expect.objectContaining({ id: 159 }), pact: true })]);
+    expect(bound.jointFalls[0]!.text).toMatch(/at peace by a pact, #680/);
+  });
+
+  it('warapp_advise_diplomacy: lists the pact and notes it on each party', async () => {
+    h = await liveHarness({ feed: [game('2')], warapp: live });
+    await h.call('warapp_record_agreement', { game_id: GAME, player: Number(ME.feed), parties: [Number(P2.feed), Number(P3.feed)], status: 'agreed' });
+    const a = payload<Advice>(await h.call('warapp_advise_diplomacy', { game_id: GAME, player: Number(ME.feed) }));
+    expect(a.pactsBetweenOthers).toEqual([expect.objectContaining({ source: 'reported', agreement: 'p1' })]);
+    const p2 = a.neighbours.find((n) => n.player.id === Number(P2.feed))!;
+    expect(p2.atPeaceWith).toEqual([expect.objectContaining({ id: Number(P3.feed) })]);
+    expect(p2.reasons.join('\n')).toMatch(/already at peace with player 5523456788 \(a reported pact, p1\)/);
+  });
+});

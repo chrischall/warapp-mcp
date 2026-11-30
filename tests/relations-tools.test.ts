@@ -611,6 +611,27 @@ describe('warapp_submit_turn — breaking a truce (B2)', () => {
     expect(done.agreementsBroken).toEqual([{ agreement: 'a1', ledger: 'not-recorded', why: expect.stringMatching(/broken-by-me/) }]);
     expect(ledgerFile().agreements[0]!.status).toBe('agreed');
   });
+
+  it('#680: an n-way truce binds each partner as a truce of its own; breaking it records the whole pact broken-by-me', async () => {
+    const sent: unknown[] = [];
+    h = await liveHarness({ feed: [game('2'), game('2'), game('2'), game('2'), game('3')], pages: ME_PAGE, warapp: withOrders(sent) });
+    payload(await record({ parties: [Number(ANN.feed), Number(BOB.feed), Number(CAT.feed)], status: 'agreed' }));
+    expect(textOf(await submit({}))).toMatch(new RegExp(`agreement p1 with player ${BOB.feed} \\(active\\): move 1 \\(161 → 158\\) attacks a territory it covers: nothing was sent`));
+    expect(sent).toEqual([]);
+    const preview = payload<{ confirmToken: string }>(await submit({ break_agreement: true }));
+    const done = payload<{ agreementsBroken: Array<{ agreement: string; ledger: string; playerRecord?: string }> }>(
+      await submit({ break_agreement: true, confirmToken: preview.confirmToken }),
+    );
+    expect(done.agreementsBroken).toEqual([{ agreement: 'p1', ledger: 'recorded', playerRecord: 'updated' }]);
+    const file = JSON.parse(readFileSync(join(h.dataDir, 'relations', `${GAME}-${ANN.feed}.json`), 'utf8')) as { pacts: Array<{ id: string; status: string; endedTurn?: number }> };
+    expect(file.pacts[0]).toMatchObject({ id: 'p1', status: 'broken-by-me', endedTurn: 3 });
+  });
+
+  it('#680: a pact between other players never binds my orders', async () => {
+    h = await liveHarness({ feed: [game('2')], pages: ME_PAGE, warapp: withOrders([]) });
+    payload(await record({ parties: [Number(BOB.feed), Number(CAT.feed)], status: 'agreed' }));
+    expect(payload<{ confirmToken?: string }>(await submit({})).confirmToken).toEqual(expect.any(String));
+  });
 });
 
 // Partner-approved exceptions: an attack the partner agreed to is no break — recorded with

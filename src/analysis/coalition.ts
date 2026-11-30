@@ -11,9 +11,10 @@
 // - and the leader's income lead over me has not grown since the line was crossed.
 // Otherwise the surrender advice returns. A viable partner borders the leader, is not at war with me (no truce
 // broken in this game, no attack declared on it) and is not ruled out by the cross-game record (a truce broken
-// against me in any game, owner decision 2026-11-22). Every viable partner is ranked — by the largest leader
-// bonus it borders, then its income, then id — and the top {@link OUTREACH_DRAFTS} get a #415 `propose` draft
-// naming the leader's bonus we could break together, priced as warapp_advise_diplomacy counts a bonus (its
+// against me in any game, owner decision 2026-11-22), and is not at peace with the leader by a pact I am not in
+// (#680: a reported pact, a Diplomacy card or a Diplomacy 2 alliance between them). Every viable partner is
+// ranked — by the largest leader bonus it borders, then its income, then id — and the top
+// {@link OUTREACH_DRAFTS} get a #415 `propose` draft naming the leader's bonus we could break together, priced as warapp_advise_diplomacy counts a bonus (its
 // value a turn, and the visible defenders on the weak member). Drafts are never sent here: with
 // WARAPP_CHAT_AUTOMATION on a draft carries `send` (warapp_send_chat's arguments, `automated: true`), and every
 // send still goes through warapp_send_chat's confirm gate.
@@ -125,7 +126,7 @@ export interface CoalitionDraft {
   send?: { game_id: number; message: string; to: number; automated: true };
 }
 
-export type LeftOutReason = 'broke-a-truce' | 'at-war' | 'not-bordering-leader';
+export type LeftOutReason = 'broke-a-truce' | 'at-war' | 'at-peace-with-leader' | 'not-bordering-leader';
 
 export interface CoalitionAdvice {
   /** The trailing players out-earn the leader now (`now`) or once it loses a breakable bonus (`after-break`). */
@@ -171,6 +172,8 @@ export interface CoalitionInput {
   atWar?: ReadonlySet<number>;
   /** A truce broken against me on the cross-game record. */
   breakers?: ReadonlySet<number>;
+  /** #680: at peace with the leader by a pact I am not in (reported, a Diplomacy card, a Diplomacy 2 alliance). */
+  atPeace?: ReadonlySet<number>;
   bonuses?: readonly LeaderBonus[];
   /** The surrender line's consecutive turns crossed-or-below, and the lead per turn (see {@link surrenderStreak}). */
   turnsBelow: number;
@@ -191,6 +194,7 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
   for (const o of trailing) {
     if (input.breakers?.has(o.playerId)) leftOut.push({ playerId: o.playerId, reason: 'broke-a-truce' });
     else if (input.atWar?.has(o.playerId)) leftOut.push({ playerId: o.playerId, reason: 'at-war' });
+    else if (input.atPeace?.has(o.playerId)) leftOut.push({ playerId: o.playerId, reason: 'at-peace-with-leader' });
     else if (!input.bordersLeader.has(o.playerId)) leftOut.push({ playerId: o.playerId, reason: 'not-bordering-leader' });
     else viableRows.push(o);
   }

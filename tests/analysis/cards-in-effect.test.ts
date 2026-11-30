@@ -44,10 +44,28 @@ describe('cardsInEffect: Diplomacy (PLAN-TEAMS D3, T9)', () => {
     expect(run([diplomacy(22, 11, 6), diplomacy(11, 22, 7)]).diplomacy).toEqual([{ player: FOE, untilTurn: 7 }]);
   });
 
-  it('ignores a Diplomacy between two other players (it does not bind me)', () => {
+  it('ignores a Diplomacy between two other players for me (it does not bind me)', () => {
     const r = run([diplomacy(22, 33, 7)]);
     expect(r.diplomacy).toEqual([]);
     expect(r.unsure).toEqual([]);
+  });
+
+  it('#680: keeps a Diplomacy between two other players as a pact between them, under the same "only when sure" rules', () => {
+    const FOE2 = 1044;
+    const four = new Map([...players(), [44, { id: FOE2 }]]);
+    expect(run([diplomacy(33, 22, 6), diplomacy(22, 33, 7)], { players: four }).diplomacyOthers).toEqual([{ players: [FOE, MATE], untilTurn: 7 }]);
+    expect(run([diplomacy(11, 22, 7)]).diplomacyOthers).toBeUndefined();
+    // Not sure: no turn, past or beyond its duration, a player not playing or unknown, the card not in play.
+    expect(run([diplomacy(22, 33, 7)], { turn: null }).diplomacyOthers).toBeUndefined();
+    expect(run([diplomacy(22, 33, 5)]).diplomacyOthers).toBeUndefined();
+    expect(run([diplomacy(22, 33, 8)]).diplomacyOthers).toBeUndefined();
+    expect(run([diplomacy(22, 33, 7)], { players: players({ 33: { state: 'Eliminated' } }) }).diplomacyOthers).toBeUndefined();
+    expect(run([diplomacy(22, 99, 7)]).diplomacyOthers).toBeUndefined();
+    expect(run([diplomacy(22, 33, 7)], { settings: { cards: ['Sanctions'], raw: {} } }).diplomacyOthers).toBeUndefined();
+    // Never a pair with me in it, nor a player with itself.
+    expect(run([diplomacy(22, 22, 7)]).diplomacyOthers).toBeUndefined();
+    // Nothing reported as unsure: a card between others never changed a plan.
+    expect(run([diplomacy(22, 33, 8)]).unsure).toEqual([]);
   });
 
   it('is not sure without the turn, the expiry, the card in the settings, or its duration', () => {

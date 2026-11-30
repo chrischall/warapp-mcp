@@ -89,6 +89,14 @@ describe('coalitionAdvice (#445)', () => {
     expect(r.advice).toMatch(/surrender advice stands/);
   });
 
+  it('#680: leaves out a player at peace with the leader (a pact I am not in): no viable partner', () => {
+    const r = coalitionAdvice(base({ atPeace: new Set([4]) }))!;
+    expect(r.partners.map((p) => p.playerId)).toEqual([3, 5]);
+    expect(r.leftOut).toEqual([{ playerId: 4, reason: 'at-peace-with-leader' }]);
+    // At war or a breaker first: those reasons stand.
+    expect(coalitionAdvice(base({ atPeace: new Set([4]), atWar: new Set([4]) }))!.leftOut).toEqual([{ playerId: 4, reason: 'at-war' }]);
+  });
+
   it('is viable after a break when the trailing players out-earn only the leader without its bonus', () => {
     // 12 + 8 = 20 against 24: not now; against 24 - 5 = 19 once bonus 7 breaks: yes.
     const r = coalitionAdvice(base({ leader: { playerId: LEADER, estimate: 24 }, bordersLeader: new Set([4]) }))!;
