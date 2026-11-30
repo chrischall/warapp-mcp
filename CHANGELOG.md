@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.24.0](https://github.com/chrischall/warapp-mcp/compare/v0.23.2...v0.24.0) (2026-11-30)
+
+
+### Features
+
+* **calibration:** count land lost in the opening, mine against the winner's, in the harness ([#674](https://github.com/chrischall/warapp-mcp/issues/674)) ([27333e9](https://github.com/chrischall/warapp-mcp/commit/27333e925a1260691997923024c9efadc3e79ef0))
+* **chat:** send one message to several players through a war.app game group ([#676](https://github.com/chrischall/warapp-mcp/issues/676)) ([165309c](https://github.com/chrischall/warapp-mcp/commit/165309cbd9c2bbf0f5c4b81d51ecaa015be2b932))
+
+
+### Bug Fixes
+
+* **chat:** say no commitments were recorded when a game group could not be made ([#677](https://github.com/chrischall/warapp-mcp/issues/677)) ([a99f050](https://github.com/chrischall/warapp-mcp/commit/a99f050a73411888245afab54bf3f29e324d274d))
+
 ## [0.23.2](https://github.com/chrischall/warapp-mcp/compare/v0.23.1...v0.23.2) (2026-11-30)
 
 
