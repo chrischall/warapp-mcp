@@ -160,6 +160,7 @@ export function planEnemyEstimates(input: {
     ...(ctx.reinforcementPlays ? { plays: ctx.reinforcementPlays } : {}),
     ...(previousBoard && input.previousOrders ? { previousOrders: input.previousOrders } : {}),
     ...(ctx.trackCalibration ? { calibration: ctx.trackCalibration } : {}),
+    ...(ctx.trackCalibrationDamping !== undefined ? { damping: ctx.trackCalibrationDamping } : {}),
   });
   const priced = applyKnown(
     applyArmyPrice(applySanctions(estimates, input.sanctions ?? [], turn), input.settings?.armyCostMultiplier ?? 0),
