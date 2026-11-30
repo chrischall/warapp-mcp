@@ -225,6 +225,15 @@ describe('warapp_send_chat to a game group (several players)', () => {
       expect(s.created).toHaveLength(1);
       expect(s.sent).toEqual([]);
     });
+
+    it('with commitments: the result says none were recorded because the message was not sent (as an unconfirmed send does)', async () => {
+      const s = await start({ groups: [], create: { body: (w) => w.bool(false) } });
+      const commitments = [{ kind: 'propose', player: 'Bob', notice_turns: 1 }];
+      const p = payload<Record<string, unknown>>(await confirmed({ to: ['Bob', 'Cat'], commitments }));
+      expect(p).toMatchObject({ outcome: 'unknown', commitments: { recorded: [], why: expect.stringMatching(/NOT sent.*nothing to record/) } });
+      expect(s.sent).toEqual([]);
+      expect(await readLedger(h!.dataDir, GAME, Number(ANN.feed))).toBeUndefined();
+    });
   });
 
   it('commitments: a truce proposed to each member (notice 1 turn) is carried and recorded per player', async () => {

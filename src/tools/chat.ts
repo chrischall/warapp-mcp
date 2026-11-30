@@ -1024,7 +1024,18 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
               ),
             classify: (id) => id,
           });
-          if (typeof made !== 'number') return made;
+          if (typeof made !== 'number') {
+            // Like an unconfirmed send, the result says what became of the commitments: the message never left.
+            return commitments
+              ? {
+                  ...made,
+                  commitments: {
+                    recorded: [],
+                    why: 'The message was NOT sent (the game group could not be confirmed), so its commitments were not made: nothing to record.',
+                  },
+                }
+              : made;
+          }
           groupId = made;
         }
         const groupOut = group ? { group: { id: groupId!, created: group.id === undefined } } : {};
