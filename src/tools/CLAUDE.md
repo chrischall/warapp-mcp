@@ -1174,9 +1174,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   truth covers every turn, the estimates only planned ones, so the rest is `unwatched`, never lag); `consequences` (a proxy: turns losing an unconceded territory with an
   estimate under half vs without); the `WORST_LISTED` largest misses. Games numbered by their place in the report,
   never by id; no player in the output. `samples: true` returns the rows (at most `MAX_SAMPLES`); `harness: true`
-  adds the #318 harness, which replays every finished game and can outlast the 300 s a call may stay silent (Claude Code's
-  idle timeout and mcp-host's `UPSTREAM_TIMEOUT_MS`, both reset by progress): it reports progress after each game (`done` of
-  `total`, only when the caller asked), yields between games, and stops between games on a cancelled call. #568: each logged estimate also keeps its pipeline `stages` (`EstimateStages`, `estimateStages`: visible, observed,
+  adds the #318 harness, which replays every finished game and can run for most of an hour hosted. No call may wait that
+  long (Claude Code's idle timeout, mcp-host's 30-minute cap; claude.ai sends no progress token, so progress cannot keep a
+  call alive), so it is a background job (`src/tools/calibration-job.ts`): the first call starts it, waits up to
+  `HARNESS_WAIT_MS` (25 s; a small data dir answers at once), then answers `started`/`running` (games done of total, the
+  last kept result as `previous`); a later call reads the progress, then `done` with the result, kept name-free at
+  `<dataDir>/calibration/harness.json` (not in the state bundle) and returned at once afterwards; `rerun: true` starts a
+  fresh run; a failed run is reported once, and a run past `HARNESS_LIMIT_MS` (3 h) is stopped. The run goes in a worker
+  thread (`src/tools/calibration-worker.ts`, found beside the module as tsc emits it or as the bundle sits; without it —
+  tests from src/ — on the main thread, yielding between games): one game can take a minute of synchronous planner work,
+  which on the main thread held every other tool call (measured locally: 45 games, 74 s, one of 67 s; through the worker
+  the main thread's longest pause was 53 ms). #568: each logged estimate also keeps its pipeline `stages` (`EstimateStages`, `estimateStages`: visible, observed,
   tracked, prior, stated, blend, thin, known, card — figures only), the report scores each (`byStage`) and `trackedWhatIf` says what
   dividing the tracked figure by its coverage band's geomean (other games only, at least `WHAT_IF_MIN_SAMPLES`) would have read at
   each damping in `WHAT_IF_DAMPINGS`, overall and by band. #586: each logged estimate also keeps the tracker's own figures (`LoggedEstimate.track`, `loggedTrack`: its income, each income-window turn's observed/raw/low/high/cap/coverage with any capture floor, `accounted` or fog-capture income, and the carry lowered, rise cap, #567 low, tripwire step, #250 jump verdict and top-up — numbers only, no warning or note text), so a finished game shows which step held an estimate down after a jump; it outlives compaction, which drops the replay input that also holds the track. The report's `heldBy` (`heldByOf`) names, per estimate under ⅔ of the truth, the step that held it (`HELD_BY`: after-tracker, rise-cap, tripwire, window, ceiling, ambiguous, readings, no-track; `unlogged` before #586), and each sample row carries it. Reported only (P1).
