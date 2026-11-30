@@ -34,7 +34,7 @@ import {
 } from '../analysis/relations.js';
 import type { Game, GameMap, Player } from '../normalize.js';
 import { ledgerTruces, readLedger } from '../relations-store.js';
-import { atPeaceWith, pactLabel } from '../analysis/pacts.js';
+import { atPeaceWith, pactLabel, pactsInForce } from '../analysis/pacts.js';
 import { isTeamGame } from '../teams.js';
 import { bonusNamer, currentTurn, gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
@@ -107,6 +107,7 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
           "see them under the game's fog. #680: `pactsBetweenOthers` lists the pacts between other players binding this " +
           'turn (reported, one you left, a Diplomacy card or a Diplomacy 2 alliance between two others), and a neighbour ' +
           'already at peace with another player carries `atPeaceWith` and a reason saying so — report only, no price reads it. ' +
+          '#686: a pact a party broke in view on your boards carries `broken: true` and its `flags`, and no longer counts as peace. ' +
           `Refused outside a free-for-all. ${BRIDGE_NOTE} Sends nothing and records ` +
           'nothing: record an agreement with warapp_record_agreement, and send a message with warapp_send_chat.',
       ),
@@ -325,7 +326,8 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
       // #680: the pacts between other players this turn (report only): who each neighbour is already at peace with.
       const pacts = setup.truces?.pacts ?? [];
       const peaceOf = (partner: number): string | undefined => {
-        const with_ = pacts.filter((k) => k.parties.includes(partner));
+        // #686: a broken pact no longer counts as peace.
+        const with_ = pactsInForce(pacts).filter((k) => k.parties.includes(partner));
         if (!with_.length) return undefined;
         return `Player ${partner} is already at peace with ${with_
           .map((k) => `player${k.parties.length > 2 ? 's' : ''} ${k.parties.filter((x) => x !== partner).join(', ')} (${pactLabel(k)})`)
@@ -375,6 +377,9 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
                   ...(k.agreement ? { agreement: k.agreement } : {}),
                   ...(k.untilTurn !== undefined ? { untilTurn: k.untilTurn } : {}),
                   ...(k.endsTurn !== undefined ? { endsTurn: k.endsTurn } : {}),
+                  // #686: a party broke it in view: it no longer counts (report only).
+                  ...(k.broken ? { broken: true } : {}),
+                  ...(k.flags?.length ? { flags: k.flags.map((f) => ({ ...f, by: playerRef(f.by), against: playerRef(f.against), territories: f.territories.map(name) })) } : {}),
                 })),
               }
             : {}),

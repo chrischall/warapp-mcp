@@ -405,7 +405,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (`warapp_submit_turn` `break_agreement`, the ids deduplicated) or `partner_approved` lands on the whole pact.
   `warapp_get_relations` lists every agreement with `source` and `includesMe` — a pact I am in with `partners` (each one's
   state, flags, trust and record from its pairwise view), `leaving` / `left` / `notices` — and `pactsBetweenOthers`
-  (`pactsWithoutMe`: reported, one I left, `card`, `mod`). `warapp_uncommit_turn`'s `agreementsStillBroken` includes pacts.
+  (`pactsWithoutMe`: reported, one I left, `card`, `mod`), each watched over my boards (#686, `pactBreachWatch`: `flags`
+  with `by` / `against`, and `broken: true` once a party took another's territory in view; advise_diplomacy's
+  `pactsBetweenOthers` carries the same, and a broken pact is no `atPeaceWith`). `warapp_uncommit_turn`'s `agreementsStillBroken` includes pacts.
 - **Deals outside the ledger (#375): `avoid_territories` / `avoid_players`** on `warapp_plan_turn` and
   `warapp_check_plan`, for this call only (`PlanOptions.avoid`). The planner treats each like a truce's covered
   territory for T1 (`truceOf` wraps `noTarget`; `Truce.avoided` names it in the "Not attacking" line), a neutral

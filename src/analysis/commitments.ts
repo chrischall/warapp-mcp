@@ -402,7 +402,9 @@ function acceptPact(
   const { me, turn } = o;
   let target: Agreement | undefined;
   if (c.agreement !== undefined) {
-    target = (o.pacts ?? []).find((x) => x.id === c.agreement)!;
+    target = (o.pacts ?? []).find((x) => x.id === c.agreement);
+    // `players` beside an id that is no pact (a two-party truce, or none): refused, never read as one.
+    if (!target) return { refused: `there is no pact ${c.agreement} in the ledger: an n-way accept names a pact "p<n>", or only \`players\`` };
     if (!target.parties?.includes(me)) return { refused: `pact ${target.id} does not include you: there is nothing of yours to accept` };
     const named = c.players !== undefined ? [...c.players].sort((x, y) => x - y) : c.with !== undefined ? [c.with] : undefined;
     const partners = partnersOf(target, me);

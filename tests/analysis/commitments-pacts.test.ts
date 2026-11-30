@@ -106,6 +106,11 @@ describe('accept a pact proposal (#685)', () => {
     expect(one({ kind: 'accept', agreement: 'p1', players: [P, R] }, { pacts: [theirs] }).refused).toMatch(/pact p1 is with players 20 and 30, not players 20 and 40/);
     expect(one({ kind: 'accept', agreement: 'p1' }, { pacts: [pact('p1', [ME, P, Q])] }).refused).toMatch(/pact p1 is agreed: only a proposal is accepted/);
     expect(one({ kind: 'accept', agreement: 'p9' }).refused).toMatch(/there is no agreement p9/);
+    // #690: `players` beside an id that is no pact is refused, never a crash.
+    expect(one({ kind: 'accept', agreement: 'p9', players: [P, Q] }).refused).toMatch(/there is no pact p9 in the ledger/);
+    expect(one({ kind: 'accept', agreement: 'a1', players: [P, Q] }, { agreements: [newAgreement('a1', P, 'proposed-by-them', 2, terms())] }).refused).toMatch(
+      /there is no pact a1 in the ledger/,
+    );
   });
 
   it('is refused while an order attacks a party, and needs every party to read it', () => {

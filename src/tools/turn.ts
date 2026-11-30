@@ -1823,7 +1823,16 @@ export async function truceRelations(
   const mod = await readModAlliances(ctx, game, me);
   const players = relationPlayers(game.players);
   // #680: the pacts between other players (the ledger's, the cards', the mod's): report only, never planned on.
-  const pacts = pactsWithoutMe({ pacts: ledger?.pacts, me: me.id, turn, players, diplomacy: a.diplomacyOthers, mod: modPacts(mod) });
+  // #686: watched over my boards for breaches (report only); a broken one stops counting as a pact.
+  const pacts = pactsWithoutMe({
+    pacts: ledger?.pacts,
+    me: me.id,
+    turn,
+    players,
+    diplomacy: a.diplomacyOthers,
+    mod: modPacts(mod),
+    watch: { graph, boards: [...a.boards, { turn, board: a.board }], ...cardsInPlay(game) },
+  });
   const resolved = planRelationsFrom({
     // #680: a pact I am in reads as one pairwise truce per partner, exactly as the same truces recorded apart.
     agreements: ledgerTruces(ledger),
