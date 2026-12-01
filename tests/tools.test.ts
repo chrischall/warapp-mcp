@@ -157,6 +157,21 @@ describe('warapp_get_game', () => {
     expect(p.chat).toEqual([{ text: 'hi' }]);
   });
 
+  it('carries the raw history in a window of whole turns, with history_from / history_to (#709)', async () => {
+    const turn = (n: number) => ({ [`standing${n}`]: [{ terrID: '1', ownedBy: 'Neutral', armies: '2', fogLevel: 'Visible' }], [`turn${n}`]: { date: 'x', orders: [] } });
+    h = await harnessFor({ ...lobbyFixture(), state: 'Finished', ...turn(0), ...turn(1), ...turn(2) });
+    const p = payload(await h.call('warapp_get_game', { game_id: GAME, include_history: true, view: 'raw', history_from: 1, history_to: 1 }));
+    expect(Object.keys((p.game as { history: object }).history)).toEqual(['standing1', 'turn1']);
+    expect(p.historyWindow).toMatchObject({ turns: { first: 1, last: 1 }, of: { first: 0, last: 2 } });
+    const whole = payload(await h.call('warapp_get_game', { game_id: GAME, include_history: true, view: 'raw' }));
+    expect(whole.historyWindow).toMatchObject({ turns: { first: 0, last: 2 } });
+    expect(whole.historyWindow).not.toHaveProperty('next');
+    // The full view keeps the history's summary only: the turns are for the server, or an explicit raw read.
+    const full = payload(await h.call('warapp_get_game', { game_id: GAME, include_history: true, view: 'full' }));
+    expect(full.game).not.toHaveProperty('history');
+    expect(full).toHaveProperty('historyRead');
+  });
+
   it('rejects a bad game id before any request', async () => {
     h = await harnessFor();
     const res = await h.call('warapp_get_game', { game_id: 0 });
