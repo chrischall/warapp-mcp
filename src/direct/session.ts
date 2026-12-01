@@ -303,26 +303,47 @@ export function scrubToken(s: string, token: string | null | undefined): string 
   return scrubSecrets(s, [token, stripBearer(token)], SCRUBBED);
 }
 
-/** Every string an error carries that could reach a caller: message, hint, stack, and its cause chain. */
-function errorStrings(err: unknown, depth = 0): string[] {
-  if (depth > 4 || typeof err !== 'object' || err === null) return typeof err === 'string' ? [err] : [];
-  const e = err as { message?: unknown; hint?: unknown; stack?: unknown; cause?: unknown };
-  const own = [e.message, e.hint, e.stack].filter((v): v is string => typeof v === 'string');
-  return [...own, ...errorStrings(e.cause, depth + 1)];
+/** The most links of a `cause` chain read; a longer chain is treated as carrying a token (rebuilt, cause dropped). */
+const MAX_CAUSE_DEPTH = 64;
+
+/**
+ * Every string an error carries that could reach a caller: message, hint, stack, and its whole cause
+ * chain (a cycle is read once). `null` when the chain is longer than {@link MAX_CAUSE_DEPTH}: what lies
+ * past the cap is unread, so it cannot be called clean.
+ */
+function errorStrings(err: unknown): string[] | null {
+  const out: string[] = [];
+  const seen = new Set<object>();
+  let cur: unknown = err;
+  for (let depth = 0; ; depth++) {
+    if (typeof cur === 'string') {
+      out.push(cur);
+      return out;
+    }
+    if (typeof cur !== 'object' || cur === null || seen.has(cur)) return out;
+    if (depth >= MAX_CAUSE_DEPTH) return null;
+    seen.add(cur);
+    const e = cur as { message?: unknown; hint?: unknown; stack?: unknown; cause?: unknown };
+    for (const v of [e.message, e.hint, e.stack]) if (typeof v === 'string') out.push(v);
+    cur = e.cause;
+  }
 }
 
 /**
  * Whether any of `tokens` (in any {@link scrubToken} form) appears anywhere in
- * `err` — its message, hint, stack, or a short `cause` chain.
+ * `err` — its message, hint, stack, or anywhere in its `cause` chain; a chain too
+ * long to read whole counts as carrying one.
  */
 function errorCarriesToken(err: unknown, tokens: ReadonlyArray<string | null | undefined>): boolean {
   const strings = errorStrings(err);
+  if (strings === null) return true;
   return tokens.some((t) => !!t && strings.some((s) => scrubToken(s, t) !== s));
 }
 
 /**
  * `err` with every form of each of `tokens` removed: returned unchanged when
- * none appears anywhere in it (message, hint, stack, cause chain); otherwise
+ * none appears anywhere in it (message, hint, stack, the whole cause chain; a
+ * chain too long to read counts as carrying one); otherwise
  * rebuilt as an {@link McpToolError} carrying the scrubbed message and hint and
  * the original `kind`/`status`, with NO `cause` (the cause is where a token
  * could still hide) and a fresh stack.

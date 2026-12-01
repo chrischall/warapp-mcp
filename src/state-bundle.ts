@@ -366,9 +366,21 @@ export interface StateBundle {
 const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /**
+ * An ISO-8601 UTC time as `toISOString` writes it (milliseconds optional) that names a real instant.
+ * The manifest's `createdAt` is shown in the import preview, so anything else (free text, a control
+ * character, a long string) refuses the bundle rather than reaching the preview.
+ */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+function isIsoTime(v: unknown): v is string {
+  if (typeof v !== 'string' || !ISO_TIME.test(v)) return false;
+  const t = new Date(v);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 19) === v.slice(0, 19);
+}
+
+/**
  * Decode and verify a bundle: format and version, every path one a store owns (no traversal, no
  * credential), every per-account file the bundle's account, each file's size and sha256 as the
- * manifest says, every `.json` parsing, a salt present and well formed. Throws
+ * manifest says, every `.json` parsing, a salt present and well formed, `createdAt` an ISO time. Throws
  * {@link StateBundleError} naming paths only, never contents.
  */
 export function decodeBundle(bytes: Uint8Array): StateBundle {
@@ -391,7 +403,7 @@ export function decodeBundle(bytes: Uint8Array): StateBundle {
     typeof m.accountId !== 'number' ||
     !Number.isSafeInteger(m.accountId) ||
     m.accountId <= 0 ||
-    typeof m.createdAt !== 'string' ||
+    !isIsoTime(m.createdAt) ||
     !Array.isArray(m.files) ||
     !isRec(parsed.files)
   ) {
