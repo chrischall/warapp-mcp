@@ -179,7 +179,7 @@ import { sinceLastTurn, type SinceLast } from '../analysis/since-last.js';
 import { readOutlookLog, recordOutlook } from '../outlook-log.js';
 import { bootTimes, captureChat, capturePlan, captureObservation, captureSeenTurn, captureSent, cardAdviceLog, handLog, submitChecksLog } from './decision-capture.js';
 import { chatTruces } from '../analysis/chat-read.js';
-import { exactBoards, ordersOfSent, readDecisionLog, scrubNames, type LoggedChatMessage, type LoggedSent, type SentOrders, type SubmitChecks } from '../decision-log.js';
+import { exactBoards, ordersOfSent, readDecisionLog, scrubNames, type DecisionLog, type LoggedChatMessage, type LoggedSent, type SentOrders, type SubmitChecks } from '../decision-log.js';
 import { readPickRecord } from '../pick-list.js';
 import type { BoardState } from '../board.js';
 import { commitmentWarnings } from '../analysis/commitments.js';
@@ -1623,6 +1623,23 @@ export interface BoardHistory {
 }
 
 /**
+ * A game's decision log read once for one warapp_plan_turn call and shared by every reader in it (the threat trend,
+ * the move order, "since last turn", the fogged-view capture, the first-contact scout): the audit of 2026-12-01 found
+ * it read whole five times and its boards decoded twice per plan. `exact` decodes the boards once, on first use.
+ * Never rejects.
+ */
+export interface PlanLogRead {
+  log: Promise<DecisionLog | undefined>;
+  exact: () => Promise<Map<number, BoardState>>;
+}
+
+export function planLogRead(dir: string, gameId: number, me: number): PlanLogRead {
+  const log = readDecisionLog(dir, gameId, me).catch(() => undefined);
+  let exact: Promise<Map<number, BoardState>> | undefined;
+  return { log, exact: () => (exact ??= log.then((l) => (l ? exactBoards(l) : new Map<number, BoardState>()))) };
+}
+
+/**
  * My earlier boards of a game, best effort: for each of the last {@link CACHED_TURNS} turns
  * before `turn`, the board this server cached when it planned or tracked that turn (a verified
  * live board), else GameFeed's `GetHistory` standing when the feed sends one (unverified for
@@ -1630,8 +1647,11 @@ export interface BoardHistory {
  * last {@link TREND_TURNS} turns are cached. Each carries the deploys and moves
  * `warapp_submit_turn` sent that turn, when it sent them (#119). Empty otherwise; never throws.
  */
-/** `cacheOnly` (#274): the cached boards alone, never a GameFeed request (warapp_submit_turn's commander check). */
-export async function boardHistory(ctx: LiveContext, game: Game, me: Player, turn: number | null, opts: { cacheOnly?: boolean } = {}): Promise<BoardHistory> {
+/**
+ * `cacheOnly` (#274): the cached boards alone, never a GameFeed request (warapp_submit_turn's commander check).
+ * `log`: the decision log the caller already read ({@link planLogRead}); read here when not given.
+ */
+export async function boardHistory(ctx: LiveContext, game: Game, me: Player, turn: number | null, opts: { cacheOnly?: boolean; log?: PlanLogRead } = {}): Promise<BoardHistory> {
   if (turn === null || turn < 2) return { boards: [] };
   const byTurn = new Map<number, { source: TrendSource; board: BoardState }>();
   const logSent = new Map<number, MyOrders>();
@@ -1642,8 +1662,9 @@ export async function boardHistory(ctx: LiveContext, game: Game, me: Player, tur
     // fogged-view capture (GetTurns) every turn it read; both are my own view, read before GameFeed's in-progress history
     // (unverified), which is now asked only for the turns neither holds.
     const lacking = (k: number) => k >= Math.max(1, turn - CACHED_TURNS) && k < turn && !byTurn.has(k);
-    const log = await readDecisionLog(ctx.dataDir, game.id, me.id).catch(() => undefined);
-    const logged = log ? exactBoards(log) : new Map<number, BoardState>();
+    const read = opts.log ?? planLogRead(ctx.dataDir, game.id, me.id);
+    const log = await read.log;
+    const logged = await read.exact();
     for (const [k, board] of logged)
       if (lacking(k)) {
         byTurn.set(k, { source: 'cache', board });
@@ -1696,8 +1717,8 @@ export async function boardHistory(ctx: LiveContext, game: Game, me: Player, tur
  * #442: the captures the decision log's plan of `turn` expected, kept to the targets of the moves sent that
  * turn when they were logged (a capture the orders sent did not try is no failed attack). Never throws.
  */
-async function previousCaptures(dir: string, gameId: number, me: number, turn: number): Promise<number[] | undefined> {
-  const e = (await readDecisionLog(dir, gameId, me))?.turns[String(turn)];
+async function previousCaptures(log: Promise<DecisionLog | undefined>, turn: number): Promise<number[] | undefined> {
+  const e = (await log)?.turns[String(turn)];
   const caps = e?.decision?.expected?.captures;
   if (!Array.isArray(caps)) return undefined;
   const sent = e?.sent?.moves;
@@ -2011,6 +2032,8 @@ export async function livePlanSetup(
     teamsKnown?: boolean;
     /** #419: where `WARAPP_PLAYER_PROFILE` is read for the fog pace; default the process environment. */
     env?: EnvSource;
+    /** The decision log the caller already read ({@link planLogRead}); read for the move order when not given. */
+    log?: Promise<DecisionLog | undefined>;
   },
 ) {
   const { game, map, me, turn, territories, info, history } = a;
@@ -2044,7 +2067,7 @@ export async function livePlanSetup(
   const keptMover = await firstMoverFor(ctx.dataDir, game, me, turn, first_mover, award, { write, ...(inferred ? { inferred } : {}) });
   // #693: the move order of every seat, from the turns kept and this board's last turn (no request). It fills the
   // first mover only when nothing above gave one and every opponent still playing reads the same way; never verified.
-  const turnOrder = await turnOrderFor({ dataDir: ctx.dataDir, game, me: me.id, info }).catch(() => undefined);
+  const turnOrder = await turnOrderFor({ dataDir: ctx.dataDir, game, me: me.id, info, ...(a.log ? { log: await a.log } : {}) }).catch(() => undefined);
   const mover = keptMover.firstMover === undefined && turnOrder?.firstMover ? fromTurnOrder(turnOrder.firstMover, keptMover.warnings) : keptMover;
   const settings = plannerSettings(game.settings);
   const rules = cardRules(game.settings);
@@ -3260,9 +3283,11 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
       requirePlayingSeat(feed, seat);
       // The teams: GameFeed's, else the game list's (asked once per game, kept).
       const { game, me, source: teamSource, known: teamsKnown } = await resolveTeamsFor(ctx, feed, seat);
+      // The decision log, read once for the whole call (the audit of 2026-12-01: it was read whole five times).
+      const planLog = ctx.dataDir ? planLogRead(ctx.dataDir, game.id, me.id) : undefined;
       const [{ territories, info }, history, chat, surrenders] = await Promise.all([
         loadLiveGame(ctx, game),
-        boardHistory(ctx, game, me, turn),
+        boardHistory(ctx, game, me, turn, planLog ? { log: planLog } : {}),
         // Unread chat per channel (counts only), so the agent reads chat before it submits.
         chatSummary(ctx, game),
         // #317: a surrender waiting on my acceptance (the game details; null when unreadable). Never throws.
@@ -3283,6 +3308,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
       const setup = await livePlanSetup(ctx, {
         game, map, me, turn, territories, info, history, teamsKnown,
         ...(opts.env ? { env: opts.env } : {}),
+        ...(planLog ? { log: planLog.log } : {}),
         args: {
           ...(goal !== undefined ? { goal } : {}),
           ...(goal === 'siege' && siege_target !== undefined ? { siegeTarget: siege_target } : {}),
@@ -3331,7 +3357,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
               expected: expectedNow,
               expectedTurn: turn - 1,
               armyCap: setup.incomeCap,
-              expectedCaptures: ctx.dataDir && turn !== null ? await previousCaptures(ctx.dataDir, game.id, me.id, turn - 1) : undefined,
+              expectedCaptures: ctx.dataDir && turn !== null ? await previousCaptures(planLog?.log ?? readDecisionLog(ctx.dataDir, game.id, me.id), turn - 1) : undefined,
             })
           : undefined;
       // A what-if plan (an explicit goal or enemy_deploy) keeps the board but not its expected income:
@@ -3412,9 +3438,10 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
       // #412: the decision log — this turn's decision (a what-if plan is only an observation of the board,
       // never the turn's decision), and the previous turn's outcome from this board and income.
       if (ctx.dataDir && turn !== null) {
+        let planned = false;
         if (whatIf) await captureObservation(ctx, game.id, me.id, [{ turn, board: seen, source: 'live' }]);
         else
-          await capturePlan(ctx, {
+          planned = await capturePlan(ctx, {
             gameId: game.id,
             me: me.id,
             turn,
@@ -3438,9 +3465,12 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
             times: bootTimes(game),
           });
         if (!whatIf) {
-          fogCapture = captureFogHistory(ctx, game, me.id);
+          // The turns the log keeps a board of: as read at the start, plus this turn's when capturePlan wrote it (no other
+          // write in this call adds an exact board: observations from GameFeed's history are not exact).
+          const logged = planLog?.exact().then((m) => new Set([...m.keys(), ...(planned ? [turn] : [])]));
+          fogCapture = captureFogHistory(ctx, game, me.id, logged ? { logged } : {});
           // Data audit 2026-12-01: one opponent's level and boot rate, read once per game (small games only).
-          firstContact = scoutAtFirstContact(ctx, game, me.id);
+          firstContact = scoutAtFirstContact(ctx, game, me.id, planLog ? { log: planLog.log } : {});
         }
       }
       // B4: the planner does not read what my chat messages promised (words change no estimate), so a

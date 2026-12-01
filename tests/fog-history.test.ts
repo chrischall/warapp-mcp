@@ -271,6 +271,16 @@ describe('captureFogHistory (#568): one GetTurns for the turns not kept, while t
     expect(asked).toEqual([[2]]);
   });
 
+  it("takes the turns the log keeps from the caller's own read instead of reading the log again", async () => {
+    const { recordObservations } = await import('../src/decision-log.js');
+    const board = { source: 'browser' as const, verified: true, territories: [{ territoryId: 1, owner: { kind: 'player' as const, playerId: ANN }, armies: 5, fogLevel: 'You' }] };
+    // The log on disk keeps turns 2 and 3; the caller's set (read before its own write) keeps 3 and 4.
+    await recordObservations(dir, 9, ANN, [2, 3].map((turn) => ({ turn, board, source: 'live' as const })));
+    const { ctx, asked } = ctxFor(() => ret([0]));
+    await captureFogHistory(ctx, { id: 9, state: 'Playing', numberOfTurns: 3, players: players as never }, ANN, { logged: Promise.resolve(new Set([3, 4])) });
+    expect(asked).toEqual([[0]]);
+  });
+
   it('reads nothing for a finished game (its fog is lifted), and never throws', async () => {
     const { ctx, asked } = ctxFor(() => ret([0]));
     expect(await captureFogHistory(ctx, { id: 5, state: 'Finished', numberOfTurns: 2, players: players as never }, ANN)).toBe(0);

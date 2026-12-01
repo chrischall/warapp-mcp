@@ -23,7 +23,7 @@ import { fogView } from './analysis/fog-view.js';
 import { fogBoards, readFogHistory, wallMultipliers } from './fog-history.js';
 import { exactBoards, ordersOfSent, readDecisionLog, type LoggedSent } from './decision-log.js';
 export { ordersOfSent };
-import { readdir, readFile } from 'node:fs/promises';
+import { open, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** One finished game to score. */
@@ -167,7 +167,7 @@ async function cachedGames(dir: string): Promise<{ gameId: number; playerId: num
       const id = Number(n.slice(0, -5));
       if (out.has(id)) continue;
       try {
-        const v: unknown = JSON.parse(await readFile(join(dir, sub, n), 'utf8'));
+        const v = await headerOf(join(dir, sub, n));
         const o = v as { gameId?: unknown; playerId?: unknown };
         if (o && o.gameId === id && typeof o.playerId === 'number') out.set(id, o.playerId);
       } catch {
@@ -176,6 +176,37 @@ async function cachedGames(dir: string): Promise<{ gameId: number; playerId: num
     }
   }
   return [...out].map(([gameId, playerId]) => ({ gameId, playerId }));
+}
+
+/** Bytes read from the head of a cache file for its header. */
+const HEADER_BYTES = 4096;
+
+/**
+ * A per-game cache file's top-level fields before `turns` (the board cache, the outlook log and the decision log all
+ * write their header first), read from the head only: the audit of 2026-12-01 found every file parsed whole for two
+ * fields. The whole file is parsed when the head holds no such header (no numeric `gameId` and `playerId` before
+ * `turns`). Throws when neither parses.
+ */
+async function headerOf(path: string): Promise<unknown> {
+  const fh = await open(path, 'r');
+  let head: string;
+  try {
+    const buf = Buffer.alloc(HEADER_BYTES);
+    const { bytesRead } = await fh.read(buf, 0, HEADER_BYTES, 0);
+    head = buf.subarray(0, bytesRead).toString('utf8');
+  } finally {
+    await fh.close();
+  }
+  const at = head.indexOf('"turns":');
+  if (at > 0) {
+    try {
+      const h = JSON.parse(`${head.slice(0, at)}"turns":{}}`) as { gameId?: unknown; playerId?: unknown } | null;
+      if (h && typeof h.gameId === 'number' && typeof h.playerId === 'number') return h;
+    } catch {
+      // not a header: read it whole
+    }
+  }
+  return JSON.parse(await readFile(path, 'utf8'));
 }
 
 async function settingsRecordIds(dir: string): Promise<number[]> {

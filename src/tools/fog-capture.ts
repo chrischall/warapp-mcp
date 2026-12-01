@@ -17,8 +17,16 @@ import type { LiveContext } from './live-context.js';
 
 const GET_TURNS_RETURN = 'warlight.shared.GetTurnsReturn';
 
-/** The turns kept by this call (`0`: none needed or none read). */
-export async function captureFogHistory(ctx: Pick<LiveContext, 'dataDir' | 'rpc' | 'bundle'> & Partial<Pick<LiveContext, 'decisionLog'>>, game: Pick<Game, 'id' | 'state' | 'numberOfTurns' | 'players'>, me: number): Promise<number> {
+/**
+ * The turns kept by this call (`0`: none needed or none read). `logged`: the turns the decision log keeps an exact board of, when the caller already read the log (warapp_plan_turn
+ * reads it once per call); read here when not given.
+ */
+export async function captureFogHistory(
+  ctx: Pick<LiveContext, 'dataDir' | 'rpc' | 'bundle'> & Partial<Pick<LiveContext, 'decisionLog'>>,
+  game: Pick<Game, 'id' | 'state' | 'numberOfTurns' | 'players'>,
+  me: number,
+  opts: { logged?: Promise<ReadonlySet<number>> } = {},
+): Promise<number> {
   try {
     if (!ctx.dataDir || game.state !== 'Playing') return 0;
     const completed = turnsCompleted(game as Game) ?? 0;
@@ -26,8 +34,8 @@ export async function captureFogHistory(ctx: Pick<LiveContext, 'dataDir' | 'rpc'
     const have = await readFogHistory(ctx.dataDir, game.id, me);
     // Data audit 2026-12-01: a turn whose resulting board the decision log keeps (this plan's own board included:
     // capturePlan runs first) is not asked; the harness replays from the logged boards.
-    const log = await readDecisionLog(ctx.dataDir, game.id, me).catch(() => undefined);
-    const missing = missingTurns(have, completed, new Set(log ? exactBoards(log).keys() : []));
+    const logged = opts.logged ? await opts.logged : await readDecisionLog(ctx.dataDir, game.id, me).then((log) => new Set(log ? exactBoards(log).keys() : []), () => new Set<number>());
+    const missing = missingTurns(have, completed, logged);
     if (!missing.length) return 0;
     const env = await ctx.rpc.call('GetTurns', Method.GetTurns, (w) => writeGetTurnsParams(w, { gameId: game.id, turns: missing.map((n) => n - 1) }));
     if (!env.body.bool()) return 0;

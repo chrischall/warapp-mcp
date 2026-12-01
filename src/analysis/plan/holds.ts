@@ -7,7 +7,7 @@ import { carriesTeam } from '../../teams.js';
 import { bonusTerritories } from '../bonuses.js';
 import { neighborsOf } from '../graph.js';
 import { twoStepReaches, type TwoStepReach } from '../lookahead.js';
-import { opensBehind } from '../opens.js';
+import { opensIndex, type OpensAt } from '../opens.js';
 import {
   BREACH_WEIGHT,
   HUB_WEIGHT,
@@ -417,13 +417,14 @@ export function twoStepHolds(
    * reaches are (found once per plan).
    */
   const opensMemo = new Map<number, boolean>();
+  let opensOf: OpensAt | undefined;
   const source = (x: number) => {
     const o = state.get(x)?.owner;
     return o === undefined || o.kind === 'unknown' || (o.kind === 'player' && foe(o.playerId));
   };
   const opensHeld = (t: number): boolean => {
     let v = opensMemo.get(t);
-    if (v === undefined) opensMemo.set(t, (v = opensBehind(g, heldAtStart, source, t, new Set()).income > 0));
+    if (v === undefined) opensMemo.set(t, (v = (opensOf ??= opensIndex(g, heldAtStart, source))(t, new Set()).income > 0));
     return v;
   };
   const guardsTwoStep = (t: number) => myCommanders.has(t) || heldBonusValue(t) > 0 || opensHeld(t);

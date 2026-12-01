@@ -8,7 +8,7 @@ import { breachBehind, type Breach } from '../breach.js';
 import { neighborsOf } from '../graph.js';
 import { chargeDeploys, deployPools } from '../local-deploy.js';
 import { territoryIncome } from '../player.js';
-import { opensBehind, type Opened } from '../opens.js';
+import { opensIndex, type Opened, type OpensAt } from '../opens.js';
 import type { BoardState } from '../../board.js';
 import { BREACH_WEIGHT, HUB_DEGREE, HUB_MIN_MEMBERS, HUB_WEIGHT, OPENS_WEIGHT, WASTELAND_FACTOR, visibleState, type PlannedMove } from './shared.js';
 import type { PlanCtx, PlanState } from './state.js';
@@ -377,12 +377,16 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
   const opensAt = (t: number): (Opened & { worth: number }) | null => {
     if (opensCache.has(t)) return opensCache.get(t)!;
     const skip = new Set([...(cutOff(t)?.ids ?? []), ...(breachAt(t)?.ids ?? [])]);
-    const o = opensBehind(g, ps.holdings, source, t, skip);
+    if (opensFor !== ps.holdings) [opensFor, opensOf] = [ps.holdings, opensIndex(g, ps.holdings, source)];
+    const o = opensOf!(t, skip);
     const out = o.income > 0 ? { ...o, worth: Math.round(OPENS_WEIGHT * o.income * 10) / 10 } : null;
     opensCache.set(t, out);
     return out;
   };
   const opensCache = new Map<number, (Opened & { worth: number }) | null>();
+  // One search of the map per set of holdings (#291; withdraw.ts swaps `ps.holdings` for the captures' and clears the cache).
+  let opensFor: ReadonlySet<number> | null = null;
+  let opensOf: OpensAt | null = null;
   /**
    * #593: the bonuses my `t` is a hub of — positive, held in full, at least {@link HUB_MIN_MEMBERS} members, `t`
    * bordering at least {@link HUB_DEGREE} of the others: its fall takes the rest (on 16 lost 1v1s' boards such a
