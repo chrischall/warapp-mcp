@@ -250,6 +250,10 @@ Detail on each area loads with the folder it describes:
 - `src/protocol/CLAUDE.md`: the client protocol, the bundle reader and its dialect.
 - `src/push/CLAUDE.md`: turn notifications (the socket.io push channel).
 
+Read `docs/RESEARCH.md` before research, and before a change that rests on how war.app behaves: the ground rules
+for live reads, the data sources and what each can answer (a finished game's history lists every order in the order
+it ran), the local harness, and what has been verified so far.
+
 ## Commands
 
 `npm run build` (tsc, which emits `dist/**` — what `scripts/calibrate.mjs` imports — then the esbuild bundle) · `npm test` (typecheck + lint + vitest) ·
