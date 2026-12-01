@@ -126,7 +126,8 @@ describe('#420: the full-deploy border is held before the leftover goes to a bor
       turn: 4,
       tracks: tracks3,
       game: { players: [{ id: ME }, { id: FOE }], turn: 4 },
-      options: { goal: 'defend' },
+      // A 1v1 on turn 4: #506's opening guard would top T1 up first; this tests #420's leftover alone.
+      options: { goal: 'defend', openingGuard: false },
     });
 
   it('reads a top-up of 0, so T2 is sized at the bare stack', () => {

@@ -426,6 +426,14 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   deploys, 35 plans changed, each completing more (next income +2 to +9), none conceding more. #122's garrison of a completed bonus is unchanged.
   Golden: 55 of 6253 plans changed, 4 in their orders (the leftover or a held unit's deploys moved to a hub), captures,
   next income and concessions unchanged on all.
+- **The 1v1 opening guard (#506, owner decision 2026-12-01; `openingGuard` in `plan/orders.ts`).** In a 1v1, on turns
+  1–`OPENING_GUARD_LAST` (4), a territory of mine beside a visible opponent (not my commander's, not under No-Split) has a
+  guard of `OPENING_GUARD` (2) in `guardAt`, so captures, withdrawals and transfers leave it on 2, and one short is paid
+  from the income before any other deploy (#165's sentinel pattern), conceded or not; a rationale line names them. Measured
+  on the current-era 1v1s' full histories: a one-army border beside the opponent fell in turns 1–4 7 times of 11 (7 of
+  the 11 left so by my own move out the turn before), one with 2+ armies 2 of 23; in free-for-alls 7 of 22 against 9 of
+  39, so FFAs are left alone. `PlanOptions.openingGuard: false` turns it off. Golden: 145 of 6253 plans changed, 65 in
+  their orders (53 in their moves), attack targets +1/−7.
 - **Rule 6 behind conceded borders (owner, 2026-11-22).** With no front and no territory not mine reachable without
   crossing a border the plan concedes (the last neutral taken, the enemy past those borders: golden s246, the gap #426
   exposed), rule 6 had no target and its idle stacks stood deep inside. `distBehind` (`plan/transfers.ts`) now walks

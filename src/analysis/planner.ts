@@ -511,6 +511,14 @@
 //     attack out); a hold that breaks its one threat (rule 4a's hold-and-break) runs first, as a capture,
 //     and counts. The leftover's revival may still hold a capped border after all. Off under a `defend`
 //     goal the caller gave, and with `options.holdCap: false` (tests of earlier hold rules use it).
+//  1o. The 1v1 opening guard (#506, owner decision 2026-12-01; plan/orders.ts). In a 1v1, on turns 1 to
+//     OPENING_GUARD_LAST (4), a territory of mine beside a visible opponent (never my commander's, not under
+//     No-Split) has a guard of OPENING_GUARD (2): every phase moves only what is above it, so no move out leaves it
+//     on one army, and one short of it is topped up from the income before any other deploy (as #165's sentinel),
+//     whether or not triage then concedes it. On 9 current-era 1v1s a one-army border there fell in the opening 7
+//     times of 11 (7 of the 11 left so by my own move out), one with two or more 2 of 23. `options.openingGuard:
+//     false` turns it off (tests of other rules on 1v1 opening boards). Golden: 145 of 6253 plans changed, 65 in
+//     their orders (53 in their moves), attack targets +1/−7.
 //  1a. Triage (every goal). Each threatened border's protected value is the sum
 //     of my complete bonuses containing it, plus (#122) its share of every
 //     incomplete bonus containing it that I am building (#425: one it is my only way into
