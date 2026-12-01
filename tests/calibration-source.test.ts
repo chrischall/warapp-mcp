@@ -255,6 +255,30 @@ describe('calibrationSources (#318)', () => {
     const anon = r.inputs.find((i) => i.opening.gameId === undefined)!;
     expect(anon.opening).toEqual({ planned: false, bootedTurn: null, failedAttackTurns: [], sentTurns: [] });
   });
+
+  it("names a record-only game from a cache file's header alone, and from the whole file when its header is not first", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-calsrc-'));
+    const salt = (await playerSaltForWrite(dir))!;
+    await writeStoredMap(dir, MAP);
+    const ids = [45_700_011, 45_700_012, 45_700_013];
+    for (const id of ids) {
+      const g = game(id);
+      await writeFinishedRecord(dir, finishedPath(dir, salt, ANN, id), finishedRecordOf({ salt, me: ANN, status: 'captured', game: g, settings: nameFreeSettings(g), mapId: 77, boards: [{ turn: 0, board: board(BOB) }, { turn: 1, board: board(ANN) }] }));
+    }
+    // A decision log far past the head read (header first, as every writer writes it).
+    const { recordObservations } = await import('../src/decision-log.js');
+    const many = Array.from({ length: 120 }, (_, i) => ({ turn: i + 1, board: board(i % 2 ? ANN : BOB), source: 'live' as const }));
+    await recordObservations(dir, ids[0]!, ANN, many);
+    expect(readFileSync(join(dir, 'decisions', `${ids[0]}.json`), 'utf8').length).toBeGreaterThan(4096);
+    // A board cache whose header comes after its turns: read whole.
+    mkdirSync(join(dir, 'boards'), { recursive: true });
+    writeFileSync(join(dir, 'boards', `${ids[1]}.json`), JSON.stringify({ turns: { '1': board(BOB) }, gameId: ids[1], playerId: ANN }));
+    // An outlook log whose head is a header naming another game: names nothing.
+    mkdirSync(join(dir, 'outlook'), { recursive: true });
+    writeFileSync(join(dir, 'outlook', `${ids[2]}.json`), JSON.stringify({ gameId: 1, playerId: ANN, turns: {} }));
+    const named = (await calibrationSources(dir)).inputs.map((i) => i.opening.gameId).filter((x) => x !== undefined);
+    expect(named.sort()).toEqual([ids[0], ids[1]]);
+  });
 });
 
 describe('rebuiltBias (#568): the rebuilt view against the boards seen, same opponent and turn', async () => {

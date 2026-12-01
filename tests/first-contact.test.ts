@@ -40,4 +40,20 @@ describe('scoutAtFirstContact', () => {
     expect(await scoutAtFirstContact(ctx, { id: 9, numberOfTurns: 3, players: many } as never, ME)).toBe(false);
     expect(await scoutAtFirstContact(ctx, { id: 10, numberOfTurns: 3, players: [seat(ME), seat(FOE)] } as never, ME)).toBe(false);
   });
+
+  it("takes the log warapp_plan_turn already read, and reads it when that call's read found none (a log it started)", async () => {
+    const html = await readFile(join(__dirname, 'fixtures', 'scout-profile.html'), 'utf8');
+    const asked: string[] = [];
+    const ctx = { dataDir: dir, fetchPage: async (url: string) => (asked.push(url), html) } as never;
+    const game = { id: 11, numberOfTurns: 3, players: [seat(ME), seat(FOE)] } as never;
+    await recordSeats(dir, 11, ME, { turn: 4, players: [seat(ME), seat(FOE)], create: true });
+    const read = await readDecisionLog(dir, 11, ME);
+    // The given log says FOE was read already: nobody is asked (the file on disk is not read).
+    const known = { ...read!, opponents: { [String(FOE)]: { firstSeen: 1, level: 12 } } } as never;
+    expect(await scoutAtFirstContact(ctx, game, ME, { log: Promise.resolve(known) })).toBe(false);
+    expect(asked).toHaveLength(0);
+    // None read at the start: the log on disk (started since) is read.
+    expect(await scoutAtFirstContact(ctx, game, ME, { log: Promise.resolve(undefined) })).toBe(true);
+    expect(asked).toHaveLength(1);
+  });
 });

@@ -87,7 +87,8 @@ const bonusesOf = (graph: MapGraph): Map<number, readonly number[]> => new Map([
 
 /**
  * Log the turn warapp_plan_turn planned (not a what-if plan), then fill the previous turn's outcome
- * from this turn's board and income when that turn has an entry without one. Never throws.
+ * from this turn's board and income when that turn has an entry without one. `true` when this turn's entry (and its
+ * board) was written. Never throws.
  */
 export async function capturePlan(
   ctx: Ctx,
@@ -114,8 +115,8 @@ export async function capturePlan(
     cards?: DecisionRecord['cards'];
     times?: DecisionRecord['times'];
   },
-): Promise<void> {
-  if (!ctx.dataDir) return;
+): Promise<boolean> {
+  if (!ctx.dataDir) return false;
   const opts = modeOf(ctx);
   const mapId = a.graph.map.id;
   const wrote = await recordDecision(
@@ -141,7 +142,7 @@ export async function capturePlan(
   );
   // #586: keep the map of every game with a decision log, so its turns can be replayed offline.
   if (wrote || existsSync(decisionLogPath(ctx.dataDir, a.gameId))) await pinStoredMap(ctx.dataDir, mapId, a.gameId);
-  if (a.turn < 2) return;
+  if (a.turn < 2) return wrote;
   try {
     await fillOutcome(
       ctx.dataDir,
@@ -155,6 +156,7 @@ export async function capturePlan(
   } catch {
     // Best effort.
   }
+  return wrote;
 }
 
 /** Log boards seen without a plan as observations (never over a planned entry). Never throws. */

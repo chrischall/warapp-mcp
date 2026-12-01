@@ -284,23 +284,24 @@ describe('capturePlan pins the map of a logged game (#586)', () => {
   };
 
   it('logs the map id and pins it', async () => {
-    await capturePlan({ dataDir: dir }, args);
+    // `true`: this turn's entry (and its board) was written — warapp_plan_turn's fogged-view capture counts it.
+    expect(await capturePlan({ dataDir: dir }, args)).toBe(true);
     expect((await readDecisionLog(dir, GAME))!.mapId).toBe(77);
     expect(await pinnedMapIds(dir)).toEqual(new Set([77]));
     // A re-plan of a turn already sent writes nothing, but the log exists: the pin stays.
     await updateDecisionLog(dir, GAME, ME, (log) => ({ ...log, turns: { ...log.turns, '6': { ...log.turns['6']!, sent: { deploys: [], moves: [] } } } }));
     await unpinGames(dir, [GAME]);
-    await capturePlan({ dataDir: dir }, args);
+    expect(await capturePlan({ dataDir: dir }, args)).toBe(false);
     expect(await pinnedMapIds(dir)).toEqual(new Set([77]));
   });
 
   it('with the decision log off nothing is pinned', async () => {
-    await capturePlan({ dataDir: dir, decisionLog: 'off' }, args);
+    expect(await capturePlan({ dataDir: dir, decisionLog: 'off' }, args)).toBe(false);
     expect(existsSync(join(dir, 'decisions', `${GAME}.json`))).toBe(false);
     expect(await pinnedMapIds(dir)).toEqual(new Set());
   });
 
   it('with no data directory nothing happens', async () => {
-    await expect(capturePlan({}, args)).resolves.toBeUndefined();
+    await expect(capturePlan({}, args)).resolves.toBe(false);
   });
 });

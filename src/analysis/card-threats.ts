@@ -19,7 +19,7 @@ import type { BoardState, TerritoryState } from '../board.js';
 import { armiesToTake, bombLeaves, COMMANDER_STRENGTH, DEFAULT_DEFENSIVE_KILL_RATE, straightKills, type KillRates } from './combat.js';
 import { neighborsOf, type MapGraph } from './graph.js';
 import { bonusTerritories } from './bonuses.js';
-import { opensBehind, type Opened } from './opens.js';
+import { opensIndex, type Opened, type OpensAt } from './opens.js';
 import { ownerShown } from './plan/shared.js';
 
 export interface CardBoard {
@@ -382,6 +382,7 @@ export function blockadeOffer(cb: CardBoard, multiplier: number, conceded: reado
     return shown.owner.kind === 'player' && r.foe(shown.owner.playerId);
   };
   let best: BlockadeOffer | undefined;
+  let opensOf: OpensAt | undefined;
   for (const c of [...new Set(conceded)].sort((a, b) => a - b)) {
     if (!r.isMine(c) || r.commanderOf(c, (q) => q === cb.me) || inHeldBonus(c)) continue;
     const reach = r.reachOf(c);
@@ -389,7 +390,7 @@ export function blockadeOffer(cb: CardBoard, multiplier: number, conceded: reado
     if (!reach || armies <= 0) continue;
     const wall = wallOf(armies, multiplier);
     if (r.toTake(wall) <= reach.reach) continue;
-    const opens = opensBehind(cb.graph, holdings, isSource, c, new Set());
+    const opens = (opensOf ??= opensIndex(cb.graph, holdings, isSource))(c, new Set());
     const commander = opens.ids.some((y) => r.commanderOf(y, (q) => q === cb.me));
     if (opens.income <= 0 && !commander) continue;
     const offer: BlockadeOffer = { territory: c, armies, wall, player: reach.player, reach: reach.reach, opens, commander };

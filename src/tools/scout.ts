@@ -12,7 +12,7 @@ import type { LiveContext } from './live-context.js';
 import { metRead } from './profile-reads.js';
 import { resolvePlayer } from './resolve.js';
 import { captureOpponentRead, turnOfGame } from './decision-capture.js';
-import { decisionLogOwner, decisionLogPath, readDecisionLog } from '../decision-log.js';
+import { decisionLogOwner, decisionLogPath, readDecisionLog, type DecisionLog } from '../decision-log.js';
 import type { Game } from '../normalize.js';
 
 /**
@@ -123,12 +123,18 @@ export const FIRST_CONTACT_MAX_SEATS = 4;
  * for yet (level, ranked record and boot rate, kept on the log's `opponents` as warapp_scout_player with a game does),
  * in a game of at most {@link FIRST_CONTACT_MAX_SEATS} seats: one page read per opponent per game. Never throws.
  */
-export async function scoutAtFirstContact(ctx: LiveContext, game: Pick<Game, 'id' | 'players' | 'numberOfTurns'>, me: number): Promise<boolean> {
+export async function scoutAtFirstContact(
+  ctx: LiveContext,
+  game: Pick<Game, 'id' | 'players' | 'numberOfTurns'>,
+  me: number,
+  opts: { log?: Promise<DecisionLog | undefined> } = {},
+): Promise<boolean> {
   try {
     if (!ctx.dataDir) return false;
     const seated = game.players.filter((p) => p.state === 'Playing' || p.state === 'Won');
     if (seated.length > FIRST_CONTACT_MAX_SEATS) return false;
-    const log = await readDecisionLog(ctx.dataDir, game.id, me);
+    // The log the caller read (warapp_plan_turn's, before its own write), else read now: a log that call started is read.
+    const log = (await opts.log) ?? (await readDecisionLog(ctx.dataDir, game.id, me));
     if (!log) return false;
     const next = seated.find((p) => p.id !== me && !p.isAI && log.opponents?.[String(p.id)]?.level === undefined);
     if (!next) return false;
