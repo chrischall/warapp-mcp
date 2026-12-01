@@ -22,6 +22,7 @@ import type { BoardState } from '../board.js';
 import { decisionTruth } from '../analysis/decision-truth.js';
 import { endGameStats } from '../analysis/end-game-stats.js';
 import { attacksBetween, historyAttacksOf, historyOrdersOf } from '../analysis/history-orders.js';
+import { historyIndex, type HistoryIndex } from '../analysis/history-index.js';
 import { readLedger } from '../relations-store.js';
 import { captureFinished, excludedKind, outcomeOf, type FinishedCapture, type GameKind } from '../analysis/finished-game.js';
 import { compactDecisionLog, decisionLogMode, finishDecisionLogs, recordTruth } from '../decision-log.js';
@@ -71,7 +72,7 @@ import { finishedGameKey, playerRecordSalt, playerSaltForWrite } from '../player
 import { holdsSeat } from '../player-states.js';
 import { profileEnabled } from '../profile-store.js';
 import { nameFreeSettings } from '../replay.js';
-import { historyBoards, historyReport, readBoardHistory, readCachedOrders, readCachedPlayer } from '../trend.js';
+import { historyReport, readBoardHistory, readCachedOrders, readCachedPlayer } from '../trend.js';
 import { graphOf } from './common.js';
 import { settingsKey } from './decision-capture.js';
 import { mapOf } from './map.js';
@@ -406,9 +407,11 @@ async function keptOrBackfilled(
     return { status: 'already-processed', ...(view ? { stats: view } : {}) };
   }
   try {
-    const stats = endGameStats(history.history, history.players);
-    if (!stats || !('read' in historyReport(history))) return { status: 'already-processed' };
-    const boards = historyBoards(history.history, history.players, history.numberOfTurns !== undefined ? { numberOfTurns: history.numberOfTurns } : {});
+    // One read of the history serves the stats, the report and the boards.
+    const ix = indexOf(history);
+    const stats = endGameStats(ix, history.players);
+    if (!stats || !('read' in historyReport(history, { read: () => ix.read }))) return { status: 'already-processed' };
+    const boards = ix.boards;
     const map = history.map ? mapOf(history) : undefined;
     const c = capture(history, me, boards, new Map(), map ? graphOf(map) : undefined, undefined);
     if (!c) return { status: 'already-processed' };
@@ -421,8 +424,14 @@ async function keptOrBackfilled(
   }
 }
 
+/** A game's history read once (src/analysis/history-index.ts), for every reader in the pass. */
+const indexOf = (game: Game): HistoryIndex =>
+  historyIndex(game.history, game.players, game.numberOfTurns !== undefined ? { numberOfTurns: game.numberOfTurns } : {});
+
 /** What a captured history hands to {@link processHistory}. */
 interface CapturedHistory {
+  /** The history read once: the decision log's truth reads my attacks from it. */
+  index: HistoryIndex;
   capture: FinishedCapture;
   boards: { turn: number; board: BoardState }[];
   orders: ReadonlyMap<number, MyOrders>;
@@ -447,19 +456,19 @@ async function truceOutcomes(
   gameId: number,
   me: number,
   read: Game,
-  boards: readonly { turn: number; board: BoardState }[],
+  ix: HistoryIndex,
 ): Promise<{ agreement: string; partner: number; from: number; to: number; theirAttacks: number[]; myAttacks: number[] }[]> {
   try {
     const ledger = await readLedger(dataDir, gameId, me);
     if (!ledger) return [];
-    const byTurn = new Map(boards.map((b) => [b.turn, b.board]));
-    const last = read.numberOfTurns ?? boards.at(-1)?.turn ?? 0;
+    const byTurn = ix.boardsByTurn;
+    const last = read.numberOfTurns ?? ix.boards.at(-1)?.turn ?? 0;
     return ledger.agreements
       .filter((a) => a.agreedTurn !== undefined && !a.parties)
       .map((a) => {
         const from = a.agreedTurn!;
         const to = a.endedTurn ?? last;
-        const x = attacksBetween(read.history, read.players, byTurn, me, a.with, from, to);
+        const x = attacksBetween(ix, read.players, byTurn, me, a.with, from, to);
         return { agreement: a.id, partner: a.with, from, to, theirAttacks: x.bOnA, myAttacks: x.aOnB };
       });
   } catch {
@@ -497,7 +506,9 @@ async function buildRecord(
     const c = capture(shown, me, [], new Map(), undefined, facts.leftTurn);
     return { record: finishedRecordOf({ ...common, status: 'read-failed', failure, capture: c, kinds: kindsOf(shown, me, c, facts) }) };
   }
-  const report = historyReport(read);
+  // The history read once (src/analysis/history-index.ts): the report, boards, orders, stats and truces all come from it.
+  const ix = indexOf(read);
+  const report = historyReport(read, { read: () => ix.read });
   const orders = facts.orders;
   const map = read.map ? mapOf(read) : undefined;
   if ('unreadable' in report) {
@@ -513,24 +524,24 @@ async function buildRecord(
       }),
     };
   }
-  const boards = historyBoards(read.history, read.players, read.numberOfTurns !== undefined ? { numberOfTurns: read.numberOfTurns } : {});
+  const boards = ix.boards;
   const graph = map ? graphOf(map) : undefined;
   // #568: my own orders per turn from the history (every turn, exact), for the calibration harness's rebuilt and
   // captured boards, and behind the cached ones (the newest ten, sent through this server only) wherever the cache has
   // none: a turn submitted by hand, or older than the cache, is no longer a turn without orders.
-  const myOrders = historyOrdersOf(read.history, read.players, me);
+  const myOrders = historyOrdersOf(ix, read.players, me);
   const allOrders = withHistoryOrders(orders, myOrders);
   const captured = capture(read, me, boards, allOrders, graph, facts.leftTurn)!;
   const kinds = kindsOf(read, me, captured, { ...facts, orders: allOrders });
   // #523: the per-player stats from the same history (its orders), no further request.
-  const stats = endGameStats(read.history, read.players);
+  const stats = endGameStats(ix, read.players);
   // Data audit 2026-12-01: each truce I agreed, against every attack between us while it was in force (the fog lifted).
-  const truces = await truceOutcomes(dataDir, gameId, me, read, boards);
+  const truces = await truceOutcomes(dataDir, gameId, me, read, ix);
   const record = finishedRecordOf({ ...common, status: 'captured', layout: report.read.layout, noMap: !map, capture: captured, boards, kinds, stats, myOrders });
   if (truces.length) record.truces = truces.map((t) => ({ ...t, partner: playerKey(salt, t.partner) }));
   return {
     record,
-    history: { capture: captured, boards, orders: allOrders, graph, kinds },
+    history: { index: ix, capture: captured, boards, orders: allOrders, graph, kinds },
   };
 }
 
@@ -665,7 +676,7 @@ async function closeDecisionLog(dataDir: string, env: EnvSource, me: number, gam
             game: trackGame(asPlaying, game.settings, game.map),
             logged,
             // #698: my attacks as they ran, beside the plan's win chances.
-            attacks: historyAttacksOf(game.history, game.players, me),
+            attacks: historyAttacksOf(h.index, game.players, me),
           }),
         { mode },
       );
