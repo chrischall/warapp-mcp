@@ -79,6 +79,11 @@ async function seed(dir: string): Promise<void> {
     outlook: { logged: 'even', truth: 'losing', right: false },
     myIncome: 5,
     hiddenStacks: 0,
+    attacks: [
+      { from: 1, to: 2, winChance: 0.8, armies: 5, actual: 5, attack: true, captured: true },
+      { from: 1, to: 3, winChance: 0.4, armies: 2, actual: 0, attack: true, captured: false },
+      { from: 1, to: 4, winChance: null, armies: 2, actual: 2, attack: true, captured: false },
+    ],
   };
   writeFileSync(path, JSON.stringify(log));
 }
@@ -208,6 +213,11 @@ describe('warapp_calibration (#569)', () => {
     expect(r.report.all).toMatchObject({ n: 1, mean: 0.25, meanError: -12 });
     expect(r.report.byFormat).toHaveProperty('1v1');
     expect(r.report.byMethod).toHaveProperty('rise-capped');
+    // #698: the planned attacks by the plan's win chance (one never ran; one sent by hand is not counted).
+    expect((r as any).attacks.byChance).toEqual([
+      { band: 'under-50', n: 0, expected: 0, captured: 0, notRun: 1 },
+      { band: '70-90', n: 1, expected: 0.8, captured: 1, notRun: 0 },
+    ]);
     expect(r.samples).toEqual([expect.objectContaining({ game: 1, turn: 3, ratio: 0.25, method: 'rise-capped', leader: true })]);
     expect(JSON.stringify(r)).not.toContain(String(GAME));
     expect(JSON.stringify(r)).not.toContain(String(BOB));

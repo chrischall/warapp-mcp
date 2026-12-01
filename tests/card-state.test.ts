@@ -98,3 +98,15 @@ describe('card state', () => {
     expect(cardState(info({ [ME]: { cards: [] } }), ME, SETTINGS)!).not.toHaveProperty('settings');
   });
 });
+
+describe('cardsSeen (data audit 2026-12-01): each seat the standing sends cards for', async () => {
+  const { cardsSeen } = await import('../src/card-state.js');
+  it('lists whole cards and pieces per seat by GameFeed id; a seat with no entry is left out', () => {
+    const i = info({ [ME]: { cards: [inst(GA, 6), inst(GB, 1, 5)], pieces: [[6, 3], [1, 1]] }, [MATE]: { cards: [], pieces: [[1, 2]] } });
+    expect(cardsSeen(i, [{ id: 9001, inGameId: ME }, { id: 9002, inGameId: MATE }, { id: 9003, inGameId: 333333 }, { id: 9004 }])).toEqual([
+      { player: 9001, whole: 2, pieces: { '1': 1, '6': 3 } },
+      { player: 9002, whole: 0, pieces: { '1': 2 } },
+    ]);
+    expect(cardsSeen(null, [{ id: 9001, inGameId: ME }])).toEqual([]);
+  });
+});

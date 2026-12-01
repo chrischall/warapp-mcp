@@ -92,13 +92,15 @@ function standingCells(s: DecodedRecord): FogCell[] {
  * A decoded GetTurnsReturn as what to keep: the starting board (the last standing it sends: the client takes it as
  * turn 0's), and per turn (1-based) the standing updates of its orders, in order. `undefined` when it is not one.
  */
-export function readTurnsReturn(ret: unknown): { start?: FogCell[]; turns: Record<string, FogEntry[]> } | undefined {
+export function readTurnsReturn(ret: unknown): { start?: FogCell[]; turns: Record<string, FogEntry[]>; orders: Record<string, DecodedRecord[]> } | undefined {
   if (!isObj(ret)) return undefined;
   const lists = fields(ret).filter((v): v is unknown[] => Array.isArray(v));
   const standings = lists.flat().filter((v): v is DecodedRecord => isObj(v) && typeof v.$type === 'string' && GAME_STANDING.test(v.$type));
   const gameTurns = lists.flat().filter((v): v is DecodedRecord => isObj(v) && typeof v.$type === 'string' && GAME_TURN.test(v.$type));
   if (!standings.length && !gameTurns.length) return undefined;
   const turns: Record<string, FogEntry[]> = {};
+  // Data audit 2026-12-01: each turn's orders as decoded, for the caller to keep as that turn's visible orders.
+  const kept: Record<string, DecodedRecord[]> = {};
   for (const t of gameTurns) {
     const own = fields(t);
     const index = own.find(isInt);
@@ -121,9 +123,10 @@ export function readTurnsReturn(ret: unknown): { start?: FogCell[]; turns: Recor
       for (const f of fields(o)) if (Array.isArray(f)) for (const x of f) { const c = cellOf(x); if (c) cells.push(c); }
     }
     turns[String(index + 1)] = cells;
+    kept[String(index + 1)] = orders.filter((o): o is DecodedRecord => isObj(o));
   }
   const start = standings.length ? standingCells(standings.at(-1)!) : undefined;
-  return { ...(start?.length ? { start } : {}), turns };
+  return { ...(start?.length ? { start } : {}), turns, orders: kept };
 }
 
 const CARD_PLAY = /\.GameOrderPlayCard(Airlift|Blockade|Abandon|Bomb)$/;
@@ -165,28 +168,45 @@ export function fogBoards(
   h: Pick<FogHistory, 'start' | 'turns'>,
   players: readonly Pick<Player, 'id'>[],
   walls: { blockade?: number; abandon?: number } = {},
+  seeds: ReadonlyMap<number, BoardState> = new Map(),
 ): { turn: number; board: BoardState }[] {
   const byInGame = new Map<number, number>();
+  const toInGame = new Map<number, number>();
   for (const p of players) {
     const g = inGameOf(p as Player);
-    if (g !== undefined) byInGame.set(g, p.id);
+    if (g !== undefined) {
+      byInGame.set(g, p.id);
+      toInGame.set(p.id, g);
+    }
   }
-  const cur = new Map(h.start.map((c) => [c[0], c] as const));
+  let cur: Map<number, FogCell> | undefined = new Map(h.start.map((c) => [c[0], c] as const));
   const out: { turn: number; board: BoardState }[] = [];
-  const snapshot = (turn: number) => out.push({ turn, board: { source: 'browser', verified: true, territories: [...cur.values()].sort((a, b) => a[0] - b[0]).map((c) => stateOf(c, byInGame)) } });
+  const snapshot = (turn: number) =>
+    cur && out.push({ turn, board: { source: 'browser', verified: true, territories: [...cur.values()].sort((a, b) => a[0] - b[0]).map((c) => stateOf(c, byInGame)) } });
   snapshot(1);
   const numbers = Object.keys(h.turns).map(Number).filter((n) => n >= 1).sort((a, b) => a - b);
   for (let n = 1; n <= (numbers.at(-1) ?? 0); n++) {
     const updates = h.turns[String(n)];
-    if (!updates) break; // a gap: later boards would be wrong
+    // A gap (data audit 2026-12-01: GetTurns is asked only for turns the decision log has no board for): the replay
+    // stops, and starts again from a logged board of a later turn (`seeds`, my exact view), never guessing between.
+    if (!updates) {
+      cur = undefined;
+      continue;
+    }
+    if (!cur) {
+      const seed = seeds.get(n);
+      if (!seed) continue;
+      cur = new Map(seed.territories.map((t) => [t.territoryId, cellFrom(t, toInGame)] as const));
+    }
+    const board = cur;
     const add = (t: number, n: number) => {
-      const was = cur.get(t);
-      if (was && was[3] !== null) cur.set(t, [was[0], was[1], was[2], Math.max(0, was[3] + n)]);
+      const was = board.get(t);
+      if (was && was[3] !== null) board.set(t, [was[0], was[1], was[2], Math.max(0, was[3] + n)]);
     };
     const wall = (t: number, m: number | undefined) => {
-      const was = cur.get(t);
+      const was = board.get(t);
       // The multiplier unknown: neutral, its armies unknown.
-      if (was) cur.set(t, [was[0], was[1], 0, was[3] === null || m === undefined ? null : roundHalfDown(was[3] * m)]);
+      if (was) board.set(t, [was[0], was[1], 0, was[3] === null || m === undefined ? null : roundHalfDown(was[3] * m)]);
     };
     for (const c of updates) {
       if (c[0] === 'd') add(c[1], c[2]);
@@ -196,9 +216,9 @@ export function fogBoards(
       } else if (c[0] === 'b') wall(c[1], walls.blockade);
       else if (c[0] === 'e') wall(c[1], walls.abandon);
       else if (c[0] === 'h') {
-        const was = cur.get(c[1]);
-        if (was && was[3] !== null) cur.set(c[1], [was[0], was[1], was[2], Math.floor(was[3] / 2)]);
-      } else if (typeof c[0] === 'number') cur.set(c[0], c as FogCell);
+        const was = board.get(c[1]);
+        if (was && was[3] !== null) board.set(c[1], [was[0], was[1], was[2], Math.floor(was[3] / 2)]);
+      } else if (typeof c[0] === 'number') board.set(c[0], c as FogCell);
     }
     snapshot(n + 1);
   }
@@ -206,6 +226,14 @@ export function fogBoards(
 }
 
 const FOG_NAMES: Readonly<Record<number, string>> = { 1: 'You', 2: 'Visible', 3: 'OwnerOnly', 4: 'Fogged' };
+const FOG_CODES: Readonly<Record<string, number>> = { You: 1, Visible: 2, OwnerOnly: 3, Fogged: 4 };
+
+/** A board's territory (GameFeed ids) as a cell (in-game ids): the inverse of {@link stateOf}. */
+function cellFrom(t: TerritoryState, toInGame: ReadonlyMap<number, number>): FogCell {
+  const fog = FOG_CODES[t.fogLevel ?? 'Visible'] ?? 2;
+  const owner = t.owner.kind === 'neutral' ? 0 : t.owner.kind === 'player' ? (toInGame.get(t.owner.playerId) ?? -1) : -1;
+  return [t.territoryId, fog, owner, t.armies];
+}
 
 function stateOf([territoryId, fog, owner, armies]: FogCell, byInGame: ReadonlyMap<number, number>): TerritoryState {
   const fogLevel = FOG_NAMES[fog] ?? String(fog);
@@ -254,9 +282,13 @@ async function prune(dir: string): Promise<void> {
   for (const { n } of withTimes.slice(0, names.length - MAX_FOG_HISTORIES)) await rm(join(fogHistoryDir(dir), n), { force: true });
 }
 
-/** The turns (1-based) up to `completed` a capture still lacks, at most {@link FOG_CAPTURE_TURNS}, ascending. */
-export function missingTurns(h: Pick<FogHistory, 'turns'> | undefined, completed: number): number[] {
+/**
+ * The turns (1-based) up to `completed` a capture still lacks, at most {@link FOG_CAPTURE_TURNS}, ascending. A turn
+ * whose resulting board the decision log keeps (`logged` holds turn n + 1: the board turn n left) is not asked
+ * (data audit 2026-12-01: the log already holds my exact view of it; the replay restarts from it).
+ */
+export function missingTurns(h: Pick<FogHistory, 'turns'> | undefined, completed: number, logged: ReadonlySet<number> = new Set()): number[] {
   const out: number[] = [];
-  for (let n = 1; n <= completed && out.length < FOG_CAPTURE_TURNS; n++) if (!h?.turns[String(n)]) out.push(n);
+  for (let n = 1; n <= completed && out.length < FOG_CAPTURE_TURNS; n++) if (!h?.turns[String(n)] && !logged.has(n + 1)) out.push(n);
   return out;
 }

@@ -31,7 +31,9 @@ describe('fog history (#568)', () => {
       s: [standing([ts(1, 1, 123456, 5), ts(2, 2, 0, 2), ts(4, 3, -1, 0, true)])],
       t: [gameTurn(0, [order([ts(1, 2, 123456, 3), ts(2, 1, 123456, 1)]), order(null)])],
     };
-    expect(readTurnsReturn(ret)).toEqual({
+    const { orders: _orders, ...read } = readTurnsReturn(ret)!;
+    expect(Object.keys(_orders)).toEqual(['1']);
+    expect(read).toEqual({
       start: [
         [1, 1, 123456, 5],
         [2, 2, 0, 2],
@@ -57,6 +59,28 @@ describe('fog history (#568)', () => {
     ]);
     // A gap stops the boards: what follows it would be wrong.
     expect(fogBoards({ ...h, turns: { ...h.turns, '3': [] } }, players).map((b) => b.turn)).toEqual([1, 2]);
+    // Data audit 2026-12-01: after a gap the replay starts again from a logged board of that turn (my exact view).
+    const logged = {
+      source: 'browser' as const,
+      verified: true,
+      territories: [
+        { territoryId: 1, owner: { kind: 'player' as const, playerId: ANN }, armies: 9, fogLevel: 'You' },
+        { territoryId: 2, owner: { kind: 'neutral' as const }, armies: 4, fogLevel: 'Visible' },
+        { territoryId: 3, owner: { kind: 'unknown' as const }, armies: null, fogLevel: 'Fogged' },
+      ],
+    };
+    const resumed = fogBoards({ ...h, turns: { ...h.turns, '3': [[2, 1, 123456, 3]] } }, players, {}, new Map([[3, logged]]));
+    expect(resumed.map((b) => b.turn)).toEqual([1, 2, 4]);
+    expect(resumed[2]!.board.territories.map((t) => [t.territoryId, t.owner.kind, t.armies])).toEqual([
+      [1, 'player', 9],
+      [2, 'player', 3],
+      [3, 'unknown', null],
+    ]);
+  });
+
+  it('missingTurns asks only the turns the decision log has no resulting board for', () => {
+    expect(missingTurns({ turns: { '1': [] } }, 4, new Set([3, 5]))).toEqual([3]);
+    expect(missingTurns(undefined, 3)).toEqual([1, 2, 3]);
   });
 
   it('keeps visible deploys and board-changing card plays, and replays them as the client does', () => {
@@ -215,24 +239,39 @@ describe('captureFogHistory (#568): one GetTurns for the turns not kept, while t
 
   it('asks only for the turns it lacks (0-based), keeps them, and asks nothing once all are kept', async () => {
     const { ctx, asked } = ctxFor(() => ret([0, 1]));
-    expect(await captureFogHistory(ctx, { id: 5, state: 'Playing', numberOfTurns: 2 }, ANN)).toBe(2);
+    expect(await captureFogHistory(ctx, { id: 5, state: 'Playing', numberOfTurns: 2, players: players as never }, ANN)).toBe(2);
     expect(asked).toEqual([[0, 1]]);
-    expect(await captureFogHistory(ctx, { id: 5, state: 'Playing', numberOfTurns: 2 }, ANN)).toBe(0);
+    expect(await captureFogHistory(ctx, { id: 5, state: 'Playing', numberOfTurns: 2, players: players as never }, ANN)).toBe(0);
     expect(asked).toHaveLength(1);
     const later = ctxFor(() => ret([2]));
-    expect(await captureFogHistory(later.ctx, { id: 5, state: 'Playing', numberOfTurns: 3 }, ANN)).toBe(1);
+    expect(await captureFogHistory(later.ctx, { id: 5, state: 'Playing', numberOfTurns: 3, players: players as never }, ANN)).toBe(1);
     expect(later.asked).toEqual([[2]]);
     expect(Object.keys((await readFogHistory(dir, 5, ANN))!.turns)).toEqual(['1', '2', '3']);
+    // Data audit 2026-12-01: each turn read keeps its visible orders on the decision log, and mine in the board cache.
+    const { readDecisionLog } = await import('../src/decision-log.js');
+    const { readCachedOrders } = await import('../src/trend.js');
+    const log = await readDecisionLog(dir, 5, ANN);
+    expect(log?.turns['1']?.seen?.orders.map((o) => [o.player, o.kind, o.from, o.to])).toEqual([[ANN, 'move', 1, 2]]);
+    expect((await readCachedOrders(dir, 5, ANN)).get(1)?.moves).toEqual([{ from: 1, to: 2, armies: 3 }]);
+  });
+
+  it('does not ask for a turn whose resulting board the decision log keeps', async () => {
+    const { recordObservations } = await import('../src/decision-log.js');
+    const board = { source: 'browser' as const, verified: true, territories: [{ territoryId: 1, owner: { kind: 'player' as const, playerId: ANN }, armies: 5, fogLevel: 'You' }] };
+    await recordObservations(dir, 7, ANN, [2, 3].map((turn) => ({ turn, board, source: 'live' as const })));
+    const { ctx, asked } = ctxFor(() => ret([2]));
+    await captureFogHistory(ctx, { id: 7, state: 'Playing', numberOfTurns: 3, players: players as never }, ANN);
+    expect(asked).toEqual([[2]]);
   });
 
   it('reads nothing for a finished game (its fog is lifted), and never throws', async () => {
     const { ctx, asked } = ctxFor(() => ret([0]));
-    expect(await captureFogHistory(ctx, { id: 5, state: 'Finished', numberOfTurns: 2 }, ANN)).toBe(0);
+    expect(await captureFogHistory(ctx, { id: 5, state: 'Finished', numberOfTurns: 2, players: players as never }, ANN)).toBe(0);
     expect(asked).toEqual([]);
     const broken = ctxFor(() => {
       throw new Error('boom');
     });
-    expect(await captureFogHistory(broken.ctx, { id: 6, state: 'Playing', numberOfTurns: 1 }, ANN)).toBe(0);
+    expect(await captureFogHistory(broken.ctx, { id: 6, state: 'Playing', numberOfTurns: 1, players: players as never }, ANN)).toBe(0);
   });
 });
 

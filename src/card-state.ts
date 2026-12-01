@@ -193,3 +193,23 @@ function cardSettings(settings: GameSettings | undefined, names: readonly string
     })
     .sort((a, b) => a.type - b.type);
 }
+
+/**
+ * Data audit 2026-12-01: the cards each seat's PlayerCards entry in the current standing shows — whole cards and pieces
+ * by type — for every seat war.app sends one for (mine always; others' under fog UNVERIFIED live: a seat with no entry
+ * is left out, never read as none). GameFeed ids; ids and counts only. Pure; never throws.
+ */
+export function cardsSeen(info: unknown, players: readonly { id: number; inGameId?: number }[]): { player: number; whole: number; pieces: Record<string, number> }[] {
+  const out: { player: number; whole: number; pieces: Record<string, number> }[] = [];
+  try {
+    for (const p of players) {
+      if (p.inGameId === undefined) continue;
+      const pieces = readPieces(info, p.inGameId);
+      if (pieces === undefined) continue;
+      out.push({ player: p.id, whole: readHand(info, p.inGameId).length, pieces: Object.fromEntries([...pieces].sort((a, b) => a[0] - b[0]).map(([t, n]) => [String(t), n])) });
+    }
+  } catch {
+    // what read so far
+  }
+  return out;
+}

@@ -69,7 +69,7 @@ import { guardOffExposure } from '../analysis/guard-off.js';
 import { bonusDelay, bonusDelayWarning, type BonusDelay } from '../analysis/bonus-delay.js';
 import { BELOW_PLAN_MIN_SHORT, holdsBelowPlan, type HoldOrders, type HoldShortfall } from '../analysis/hold-diff.js';
 import { guardCase } from '../analysis/profile.js';
-import { boardStateFromLive, inGameId, playersByInGameId, type LiveTerritory } from '../live.js';
+import { boardStateFromLive, inGameId, inGameOf, playersByInGameId, type LiveTerritory } from '../live.js';
 import { armiesForGold, cityAdvice, cityPurchaseCost, commerceDeploy, commerceRules, goldForArmies, type CommerceDeploy } from '../commerce.js';
 import { commerceDeployOf, submitCommerceCheck } from './commerce-deploy.js';
 import { checkMoveOptions, MOVE_MODES, type MoveMode } from './order-options.js';
@@ -179,7 +179,7 @@ import { sinceLastTurn, type SinceLast } from '../analysis/since-last.js';
 import { readOutlookLog, recordOutlook } from '../outlook-log.js';
 import { bootTimes, captureChat, capturePlan, captureObservation, captureSeenTurn, captureSent, cardAdviceLog, handLog, submitChecksLog } from './decision-capture.js';
 import { chatTruces } from '../analysis/chat-read.js';
-import { readDecisionLog, scrubNames, type LoggedChatMessage, type LoggedSent, type SentOrders, type SubmitChecks } from '../decision-log.js';
+import { exactBoards, ordersOfSent, readDecisionLog, scrubNames, type LoggedChatMessage, type LoggedSent, type SentOrders, type SubmitChecks } from '../decision-log.js';
 import { readPickRecord } from '../pick-list.js';
 import type { BoardState } from '../board.js';
 import { commitmentWarnings } from '../analysis/commitments.js';
@@ -229,6 +229,8 @@ import { nextIncomeLow } from '../analysis/income-range.js';
 import { captureFogHistory } from './fog-capture.js';
 import { incomeRules } from '../analysis/player.js';
 import { recordIncomeLow } from '../decision-log.js';
+import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
+import { cardsSeen } from '../card-state.js';
 import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 
@@ -1631,9 +1633,25 @@ export interface BoardHistory {
 export async function boardHistory(ctx: LiveContext, game: Game, me: Player, turn: number | null, opts: { cacheOnly?: boolean } = {}): Promise<BoardHistory> {
   if (turn === null || turn < 2) return { boards: [] };
   const byTurn = new Map<number, { source: TrendSource; board: BoardState }>();
-  if (ctx.dataDir)
+  const logSent = new Map<number, MyOrders>();
+  if (ctx.dataDir) {
     for (const b of await readBoardHistory(ctx.dataDir, game.id, me.id, turn))
       if (b.turn >= turn - CACHED_TURNS) byTurn.set(b.turn, { source: 'cache', board: b.board });
+    // Data audit 2026-12-01: the decision log keeps my exact board of every turn planned or observed here, and the
+    // fogged-view capture (GetTurns) every turn it read; both are my own view, read before GameFeed's in-progress history
+    // (unverified), which is now asked only for the turns neither holds.
+    const lacking = (k: number) => k >= Math.max(1, turn - CACHED_TURNS) && k < turn && !byTurn.has(k);
+    const log = await readDecisionLog(ctx.dataDir, game.id, me.id).catch(() => undefined);
+    const logged = log ? exactBoards(log) : new Map<number, BoardState>();
+    for (const [k, board] of logged)
+      if (lacking(k)) {
+        byTurn.set(k, { source: 'cache', board });
+        const sent = log?.turns[String(k)]?.sent;
+        if (sent) logSent.set(k, ordersOfSent(sent));
+      }
+    const fog = await readFogHistory(ctx.dataDir, game.id, me.id).catch(() => undefined);
+    if (fog) for (const b of fogBoards(fog, game.players, wallMultipliers(game.settings?.raw), logged)) if (lacking(b.turn)) byTurn.set(b.turn, { source: 'cache', board: b.board });
+  }
   // The cached boards are the live boards this server planned on (verified); GameFeed's history
   // standing for a game in progress is unverified. So history only fills turns the cache lacks,
   // and is not fetched at all when the last {@link TREND_TURNS} turns are cached: the threat trend
@@ -1662,6 +1680,7 @@ export async function boardHistory(ctx: LiveContext, game: Game, me: Player, tur
   }
   // The orders this server sent on those turns (#119): measurements of what an opponent deployed.
   const orders = ctx.dataDir ? await readCachedOrders(ctx.dataDir, game.id, me.id) : new Map<number, MyOrders>();
+  for (const [k, o] of logSent) if (!orders.has(k)) orders.set(k, o);
   const boards = [...byTurn]
     .sort(([a], [b]) => a - b)
     .map(([t, b]): TurnBoard => {
@@ -3409,7 +3428,11 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
             players: game.players,
             // #437: who the plan takes to move first, my hand and the card advice, the turn's boot deadlines.
             firstMover: mover.firstMover !== undefined ? { who: mover.firstMover, source: mover.view?.source ?? 'unknown', verified: mover.verified === true } : null,
-            cards: { hand: handLog(myCards), advice: cardAdviceLog(advice.view) },
+            cards: {
+              hand: handLog(myCards),
+              advice: cardAdviceLog(advice.view),
+              ...((seats) => (seats.length ? { seats } : {}))(cardsSeen(info, game.players.map((p) => ({ id: p.id, ...((g) => (g !== undefined ? { inGameId: g } : {}))(inGameOf(p)) })))),
+            },
             times: bootTimes(game),
           });
         if (!whatIf) fogCapture = captureFogHistory(ctx, game, me.id);

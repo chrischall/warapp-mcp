@@ -49,8 +49,20 @@ describe('readSeenTurn (#570)', () => {
     const skipped = { ...move(9, 10, 2, 765432), Sf: result(0) };
     const seen = readSeenTurn(info(turn([ran, skipped])), players)!;
     expect(seen.orders.map((o) => o.actual)).toEqual([4, 0]);
+    // The whole result (data audit 2026-12-01): attack and success flags, attackers and defenders killed.
+    expect(seen.orders.map((o) => o.result)).toEqual([
+      { attack: true, success: true, killed: [1, 1] },
+      { attack: true, success: false, killed: [1, 1] },
+    ]);
     // A result without its armies says nothing.
     expect(readSeenTurn(info(turn([move(7, 8, 4, 123456)])), players)!.orders[0]).not.toHaveProperty('actual');
+  });
+
+  it("keeps a card play's targets, players as GameFeed ids", () => {
+    const bomb = { $type: 'warlight.shared.GameOrderPlayCardBomb', t: 12, c: GZ, $a: 765432, Sf: null, Yg: null };
+    const gift = { $type: 'warlight.shared.GameOrderPlayCardGift', p: 123456, t: 9, c: GZ, $a: 765432, Sf: null, Yg: null };
+    const seen = readSeenTurn(info(turn([bomb, gift])), players)!;
+    expect(seen.orders.map((o) => o.targets)).toEqual([{ target: 12 }, { target: 9, player: ANN }]);
   });
 
   it('reads every visible order with its player, turn 1-based', () => {
@@ -91,5 +103,14 @@ describe('readSeenTurn (#570)', () => {
     expect(readSeenTurn(info(turn([deploy(7, 5, 123456)])), players)).not.toHaveProperty('moveOrder');
     expect(readSeenTurn(info(turn([deploy(7, 5, 123456)], 17, [765432, 999])), players)).not.toHaveProperty('moveOrder');
     expect(readSeenTurn(info(turn([], 17, [765432, 123456])), players)?.moveOrder).toEqual([BOB, ANN]);
+  });
+});
+
+describe('mySeenOrders (data audit 2026-12-01): a hand-submitted turn read back from the resolved turn', async () => {
+  const { mySeenOrders } = await import('../src/tools/decision-capture.js');
+  it('keeps my deploys and plain moves, as the board cache keeps them', () => {
+    const seen = readSeenTurn(info(turn([deploy(7, 5, 123456), deploy(9, 3, 765432), move(7, 8, 4, 123456), move(7, 6, 2, 123456, 2), move(9, 10, 2, 765432)])), players)!;
+    expect(mySeenOrders(seen.orders, ANN)).toEqual({ deploys: [{ territoryId: 7, armies: 5 }], moves: [{ from: 7, to: 8, armies: 4 }] });
+    expect(mySeenOrders([], ANN)).toBeUndefined();
   });
 });
