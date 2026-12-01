@@ -68,9 +68,11 @@ const KEY = /^[0-9a-f]{32}$/;
  * or its processing (profiles, map record, lessons, decision-log truth, stats) gains or changes a metric:
  * warapp_backfill_history's `reread: 'outdated'` then reads again the history of every game whose record was
  * kept under an older one (a record kept before this field reads as 0). 1: the first versioned capture. 2 (#568): my
- * own orders per turn (`myOrders`), which the calibration harness's rebuilt and captured boards need.
+ * own orders per turn (`myOrders`), which the calibration harness's rebuilt and captured boards need. 3: the history's
+ * orders behind the cached ones in the pass (a turn submitted by hand counts as committed, its failed attacks and
+ * habits read), and the decision log's truth scores each planned attack against how it ran (#698 `attacks`).
  */
-export const COLLECTOR_VERSION = 2;
+export const COLLECTOR_VERSION = 3;
 
 /** What a pass left: the capture, or why the history did not come. */
 export type FinishedStatus = 'captured' | 'history-unreadable' | 'read-failed';

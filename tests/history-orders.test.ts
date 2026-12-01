@@ -81,3 +81,52 @@ describe('the finished record keeps my orders beside its boards (#568)', () => {
     expect(historyOfRecord({ ...rec, myOrders: undefined }, 's', [ANN, BOB]) as { orders?: unknown }).not.toHaveProperty('orders');
   });
 });
+
+describe('withHistoryOrders (#568): the end-of-game pass reads every turn I gave orders on', async () => {
+  const { withHistoryOrders } = await import('../src/tools/end-of-game.js');
+  it('keeps the cache, adds the history where the cache has nothing, and never invents a turn without orders', () => {
+    const cached = new Map([[12, { deploys: [{ territoryId: 1, armies: 5 }], moves: [] }]]);
+    const hist = new Map([
+      [3, { deploys: [{ territoryId: 2, armies: 4 }], moves: [] }],
+      [4, { deploys: [], moves: [] }],
+      [12, { deploys: [{ territoryId: 9, armies: 9 }], moves: [] }],
+    ]);
+    const got = withHistoryOrders(cached, hist);
+    expect([...got.keys()]).toEqual([3, 12]);
+    expect(got.get(12)).toEqual(cached.get(12));
+  });
+});
+
+describe('#698: my attacks as they ran, beside the plan\'s win chance', async () => {
+  const { historyAttacksOf } = await import('../src/analysis/history-orders.js');
+  const { attackOutcomes, chanceBand } = await import('../src/analysis/decision-truth.js');
+  const res = (armies: number, isAttack: boolean, ok: boolean) => ({ isAttack: isAttack ? 'True' : 'False', isSuccessful: ok ? 'True' : 'False', armies: String(armies) });
+  const history = {
+    turn4: {
+      orders: [
+        move(123456, 1, 2, 6, { result: res(6, true, true) }), // planned 0.9: captured
+        move(123456, 1, 3, 4, { result: res(4, true, false) }), // planned 0.6: failed
+        move(123456, 1, 5, 3, { result: res(0, true, false) }), // planned: never ran (source emptied)
+        move(123456, 1, 6, 2, { result: res(2, false, true) }), // a transfer, not planned: left out
+        move(123456, 7, 8, 5, { result: res(5, true, true) }), // an attack not planned (by hand)
+        move(765432, 9, 1, 5, { result: res(5, true, false) }), // not mine
+      ],
+    },
+  };
+  it('reads results and joins them to the plan by from → to', () => {
+    const ran = historyAttacksOf(history, players, ANN).get(5)!;
+    expect(ran).toHaveLength(5);
+    const got = attackOutcomes(ran, [
+      { from: 1, to: 2, winChance: 0.9 },
+      { from: 1, to: 3, winChance: 0.6 },
+      { from: 1, to: 5, winChance: 1 },
+    ]);
+    expect(got.map((a) => [a.to, a.winChance, a.actual, a.captured])).toEqual([
+      [2, 0.9, 6, true],
+      [3, 0.6, 4, false],
+      [5, 1, 0, false],
+      [8, null, 5, true],
+    ]);
+    expect([0.3, 0.5, 0.7, 0.95, 1].map(chanceBand)).toEqual(['under-50', '50-70', '70-90', '90-99', 'certain']);
+  });
+});

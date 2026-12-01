@@ -21,7 +21,7 @@ import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
 import type { BoardState } from '../board.js';
 import { decisionTruth } from '../analysis/decision-truth.js';
 import { endGameStats } from '../analysis/end-game-stats.js';
-import { historyOrdersOf } from '../analysis/history-orders.js';
+import { historyAttacksOf, historyOrdersOf } from '../analysis/history-orders.js';
 import { captureFinished, excludedKind, outcomeOf, type FinishedCapture, type GameKind } from '../analysis/finished-game.js';
 import { compactDecisionLog, decisionLogMode, finishDecisionLogs, recordTruth } from '../decision-log.js';
 import { teammatesOf } from '../teams.js';
@@ -397,6 +397,16 @@ interface CapturedHistory {
   kinds: GameKind[];
 }
 
+/**
+ * The cached orders, with the history's for every turn the cache lacks on which the history shows an order of mine
+ * (a turn with none in the history stays absent: no orders, as the cache would say). Pure.
+ */
+export function withHistoryOrders(cached: ReadonlyMap<number, MyOrders>, history: ReadonlyMap<number, MyOrders>): Map<number, MyOrders> {
+  const out = new Map(cached);
+  for (const [turn, o] of history) if (!out.has(turn) && (o.deploys.length || o.moves.length)) out.set(turn, o);
+  return new Map([...out].sort((a, b) => a[0] - b[0]));
+}
+
 /** The record of one pass: the capture when the history read, else what the reads that came say. */
 async function buildRecord(
   dataDir: string,
@@ -445,15 +455,18 @@ async function buildRecord(
   }
   const boards = historyBoards(read.history, read.players, read.numberOfTurns !== undefined ? { numberOfTurns: read.numberOfTurns } : {});
   const graph = map ? graphOf(map) : undefined;
-  const captured = capture(read, me, boards, orders, graph, facts.leftTurn)!;
-  const kinds = kindsOf(read, me, captured, facts);
+  // #568: my own orders per turn from the history (every turn, exact), for the calibration harness's rebuilt and
+  // captured boards, and behind the cached ones (the newest ten, sent through this server only) wherever the cache has
+  // none: a turn submitted by hand, or older than the cache, is no longer a turn without orders.
+  const myOrders = historyOrdersOf(read.history, read.players, me);
+  const allOrders = withHistoryOrders(orders, myOrders);
+  const captured = capture(read, me, boards, allOrders, graph, facts.leftTurn)!;
+  const kinds = kindsOf(read, me, captured, { ...facts, orders: allOrders });
   // #523: the per-player stats from the same history (its orders), no further request.
   const stats = endGameStats(read.history, read.players);
-  // #568: my own orders per turn, for the calibration harness's rebuilt and captured boards.
-  const myOrders = historyOrdersOf(read.history, read.players, me);
   return {
     record: finishedRecordOf({ ...common, status: 'captured', layout: report.read.layout, noMap: !map, capture: captured, boards, kinds, stats, myOrders }),
-    history: { capture: captured, boards, orders, graph, kinds },
+    history: { capture: captured, boards, orders: allOrders, graph, kinds },
   };
 }
 
@@ -587,6 +600,8 @@ async function closeDecisionLog(dataDir: string, env: EnvSource, me: number, gam
             plannerSettings: plannerSettings(game.settings),
             game: trackGame(asPlaying, game.settings, game.map),
             logged,
+            // #698: my attacks as they ran, beside the plan's win chances.
+            attacks: historyAttacksOf(game.history, game.players, me),
           }),
         { mode },
       );

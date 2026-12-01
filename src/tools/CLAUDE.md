@@ -1182,6 +1182,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   Both carry my own orders from the history (#568, collector 2: the finished record's `myOrders`, `historyOrdersOf` in
   `src/analysis/history-orders.ts`, attached by `boardsFor` as the cache keeps them): without them the tracker read
   every opponent low (1v1 0.71× the seen boards); with them the rebuilt boards of a seen game read exactly as seen.
+  **A seen game is scored on every turn this server kept a board for** (data audit 2026-12-01, `seenBoards` in
+  `src/calibration-source.ts`): the board cache's newest ten, plus every turn the decision log kept a board for (planned
+  or observed; its `sent` orders as the cache keeps them, `ordersOfSent`), and a board with no orders takes my orders
+  from the history (a turn submitted by hand); `counts.loggedTurns` says how many turns the log added.
+  **The end-of-game pass reads the history's orders behind the cache's** (collector 3, `withHistoryOrders` in
+  `src/tools/end-of-game.ts`): a turn the cache lacks on which the history shows an order of mine counts as committed
+  (no longer a no-show for a game submitted by hand) and feeds the failed attacks, habits and lessons.
+  **#698: each planned attack against how it ran.** The decision log's truth (`decisionTruth`'s `attacks`, from
+  `historyAttacksOf`) puts on every logged turn my attacks as the history ran them beside the plan's `winChance`
+  (`accuracy.attacks`), and the game's summary counts the planned ones by win-chance band (`n` ran, `expected` the
+  chances summed, `captured`, `notRun`); `warapp_calibration` reports them over every finished log (`attacks.byChance`).
 - **The raw history is bounded (#709, `src/history-window.ts`).** The history is for this server to store and analyse; the
   model gets its summary (`historyRead`) in the compact and full views, and the turns only when it asks with view "raw"
   (owner, 2026-12-01: hand the model the minimum unless it asks for detail to analyse itself). The raw view carries the GameFeed

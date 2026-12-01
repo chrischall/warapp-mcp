@@ -41,6 +41,8 @@ export interface HarnessCounts {
   /** #568: the games by where their boards came from (`BoardsBasis`), and the turns the captured fogged view gave. */
   boards: Partial<Record<BoardsBasis, number>>;
   capturedTurns: number;
+  /** Turns the decision log's boards added to the board cache's. */
+  loggedTurns: number;
   /**
    * #568: the games scored and samples taken on boards rebuilt by the fog rule — apart from `scored` and `samples`,
    * which count only boards this server saw (cached or captured), as `calibrationRebuilt` is apart from `calibration`.
@@ -148,7 +150,7 @@ const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 /** Run the harness over `dir`. Never requests. */
 export async function calibrationHarness(dir: string, opts: HarnessOptions = {}): Promise<HarnessResult> {
   const src = await calibrationSources(dir);
-  const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0, boards: {}, capturedTurns: 0, rebuiltScored: 0, rebuiltSamples: 0 };
+  const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0, boards: {}, capturedTurns: 0, loggedTurns: 0, rebuiltScored: 0, rebuiltSamples: 0 };
   const byFormat: Record<string, Record<string, Calibration>> = {};
   const rebuiltByFormat: Record<string, Record<string, Calibration>> = {};
   const checkSeen: Record<string, EstimateSample[]> = {};
@@ -163,6 +165,7 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
     if (input.source === 'record-only') counts.recordOnly++;
     counts.boards[input.boards] = (counts.boards[input.boards] ?? 0) + 1;
     counts.capturedTurns += input.capturedTurns;
+    counts.loggedTurns += input.loggedTurns;
     const me = h.me;
     const graph = graphOf(applyBonusOverrides(map, settings));
     const seated = h.players.filter((p) => holdsSeat(p.state));

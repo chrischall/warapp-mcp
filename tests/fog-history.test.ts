@@ -251,3 +251,30 @@ describe('boardsFor (#568): my orders from the history', () => {
     expect(boardsFor({ cached: [{ turn: 1, board: b() }], captured: [], history, map, fog: 'Foggy' }).cached[0]).not.toHaveProperty('orders');
   });
 });
+
+describe('seenBoards: the board cache, the decision log and the history orders together', async () => {
+  const { seenBoards, ordersOfSent } = await import('../src/calibration-source.js');
+  const b = (n: number) => ({ source: 'browser' as const, verified: true, territories: [{ territoryId: 1, owner: { kind: 'player' as const, playerId: 1 }, armies: n }] });
+  const cachedOrders = { deploys: [{ territoryId: 1, armies: 5 }], moves: [] };
+  const sent = { deploys: [{ territoryId: 1, armies: 4 }], moves: [{ from: 1, to: 2, armies: 3 }, { from: 1, to: 3, armies: 50, percent: true as const }, { from: 1, to: 4, armies: 2, mode: 'transfer-only' as const }] };
+  const fromHistory = { deploys: [{ territoryId: 1, armies: 9 }], moves: [] };
+
+  it('adds the turns only the log kept, keeps the cache where both did, and fills orders from the history where none were kept', () => {
+    const r = seenBoards(
+      [{ turn: 12, board: b(12), orders: cachedOrders }, { turn: 13, board: b(13) }],
+      new Map([
+        [3, { board: b(3), sent }],
+        [4, { board: b(4) }],
+        [12, { board: b(99), sent }],
+      ]),
+      { orders: new Map([[4, fromHistory], [13, fromHistory], [3, fromHistory]]) },
+    );
+    expect(r.loggedTurns).toBe(2);
+    expect(r.boards.map((x) => [x.turn, x.board.territories[0]!.armies])).toEqual([[3, 3], [4, 4], [12, 12], [13, 13]]);
+    expect(r.boards.map((x) => x.orders)).toEqual([ordersOfSent(sent), fromHistory, cachedOrders, fromHistory]);
+    // What was sent, as the cache keeps it: no percentage, no Transfer or Attack Only.
+    expect(ordersOfSent(sent)).toEqual({ deploys: [{ territoryId: 1, armies: 4 }], moves: [{ from: 1, to: 2, armies: 3 }] });
+    // No history orders kept (a record before collector 2): a board without orders stays so.
+    expect(seenBoards([{ turn: 13, board: b(13) }], new Map(), {}).boards[0]).not.toHaveProperty('orders');
+  });
+});
