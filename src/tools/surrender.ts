@@ -8,10 +8,10 @@ import { CONFIRM_INJECTION_RULE, toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { parseGameId } from '../client.js';
-import { leavers, type Game, type Player } from '../normalize.js';
+import { leavers, parseFeedTime, type Game, type Player } from '../normalize.js';
 import { readOutlookLog } from '../outlook-log.js';
 import { Method, writeSurrenderParams } from '../protocol/methods.js';
-import { gameIdArg, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
+import { gameIdArg, isoAfter, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
 import { noBrowserNote } from './session.js';
 import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
@@ -180,9 +180,19 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
         const surrenderedToAI = game.endRules?.surrenderedTurnIntoAI;
         const soon = leavers(game, Date.now(), { withinMinutes: LEAVER_WINDOW_MINUTES });
         const nameOf = (id: number) => untrustedText(game.players.find((p) => p.id === id)?.name ?? '');
+        // The preview is hashed into the confirmation, so each boot is an absolute time from the turn's start,
+        // never the minutes left or waited (they change within a minute and refuse the confirm as DRAFT_CHANGED).
+        const turnStart = parseFeedTime(game.lastTurnTime);
+        const rules = game.endRules ?? {};
         const leaving = soon.players
           .filter((l) => l.playerId !== me)
-          .map(({ playerId, ...rest }) => ({ id: playerId, name: nameOf(playerId), ...rest }));
+          .map((l) => ({
+            id: l.playerId,
+            name: nameOf(l.playerId),
+            becomes: l.becomes,
+            ...(l.autoBootInMinutes !== undefined ? { autoBootAt: isoAfter(turnStart, rules.autoBootMinutes) } : {}),
+            ...(l.directBootInMinutes !== undefined ? { directBootAt: isoAfter(turnStart, rules.directBootMinutes) } : {}),
+          }));
         // The sentences name the game by id only: its name is its creator's words and
         // goes, delimited, in `game.name` (the preview sits beside the confirmToken).
         const summary = takeBack
@@ -214,7 +224,9 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
               outlook,
               aiOpponents,
               yourLandBecomes: surrenderedToAI === undefined ? null : surrenderedToAI ? 'AI' : 'neutral',
-              ...(leaving.length ? { leavers: { players: leaving, unverified: soon.unverified } } : {}),
+              ...(leaving.length
+                ? { leavers: { players: leaving, turnStartedAt: isoAfter(turnStart, 0), unverified: soon.unverified } }
+                : {}),
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
           },
