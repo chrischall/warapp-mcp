@@ -13,6 +13,7 @@ describe('chat mentions (mentionsMe)', () => {
     expect(mentionsOf('I will take WINTERFELL next turn', me)).toEqual({ name: false, territories: [12] });
     expect(mentionsOf('going for <a t=40> and <a t=41>', me)).toEqual({ name: false, territories: [40] });
     expect(mentionsOf('the necklace', me)).toBeUndefined();
+    expect(mentionsOf('<a t=40> then Winterfell', me)).toEqual({ name: false, territories: [12, 40] });
   });
 
   it('never matches an empty or one-letter name', () => {

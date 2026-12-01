@@ -11,6 +11,7 @@
 import type { Player } from '../normalize.js';
 import { playersByInGameId } from '../live.js';
 import type { MyOrders } from './opponents.js';
+import type { BoardState } from '../board.js';
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const int = (v: unknown): number | undefined => {
@@ -107,4 +108,60 @@ export function historyAttacksOf(history: unknown, players: readonly Pick<Player
     // never throws
   }
   return new Map([...out].sort((a, b) => a[0] - b[0]));
+}
+
+/** Each turn's attacks between two players: the turns on which `a` attacked a territory `b` held at the turn's start, and the reverse. */
+export interface AttacksBetween {
+  aOnB: number[];
+  bOnA: number[];
+}
+
+/**
+ * Data audit 2026-12-01 (truce outcomes): every attack between `a` and `b` on turns `from`..`to` (turns played), from the
+ * finished history's orders (the whole truth, fog lifted), a target's holder read from the board the turn was played on
+ * (`boards`, by completed turns: turn T on board T − 1; a capture earlier in the same turn is not followed). Pure; never throws.
+ */
+export function attacksBetween(
+  history: unknown,
+  players: readonly Pick<Player, 'id'>[],
+  boards: ReadonlyMap<number, BoardState>,
+  a: number,
+  b: number,
+  from: number,
+  to: number,
+): AttacksBetween {
+  const out: AttacksBetween = { aOnB: [], bOnA: [] };
+  try {
+    if (!isRec(history)) return out;
+    const h = ['history', 'History'].map((k) => history[k]).find(isRec) ?? history;
+    const byInGame = playersByInGameId(players as Player[]);
+    const feedOf = (raw: unknown) => {
+      const n = int(raw);
+      if (n === undefined) return undefined;
+      return players.some((p) => p.id === n) ? n : byInGame.get(n)?.id;
+    };
+    for (const key of Object.keys(h)) {
+      const m = /^turn_?(\d+)$/i.exec(key);
+      if (!m) continue;
+      const turn = Number(m[1]) + 1;
+      if (turn < from || turn > to) continue;
+      const board = boards.get(turn - 1);
+      const t = h[key];
+      const orders = isRec(t) ? t.orders : Array.isArray(t) ? t : undefined;
+      if (!board || !Array.isArray(orders)) continue;
+      const holder = new Map(board.territories.map((x) => [x.territoryId, x.owner.kind === 'player' ? x.owner.playerId : undefined]));
+      for (const o of orders) {
+        if (!isRec(o) || o.type !== 'GameOrderAttackTransfer' || !isRec(o.result) || !yes(o.result.isAttack)) continue;
+        const by = feedOf(o.playerID);
+        const target = holder.get(int(o.to) ?? -1);
+        if (by === a && target === b && !out.aOnB.includes(turn)) out.aOnB.push(turn);
+        if (by === b && target === a && !out.bOnA.includes(turn)) out.bOnA.push(turn);
+      }
+    }
+  } catch {
+    // what read so far
+  }
+  out.aOnB.sort((x, y) => x - y);
+  out.bOnA.sort((x, y) => x - y);
+  return out;
 }

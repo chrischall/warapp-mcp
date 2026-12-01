@@ -12,7 +12,7 @@ import type { LiveContext } from './live-context.js';
 import { metRead } from './profile-reads.js';
 import { resolvePlayer } from './resolve.js';
 import { captureOpponentRead, turnOfGame } from './decision-capture.js';
-import { decisionLogOwner, decisionLogPath } from '../decision-log.js';
+import { decisionLogOwner, decisionLogPath, readDecisionLog } from '../decision-log.js';
 import type { Game } from '../normalize.js';
 
 /**
@@ -113,4 +113,30 @@ export function registerScoutTool(server: McpServer, ctx: LiveContext, opts: { e
       }));
     },
   );
+}
+
+/** Seats in a game whose opponents are read at first contact (the joining policy's largest). */
+export const FIRST_CONTACT_MAX_SEATS = 4;
+
+/**
+ * Data audit 2026-12-01: at a planned turn, the Profile page of ONE opponent the game's decision log holds no level
+ * for yet (level, ranked record and boot rate, kept on the log's `opponents` as warapp_scout_player with a game does),
+ * in a game of at most {@link FIRST_CONTACT_MAX_SEATS} seats: one page read per opponent per game. Never throws.
+ */
+export async function scoutAtFirstContact(ctx: LiveContext, game: Pick<Game, 'id' | 'players' | 'numberOfTurns'>, me: number): Promise<boolean> {
+  try {
+    if (!ctx.dataDir) return false;
+    const seated = game.players.filter((p) => p.state === 'Playing' || p.state === 'Won');
+    if (seated.length > FIRST_CONTACT_MAX_SEATS) return false;
+    const log = await readDecisionLog(ctx.dataDir, game.id, me);
+    if (!log) return false;
+    const next = seated.find((p) => p.id !== me && !p.isAI && log.opponents?.[String(p.id)]?.level === undefined);
+    if (!next) return false;
+    const profile = parseProfile(await ctx.fetchPage(profileUrl(String(next.id))));
+    if (!isProfile(profile)) return false;
+    await captureOpponentRead(ctx, game.id, me, next.id, { turn: turnOfGame(game), level: profile.level, ranked: profile.ranked, bootRatePct: profile.bootRatePct });
+    return true;
+  } catch {
+    return false;
+  }
 }

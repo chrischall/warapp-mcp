@@ -230,6 +230,7 @@ import { captureFogHistory } from './fog-capture.js';
 import { incomeRules } from '../analysis/player.js';
 import { recordIncomeLow } from '../decision-log.js';
 import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
+import { scoutAtFirstContact } from './scout.js';
 import { cardsSeen } from '../card-state.js';
 import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import type { Tripwire } from '../analysis/tripwire.js';
@@ -3407,6 +3408,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
       // #568: my fogged view of every turn kept while the game is played (one GetTurns for the turns not kept yet),
       // started here so it overlaps the rest of the plan, and awaited before the answer (never failing it).
       let fogCapture: Promise<number> | undefined;
+      let firstContact: Promise<boolean> | undefined;
       // #412: the decision log — this turn's decision (a what-if plan is only an observation of the board,
       // never the turn's decision), and the previous turn's outcome from this board and income.
       if (ctx.dataDir && turn !== null) {
@@ -3435,7 +3437,11 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
             },
             times: bootTimes(game),
           });
-        if (!whatIf) fogCapture = captureFogHistory(ctx, game, me.id);
+        if (!whatIf) {
+          fogCapture = captureFogHistory(ctx, game, me.id);
+          // Data audit 2026-12-01: one opponent's level and boot rate, read once per game (small games only).
+          firstContact = scoutAtFirstContact(ctx, game, me.id);
+        }
       }
       // B4: the planner does not read what my chat messages promised (words change no estimate), so a
       // plan that breaks a commitment still in force says so here; warapp_submit_turn warns again.
@@ -3920,6 +3926,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
       );
       const inScope = (p: number) => !scope.large || scope.near.includes(p);
       await fogCapture;
+      await firstContact;
       return respond(view, VIEWS, (rung) => ({
         game: { id: game.id, name: game.name ?? null, turn: currentTurn(game) },
         player: { id: me.id, name: me.name },

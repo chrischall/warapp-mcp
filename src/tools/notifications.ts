@@ -33,7 +33,7 @@ import {
 import { notSent, WarappServerError } from '../protocol/rpc.js';
 import { readAnnotations, respond, untrustedDescription } from './common.js';
 import { mintMeta } from './hints.js';
-import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
+import { picksReader, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { BRIDGE_NOTE } from './live.js';
 import { defineGatedWrite, refuse, requireMe, sendAndVerify } from './write-kit.js';
 
@@ -141,7 +141,7 @@ async function passEndedGames(
       pending++;
       continue;
     }
-    const r = await endOfGame({ client: ctx.client, dataDir: dir, env }, gameId, me, undefined, { fold: true });
+    const r = await endOfGame({ client: ctx.client, dataDir: dir, env, picks: picksReader(ctx) }, gameId, me, undefined, { fold: true });
     processed.push({ gameId, status: r.status, ...(r.turns !== undefined ? { turns: r.turns } : {}), ...(r.profileFold ? { profileFold: r.profileFold.status } : {}) });
   }
   return { processed, pending };

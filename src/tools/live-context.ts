@@ -510,6 +510,9 @@ export async function loadLiveGame(ctx: LiveContext, game: Game): Promise<{ terr
   return { territories, info };
 }
 
+/** The end-of-game pass's pick reader (`EndOfGameDeps.picks`) over this context. */
+export const picksReader = (ctx: LiveContext) => (gameId: number, inGamePlayerId: number) => loadPicks(ctx, gameId, inGamePlayerId);
+
 /** A player's current territory picks, in priority order. */
 export async function loadPicks(ctx: LiveContext, gameId: number, inGamePlayerId: number): Promise<number[]> {
   const env = await ctx.rpc.call('GetTerritoryPicks', Method.GetTerritoryPicks, (w) =>

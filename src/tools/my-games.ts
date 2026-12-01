@@ -16,7 +16,7 @@ import { BOOT_NOTE, briefGameLine, gameStateName, isFinished, readMyGames, summa
 import { Method, MY_GAMES_DEFAULT_SORT, MyGamesFilterType, writeGetMyGamesParams, type MyGamesFilters } from '../protocol/methods.js';
 import { readAnnotations, respond, untrustedDescription, untrustedText, WARAPP_UNTRUSTED_NOTE } from './common.js';
 import { canonicalMeta } from './hints.js';
-import type { LiveContext } from './live-context.js';
+import { picksReader, type LiveContext } from './live-context.js';
 import { BRIDGE_NOTE } from './live.js';
 import { holdsSeat, playerStateName } from '../player-states.js';
 import { sweepFinished } from './end-of-game.js';
@@ -259,7 +259,7 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
       // #312: the end-of-game sweep, bounded per call; best effort, never throws.
       const token = ctx.dataDir ? await ctx.myInviteToken().catch(() => undefined) : undefined;
       const sweep =
-        token !== undefined ? await sweepFinished({ client: ctx.client, dataDir: ctx.dataDir, env }, token, finishedGamesOf(raw, me)) : undefined;
+        token !== undefined ? await sweepFinished({ client: ctx.client, dataDir: ctx.dataDir, env, picks: picksReader(ctx) }, token, finishedGamesOf(raw, me)) : undefined;
       const endOfGame = sweep && (sweep.processed.length || sweep.pending) ? { endOfGame: sweep } : {};
       const kept = include_finished ? raw : raw.filter((g) => !isFinished(g));
       const summary = summarizeMyGames(kept, me);

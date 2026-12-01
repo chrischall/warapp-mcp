@@ -21,7 +21,8 @@ import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
 import type { BoardState } from '../board.js';
 import { decisionTruth } from '../analysis/decision-truth.js';
 import { endGameStats } from '../analysis/end-game-stats.js';
-import { historyAttacksOf, historyOrdersOf } from '../analysis/history-orders.js';
+import { attacksBetween, historyAttacksOf, historyOrdersOf } from '../analysis/history-orders.js';
+import { readLedger } from '../relations-store.js';
 import { captureFinished, excludedKind, outcomeOf, type FinishedCapture, type GameKind } from '../analysis/finished-game.js';
 import { compactDecisionLog, decisionLogMode, finishDecisionLogs, recordTruth } from '../decision-log.js';
 import { teammatesOf } from '../teams.js';
@@ -61,6 +62,7 @@ import {
   type StoredEndStats,
 } from '../finished-store.js';
 import { playerKey } from '../player-record-store.js';
+import { inGameOf } from '../live.js';
 import type { Game } from '../normalize.js';
 import { withPathLock } from '../path-lock.js';
 import { finalOutlookOf, readOutlookLog } from '../outlook-log.js';
@@ -166,6 +168,33 @@ export interface EndOfGameDeps {
   client: WarappClient;
   dataDir: string | undefined;
   env: EnvSource;
+  /**
+   * Data audit 2026-12-01: a seat's territory picks (GetTerritoryPicks with its in-game id; VERIFIED live 2026-12-01: an
+   * opponent's list reads once the game is over, error 187 while it is played). Given by callers with a live context.
+   */
+  picks?: (gameId: number, inGameId: number) => Promise<number[]>;
+}
+
+/** Seats whose pick lists a pass reads at most (one request each). */
+export const MAX_SEAT_PICK_READS = 6;
+
+/** The other human seats' pick lists, by GameFeed id: only for a picked game (my list kept), at most {@link MAX_SEAT_PICK_READS}. Never throws. */
+async function seatPicks(deps: EndOfGameDeps, game: Game, me: number): Promise<Map<number, number[]>> {
+  const out = new Map<number, number[]>();
+  if (!deps.picks) return out;
+  const others = game.players.filter((p) => p.id !== me && !p.isAI && holdsSeat(p.state));
+  if (others.length > MAX_SEAT_PICK_READS) return out;
+  for (const p of others) {
+    const g = inGameOf(p);
+    if (g === undefined) continue;
+    try {
+      const list = await deps.picks(game.id, g);
+      if (list.length) out.set(p.id, list);
+    } catch {
+      // unread: left out
+    }
+  }
+  return out;
 }
 
 export interface EndOfGameOptions {
@@ -313,6 +342,11 @@ export async function endOfGame(
       read = game;
       const shown = game ?? seen;
       const { record, history } = await buildRecord(dataDir, salt, me, gameId, game, shown, failure);
+      // #506 (data audit 2026-12-01): every other seat's pick list, in a game picked by hand (my list kept).
+      if (record.status === 'captured' && record.picks && game) {
+        const others = await seatPicks(deps, game, me);
+        if (others.size) record.seatPicks = Object.fromEntries([...others].map(([id, list]) => [playerKey(salt, id), list]));
+      }
       // A re-read that failed never replaces a capture kept before it.
       if (reread && state !== 'missing' && state.status === 'captured' && record.status !== 'captured')
         return { status: record.status, keptPrevious: true, ...(record.failure ? { failure: record.failure } : {}) };
@@ -407,6 +441,32 @@ export function withHistoryOrders(cached: ReadonlyMap<number, MyOrders>, history
   return new Map([...out].sort((a, b) => a[0] - b[0]));
 }
 
+/** Each agreed truce of mine (two-party, from the ledger) with the attacks both ways while it was in force. Never throws. */
+async function truceOutcomes(
+  dataDir: string,
+  gameId: number,
+  me: number,
+  read: Game,
+  boards: readonly { turn: number; board: BoardState }[],
+): Promise<{ agreement: string; partner: number; from: number; to: number; theirAttacks: number[]; myAttacks: number[] }[]> {
+  try {
+    const ledger = await readLedger(dataDir, gameId, me);
+    if (!ledger) return [];
+    const byTurn = new Map(boards.map((b) => [b.turn, b.board]));
+    const last = read.numberOfTurns ?? boards.at(-1)?.turn ?? 0;
+    return ledger.agreements
+      .filter((a) => a.agreedTurn !== undefined && !a.parties)
+      .map((a) => {
+        const from = a.agreedTurn!;
+        const to = a.endedTurn ?? last;
+        const x = attacksBetween(read.history, read.players, byTurn, me, a.with, from, to);
+        return { agreement: a.id, partner: a.with, from, to, theirAttacks: x.bOnA, myAttacks: x.aOnB };
+      });
+  } catch {
+    return [];
+  }
+}
+
 /** The record of one pass: the capture when the history read, else what the reads that came say. */
 async function buildRecord(
   dataDir: string,
@@ -464,8 +524,12 @@ async function buildRecord(
   const kinds = kindsOf(read, me, captured, { ...facts, orders: allOrders });
   // #523: the per-player stats from the same history (its orders), no further request.
   const stats = endGameStats(read.history, read.players);
+  // Data audit 2026-12-01: each truce I agreed, against every attack between us while it was in force (the fog lifted).
+  const truces = await truceOutcomes(dataDir, gameId, me, read, boards);
+  const record = finishedRecordOf({ ...common, status: 'captured', layout: report.read.layout, noMap: !map, capture: captured, boards, kinds, stats, myOrders });
+  if (truces.length) record.truces = truces.map((t) => ({ ...t, partner: playerKey(salt, t.partner) }));
   return {
-    record: finishedRecordOf({ ...common, status: 'captured', layout: report.read.layout, noMap: !map, capture: captured, boards, kinds, stats, myOrders }),
+    record,
     history: { capture: captured, boards, orders: allOrders, graph, kinds },
   };
 }

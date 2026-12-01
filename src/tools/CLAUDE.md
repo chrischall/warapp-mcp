@@ -1206,6 +1206,15 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   seat, per turn, minutes into the turn when a GameFeed read first saw it committed, an upper bound; from every GameFeed
   read, no request) and each planned turn's `cards.seats` (`cardsSeen`: every seat's whole cards and pieces the standing
   carries; others' under fog UNVERIFIED live, a seat with no entry left out).
+  **After the game (data audit 2026-12-01).** The end-of-game pass also keeps, in the finished record: `seatPicks`
+  (every other human seat's pick list, by key, in a game picked by hand — my list kept — at most
+  `MAX_SEAT_PICK_READS` reads of GetTerritoryPicks with the seat's in-game id; VERIFIED live 2026-12-01 that an opponent's
+  list reads once the game is over, error 187 while played; only callers with a live context pass `picks`,
+  `picksReader`) and `truces` (each two-party truce I agreed, the turns it was in force and the turns either side
+  attacked the other then, `attacksBetween` over the whole history). `warapp_plan_turn` (not a what-if) reads, once per
+  game, ONE opponent's Profile page the decision log has no level for, in a game of at most `FIRST_CONTACT_MAX_SEATS`
+  (4) seats (`scoutAtFirstContact`: level, ranked record and boot rate on the log's `opponents`, as warapp_scout_player
+  with a game does).
 - **The raw history is bounded (#709, `src/history-window.ts`).** The history is for this server to store and analyse; the
   model gets its summary (`historyRead`) in the compact and full views, and the turns only when it asks with view "raw"
   (owner, 2026-12-01: hand the model the minimum unless it asks for detail to analyse itself). The raw view carries the GameFeed
