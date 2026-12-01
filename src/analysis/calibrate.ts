@@ -23,7 +23,7 @@
 // No I/O, no clock; ids ascending.
 import type { BoardState, TerritoryState } from '../board.js';
 import type { GameSettings } from '../normalize.js';
-import { symmetricStart, trackOpponents, unevenStart } from './opponents.js';
+import { createTracker, symmetricStart, unevenStart } from './opponents.js';
 import { turnIncomes } from './finished-game.js';
 import {
   aggregateCalibration,
@@ -91,12 +91,15 @@ export function estimateSamples(input: EstimateInput): EstimateSample[] {
   const cached = [...input.cached].sort((a, b) => a.turn - b.turn);
   const rules = incomeRules(input.incomeSettings);
   const out: EstimateSample[] = [];
+  // The boards up to each turn, read once each: the tracker over them grows a turn at a time.
+  const tracker = createTracker(input.graph, input.me, input.plannerSettings, input.game);
+  let added = 0;
   for (const cur of cached) {
     input.checkpoint?.();
     const truth = truthBoard.get(cur.turn - 1);
     if (!truth) continue;
-    const upTo = cached.filter((b) => b.turn <= cur.turn);
-    const tracks = upTo.length >= 2 ? trackOpponents(input.graph, upTo, input.me, input.plannerSettings, input.game) : [];
+    while (added < cached.length && cached[added]!.turn <= cur.turn) tracker.add(cached[added++]!);
+    const tracks = added >= 2 ? tracker.tracks() : [];
     const previous = cached.find((b) => b.turn === cur.turn - 1);
     const real = turnIncomes(input.graph, truth, input.opponents, input.incomeSettings);
     const uneven = unevenStart(input.settings);

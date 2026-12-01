@@ -105,7 +105,7 @@ import { neutralizeSeats, staticSeats, type SeatEndRules } from './static-seats.
 import { bonusTerritories } from './bonuses.js';
 import { DEFAULT_DEFENSIVE_KILL_RATE, DEFAULT_OFFENSIVE_KILL_RATE, guaranteedKills, luckFraction, straightKills } from './combat.js';
 import { bfsDistances, neighborsOf, type MapGraph } from './graph.js';
-import { bombPossibleOn, enemyDeployEstimates, localFreeOn, LOW_COVERAGE, TRACKED_MIN_TURNS, type PlannerSettings } from './planner.js';
+import { bombPossibleOn, enemyDeployEstimates, localFreeOn, LOW_COVERAGE, TRACKED_MIN_TURNS, type EnemyDeployEstimate, type PlannerSettings } from './planner.js';
 import { captureFloor, failedAttackKills, frontierCoverage, holdLosses, observeSigned, ownerShown, repelledFloor, coverageText, trackCoverage, visibleState, type FrontierCoverage, type TrackCoverage, type RepelledAttacks } from './plan/observe.js';
 import { boardIncome, DEFAULT_BASE_INCOME } from './player.js';
 
@@ -774,12 +774,6 @@ function armyChange(g: MapGraph, before: BoardState, after: BoardState, playerId
     }
   }
   return { net, losses };
-}
-
-function seesPlayer(board: BoardState, g: MapGraph, playerId: number): boolean {
-  return board.territories.some(
-    (t) => g.territoryById.has(t.territoryId) && t.owner.kind === 'player' && t.owner.playerId === playerId && ownerShown(t),
-  );
 }
 
 /** A bonus `playerId` could hold, how far it lies from what it visibly holds, and what taking it cost at least. */
@@ -1634,6 +1628,44 @@ export function trackOpponents(
   settings: PlannerSettings = {},
   game?: TrackGame,
 ): OpponentTrack[] {
+  const tracker = createTracker(g, me, settings, game);
+  for (const b of boards) tracker.add(b);
+  return tracker.tracks();
+}
+
+/**
+ * {@link trackOpponents} fed one board at a time, for a reader that tracks every prefix of a game's
+ * boards (the calibration samples, the outlook): `tracks()` after adding b1..bk is exactly
+ * `trackOpponents(g, [b1..bk], me, settings, game)`.
+ */
+export interface OpponentTracker {
+  /** One of my boards. A turn already added is replaced (the last given wins, as in {@link trackOpponents}). */
+  add(board: TurnBoard): void;
+  /** The tracks over every board added so far. */
+  tracks(): OpponentTrack[];
+}
+
+/** One opponent's observed turns so far: each turn pair is read once, when both boards are in. */
+interface ObservedSeries {
+  /** Turns (by index) searched for the first that shows it. */
+  scanned: number;
+  firstSeen: number | null;
+  /** The next turn pair (the index of its later turn) not read yet. */
+  next: number;
+  observed: ObservedTurn[];
+  missing: number[];
+  unseen: number[];
+}
+
+/**
+ * The incremental {@link trackOpponents}. What a turn pair reads of an opponent (its {@link ObservedTurn})
+ * depends only on the two boards, my orders on the first, the turns observed before it and the game, so a
+ * board added after the newest one reads only the new pair; the deploy estimates of a board and of a turn
+ * pair are read once for every opponent. Everything that depends on the newest board (who is in view, the
+ * income window and carry, the jump, the bonuses inferred, the lost stacks, the notes) is worked out again
+ * on each `tracks()`. A board added at or before the newest turn starts the series again.
+ */
+export function createTracker(g: MapGraph, me: number, settings: PlannerSettings = {}, game?: TrackGame): OpponentTracker {
   // #270: a static seat (out, no AI on it) deploys nothing: its territories read as neutrals.
   const seats = staticSeatsFor(game, me);
   // One board per turn (the last given wins), oldest first.
@@ -1641,17 +1673,16 @@ export function trackOpponents(
   const ordersOn = new Map<number, MyOrders | undefined>();
   /** #420: the turns whose board came from GameFeed history (army counts unverified). */
   const fromHistory = new Set<number>();
-  for (const b of boards) {
-    byTurn.set(b.turn, neutralizeSeats(b.board, seats));
-    ordersOn.set(b.turn, b.orders);
-    if (b.source === 'history') fromHistory.add(b.turn);
-    else fromHistory.delete(b.turn);
-  }
-  const turns = [...byTurn.keys()].sort(byNum);
-  if (!turns.length) return [];
-  const lastTurn = turns.at(-1)!;
-  const latest = byTurn.get(lastTurn)!;
-  const visibleOn = new Map<number, Map<number, { playerId: number; base: number; bonusIncome: number }>>();
+  let turns: number[] = [];
+  /** Each board's deploy estimates alone (no previous board), by player. */
+  const visibleOn = new Map<number, Map<number, EnemyDeployEstimate>>();
+  /** Each turn pair's deploy estimates (the board against the one before it), by its later turn, then player. */
+  const pairOn = new Map<number, Map<number, EnemyDeployEstimate>>();
+  /** Each board's territories by id (#164: the lost-stack scan reads every territory on every board). */
+  const shownBy = new Map<number, Map<number, BoardState['territories'][number]>>();
+  /** The players each board shows a territory of. */
+  const seenBy = new Map<number, Set<number>>();
+  const series = new Map<number, ObservedSeries>();
   const visibleAt = (turn: number) => {
     let m = visibleOn.get(turn);
     if (!m) {
@@ -1660,8 +1691,14 @@ export function trackOpponents(
     }
     return m;
   };
-  /** Each board's territories by id (#164: the lost-stack scan reads every territory on every board). */
-  const shownBy = new Map<number, Map<number, BoardState['territories'][number]>>();
+  const pairAt = (from: number, to: number) => {
+    let m = pairOn.get(to);
+    if (!m) {
+      m = new Map(enemyDeployEstimates(g, byTurn.get(to)!, me, settings, byTurn.get(from)!, undefined, undefined, { turn: to }).map((e) => [e.playerId, e]));
+      pairOn.set(to, m);
+    }
+    return m;
+  };
   const shownOn = (turn: number) => {
     let m = shownBy.get(turn);
     if (!m) {
@@ -1670,28 +1707,22 @@ export function trackOpponents(
     }
     return m;
   };
+  /** Whether a board shows a territory of the player (its owner shown), every player of a board read at once. */
+  const sees = (turn: number, playerId: number) => {
+    let s = seenBy.get(turn);
+    if (!s) {
+      s = new Set();
+      for (const t of byTurn.get(turn)!.territories)
+        if (g.territoryById.has(t.territoryId) && t.owner.kind === 'player' && ownerShown(t)) s.add(t.owner.playerId);
+      seenBy.set(turn, s);
+    }
+    return s.has(playerId);
+  };
   const players = game?.players ?? [];
   const teams = isTeamGame(players);
   const myTeam = players.find((p) => p.id === me)?.team;
   const ally = (p: TrackPlayer) => p.id === me || (teams && carriesTeam(myTeam) && p.team === myTeam);
-  // A teammate in view is not an opponent either (given the game's players).
-  const visibleIds = [...visibleAt(lastTurn).keys()].filter((id) => {
-    const p = players.find((x) => x.id === id);
-    return !p || !ally(p);
-  });
-  const unseenIds = players
-    .filter((p) => !ally(p) && playing(p) && !visibleIds.includes(p.id))
-    .map((p) => p.id)
-    .sort(byNum);
   const nameOf = (id: number) => players.find((p) => p.id === id)?.name ?? String(id);
-  // My stacks on the newest board, against which an unseen opponent's bound is weighed.
-  let largestStack = 0;
-  let visibleArmies = 0;
-  for (const t of latest.territories) {
-    if (!g.territoryById.has(t.territoryId) || t.owner.kind !== 'player' || t.owner.playerId !== me || t.armies === null) continue;
-    largestStack = Math.max(largestStack, t.armies);
-    visibleArmies += t.armies;
-  }
   const rules = { base: Math.max(0, Math.floor(settings.baseIncome ?? DEFAULT_BASE_INCOME)), per: settings.bonusArmyPer ?? 0 };
   const guard = (settings.oneArmyStandsGuard ?? true) ? 1 : 0;
   // The one income rule over no territory: the base income floor, never a bonus. With nothing in
@@ -1703,7 +1734,6 @@ export function trackOpponents(
     ...(g.map.bonuses.some((b) => b.value < 0) ? ['the map has a negative-value bonus, which can take income below the base'] : []),
     ...(game?.incomeCaveats ?? []),
   ];
-
   // Only seated players split the map: GameFeed also lists players who never took a seat (Invited,
   // Declined, RemovedByHost), and counting them would shrink the share and the start with it.
   const seated = players.filter((p) => holdsSeat(p.state)).length;
@@ -1713,15 +1743,20 @@ export function trackOpponents(
       ? Math.ceil(g.territoryById.size / seated) * game.startArmiesPerTerritory
       : undefined;
 
-  return [...visibleIds, ...unseenIds].map((playerId) => {
-    const seenOn = turns.filter((t) => seesPlayer(byTurn.get(t)!, g, playerId));
-    const firstSeen = seenOn[0] ?? null;
-    const observed: ObservedTurn[] = [];
-    const missing: number[] = [];
-    const unseen: number[] = [];
-    for (let i = 1; i < turns.length; i++) {
-      const from = turns[i - 1]!;
-      const to = turns[i]!;
+  /** Reads the turn pairs of `playerId` not read yet. */
+  const observe = (playerId: number): ObservedSeries => {
+    let s = series.get(playerId);
+    if (!s) {
+      s = { scanned: 0, firstSeen: null, next: 1, observed: [], missing: [], unseen: [] };
+      series.set(playerId, s);
+    }
+    // The first turn that shows it: once found, no later board changes it.
+    for (; s.firstSeen === null && s.scanned < turns.length; s.scanned++) if (sees(turns[s.scanned]!, playerId)) s.firstSeen = turns[s.scanned]!;
+    const { firstSeen, observed, missing, unseen } = s;
+    for (; s.next < turns.length; s.next++) {
+      const from = turns[s.next - 1]!;
+      const to = turns[s.next]!;
+      // Not seen yet: it is first seen (if ever) on a later turn, so this pair stays skipped.
       if (firstSeen === null || from < firstSeen) continue;
       for (let m = from + 1; m < to; m++) missing.push(m);
       if (to !== from + 1) continue;
@@ -1730,11 +1765,9 @@ export function trackOpponents(
       // A turn pair where the opponent has no territory in view on either board says nothing
       // about its deploy (every stack would read as a reveal, or there is no estimate at all):
       // skip it with a note rather than observe 0 or throw (#83).
-      const e = seesPlayer(before, g, playerId)
-        ? enemyDeployEstimates(g, after, me, settings, before, undefined, undefined, { turn: to }).find((x) => x.playerId === playerId)
-        : undefined;
+      const e = sees(from, playerId) ? pairAt(from, to).get(playerId) : undefined;
       if (!e?.observation) {
-        unseen.push(seesPlayer(before, g, playerId) ? to : from);
+        unseen.push(sees(from, playerId) ? to : from);
         continue;
       }
       // #123: what it was expected to deploy includes the income carried so far, so a hidden
@@ -1850,6 +1883,15 @@ export function trackOpponents(
       const pattern = fogCapturePattern(observed);
       if (pattern) observed[observed.length - 1]!.fogCaptures = pattern;
     }
+    return s;
+  };
+
+  /** One opponent's track over the boards so far, `lastTurn` (`latest`) the newest. */
+  const trackOf = (playerId: number, lastTurn: number, latest: BoardState, largestStack: number, visibleArmies: number): OpponentTrack => {
+    const s = observe(playerId);
+    const { firstSeen, missing, unseen } = s;
+    // A copy: the series grows with the next board, a track already returned does not.
+    const observed = s.observed.slice();
     const v = visibleAt(lastTurn).get(playerId) ?? { base: baseIncome, bonusIncome: 0 };
     const visibleIncome = v.base + v.bonusIncome;
     const visible = latest.territories.filter(
@@ -1859,7 +1901,7 @@ export function trackOpponents(
     // on a board that shows it (exact), on turn 0 (the whole game, exact) or on a turn I have no
     // board for (a gap or the oldest board): then all I know is the turns after it, a floor.
     let back = lastTurn;
-    while (back >= 1 && byTurn.has(back) && !seesPlayer(byTurn.get(back)!, g, playerId)) back--;
+    while (back >= 1 && byTurn.has(back) && !sees(back, playerId)) back--;
     const turnsUnseen = visible ? 0 : lastTurn - back;
     const turnsUnseenAtLeast = turnsUnseen > 0 && back >= 1 && !byTurn.has(back);
     const recent = observed.slice(-INCOME_TURNS);
@@ -2238,5 +2280,45 @@ export function trackOpponents(
       warnings,
       notes,
     };
-  });
+  };
+
+  return {
+    add(b) {
+      const newest = turns.at(-1);
+      byTurn.set(b.turn, neutralizeSeats(b.board, seats));
+      ordersOn.set(b.turn, b.orders);
+      if (b.source === 'history') fromHistory.add(b.turn);
+      else fromHistory.delete(b.turn);
+      if (newest === undefined || b.turn > newest) {
+        turns.push(b.turn);
+        return;
+      }
+      // At or before the newest turn: every pair after it may read differently, so start again.
+      turns = [...byTurn.keys()].sort(byNum);
+      for (const m of [visibleOn, pairOn, shownBy, seenBy, series]) m.clear();
+    },
+    tracks() {
+      if (!turns.length) return [];
+      const lastTurn = turns.at(-1)!;
+      const latest = byTurn.get(lastTurn)!;
+      // A teammate in view is not an opponent either (given the game's players).
+      const visibleIds = [...visibleAt(lastTurn).keys()].filter((id) => {
+        const p = players.find((x) => x.id === id);
+        return !p || !ally(p);
+      });
+      const unseenIds = players
+        .filter((p) => !ally(p) && playing(p) && !visibleIds.includes(p.id))
+        .map((p) => p.id)
+        .sort(byNum);
+      // My stacks on the newest board, against which an unseen opponent's bound is weighed.
+      let largestStack = 0;
+      let visibleArmies = 0;
+      for (const t of latest.territories) {
+        if (!g.territoryById.has(t.territoryId) || t.owner.kind !== 'player' || t.owner.playerId !== me || t.armies === null) continue;
+        largestStack = Math.max(largestStack, t.armies);
+        visibleArmies += t.armies;
+      }
+      return [...visibleIds, ...unseenIds].map((playerId) => trackOf(playerId, lastTurn, latest, largestStack, visibleArmies));
+    },
+  };
 }

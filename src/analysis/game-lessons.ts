@@ -16,7 +16,7 @@ import { turnIncomes } from './finished-game.js';
 import type { MapGraph } from './graph.js';
 import { howLost, type LossCause } from './how-lost.js';
 import { habitsOf, observeTurn, type Habits, type ObserveInput, type ObservedPrimitives } from './opponent-profile.js';
-import { trackOpponents, type MyOrders, type TrackGame, type TurnBoard } from './opponents.js';
+import { createTracker, type MyOrders, type TrackGame, type TurnBoard } from './opponents.js';
 import type { PlannerSettings } from './plan/shared.js';
 
 type HistoryBoards = readonly { turn: number; board: BoardState }[];
@@ -271,13 +271,16 @@ export function calibrationSamples(input: CalibrationInput): CalibrationSample[]
   const cached = ascending(input.cached);
   const scored = new Set(input.opponents);
   const out: CalibrationSample[] = [];
+  // The boards up to each turn, read once each: the tracker over them grows a turn at a time.
+  const tracker = createTracker(input.graph, input.me, input.plannerSettings, input.game);
+  let added = 0;
   for (const { turn } of cached) {
     input.checkpoint?.();
     const truth = truthBoard.get(turn - 1);
     if (!truth) continue;
-    const upTo = cached.filter((b) => b.turn <= turn);
-    if (upTo.length < 2) continue;
-    const tracks = trackOpponents(input.graph, upTo, input.me, input.plannerSettings, input.game);
+    while (added < cached.length && cached[added]!.turn <= turn) tracker.add(cached[added++]!);
+    if (added < 2) continue;
+    const tracks = tracker.tracks();
     const real = turnIncomes(input.graph, truth, input.opponents, input.incomeSettings);
     for (const track of [...tracks].sort((a, b) => a.playerId - b.playerId)) {
       if (!scored.has(track.playerId) || track.income === null) continue;
