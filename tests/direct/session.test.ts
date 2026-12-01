@@ -9,6 +9,7 @@ import {
   lsShowsAcl,
   readSession,
   readSessionSync,
+  scrubError,
   scrubToken,
   SESSION_HOST,
   sessionDirVerdict,
@@ -313,5 +314,70 @@ describe('scrubToken', () => {
   it('is a no-op when there is no token', () => {
     expect(scrubToken('nothing to hide', null)).toBe('nothing to hide');
     expect(scrubToken('nothing to hide', '')).toBe('nothing to hide');
+  });
+});
+
+describe('scrubError (the whole cause chain)', () => {
+  /** An error whose cause chain is `depth` deep, the token only in the deepest cause. */
+  const nested = (depth: number, deepest: string): Error => {
+    let e: Error = new Error(deepest);
+    for (let i = depth - 1; i >= 0; i--) e = new Error(`layer ${i}`, { cause: e });
+    return e;
+  };
+  const strings = (err: unknown): string => {
+    const out: string[] = [];
+    const seen = new Set<unknown>();
+    let e = err as { message?: unknown; hint?: unknown; stack?: unknown; cause?: unknown } | undefined;
+    while (e && !seen.has(e)) {
+      seen.add(e);
+      if (typeof e === 'string') {
+        out.push(e);
+        break;
+      }
+      out.push(String(e.message), String(e.hint), String(e.stack));
+      e = e.cause as typeof e;
+    }
+    return out.join('\n');
+  };
+
+  it('finds a token six causes deep and drops the chain', () => {
+    const err = nested(6, `upstream echoed AuthToken=${FAKE_TOKEN}`);
+    const out = scrubError(err, [FAKE_TOKEN]);
+    expect(out).not.toBe(err);
+    expect(strings(out)).not.toContain(FAKE_TOKEN);
+    expect((out as { cause?: unknown }).cause).toBeUndefined();
+  });
+
+  it('finds a token in a deep cause that is a bare string', () => {
+    const err = nested(7, 'x');
+    let tail = err as { cause?: unknown };
+    while (tail.cause) tail = tail.cause as { cause?: unknown };
+    tail.cause = `raw ${FAKE_TOKEN}`;
+    expect(strings(scrubError(err, [FAKE_TOKEN]))).not.toContain(FAKE_TOKEN);
+  });
+
+  it('survives a cause cycle, and passes a clean cyclic error through unchanged', () => {
+    const a = new Error('a') as Error & { cause?: unknown };
+    const b = new Error('b', { cause: a });
+    a.cause = b;
+    expect(scrubError(a, [FAKE_TOKEN])).toBe(a);
+    const c = new Error('c') as Error & { cause?: unknown };
+    const d = new Error(`d ${FAKE_TOKEN}`, { cause: c });
+    c.cause = d;
+    const out = scrubError(c, [FAKE_TOKEN]);
+    expect(strings(out)).not.toContain(FAKE_TOKEN);
+  });
+
+  it('treats a chain too deep to read whole as carrying the token: rebuilt with no cause', () => {
+    const err = nested(500, 'nothing secret down here');
+    const out = scrubError(err, [FAKE_TOKEN]) as Error & { cause?: unknown };
+    expect(out).not.toBe(err);
+    expect(out.message).toBe('layer 0');
+    expect(out.cause).toBeUndefined();
+  });
+
+  it('leaves a short clean chain untouched', () => {
+    const err = nested(6, 'clean');
+    expect(scrubError(err, [FAKE_TOKEN])).toBe(err);
   });
 });

@@ -6,6 +6,7 @@ import { McpToolError } from '@chrischall/mcp-utils';
 import type { FetchproxyFetchInit, FetchproxyFetchResult } from '@chrischall/mcp-utils/fetchproxy';
 import { readEmail } from '../config.js';
 import { scrubSecrets } from '../redact.js';
+import { untrustedText } from '../untrusted-text.js';
 import {
   decodeReplyEnvelope,
   encodeRequest,
@@ -316,11 +317,13 @@ function serverError(methodName: string, code: number, message: string | null, e
   const known = SERVER_ERROR_MESSAGES[code];
   if (known) return new WarappServerError(code, `${known} (war.app error ${code})`);
   // Unmapped: the message can be a whole server stack trace — keep its first
-  // line, short, with the account email scrubbed out (any letter case, raw or
-  // percent/form-encoded).
+  // line, with the account email scrubbed out (any letter case, raw or
+  // percent/form-encoded), then cleaned, capped and delimited as untrusted text
+  // (control, invisible and bidi characters gone, quotes neutralised): it is
+  // war.app's words, and a thrown error sits outside the untrusted envelope.
   let detail = (message ?? '').split(/\r?\n/, 1)[0]!.trim();
   if (email) detail = scrubSecrets(detail, [{ value: email, anyCase: true }], '[email]');
-  if (detail.length > MAX_SERVER_MESSAGE) detail = `${detail.slice(0, MAX_SERVER_MESSAGE)}…`;
   const base = `war.app refused ${methodName} (server error ${code}).`;
-  return new WarappServerError(code, detail ? `${base} ${detail}` : base);
+  const shown = untrustedText(detail, MAX_SERVER_MESSAGE);
+  return new WarappServerError(code, shown === untrustedText('') ? base : `${base} ${shown}`);
 }

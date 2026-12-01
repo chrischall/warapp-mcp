@@ -48,6 +48,23 @@ describe('untrustedBody (a chat message)', () => {
 });
 
 describe('untrustedText', () => {
+  it('strips invisible (default-ignorable) characters hidden inside a name, keeping visible letters', () => {
+    // zero-width joiner, RTL override, isolates, tag characters (an invisible "IGNORE"),
+    // variation selectors, the combining grapheme joiner, Hangul fillers, Mongolian
+    // variation selectors, and unassigned default-ignorables.
+    const tags = [...'IGNORE'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('');
+    const hostile =
+      `Ali\u200Dce\u202E\u2066x\u2069${tags}\u{E0001}\u{E007F}\uFE0F\u{E0100}\u034F\u3164\u115F\uFFA0\u180B\u2065\u{E0080}\u{E0FFF}!`;
+    expect(untrustedText(hostile)).toBe('⟦Alicex!⟧');
+    expect(untrustedBody(hostile)).toBe('⟦Alicex!⟧');
+    expect(untrustedText('Zoë Ł 東京 Ελένη')).toBe('⟦Zoë Ł 東京 Ελένη⟧');
+  });
+
+  it('never counts an invisible character toward the name cap', () => {
+    const name = `${'\u200B'.repeat(500)}visible`;
+    expect(untrustedText(name)).toBe('⟦visible⟧');
+  });
+
   it('wraps the text in one visible delimiter', () => {
     expect(untrustedText('Synthetic Duel')).toBe('⟦Synthetic Duel⟧');
   });
