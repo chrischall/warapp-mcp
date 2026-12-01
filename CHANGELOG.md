@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.26.0](https://github.com/chrischall/warapp-mcp/compare/v0.25.0...v0.26.0) (2026-12-01)
+
+
+### Features
+
+* **plan:** report the low end of next income beside the best case ([#700](https://github.com/chrischall/warapp-mcp/issues/700)) ([02ea3cf](https://github.com/chrischall/warapp-mcp/commit/02ea3cfe139bffd03174743fa46ba4581ef3bc98))
+* **relations:** watch Diplomacy-card and mod pacts for breaches, and end only the broken pair in an n-way pact ([#705](https://github.com/chrischall/warapp-mcp/issues/705)) ([9f96c06](https://github.com/chrischall/warapp-mcp/commit/9f96c06d98f98c33f8539d8c3710a3ca2015ca6d))
+* **turn-order:** show who moves before me this turn and the next five, in any game size ([#694](https://github.com/chrischall/warapp-mcp/issues/694)) ([19487e6](https://github.com/chrischall/warapp-mcp/commit/19487e6b35d5adb6fc91744dcfb3e0bb4235a2ab))
+
+
+### Bug Fixes
+
+* **chat:** show game-group messages war.app already counts as seen ([#699](https://github.com/chrischall/warapp-mcp/issues/699)) ([37985ba](https://github.com/chrischall/warapp-mcp/commit/37985ba0208c3c2136216d5960aef6ad555d83d0))
+* **turn-order:** count a move that could not run and the move that ran in its place as one slot ([#704](https://github.com/chrischall/warapp-mcp/issues/704)) ([ef67c4e](https://github.com/chrischall/warapp-mcp/commit/ef67c4e6664a68c34a31e7447ae1faa1586e7715))
+* **turn-order:** read the order right when an opponent is seen moving before me in an even round ([#696](https://github.com/chrischall/warapp-mcp/issues/696)) ([9067fcb](https://github.com/chrischall/warapp-mcp/commit/9067fcb7badc286be1d9638d329a305c263d1f66))
+
+
+### Documentation
+
+* a research guide — data sources, the local harness and what has been verified ([#703](https://github.com/chrischall/warapp-mcp/issues/703)) ([8e21c32](https://github.com/chrischall/warapp-mcp/commit/8e21c327a3a1a5493ea21e334379af429892ab34))
+* **turn-order:** record the turn-to-turn reversal verified on finished games' histories ([#701](https://github.com/chrischall/warapp-mcp/issues/701)) ([e1700fe](https://github.com/chrischall/warapp-mcp/commit/e1700fe885dcebdf9a08b0fdae805e5a4d0dc56f))
+
 ## [0.25.0](https://github.com/chrischall/warapp-mcp/compare/v0.24.0...v0.25.0) (2026-11-30)
 
 
