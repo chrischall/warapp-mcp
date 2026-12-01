@@ -227,13 +227,13 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
             else failed.push({ id, error: 'The chat arrived in a shape this server cannot read: read it with warapp_get_chat.' });
             continue;
           }
-          const { fresh, unread, cursor: seen } = await chatUnread(ctx, game.id, me, read.lines);
+          const { fresh, unread } = await chatUnread(ctx, game.id, me, read.lines);
           const byInGame = playersByInGameId(game.players);
           const freshAt = read.lines.map((_, i) => i).filter((i) => fresh[i]);
           const fresh_ = freshAt.map((i) => read.lines[i]!);
           // #511: marked only once the game is listed — a game `only` filters out stays unread here, so a later
           // call (or warapp_get_chat) still shows it.
-          const markSeen = () => (mark_seen ? markChatSeen(ctx, game.id, me, read, seen, channels) : Promise.resolve(undefined));
+          const markSeen = () => (mark_seen ? markChatSeen(ctx, game.id, me, read, channels) : Promise.resolve(undefined));
           // war.app's own flags for the game (from the list; null when the list was not read or left it out).
           const flags: UnreadChatFlags | undefined = list ? unreadChatOf(list.games, game.id) : undefined;
           // A channel war.app shows unread while this machine has seen all of it: its newest message from another player.

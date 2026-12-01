@@ -12,10 +12,11 @@
 // turn planner. A record may hold any of these. Territory ids
 // only: no names, no other player's data. Best effort and never throws; a game's file not
 // written for 60 days is deleted on the first write of a process.
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AwardReading } from './analysis/award.js';
 import { OWNER_NEUTRAL, type LiveTerritory } from './live.js';
+import { updateJson } from './map-store.js';
 
 interface PickRecord {
   gameId: number;
@@ -82,24 +83,28 @@ function awardOf(v: unknown): AwardReading | null | undefined {
  */
 export async function readPickRecord(dir: string, gameId: number, playerId: number): Promise<PickRecord | undefined> {
   try {
-    const c: unknown = JSON.parse(await readFile(pickListPath(dir, gameId), 'utf8'));
-    if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId) return undefined;
-    const list = isIds(c.list) && c.list.length ? c.list : undefined;
-    const pickable = isIds(c.pickable) && c.pickable.length ? c.pickable : undefined;
-    const neutrals = neutralsOf(c.neutrals);
-    if (!list && !pickable) return undefined;
-    const award = list ? awardOf(c.award) : undefined;
-    return {
-      gameId,
-      playerId,
-      ...(list ? { list } : {}),
-      ...(pickable ? { pickable } : {}),
-      ...(neutrals ? { neutrals } : {}),
-      ...(award !== undefined ? { award } : {}),
-    };
+    return pickRecordOf(JSON.parse(await readFile(pickListPath(dir, gameId), 'utf8')), gameId, playerId);
   } catch {
     return undefined;
   }
+}
+
+/** {@link readPickRecord} on a file already parsed (`undefined`: absent or unreadable). */
+function pickRecordOf(c: unknown, gameId: number, playerId: number): PickRecord | undefined {
+  if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId) return undefined;
+  const list = isIds(c.list) && c.list.length ? c.list : undefined;
+  const pickable = isIds(c.pickable) && c.pickable.length ? c.pickable : undefined;
+  const neutrals = neutralsOf(c.neutrals);
+  if (!list && !pickable) return undefined;
+  const award = list ? awardOf(c.award) : undefined;
+  return {
+    gameId,
+    playerId,
+    ...(list ? { list } : {}),
+    ...(pickable ? { pickable } : {}),
+    ...(neutrals ? { neutrals } : {}),
+    ...(award !== undefined ? { award } : {}),
+  };
 }
 
 /** Delete the pick lists of games not written for {@link PICK_LIST_MAX_AGE_MS}. Best effort. */
@@ -123,15 +128,28 @@ async function prunePickLists(dir: string): Promise<void> {
   }
 }
 
-async function writeRecord(dir: string, record: PickRecord): Promise<boolean> {
+/**
+ * Change `playerId`'s record for `gameId` under the file's path lock: `change` gets the record kept
+ * (read under the lock) and returns the record to write, or `true` (nothing to write, kept as it is) /
+ * `false` (refused). Written atomically through a unique temp file, so overlapping writers of one game
+ * in this process all land. Never throws.
+ */
+async function updateRecord(
+  dir: string,
+  gameId: number,
+  playerId: number,
+  change: (kept: PickRecord | undefined) => PickRecord | boolean,
+): Promise<boolean> {
   try {
-    const path = pickListPath(dir, record.gameId);
-    await mkdir(join(dir, 'picks'), { recursive: true, mode: 0o700 });
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify(record), { mode: 0o600 });
-    await rename(tmp, path);
+    let verdict = true;
+    await updateJson(pickListPath(dir, gameId), join(dir, 'picks'), (raw) => {
+      const next = change(pickRecordOf(raw, gameId, playerId));
+      if (typeof next !== 'boolean') return next;
+      verdict = next;
+      return undefined;
+    });
     await prunePickLists(dir);
-    return true;
+    return verdict;
   } catch {
     return false;
   }
@@ -146,29 +164,33 @@ const sameIds = (a: readonly number[] | undefined, b: readonly number[]) => a !=
  */
 export async function writePickList(dir: string, gameId: number, playerId: number, list: readonly number[]): Promise<boolean> {
   if (!list.length || !isIds([...list])) return false;
-  const kept = await readPickRecord(dir, gameId, playerId);
-  if (sameIds(kept?.list, list)) return true;
-  return writeRecord(dir, {
-    gameId,
-    playerId,
-    list: [...list],
-    ...(kept?.pickable ? { pickable: kept.pickable } : {}),
-    ...(kept?.neutrals ? { neutrals: kept.neutrals } : {}),
-  });
+  return updateRecord(dir, gameId, playerId, (kept) =>
+    sameIds(kept?.list, list)
+      ? true
+      : {
+          gameId,
+          playerId,
+          list: [...list],
+          ...(kept?.pickable ? { pickable: kept.pickable } : {}),
+          ...(kept?.neutrals ? { neutrals: kept.neutrals } : {}),
+        },
+  );
 }
 
 /** Keep the award read from the stored list (`null`: nothing could be read). False when no list is kept for this player. */
 export async function writeAward(dir: string, gameId: number, playerId: number, award: AwardReading | null): Promise<boolean> {
-  const kept = await readPickRecord(dir, gameId, playerId);
-  if (!kept?.list) return false;
-  return writeRecord(dir, {
-    gameId,
-    playerId,
-    list: kept.list,
-    ...(kept.pickable ? { pickable: kept.pickable } : {}),
-    ...(kept.neutrals ? { neutrals: kept.neutrals } : {}),
-    award,
-  });
+  return updateRecord(dir, gameId, playerId, (kept) =>
+    !kept?.list
+      ? false
+      : {
+          gameId,
+          playerId,
+          list: kept.list,
+          ...(kept.pickable ? { pickable: kept.pickable } : {}),
+          ...(kept.neutrals ? { neutrals: kept.neutrals } : {}),
+          award,
+        },
+  );
 }
 
 /**
@@ -186,16 +208,17 @@ export async function writePickable(
 ): Promise<boolean> {
   if (!pickable.length || !isIds([...pickable])) return false;
   const ids = [...new Set(pickable)].sort((a, b) => a - b);
-  const kept = await readPickRecord(dir, gameId, playerId);
-  const neutrals = neutralsOf(neutralArmies) ?? kept?.neutrals;
-  if (sameIds(kept?.pickable, ids) && JSON.stringify(kept?.neutrals) === JSON.stringify(neutrals)) return true;
-  return writeRecord(dir, {
-    gameId,
-    playerId,
-    ...(kept?.list ? { list: kept.list } : {}),
-    pickable: ids,
-    ...(neutrals ? { neutrals } : {}),
-    ...(kept?.list && kept.award !== undefined ? { award: kept.award } : {}),
+  return updateRecord(dir, gameId, playerId, (kept) => {
+    const neutrals = neutralsOf(neutralArmies) ?? kept?.neutrals;
+    if (sameIds(kept?.pickable, ids) && JSON.stringify(kept?.neutrals) === JSON.stringify(neutrals)) return true;
+    return {
+      gameId,
+      playerId,
+      ...(kept?.list ? { list: kept.list } : {}),
+      pickable: ids,
+      ...(neutrals ? { neutrals } : {}),
+      ...(kept?.list && kept.award !== undefined ? { award: kept.award } : {}),
+    };
   });
 }
 

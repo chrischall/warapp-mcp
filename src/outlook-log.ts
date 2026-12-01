@@ -4,9 +4,9 @@
 // only, at `<dataDir>/outlook/<gameId>.json`, and name-free (player ids and figures, no names):
 // it is the data the outlook's thresholds are to be calibrated from (OUTLOOK_RATIO is borrowed).
 // Best effort: never throws.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { updateJson } from './map-store.js';
 import type { HowLost } from './analysis/how-lost.js';
 import { splitReading, type GameOutlook, type OutlookEvidence, type OutlookLean, type OutlookState } from './analysis/outlook.js';
 
@@ -111,12 +111,38 @@ export interface OutlookLog {
 /** The log of `gameId` as `playerId` played it; `undefined` when absent, another player's, or unusable. */
 export async function readOutlookLog(dir: string, gameId: number, playerId: number): Promise<OutlookLog | undefined> {
   try {
-    const c: unknown = JSON.parse(await readFile(outlookLogPath(dir, gameId), 'utf8'));
-    if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !isRec(c.turns)) return undefined;
-    return contractStates(c as unknown as OutlookLog);
+    return outlookLogOf(JSON.parse(await readFile(outlookLogPath(dir, gameId), 'utf8')), gameId, playerId);
   } catch {
     return undefined;
   }
+}
+
+/** {@link readOutlookLog} on a file already parsed (`undefined`: absent or unreadable). */
+function outlookLogOf(c: unknown, gameId: number, playerId: number): OutlookLog | undefined {
+  if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !isRec(c.turns)) return undefined;
+  return contractStates(c as unknown as OutlookLog);
+}
+
+/**
+ * Change the log of `gameId` under the file's path lock: `change` gets the file as read under the lock
+ * (`raw`) and `playerId`'s log in it, and returns the log to write, or `true` (nothing to write, kept as
+ * it is) / `false` (refused, nothing written). Written atomically through a unique temp file, so
+ * overlapping writers of one game in this process all land. Throws on a failed write.
+ */
+async function updateLog(
+  dir: string,
+  gameId: number,
+  playerId: number,
+  change: (log: OutlookLog | undefined, raw: unknown) => OutlookLog | boolean,
+): Promise<boolean> {
+  let verdict = true;
+  await updateJson(outlookLogPath(dir, gameId), join(dir, 'outlook'), (raw) => {
+    const next = change(outlookLogOf(raw, gameId, playerId), raw);
+    if (typeof next !== 'boolean') return next;
+    verdict = next;
+    return undefined;
+  });
+  return verdict;
 }
 
 /**
@@ -133,94 +159,89 @@ function contractStates(log: OutlookLog): OutlookLog {
   return log;
 }
 
-async function write(dir: string, log: OutlookLog): Promise<void> {
-  const path = outlookLogPath(dir, log.gameId);
-  await mkdir(join(dir, 'outlook'), { recursive: true, mode: 0o700 });
-  // Unique per write: two plans of one game in this process must not share (and race on) a temp file.
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(log), { mode: 0o600 });
-  await rename(tmp, path);
-}
-
 /** Add the outlook's turns to the log and make it the latest. Best effort. */
 export async function recordOutlook(dir: string, gameId: number, playerId: number, outlook: GameOutlook): Promise<void> {
   try {
-    const log = (await readOutlookLog(dir, gameId, playerId)) ?? { gameId, playerId, turns: {} };
-    for (const t of outlook.turns)
-      log.turns[String(t.turn)] = {
-        mine: t.mine,
-        low: t.strongest?.low ?? null,
-        high: t.strongest?.high ?? null,
-        ratio: t.ratio,
-        state: t.state,
-        ...(t.lean ? { lean: t.lean } : {}),
-        ...(t.estimated ? { estimated: true as const } : {}),
-        ...(t.figures
-          ? {
-              figures: {
-                mine: { ...t.figures.mine },
-                strongest:
-                  t.figures.strongest && t.strongest
-                    ? {
-                        playerId: t.strongest.playerId,
-                        ...(t.strongest.team !== undefined ? { team: t.strongest.team } : {}),
-                        ...t.figures.strongest,
-                      }
-                    : null,
-              },
-            }
-          : {}),
-        ...(t.evidence ? { evidence: logged(t.evidence) } : {}),
-        ...(t.income
-          ? {
-              income: {
-                mine: t.income.mine,
-                low: t.income.theirs.low,
-                high: t.income.theirs.high,
-                estimate: t.income.theirs.estimate,
-                lean: t.income.lean,
-                calibrated: t.income.calibrated,
-                playerId: t.income.theirs.playerId,
-                ...(t.income.theirs.team !== undefined ? { team: t.income.theirs.team } : {}),
-              },
-            }
-          : {}),
-        ...(t.surrenderHeld ? { surrenderHeld: t.surrenderHeld } : {}),
-        ...(t.surrenderSide
-          ? {
-              surrender: {
-                playerId: t.surrenderSide.playerId,
-                ...(t.surrenderSide.team !== undefined ? { team: t.surrenderSide.team } : {}),
-                low: t.surrenderSide.low,
-                estimate: t.surrenderSide.estimate,
-                calibrated: t.surrenderSide.calibrated,
-              },
-            }
-          : {}),
-      };
-    const keep = Object.keys(log.turns)
-      .map(Number)
-      .sort((a, b) => b - a)
-      .slice(0, OUTLOOK_LOG_TURNS);
-    log.turns = Object.fromEntries(keep.sort((a, b) => a - b).map((k) => [String(k), log.turns[String(k)]!]));
-    const last = outlook.turns.at(-1);
-    if (last)
-      log.latest = {
-        turn: last.turn,
-        state: outlook.state,
-        ...(outlook.lean ? { lean: outlook.lean } : {}),
-        heldTurns: outlook.heldTurns,
-        basis: outlook.basis,
-        ...(outlook.evidence ? { evidence: logged(outlook.evidence) } : {}),
-        // #436: the surrender line as it stood (advice only), figures only.
-        ...(outlook.surrenderLine
-          ? { surrenderLine: { crossed: outlook.surrenderLine.crossed, turnsBelow: outlook.surrenderLine.turnsBelow, line: outlook.surrenderLine.line } }
-          : {}),
-      };
-    await write(dir, log);
+    await updateLog(dir, gameId, playerId, (kept) => withOutlook(kept ?? { gameId, playerId, turns: {} }, outlook));
   } catch {
     // The log is optional.
   }
+}
+
+/** `log` with the outlook's turns added and made the latest (changed in place). */
+function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
+  for (const t of outlook.turns)
+    log.turns[String(t.turn)] = {
+      mine: t.mine,
+      low: t.strongest?.low ?? null,
+      high: t.strongest?.high ?? null,
+      ratio: t.ratio,
+      state: t.state,
+      ...(t.lean ? { lean: t.lean } : {}),
+      ...(t.estimated ? { estimated: true as const } : {}),
+      ...(t.figures
+        ? {
+            figures: {
+              mine: { ...t.figures.mine },
+              strongest:
+                t.figures.strongest && t.strongest
+                  ? {
+                      playerId: t.strongest.playerId,
+                      ...(t.strongest.team !== undefined ? { team: t.strongest.team } : {}),
+                      ...t.figures.strongest,
+                    }
+                  : null,
+            },
+          }
+        : {}),
+      ...(t.evidence ? { evidence: logged(t.evidence) } : {}),
+      ...(t.income
+        ? {
+            income: {
+              mine: t.income.mine,
+              low: t.income.theirs.low,
+              high: t.income.theirs.high,
+              estimate: t.income.theirs.estimate,
+              lean: t.income.lean,
+              calibrated: t.income.calibrated,
+              playerId: t.income.theirs.playerId,
+              ...(t.income.theirs.team !== undefined ? { team: t.income.theirs.team } : {}),
+            },
+          }
+        : {}),
+      ...(t.surrenderHeld ? { surrenderHeld: t.surrenderHeld } : {}),
+      ...(t.surrenderSide
+        ? {
+            surrender: {
+              playerId: t.surrenderSide.playerId,
+              ...(t.surrenderSide.team !== undefined ? { team: t.surrenderSide.team } : {}),
+              low: t.surrenderSide.low,
+              estimate: t.surrenderSide.estimate,
+              calibrated: t.surrenderSide.calibrated,
+            },
+          }
+        : {}),
+    };
+  const keep = Object.keys(log.turns)
+    .map(Number)
+    .sort((a, b) => b - a)
+    .slice(0, OUTLOOK_LOG_TURNS);
+  log.turns = Object.fromEntries(keep.sort((a, b) => a - b).map((k) => [String(k), log.turns[String(k)]!]));
+  const last = outlook.turns.at(-1);
+  if (last)
+    log.latest = {
+      turn: last.turn,
+      state: outlook.state,
+      ...(outlook.lean ? { lean: outlook.lean } : {}),
+      heldTurns: outlook.heldTurns,
+      basis: outlook.basis,
+      ...(outlook.evidence ? { evidence: logged(outlook.evidence) } : {}),
+      // #436: the surrender line as it stood (advice only), figures only.
+      ...(outlook.surrenderLine
+        ? { surrenderLine: { crossed: outlook.surrenderLine.crossed, turnsBelow: outlook.surrenderLine.turnsBelow, line: outlook.surrenderLine.line } }
+        : {}),
+    };
+  return log;
 }
 
 /**
@@ -263,11 +284,7 @@ export function finalOutlookOf(log: OutlookLog): FinalOutlook | undefined {
 /** Record the final result of a game the log already holds; `true` when written. Best effort. */
 export async function recordResult(dir: string, gameId: number, playerId: number, result: string): Promise<boolean> {
   try {
-    const log = await readOutlookLog(dir, gameId, playerId);
-    if (!log) return false;
-    if (log.result === result) return true;
-    await write(dir, { ...log, result });
-    return true;
+    return await updateLog(dir, gameId, playerId, (log) => (!log ? false : log.result === result ? true : { ...log, result }));
   } catch {
     return false;
   }
@@ -276,12 +293,14 @@ export async function recordResult(dir: string, gameId: number, playerId: number
 /** The player whose log `gameId` is; `undefined` when there is none. Never throws. */
 export async function readOutlookPlayer(dir: string, gameId: number): Promise<number | undefined> {
   try {
-    const c: unknown = JSON.parse(await readFile(outlookLogPath(dir, gameId), 'utf8'));
-    return isRec(c) && c.gameId === gameId && typeof c.playerId === 'number' ? c.playerId : undefined;
+    return outlookPlayerOf(JSON.parse(await readFile(outlookLogPath(dir, gameId), 'utf8')), gameId);
   } catch {
     return undefined;
   }
 }
+
+const outlookPlayerOf = (c: unknown, gameId: number): number | undefined =>
+  isRec(c) && c.gameId === gameId && typeof c.playerId === 'number' ? c.playerId : undefined;
 
 /**
  * Keep how `gameId` was lost (#274) in its log, starting one when this server logged no outlook for
@@ -290,13 +309,13 @@ export async function readOutlookPlayer(dir: string, gameId: number): Promise<nu
  */
 export async function recordLoss(dir: string, gameId: number, playerId: number, loss: HowLost): Promise<boolean> {
   try {
-    // Another account's log (its calibration turns) is never replaced.
-    const owner = await readOutlookPlayer(dir, gameId);
-    if (owner !== undefined && owner !== playerId) return false;
-    const log = (await readOutlookLog(dir, gameId, playerId)) ?? { gameId, playerId, turns: {} };
-    if (JSON.stringify(log.loss) === JSON.stringify(loss)) return true;
-    await write(dir, { ...log, loss });
-    return true;
+    return await updateLog(dir, gameId, playerId, (kept, raw) => {
+      // Another account's log (its calibration turns) is never replaced.
+      const owner = outlookPlayerOf(raw, gameId);
+      if (owner !== undefined && owner !== playerId) return false;
+      const log = kept ?? { gameId, playerId, turns: {} };
+      return JSON.stringify(log.loss) === JSON.stringify(loss) ? true : { ...log, loss };
+    });
   } catch {
     return false;
   }

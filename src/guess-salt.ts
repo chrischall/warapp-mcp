@@ -3,9 +3,10 @@
 // it; with this salt the draw stays the same when a turn is planned again here, and unreadable
 // elsewhere. Kept at `<dataDir>/guess-salt` (0600, atomic); without a data directory, or when it
 // cannot be written, a salt for this process only. Never logged, never in a tool result.
-import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { withPathLock } from './path-lock.js';
 
 const SALT = /^[0-9a-f]{32}$/;
 let processSalt: string | undefined;
@@ -38,24 +39,35 @@ export async function guessSalt(dir: string | undefined): Promise<string> {
   const hit = cached.get(dir);
   if (hit) return hit;
   const path = guessSaltPath(dir);
-  try {
-    const text = (await readFile(path, 'utf8')).trim();
-    if (SALT.test(text)) {
-      cached.set(dir, text);
-      return text;
+  // Under the file's path lock: callers asking together read the one salt the first of them made,
+  // never each a salt of its own (the later rename would leave the earlier callers' salt unkept).
+  return withPathLock(path, async () => {
+    const made = cached.get(dir);
+    if (made) return made;
+    try {
+      const text = (await readFile(path, 'utf8')).trim();
+      if (SALT.test(text)) {
+        cached.set(dir, text);
+        return text;
+      }
+    } catch {
+      // Not there yet.
     }
-  } catch {
-    // Not there yet.
-  }
-  const salt = randomBytes(16).toString('hex');
-  try {
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile(tmp, salt, { mode: 0o600 });
-    await rename(tmp, path);
-    cached.set(dir, salt);
-    return salt;
-  } catch {
-    return fallback();
-  }
+    const salt = randomBytes(16).toString('hex');
+    const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      await writeFile(tmp, salt, { mode: 0o600 });
+      await rename(tmp, path);
+      cached.set(dir, salt);
+      return salt;
+    } catch {
+      try {
+        await rm(tmp, { force: true });
+      } catch {
+        // No folder to leave it in.
+      }
+      return fallback();
+    }
+  });
 }

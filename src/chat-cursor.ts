@@ -2,10 +2,10 @@
 // newest one, so "new since" survives a restart. Local only, at `<dataDir>/chat/<gameId>.json`, and
 // name-free: counts and times, never a message's text, sender or name (docs/PLAN-TEAMS.md, part A).
 // Keyed to the account (its GameFeed id) that marked it. Best effort: the store never throws.
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CHAT_CHANNELS, type ChatChannel } from './chat.js';
+import { updateJson } from './map-store.js';
 
 export interface ChannelCursor {
   /** Messages on the channel when it was marked seen. */
@@ -140,33 +140,49 @@ function channelOf(v: unknown): ChannelCursor | undefined {
 /** The cursor of `gameId` as `playerId` marked it; `undefined` when absent, another account's, or unusable. */
 export async function readChatCursor(dir: string, gameId: number, playerId: number | null): Promise<ChatCursor | undefined> {
   try {
-    const c: unknown = JSON.parse(await readFile(chatCursorPath(dir, gameId), 'utf8'));
-    if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !isRec(c.channels)) return undefined;
-    const channels: ChatCursor['channels'] = {};
-    for (const ch of CHAT_CHANNELS) {
-      const v = channelOf(c.channels[ch]);
-      if (v) channels[ch] = v;
-    }
-    const all = channelOf(c.all);
-    return { gameId, playerId, channels, ...(all ? { all } : {}) };
+    return cursorOf(JSON.parse(await readFile(chatCursorPath(dir, gameId), 'utf8')), gameId, playerId);
   } catch {
     return undefined;
   }
 }
 
-/** Write the cursor (mode 0600, atomically); `true` when written. Best effort. */
+/** {@link readChatCursor} on a file already parsed (`undefined`: absent or unreadable). */
+function cursorOf(c: unknown, gameId: number, playerId: number | null): ChatCursor | undefined {
+  if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !isRec(c.channels)) return undefined;
+  const channels: ChatCursor['channels'] = {};
+  for (const ch of CHAT_CHANNELS) {
+    const v = channelOf(c.channels[ch]);
+    if (v) channels[ch] = v;
+  }
+  const all = channelOf(c.all);
+  return { gameId, playerId, channels, ...(all ? { all } : {}) };
+}
+
+/** Write the cursor (mode 0600, atomically, under the file's path lock); `true` when written. Best effort. */
 export async function writeChatCursor(dir: string, cursor: ChatCursor): Promise<boolean> {
   try {
-    const path = chatCursorPath(dir, cursor.gameId);
-    await mkdir(join(dir, 'chat'), { recursive: true, mode: 0o700 });
-    const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(tmp, JSON.stringify(cursor), { mode: 0o600 });
-      await rename(tmp, path);
-    } catch (e) {
-      await rm(tmp, { force: true }).catch(() => undefined);
-      throw e;
-    }
+    await updateJson(chatCursorPath(dir, cursor.gameId), join(dir, 'chat'), () => cursor);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Change the cursor of `gameId` as `playerId` marks it: `change` gets the cursor read under the file's
+ * path lock (an empty one when absent or another account's) and returns the cursor to write. Marks made
+ * together (two channels, or two reads of one game) all land. `true` when written. Best effort.
+ */
+export async function updateChatCursor(
+  dir: string,
+  gameId: number,
+  playerId: number | null,
+  change: (cursor: ChatCursor) => ChatCursor,
+): Promise<boolean> {
+  try {
+    await updateJson(chatCursorPath(dir, gameId), join(dir, 'chat'), (raw) =>
+      change(cursorOf(raw, gameId, playerId) ?? { gameId, playerId, channels: {} }),
+    );
     return true;
   } catch {
     return false;
