@@ -64,8 +64,14 @@ export function boardsFor(input: {
   const lastTruth = Math.max(-1, ...input.history.boards.map((b) => b.turn));
   // A captured board for turn T is my view of history board T − 1: none past the history's end.
   const fill = input.captured.filter((b) => !have.has(b.turn) && b.turn - 1 <= lastTruth);
+  // My orders from the history ride on a board this server did not cache, as the cache keeps them: the tracker
+  // measures opponents' deploys with them, and reads them low without (#568: 0.71× the seen boards in 1v1).
+  const withOrders = (turn: number, board: TurnBoard['board']): TurnBoard => {
+    const orders = input.history.orders?.get(turn);
+    return { turn, board, ...(orders ? { orders } : {}) };
+  };
   if (fill.length) {
-    const cached = [...input.cached, ...fill.map((b) => ({ turn: b.turn, board: b.board }))].sort((a, b) => a.turn - b.turn);
+    const cached = [...input.cached, ...fill.map((b) => withOrders(b.turn, b.board))].sort((a, b) => a.turn - b.turn);
     return { cached, boards: input.cached.length ? 'cache+capture' : 'capture', capturedTurns: fill.length };
   }
   if (input.cached.length) return { cached: input.cached, boards: 'cache', capturedTurns: 0 };
@@ -75,7 +81,7 @@ export function boardsFor(input: {
   const allies = new Set(
     input.history.players.filter((p) => p.id !== input.history.me && typeof me?.team === 'number' && me.team >= 0 && p.team === me.team).map((p) => p.id),
   );
-  const cached = input.history.boards.map((b) => ({ turn: b.turn + 1, board: fogView(graph, b.board, input.history.me, input.fog, allies) }));
+  const cached = input.history.boards.map((b) => withOrders(b.turn + 1, fogView(graph, b.board, input.history.me, input.fog, allies)));
   return { cached, boards: 'rebuilt', capturedTurns: 0 };
 }
 

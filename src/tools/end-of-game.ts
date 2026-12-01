@@ -21,6 +21,7 @@ import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
 import type { BoardState } from '../board.js';
 import { decisionTruth } from '../analysis/decision-truth.js';
 import { endGameStats } from '../analysis/end-game-stats.js';
+import { historyOrdersOf } from '../analysis/history-orders.js';
 import { captureFinished, excludedKind, outcomeOf, type FinishedCapture, type GameKind } from '../analysis/finished-game.js';
 import { compactDecisionLog, decisionLogMode, finishDecisionLogs, recordTruth } from '../decision-log.js';
 import { teammatesOf } from '../teams.js';
@@ -448,8 +449,10 @@ async function buildRecord(
   const kinds = kindsOf(read, me, captured, facts);
   // #523: the per-player stats from the same history (its orders), no further request.
   const stats = endGameStats(read.history, read.players);
+  // #568: my own orders per turn, for the calibration harness's rebuilt and captured boards.
+  const myOrders = historyOrdersOf(read.history, read.players, me);
   return {
-    record: finishedRecordOf({ ...common, status: 'captured', layout: report.read.layout, noMap: !map, capture: captured, boards, kinds, stats }),
+    record: finishedRecordOf({ ...common, status: 'captured', layout: report.read.layout, noMap: !map, capture: captured, boards, kinds, stats, myOrders }),
     history: { capture: captured, boards, orders, graph, kinds },
   };
 }

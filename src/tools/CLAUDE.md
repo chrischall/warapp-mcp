@@ -1179,6 +1179,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and mods not modelled). The harness (`boardsFor`, `src/calibration-source.ts`) fills the turns the board cache lacks from
   the captured view and rebuilds only a game with neither; `counts.boards` says which, and the rebuilt games' figures are
   kept apart (`calibrationRebuilt`) so the approximation never moves the figures read from boards this server saw.
+  Both carry my own orders from the history (#568, collector 2: the finished record's `myOrders`, `historyOrdersOf` in
+  `src/analysis/history-orders.ts`, attached by `boardsFor` as the cache keeps them): without them the tracker read
+  every opponent low (1v1 0.71× the seen boards); with them the rebuilt boards of a seen game read exactly as seen.
 - **The raw history is bounded (#709, `src/history-window.ts`).** The history is for this server to store and analyse; the
   model gets its summary (`historyRead`) in the compact and full views, and the turns only when it asks with view "raw"
   (owner, 2026-12-01: hand the model the minimum unless it asks for detail to analyse itself). The raw view carries the GameFeed

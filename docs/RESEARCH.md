@@ -85,6 +85,16 @@ and read what it writes after the auth; its caller shows where each argument com
   overall, 0.99 in 1v1 (never under 0.5), 0.79 in free-for-alls, 0.78 on turns 11+ at 25–50% coverage. The FFA
   damping of 0.75 was the owner's decision of 2026-11-29; most of these games predate it. Worst over-estimate: a
   4-seat FFA at 74 against a true 12, a rise-capped prior that outlived the opponent's collapse.
+- **The rebuilt fogged view (#568), harness of 2026-12-01.** On the 17 games this server saw, the boards rebuilt from
+  the history under the fog rule read the tracker at 0.71× the seen boards' figure in 1v1 (78 pairs, lower in 73%),
+  0.87× in FFA, 0.71× in team games; the fog prior, which reads no board history, was identical. Not the fog rule:
+  the rebuilt boards equal the cached ones territory for territory (124 turns, 17,456 visible territories, no
+  visibility difference). The cause is my own orders, which the cache keeps beside each board and the tracker
+  measures opponents' deploys with (#119): the same boards with the cached orders attached read exactly as seen
+  (1v1 0.598 = 0.598, FFA 0.255 = 0.255), and the cached boards with their orders dropped fell to the rebuilt level.
+  Since collector 2 the finished record keeps my orders per turn (`myOrders`, read from the history's `turn<N>`:
+  turn N + 1's orders — checked against the cache on game 45672032) and the harness puts them on rebuilt and captured
+  boards; records kept before need `warapp_backfill_history` with `reread: "outdated"`.
 - **Opening losses (#506), harness of 2026-11-30.** Current era (12 games): I lost land to a player in turns 1–4 in 5,
   the winner in 4; territories lost 22 against 5, mostly in FFAs. Pre-tool era: 15 of 36 against 7. Still short of
   the ~10 more current-era games #506 asks for.

@@ -235,3 +235,19 @@ describe('captureFogHistory (#568): one GetTurns for the turns not kept, while t
     expect(await captureFogHistory(broken.ctx, { id: 6, state: 'Playing', numberOfTurns: 1 }, ANN)).toBe(0);
   });
 });
+
+describe('boardsFor (#568): my orders from the history', () => {
+  const map: GameMap = { id: 1, name: 'm', territories: [1, 2].map((id) => ({ id, name: `T${id}`, connectedTo: [3 - id] })), bonuses: [], distributionModes: [] };
+  const b = () => ({ source: 'gamefeed' as const, verified: true, territories: [1, 2].map((id) => ({ territoryId: id, owner: { kind: 'player' as const, playerId: id }, armies: 2 })) });
+  const mine = { deploys: [{ territoryId: 1, armies: 5 }], moves: [] };
+  const history = { me: 1, numberOfTurns: 1, players: [{ id: 1, isAI: false }, { id: 2, isAI: false }], boards: [0, 1].map((turn) => ({ turn, board: b() })), orders: new Map([[1, mine]]) };
+
+  it('rides on a rebuilt board and a captured one, as the cache keeps them (without them the tracker reads low)', () => {
+    const rebuilt = boardsFor({ cached: [], captured: [], history, map, fog: 'Foggy' });
+    expect(rebuilt.cached.map((x) => x.orders)).toEqual([mine, undefined]);
+    const captured = boardsFor({ cached: [{ turn: 2, board: b() }], captured: [{ turn: 1, board: b() }], history, map, fog: 'Foggy' });
+    expect(captured.cached.find((x) => x.turn === 1)!.orders).toEqual(mine);
+    // A cached board keeps its own orders, never the history's.
+    expect(boardsFor({ cached: [{ turn: 1, board: b() }], captured: [], history, map, fog: 'Foggy' }).cached[0]).not.toHaveProperty('orders');
+  });
+});

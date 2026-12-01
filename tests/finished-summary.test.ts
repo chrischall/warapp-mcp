@@ -36,7 +36,7 @@ describe('readFinishedSummary', () => {
         outcome: { result: 'lost', turn: 2, outTurn: 2, winners: [] },
       }),
     );
-    expect(await readFinishedSummary(p)).toEqual({ status: 'captured', collector: 1, turns: 2, boards: 1, statsVersion: 3, kinds: ['team'], result: 'lost' });
+    expect(await readFinishedSummary(p)).toEqual({ status: 'captured', collector: COLLECTOR_VERSION, turns: 2, boards: 1, statsVersion: 3, kinds: ['team'], result: 'lost' });
   });
 
   it('a failure keeps its codes; a record kept before the collector field (or a bad one) reads 0', async () => {
