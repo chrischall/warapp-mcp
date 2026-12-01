@@ -69,8 +69,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   reversed on odd ones by the seats still playing, re-sorted for its own turn by Order Priority / Order Delay plays;
   Random draws every turn. A resolved turn kept in the decision log (`seen`, #570; the live board's last turn too) is
   a fact: the GameTurn's own `MoveOrder` when war.app sends it (`readSeenTurn` keeps it as `moveOrder`; null on every
-  live read so far), else `factOfTurn`'s sound inference — a player's j-th visible move ran before my j-th move, so it
-  moved before me (never "after": fog hides moves); no fact from a turn with a visible Order Priority/Delay play, no
+  live read so far but in two No-luck Cycle games, 2026-12-01), else `factOfTurn`'s inference: moves run one per player
+  per round and the order REVERSES after every round (A B C, C B A, …), so a player's j-th visible move run before my
+  j-th move puts it before me when j is odd and after me when j is even (a player read both ways is dropped; a move
+  after mine says nothing under fog). Live 2026-12-01: in all 17 turns read, every player seen before me was so in
+  rounds of one parity only, as the snake gives (a fixed order would put it before me in every round); no fact from a turn with a visible Order Priority/Delay play, no
   move of mine, or fewer of my moves listed than I sent. `readTurnOrder` projects them (a relation flips each turn;
   disagreeing facts are a `conflict`, left unknown): rows for the last read turns (`known`), this one and the next
   `TURN_ORDER_HORIZON` (5) (`projected`; Random: `unknown`), `perOpponent` and `firstMover` only when every opponent

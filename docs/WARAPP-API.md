@@ -331,8 +331,12 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
   `NoLuckCycle` by first-turn speed). Each turn the seats still `Playing` take it forward when the turn count is even
   and reversed when odd (a `Cycle` game created before 2019-08-23 counts turns differently), then the turn's Order
   Priority / Order Delay plays re-sort it for that turn; `Random` draws a fresh order every turn. So in a free-for-all
-  too, the first mover moves last on the next turn. `src/analysis/turn-order.ts` projects it from the turns this
-  server kept.
+  too, the first mover moves last on the next turn. **Within a turn the order snakes:** the Attacks phase runs one
+  order per player per round in that order, then reverses it for the next round (A B C, C B A, A B C, …; an order
+  that cannot run is skipped within its slot). Checked live 2026-12-01 against the visible orders of 17 resolved turns
+  (every player seen moving before me was so in rounds of one parity only) and against war.app's own `MoveOrder` in
+  two No-luck Cycle games (the visible moves fit the snake in that order). `src/analysis/turn-order.ts` projects the
+  order from the turns this server kept.
 - **Move order in the game history — not read, UNVERIFIED.** The client's turn record carries the
   turn's `MoveOrder` (player ids in the order they moved) beside `Orders`, `TurnNumber` and
   `TurnTime`, and its game record a `CyclicMoveOrder`. Whether GameFeed's `GetHistory` sends either

@@ -13,8 +13,9 @@ export const TURN_ORDER_NOTE =
   'From the client code: a Cycle or No-luck Cycle game keeps one cycle, taken forward and backward on alternate turns ' +
   '(whoever moved first moves last next turn; a seat that leaves drops out), and an Order Priority or Order Delay play ' +
   're-sorts its own turn only. Under Random every turn is drawn afresh. `known` rows are read from that turn: war.app\'s ' +
-  'own MoveOrder when sent, else inferred from the order the visible moves ran in (a player\'s j-th visible move before ' +
-  'my j-th move: it moved before me). `projected` rows apply the rule, not yet checked live. Players by GameFeed id.';
+  'own MoveOrder when sent, else inferred from the order the visible moves ran in: moves run one per player per round ' +
+  'and the order reverses after every round (A B C, C B A, …), so a player\'s j-th visible move before my j-th move puts ' +
+  'it before me when j is odd, after me when j is even. `projected` rows apply the rule. Players by GameFeed id.';
 
 /** The facts the log (and the live board's last turn, which wins for its turn) hold. */
 export function orderFacts(log: Pick<DecisionLog, 'turns'> | undefined, me: number, info?: { seen?: ReturnType<typeof readSeenTurn> }): OrderFact[] {
