@@ -40,6 +40,12 @@ export interface HarnessCounts {
   /** #568: the games by where their boards came from (`BoardsBasis`), and the turns the captured fogged view gave. */
   boards: Partial<Record<BoardsBasis, number>>;
   capturedTurns: number;
+  /**
+   * #568: the games scored and samples taken on boards rebuilt by the fog rule — apart from `scored` and `samples`,
+   * which count only boards this server saw (cached or captured), as `calibrationRebuilt` is apart from `calibration`.
+   */
+  rebuiltScored: number;
+  rebuiltSamples: number;
 }
 
 export interface HarnessResult {
@@ -94,7 +100,7 @@ const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 /** Run the harness over `dir`. Never requests. */
 export async function calibrationHarness(dir: string, opts: HarnessOptions = {}): Promise<HarnessResult> {
   const src = await calibrationSources(dir);
-  const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0, boards: {}, capturedTurns: 0 };
+  const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0, boards: {}, capturedTurns: 0, rebuiltScored: 0, rebuiltSamples: 0 };
   const byFormat: Record<string, Record<string, Calibration>> = {};
   const rebuiltByFormat: Record<string, Record<string, Calibration>> = {};
   const benchByFormat: Record<string, Benchmark[]> = {};
@@ -128,8 +134,13 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
       players: asPlaying,
       opponents,
     });
-    counts.samples += samples.length;
-    if (samples.length) counts.scored++;
+    if (input.boards === 'rebuilt') {
+      counts.rebuiltSamples += samples.length;
+      if (samples.length) counts.rebuiltScored++;
+    } else {
+      counts.samples += samples.length;
+      if (samples.length) counts.scored++;
+    }
     const agg = aggregateEstimates(samples);
     const f = ((input.boards === 'rebuilt' ? rebuiltByFormat : byFormat)[format] ??= {});
     for (const [k, c] of Object.entries(agg)) f[k] = addCalibration(f[k] ?? {}, c);

@@ -1,6 +1,7 @@
 // #568 (owner decision 2026-12-01): keep my fogged view of every turn of a game while it is played (src/fog-history.ts),
-// by one GetTurns request for the turns not kept yet. Called after warapp_plan_turn has answered (it never delays a
-// plan); a game not in play, no data dir, or any failure: nothing kept. Never throws.
+// by one GetTurns request for the turns not kept yet. warapp_plan_turn starts it alongside the plan's own work and awaits
+// it before answering (so the answer waits for this request at most), never failing the plan; a game not in play, no
+// data dir, or any failure: nothing kept. Never throws.
 import { readFogHistory, missingTurns, mergeFogHistory, readTurnsReturn } from '../fog-history.js';
 import type { Game } from '../normalize.js';
 import { Method, writeGetTurnsParams } from '../protocol/methods.js';

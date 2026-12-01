@@ -108,6 +108,10 @@ describe('calibrationSources (#318)', () => {
     const r = await calibrationHarness(dir, { turns: 1 });
     expect(r.counts.histories).toEqual({ captured: 2 });
     expect(r.counts.recordOnly).toBe(1);
+    // #568: the record-only game's boards are rebuilt by the fog rule; it is counted apart from the scored games.
+    expect(r.counts.boards).toMatchObject({ rebuilt: 1 });
+    expect(r.counts.scored + r.counts.rebuiltScored).toBeLessThanOrEqual(2);
+    expect(Object.keys(r.calibrationRebuilt).length > 0 || r.counts.rebuiltSamples === 0).toBe(true);
     expect(r.counts.benchmarked).toBeGreaterThan(0);
     expect(r.benchmark).toHaveProperty('all');
     expect(r.byEra).toBeDefined();

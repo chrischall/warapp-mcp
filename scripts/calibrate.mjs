@@ -81,7 +81,7 @@ function print(r) {
       for (const [band, s] of Object.entries(bands))
         if (s) out.push(`  ${format.padEnd(5)} ${k.padEnd(8)} ${band.padEnd(9)} n=${s.n} mean=${s.mean} geo=${s.geoMean} sd=${s.sd} low=${s.under} high=${s.over}`);
   // #568: where the boards came from, and the games with none of their own, seen through the fog rule (kept apart).
-  out.push('', `Boards: ${JSON.stringify(r.counts.boards ?? {})}; captured turns used: ${r.counts.capturedTurns ?? 0}`);
+  out.push('', `Boards: ${JSON.stringify(r.counts.boards ?? {})}; captured turns used: ${r.counts.capturedTurns ?? 0}; rebuilt: ${r.counts.rebuiltScored ?? 0} games, ${r.counts.rebuiltSamples ?? 0} opponent-turns (apart from the scored ones)`);
   out.push('(a2) the same, games with no board of their own, rebuilt from the history under the fog rule (an approximation)');
   for (const [format, ests] of Object.entries(r.calibrationRebuilt ?? {}))
     for (const [k, bands] of Object.entries(ests))
