@@ -897,6 +897,15 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   The line leads with its verdict in about a dozen words (#254: confirmed / kept / not confirmed, kept
   as a lower bound), then one short sentence of numbers; every figure is in `income.jump`.
   The figure never changes for it.
+- **The tracker reads each turn pair once (`createTracker`, `src/analysis/opponents.ts`).** `trackOpponents` is
+  `createTracker(g, me, settings, game)`, every board `add`ed, then `tracks()`; `tracks()` after b1..bk is exactly
+  `trackOpponents([b1..bk])` (`tests/analysis/tracker-incremental.test.ts`, every prefix of synthetic games). An
+  opponent's observed turns depend only on the two boards, my orders on the first and the turns before, so a
+  board after the newest reads only the new pair, and each board's and pair's deploy estimates are read once for
+  every opponent; what depends on the newest board (who is in view, the income window and carry, the jump, the
+  inferred bonuses, the lost stacks, the notes) is worked out again on each `tracks()`. A board at or before the
+  newest turn starts the series again. The readers over every prefix of a game (`calibrationSamples`,
+  `estimateSamples`, `gameOutlook`) feed one tracker. Output unchanged (golden 0 hashes).
 - **Opponent profiles (`docs/PLAN-PROFILES.md`, part A; owner decisions P1–P4 of 2026-11-15).** A habit is
   counts, never a story: events out of opportunities (`{ e, n }`) or a size (`{ n, sum, sq }`).
   `src/analysis/opponent-profile.ts` (pure) observes each pair of my consecutive boards with my cached orders

@@ -116,7 +116,7 @@ import type { BoardState } from '../board.js';
 import { holdsSeat } from '../player-states.js';
 import { carriesTeam, isTeamGame } from '../teams.js';
 import { neighborsOf, type MapGraph } from './graph.js';
-import { DEFAULT_TERRITORY_LIMIT, staticSeatsFor, trackOpponents, type TrackGame, type TurnBoard } from './opponents.js';
+import { createTracker, DEFAULT_TERRITORY_LIMIT, staticSeatsFor, type OpponentTracker, type TrackGame, type TurnBoard } from './opponents.js';
 import { neutralizeSeats } from './static-seats.js';
 import { ownerShown, type PlannerSettings } from './planner.js';
 import { bonusTerritories } from './bonuses.js';
@@ -655,6 +655,17 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
   };
 
   let latestOpponents: OpponentIncome[] | undefined;
+  // The tracker over my boards up to each turn of the run, fed a board at a time (`all` ascends).
+  let tracker: OpponentTracker | undefined;
+  let added = 0;
+  const tracksUpTo = (turn: number) => {
+    if (!tracker || (added > 0 && all[added - 1]! > turn)) {
+      tracker = createTracker(g, me, settings, input.game);
+      added = 0;
+    }
+    while (added < all.length && all[added]! <= turn) tracker.add(byTurn.get(all[added++]!)!);
+    return tracker.tracks();
+  };
   const turns: OutlookTurn[] = run.map((turn) => {
     const board = byTurn.get(turn)!.board;
     // #208: what the tracker reads of each opponent's income off my boards up to this turn.
@@ -666,13 +677,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       | undefined;
     const trackedAll = () =>
       (tracked ??= new Map(
-        trackOpponents(
-          g,
-          all.filter((t) => t <= turn).map((t) => byTurn.get(t)!),
-          me,
-          settings,
-          input.game,
-        ).map((tr) => [
+        tracksUpTo(turn).map((tr) => [
           tr.playerId,
           {
             visible: tr.visible,
