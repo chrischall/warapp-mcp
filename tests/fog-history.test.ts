@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { boardsFor } from '../src/calibration-source.js';
-import { cellOf, fogBoards, mergeFogHistory, missingTurns, readFogHistory, readTurnsReturn } from '../src/fog-history.js';
+import { cellOf, fogBoards, fogHistoryDir, fogHistoryPath, MAX_FOG_HISTORIES, mergeFogHistory, missingTurns, readFogHistory, readTurnsReturn, wallMultipliers } from '../src/fog-history.js';
+import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
 import type { GameMap } from '../src/normalize.js';
 
 const ANN = 4412345677; // in-game 123456
@@ -92,6 +93,19 @@ describe('fog history (#568)', () => {
     ]);
     // With no multiplier known, the wall's armies are unknown.
     expect(after()[1]).toEqual([2, 'neutral', null]);
+    // A Bomb halves its target, rounding down; an Emergency Blockade walls it at its own multiplier.
+    const bomb = { $type: 'warlight.shared.GameOrderPlayCardBomb', t: 1, g: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', $a: 765432, Sf: null, Yg: null };
+    const abandon = { $type: 'warlight.shared.GameOrderPlayCardAbandon', t: 3, g: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', $a: 123456, Sf: null, Yg: null };
+    const more = readTurnsReturn({ $type: 'warlight.shared.GetTurnsReturn', s: [], t: [gameTurn(0, [bomb, abandon])] })!;
+    expect(more.turns['1']).toEqual([
+      ['h', 1],
+      ['e', 3],
+    ]);
+    expect(fogBoards({ start, turns: more.turns }, players, { abandon: 2 })[1]!.board.territories.map((t) => [t.territoryId, t.owner.kind, t.armies])).toEqual([
+      [1, 'player', 2],
+      [2, 'player', 2],
+      [3, 'neutral', 2],
+    ]);
   });
 
   describe('the store', () => {
@@ -112,6 +126,37 @@ describe('fog history (#568)', () => {
       expect(missingTurns(h, 4)).toEqual([3, 4]);
       expect(missingTurns(undefined, 2)).toEqual([1, 2]);
     });
+
+    it('reads a file that is not one as nothing', async () => {
+      await mkdir(fogHistoryDir(dir), { recursive: true });
+      await writeFile(fogHistoryPath(dir, 9, ANN), 'not json');
+      expect(await readFogHistory(dir, 9, ANN)).toBeUndefined();
+      await writeFile(fogHistoryPath(dir, 9, ANN), JSON.stringify({ version: 1, gameId: 8, playerId: ANN, start: [], turns: {} }));
+      expect(await readFogHistory(dir, 9, ANN)).toBeUndefined();
+    });
+
+    it(`keeps at most ${MAX_FOG_HISTORIES} games, the least recently written dropped`, async () => {
+      await mkdir(fogHistoryDir(dir), { recursive: true });
+      const old = new Date(Date.UTC(2026, 0, 1));
+      for (let g = 1; g <= MAX_FOG_HISTORIES; g++) {
+        const path = fogHistoryPath(dir, g, ANN);
+        await writeFile(path, '{}');
+        await utimes(path, old, new Date(old.getTime() + g * 1000));
+      }
+      expect(await mergeFogHistory(dir, 999, ANN, { start: [[1, 1, 123456, 5]], turns: {} })).toBe(true);
+      const left = await readdir(fogHistoryDir(dir));
+      expect(left).toHaveLength(MAX_FOG_HISTORIES);
+      expect(left).not.toContain(`1-${ANN}.json`);
+      expect(left).toContain(`999-${ANN}.json`);
+    });
+  });
+});
+
+describe('wallMultipliers (#568)', () => {
+  it("reads the Blockade and Emergency Blockade cards' MultiplyAmount, when set and usable", () => {
+    expect(wallMultipliers({ BlockadeCard: { MultiplyAmount: 4 }, EmergencyBlockadeCard: { MultiplyAmount: '2.5' } })).toEqual({ blockade: 4, abandon: 2.5 });
+    expect(wallMultipliers({ BlockadeCard: { MultiplyAmount: 0 }, EmergencyBlockadeCard: null })).toEqual({});
+    expect(wallMultipliers(undefined)).toEqual({});
   });
 });
 

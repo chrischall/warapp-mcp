@@ -12,12 +12,6 @@ const OWNERS_EVERYWHERE = new Set(['LightFog', 'ModerateFog']);
 /** Settings under which I see my own territories only (the wiki: no neighbour shown). */
 const OWN_ONLY = new Set(['VeryFoggy', 'ExtremeFog']);
 
-/** How the view was made: `fog` names the setting read (`Foggy` assumed when absent). */
-export interface FogViewBasis {
-  fog: string;
-  assumed: boolean;
-}
-
 /**
  * `board` (a whole board) as `me` sees it under `fog`: under `NoFog` as it is; otherwise my territories (and my
  * teammates') and — except under Very Foggy / Extreme fog — every territory beside them shown whole; the rest show
@@ -48,5 +42,3 @@ export function fogView(
   };
 }
 
-/** The basis a rebuilt view reports. */
-export const fogViewBasis = (fog: string | undefined): FogViewBasis => ({ fog: fog ?? 'Foggy', assumed: fog === undefined });
