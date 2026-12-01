@@ -28,6 +28,7 @@ import { withPathLock } from '../path-lock.js';
 import { PROTOCOL_VERSION, type Reader } from './codec.js';
 import {
   BundleInterpreter,
+  InterpError,
   parseBundle,
   type DialectCheck,
   type InterpOptions,
@@ -172,7 +173,7 @@ export class WarappBundle {
     readonly version: string,
     opts: InterpOptions = {},
   ) {
-    this.interp = new BundleInterpreter(parseBundle(src), opts);
+    this.interp = loadRefusing(version, () => new BundleInterpreter(parseBundle(src), opts));
     // Every request is framed in this server's protocol, and war.app answers in the protocol a request
     // declares, so the replies are in PROTOCOL_VERSION's layout: a client whose readers default to another
     // protocol would read them in its own layout. Such a build (a newer release, or an old stand-in) is
@@ -189,7 +190,7 @@ export class WarappBundle {
     this.protocol = protocol;
     // The built-in reader helpers are pinned to one client release while the bundle floats:
     // refuse a bundle whose own helpers read differently, rather than decode it wrongly (#131).
-    this.dialectCheck = this.interp.verifyDialect();
+    this.dialectCheck = loadRefusing(version, () => this.interp.verifyDialect());
     if (this.dialectCheck.mismatched.length) {
       throw new BundleError(
         'dialect-mismatch',
@@ -451,6 +452,32 @@ async function readVerified(file: string, digest: string): Promise<string | null
   if (sha256(bytes) === digest && looksLikeBundle(src)) return src;
   await rm(file, { force: true });
   return null;
+}
+
+/**
+ * Run one step of loading a bundle, refusing the bundle like a client whose readers differ when it
+ * names a dialect class or member after a prototype key (`forbidden`), and like one whose helpers
+ * cannot be checked when its load runs past its deadline (`budget`): either way it is not used, and a
+ * recorded build stands in for it.
+ */
+function loadRefusing<T>(version: string, step: () => T): T {
+  try {
+    return step();
+  } catch (e) {
+    if (e instanceof InterpError && e.kind === 'forbidden') {
+      throw new BundleError(
+        'dialect-mismatch',
+        `war.app's client bundle ${version} names its reader classes in a way this server refuses (${e.message}); it is not used.`,
+      );
+    }
+    if (e instanceof InterpError && e.kind === 'budget') {
+      throw new BundleError(
+        'dialect-unverified',
+        `war.app's client bundle ${version} could not be checked within the load's bounds (${e.message}); it is not used.`,
+      );
+    }
+    throw e;
+  }
 }
 
 /** Whether `e` is the load-time refusal of a client this server cannot read (#131, #148). */

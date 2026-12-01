@@ -21,7 +21,7 @@
 // own definitions against those natives, so a wrong derivation is refused at load, never decoded
 // through. A bundle this module cannot read in full gets `null`, and the interpreter falls back to
 // its built-in (v6.07) names.
-import { parseExpressionAt } from 'acorn';
+import { type AnyNode, parseExpressionAt } from 'acorn';
 
 /** What a BinaryReader method reads. */
 export type ReaderRole = 'bool' | 'int32' | 'u8' | 'string' | 'float64' | 'float32' | 'uint16' | 'int16' | 'raw' | 'varint';
@@ -81,6 +81,86 @@ export const WRAPPER_TYPES: readonly string[] = [
 
 /** The longest function source this module canonicalizes (the helpers are a few hundred characters). */
 const MAX_FN_SOURCE = 4000;
+
+/**
+ * The longest `cls.prototype={…}` literal this module parses (the live BinaryReader's is a few
+ * kilobytes). A longer one is not read: the class's methods are then not found and the dialect is
+ * not derived.
+ */
+export const MAX_PROTOTYPE_SOURCE = 200_000;
+
+/**
+ * Names that lead from any value to its prototype or constructor. A bundle that names a dialect class
+ * or member one of these is refused (`DialectError` 'forbidden'): written as a key of a plain object
+ * they would reach `Object.prototype` (`__proto__`) or the global `Object` (`constructor`).
+ */
+export const FORBIDDEN_NAMES: ReadonlySet<string> = new Set(['constructor', '__proto__', 'prototype']);
+
+/** Why a bundle's dialect is refused outright, rather than not derived (`null`). */
+export class DialectError extends Error {
+  constructor(
+    readonly kind: 'forbidden',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'DialectError';
+  }
+}
+
+/** Options for {@link deriveDialect}. */
+export interface DeriveOptions {
+  /**
+   * Called before each piece of work whose count the bundle controls (a definition parsed, a method
+   * classified): the interpreter's load deadline, which throws to end the load. Default: none.
+   */
+  checkpoint?: () => void;
+}
+
+/**
+ * Parse the expression at `at` from the text `src.slice(at, end)` only, with every node's (and a
+ * syntax error's) offsets those of `src`.
+ *
+ * acorn's `parseExpressionAt(src, at)` scans back from `at` to the line start before parsing a single
+ * character, and its syntax error counts the lines from the start of the input: on the bundle, one
+ * line of 17 MB, each parse cost the bundle's length whatever it read, host work no step count sees
+ * (a hostile bundle of a few thousand definition sites took minutes to load). Parsing the slice makes
+ * a parse cost what it reads; the offsets are moved back in one walk over the nodes it made.
+ */
+export function parseExpressionIn(src: string, at: number, end: number = src.length): AnyNode {
+  let node: AnyNode;
+  try {
+    node = parseExpressionAt(src.slice(at, Math.max(at, end)), 0, { ecmaVersion: 'latest' }) as AnyNode;
+  } catch (e) {
+    const err = e as { pos?: unknown; raisedAt?: unknown };
+    if (typeof err.pos === 'number') err.pos += at;
+    if (typeof err.raisedAt === 'number') err.raisedAt += at;
+    throw e;
+  }
+  if (at) shiftNodes(node, at);
+  return node;
+}
+
+/** Move every node under `root` by `by` characters (iterative; a node acorn shares is moved once). */
+function shiftNodes(root: AnyNode, by: number): void {
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [root];
+  while (stack.length) {
+    const v = stack.pop();
+    if (Array.isArray(v)) {
+      for (const c of v) if (typeof c === 'object' && c !== null) stack.push(c);
+      continue;
+    }
+    const n = v as Record<string, unknown>;
+    if (typeof n.type !== 'string' || typeof n.start !== 'number' || seen.has(n)) continue;
+    seen.add(n);
+    (n.start as number) += by;
+    (n.end as number) += by;
+    for (const k in n) {
+      const c = n[k];
+      if (typeof c === 'object' && c !== null) stack.push(c);
+    }
+  }
+}
 
 /** The reader roles a derivation must find, or it is not used. */
 const REQUIRED_READER_ROLES: readonly ReaderRole[] = ['bool', 'int32', 'u8', 'string', 'float64', 'float32', 'uint16', 'raw', 'varint'];
@@ -192,8 +272,7 @@ interface Registered {
 /** The source of the function expression starting at `at`, or undefined when it does not parse or is too long. */
 function functionAt(src: string, at: number): string | undefined {
   try {
-    const end = Math.min(src.length, at + MAX_FN_SOURCE);
-    const node = parseExpressionAt(src.slice(0, end), at, { ecmaVersion: 'latest' }) as { type: string; end: number };
+    const node = parseExpressionIn(src, at, Math.min(src.length, at + MAX_FN_SOURCE)) as { type: string; end: number };
     if (node.type !== 'FunctionExpression') return undefined;
     return src.slice(at, node.end);
   } catch {
@@ -204,9 +283,10 @@ function functionAt(src: string, at: number): string | undefined {
 const esc = (s: string) => s.replace(/\$/g, '\\$');
 
 /** `cls.name=function…` statics of a class: name → source (the first definition of each name). */
-function staticsOf(src: string, cls: string): Map<string, string> {
+function staticsOf(src: string, cls: string, checkpoint: () => void): Map<string, string> {
   const out = new Map<string, string>();
   for (const m of src.matchAll(new RegExp(`(?<![\\w$.])${esc(cls)}\\.([\\w$]+)\\s*=\\s*(?=function\\b)`, 'g'))) {
+    checkpoint();
     if (out.has(m[1]!)) continue;
     const fn = functionAt(src, m.index + m[0].length);
     if (fn) out.set(m[1]!, fn);
@@ -218,7 +298,7 @@ function staticsOf(src: string, cls: string): Map<string, string> {
  * The function-valued properties of `cls.prototype={…}` (or `cls.prototype=Fa(base.prototype,{…})`),
  * name → source. Only the first prototype assignment of the class is read.
  */
-function prototypeOf(src: string, cls: string): Map<string, string> {
+function prototypeOf(src: string, cls: string, checkpoint: () => void): Map<string, string> {
   const out = new Map<string, string>();
   const m = new RegExp(`(?<![\\w$.])${esc(cls)}\\.prototype\\s*=\\s*`).exec(src);
   if (!m) return out;
@@ -230,13 +310,15 @@ function prototypeOf(src: string, cls: string): Map<string, string> {
     at = brace;
   }
   let obj: { type: string; properties?: Array<{ type: string; key: { type: string; name?: string }; value: { type: string; start: number; end: number } }> };
+  checkpoint();
   try {
-    obj = parseExpressionAt(src, at, { ecmaVersion: 'latest' }) as typeof obj;
+    obj = parseExpressionIn(src, at, Math.min(src.length, at + MAX_PROTOTYPE_SOURCE)) as unknown as typeof obj;
   } catch {
     return out;
   }
   if (obj.type !== 'ObjectExpression') return out;
   for (const p of obj.properties ?? []) {
+    checkpoint();
     if (p.type !== 'Property' || p.key.type !== 'Identifier' || !p.key.name) continue;
     if (p.value.type !== 'FunctionExpression' || p.value.end - p.value.start > MAX_FN_SOURCE) continue;
     out.set(p.key.name, src.slice(p.value.start, p.value.end));
@@ -335,21 +417,33 @@ export function bundleProtocol(src: string): number | undefined {
   return n >= 3 ? best : undefined;
 }
 
+/** `name`, refused when it is one of {@link FORBIDDEN_NAMES}. */
+function allowed(name: string, what: string): string {
+  if (FORBIDDEN_NAMES.has(name)) throw new DialectError('forbidden', `the bundle names ${what} ${JSON.stringify(name)}`);
+  return name;
+}
+
 /**
  * Derive the dialect from a bundle, or `null` when any required class or role cannot be found (the
- * interpreter then uses its built-in names).
+ * interpreter then uses its built-in names). A bundle that names a dialect class or member
+ * `constructor`, `__proto__` or `prototype` is refused (`DialectError`), never derived: every table
+ * here is keyed by the bundle's names, so each is a null-prototype object as well.
  */
-export function deriveDialect(bundle: Registered): DerivedDialect | null {
+export function deriveDialect(bundle: Registered, opts: DeriveOptions = {}): DerivedDialect | null {
   const { src, typeNameOf, varOf } = bundle;
+  const checkpoint = opts.checkpoint ?? (() => {});
   const inputVar = varOf.get(INPUT_TYPE);
   const readerVar = varOf.get(READER_TYPE);
   const serializer = varOf.get(SERIALIZER_TYPE);
   if (!inputVar || !readerVar || !serializer) return null;
+  allowed(inputVar, 'its Input class');
+  allowed(readerVar, 'its BinaryReader class');
+  allowed(serializer, 'its Serializer class');
 
-  const input = inputRoles(prototypeOf(src, inputVar));
-  const reader = readerRoles(prototypeOf(src, readerVar), input);
-  const readerMethods: Record<string, ReaderRole> = {};
-  for (const [n, r] of reader) readerMethods[n] = r;
+  const input = inputRoles(prototypeOf(src, inputVar, checkpoint));
+  const reader = readerRoles(prototypeOf(src, readerVar, checkpoint), input);
+  const readerMethods: Record<string, ReaderRole> = Object.create(null);
+  for (const [n, r] of reader) readerMethods[allowed(n, 'a reader method')] = r;
   const found = new Set(reader.values());
   if (!REQUIRED_READER_ROLES.every((r) => found.has(r))) return null;
 
@@ -357,14 +451,17 @@ export function deriveDialect(bundle: Registered): DerivedDialect | null {
   const typeOf = (n: string) => typeNameOf.get(n);
   const canon = (fn: string) => canonicalize(fn, roleOf, typeOf);
 
-  const statics: Record<string, Record<string, StaticRole>> = {};
+  const statics: Record<string, Record<string, StaticRole>> = Object.create(null);
   const put = (cls: string, name: string, role: StaticRole) => {
-    (statics[cls] ??= {})[name] = role;
+    allowed(cls, 'a helper class');
+    allowed(name, `a helper of ${cls}`);
+    if (!Object.hasOwn(statics, cls)) statics[cls] = Object.create(null);
+    statics[cls]![name] = role;
   };
 
   // The SharedUtility date and guid readers (P.Td → O.N3c, P.tL → O.Q3c): told apart by what they read.
   const utility = varOf.get(UTILITY_TYPE);
-  const utilityStatics = utility ? staticsOf(src, utility) : new Map<string, string>();
+  const utilityStatics = utility ? staticsOf(src, utility, checkpoint) : new Map<string, string>();
   const utilityRole = (name: string): StaticRole | undefined => {
     const fn = utilityStatics.get(name);
     if (!fn) return undefined;
@@ -374,9 +471,10 @@ export function deriveDialect(bundle: Registered): DerivedDialect | null {
     return undefined;
   };
 
-  for (const [name, fn] of staticsOf(src, serializer)) {
+  for (const [name, fn] of staticsOf(src, serializer, checkpoint)) {
+    checkpoint();
     const c = canon(fn);
-    const role = SERIALIZER_TEMPLATES[c];
+    const role = Object.hasOwn(SERIALIZER_TEMPLATES, c) ? SERIALIZER_TEMPLATES[c] : undefined;
     if (role) put(serializer, name, role);
     else if (COLLECTION_LIST.test(c)) put(serializer, name, 'list');
     else if (c === UTILITY_CALL) {
@@ -385,21 +483,26 @@ export function deriveDialect(bundle: Registered): DerivedDialect | null {
       if (r) put(serializer, name, r);
     }
   }
-  const roles = new Set(Object.values(statics[serializer] ?? {}));
+  const roles = new Set(Object.hasOwn(statics, serializer) ? Object.values(statics[serializer]!) : []);
   if (!REQUIRED_STATIC_ROLES.every((r) => roles.has(r))) return null;
 
   if (utility) {
     for (const [name, fn] of utilityStatics) {
+      checkpoint();
       if (fn.includes(UTILITY_IDENTITY_MARK) || UTILITY_TRY_GET.test(canon(fn))) put(utility, name, 'identity');
     }
   }
   const pump = varOf.get(PUMP_TYPE);
   if (pump) {
-    for (const [name, fn] of staticsOf(src, pump)) if (canon(fn) === IDENTITY) put(pump, name, 'identity');
+    for (const [name, fn] of staticsOf(src, pump, checkpoint)) {
+      checkpoint();
+      if (canon(fn) === IDENTITY) put(pump, name, 'identity');
+    }
   }
   const enumerable = varOf.get(ENUMERABLE_TYPE);
   if (enumerable) {
-    for (const [name, fn] of staticsOf(src, enumerable)) {
+    for (const [name, fn] of staticsOf(src, enumerable, checkpoint)) {
+      checkpoint();
       if (name === 'Range') put(enumerable, name, 'range');
       else {
         const c = canon(fn);
@@ -408,6 +511,8 @@ export function deriveDialect(bundle: Registered): DerivedDialect | null {
       }
     }
   }
-  const wrappers = WRAPPER_TYPES.map((t) => varOf.get(t)).filter((v): v is string => v !== undefined);
+  const wrappers = WRAPPER_TYPES.map((t) => varOf.get(t))
+    .filter((v): v is string => v !== undefined)
+    .map((v) => allowed(v, 'a wrapper class'));
   return { readerMethods, statics, wrappers, serializer, protocol: bundleProtocol(src) };
 }

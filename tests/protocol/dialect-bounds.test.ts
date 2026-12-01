@@ -24,7 +24,8 @@ vi.mock('acorn', async (importOriginal) => {
   };
 });
 
-const { BundleInterpreter, MAX_LITERAL_SITES, parseBundle } = await import('../../src/protocol/interp.js');
+const { BundleInterpreter, MAX_HELPER_SITES, MAX_LITERAL_SITES, parseBundle } = await import('../../src/protocol/interp.js');
+const { parseExpressionIn } = await import('../../src/protocol/dialect.js');
 
 const HELPERS = 'var W={};var P={};P.Ya=function(a){return a.Og()};P.uq=function(a){return a.bc()};';
 
@@ -78,5 +79,56 @@ describe('the object-literal scan of the dialect check is bounded (#148, the #15
     const check = new BundleInterpreter(parseBundle(src), { maxSteps: MAX }).verifyDialect();
     expect(literalParses().length).toBe(3); // var P={} too
     expect(check.verified).toEqual(['P.Ya', 'P.uq']);
+  });
+});
+
+describe('a definition parse costs what it reads, not the bundle before it', () => {
+  // acorn's parse at an offset scans back to the line start first (and a syntax error counts lines
+  // from the start of the input): on a one-line bundle each parse cost the bundle's length. 2,000
+  // definition sites after 16 MB took about a minute; every parse is now handed only the text from
+  // its site on.
+  const PAD = `/*${'x'.repeat(4 * 1024 * 1024)}*/`;
+
+  it('hands acorn no text before the site it parses', () => {
+    parses.length = 0;
+    const src = `${HELPERS}${PAD}${'P.Ya=function(a){return a.Og()};'.repeat(40)}P.uq=function(a){return a.bc(;P={x:1};`;
+    const interp = new BundleInterpreter(parseBundle(src));
+    const check = interp.verifyDialect();
+    expect(parses.length).toBeGreaterThan(40);
+    expect(parses.every((p) => p.pos === 0)).toBe(true);
+    // The definitions still read as before: the long run of Ya sites verifies, the broken uq does not parse.
+    expect(check.verified).toContain('P.Ya');
+    expect(check.unverified).toContain('P.uq');
+    expect(check.reasons?.['P.uq']).toMatch(/does not parse/);
+  });
+
+  it('follows at most MAX_HELPER_SITES definitions of one helper, and leaves it unverified past them', () => {
+    parses.length = 0;
+    const src = `${HELPERS}${'P.Ya=function(a){return a.Og()};'.repeat(MAX_HELPER_SITES * 3)}`;
+    const check = new BundleInterpreter(parseBundle(src)).verifyDialect();
+    expect(parses.length).toBeLessThanOrEqual(MAX_HELPER_SITES + 4);
+    expect(check.unverified).toContain('P.Ya');
+    expect(check.reasons?.['P.Ya']).toMatch(new RegExp(`more than ${MAX_HELPER_SITES} sites`));
+    expect(check.verified).toEqual(['P.uq']);
+  });
+
+  it('keeps node offsets those of the bundle', () => {
+    const src = `${PAD}X.f=function(a){return a.b()};`;
+    const at = src.indexOf('function(a)');
+    const node = parseExpressionIn(src, at) as { type: string; start: number; end: number; body: { start: number } };
+    expect(node.type).toBe('FunctionExpression');
+    expect(node.start).toBe(at);
+    expect(src.slice(node.start, node.end)).toBe('function(a){return a.b()}');
+    expect(src[node.body.start]).toBe('{');
+    const err = (() => {
+      try {
+        parseExpressionIn(`${PAD}X.f=function(a){return a.b(;`, at);
+      } catch (e) {
+        return e as { raisedAt: number; pos: number };
+      }
+      return undefined;
+    })();
+    expect(err!.pos).toBeGreaterThan(at);
+    expect(err!.raisedAt).toBeGreaterThan(at);
   });
 });

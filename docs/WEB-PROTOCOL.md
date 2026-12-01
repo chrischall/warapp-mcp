@@ -262,6 +262,14 @@ What that check covers:
   (`Object.assign`, a computed key). A client release that renames or repurposes one of these
   decodes through the old read without an error; suspect them first when a new client misreads a
   reply.
+- **refused outright:** a bundle that names a dialect class or member (the Serializer, a helper, a
+  reader method, a wrapper) `constructor`, `__proto__` or `prototype`: the derived tables are
+  keyed by those names (null-prototype tables, and the name refused besides), so such a bundle is
+  hostile, not a new client (`dialect-mismatch`). A load that runs past its deadline
+  (`maxLoadMillis`, 15 s from construction across the derivation and this check; the live client
+  takes about half a second) is refused as `dialect-unverified`. Each definition is parsed from its
+  own site on (acorn otherwise scans the whole one-line bundle before every parse), and at most
+  `MAX_HELPER_SITES` (64) definitions of one helper are followed: past that it is unverified.
 
 The result is shown (#148): `warapp_session_status` reports the loaded bundle (`decoder`: version,
 whether a cached stand-in is decoding, the helpers verified and the unverified ones with why;

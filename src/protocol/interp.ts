@@ -38,7 +38,15 @@
 //   host work proportional to its size, and a RegExp is a host object.
 // - a string built by `+` is capped at MAX_STRING characters and its length is charged to the step
 //   budget, as is comparing two strings, so string work cannot outrun the budget or the heap.
-// - statics and reader methods are looked up as own entries of the dialect tables only.
+// - statics and reader methods are looked up as own entries of the dialect tables only; those tables
+//   (and the derivation's) have no prototype, and a bundle naming a dialect class or member
+//   `constructor`, `__proto__` or `prototype` is refused at load ('forbidden').
+// - loading a bundle (the dialect's derivation, then `verifyDialect`) has one wall-clock deadline,
+//   `maxLoadMillis`, checked before each piece of work whose count the bundle controls; every parse
+//   reads only the text from its site on (`parseExpressionIn`), never costing the bundle's length.
+// - every `readClass` (or shared `ReadBudget`) is capped in what it allocates, `maxAllocations`: objects,
+//   arrays, closures (with the bindings they keep) and array elements, so a read cannot hold gigabytes
+//   within its step budget.
 // - a class's static data comes only from the bundle's source text: a static reads as a value only when
 //   every assignment to it is the same literal, null, class or list of classes (never a host object, a
 //   function or an expression's result), a list afresh on each read; statics are never written. A
@@ -86,7 +94,15 @@ import {
   type Statement,
 } from 'acorn';
 import { PROTOCOL_VERSION, ProtocolError, Reader } from './codec.js';
-import { bundleProtocol, deriveDialect, type ReaderRole, type StaticRole } from './dialect.js';
+import {
+  bundleProtocol,
+  DialectError,
+  deriveDialect,
+  FORBIDDEN_NAMES,
+  parseExpressionIn,
+  type ReaderRole,
+  type StaticRole,
+} from './dialect.js';
 
 type InterpErrorKind =
   | 'unsupported'
@@ -277,12 +293,18 @@ function dialectFrom(names: {
   statics: Record<string, Record<string, StaticRole>>;
   wrappers: string[];
 }): Dialect {
-  const readerMethods: Dialect['readerMethods'] = {};
-  for (const [n, role] of Object.entries(names.readerMethods)) readerMethods[n] = READER_NATIVES[role];
-  const statics: Dialect['statics'] = {};
+  // Keyed by the bundle's names: null-prototype tables, and never a name that reaches a prototype.
+  const named = (n: string) => {
+    if (FORBIDDEN_NAMES.has(n)) throw new InterpError('forbidden', `the dialect names ${JSON.stringify(n)}`);
+    return n;
+  };
+  const readerMethods: Dialect['readerMethods'] = Object.create(null);
+  for (const [n, role] of Object.entries(names.readerMethods)) readerMethods[named(n)] = READER_NATIVES[role];
+  const statics: Dialect['statics'] = Object.create(null);
   for (const [cls, fns] of Object.entries(names.statics)) {
-    statics[cls] = {};
-    for (const [n, role] of Object.entries(fns)) statics[cls]![n] = STATIC_NATIVES[role];
+    const table: Record<string, Native> = Object.create(null);
+    for (const [n, role] of Object.entries(fns)) table[named(n)] = STATIC_NATIVES[role];
+    statics[named(cls)] = table;
   }
   return { readerMethods, statics, wrappers: [...names.wrappers] };
 }
@@ -479,6 +501,14 @@ export interface InterpOptions {
   maxDepth?: number;
   /** Wall-clock milliseconds allowed per `readClass` (default {@link DEFAULT_MAX_MILLIS}). */
   maxMillis?: number;
+  /**
+   * Wall-clock milliseconds allowed for loading the bundle: deriving its dialect (in the constructor)
+   * and {@link BundleInterpreter.verifyDialect}, measured from construction (default
+   * {@link DEFAULT_MAX_LOAD_MILLIS}). Past it the load throws an `InterpError` of kind `budget`.
+   */
+  maxLoadMillis?: number;
+  /** Objects, closures, scopes and array elements one `readClass` may create (default {@link DEFAULT_MAX_ALLOCATIONS}). */
+  maxAllocations?: number;
   /** The clock the deadline is measured on (default `performance.now`); tests inject one. */
   now?: () => number;
 }
@@ -497,6 +527,8 @@ export const DEFAULT_MAX_STEPS = 30_000_000;
  */
 export interface ReadBudget {
   spent: number;
+  /** What the reads on this budget have allocated so far (see {@link DEFAULT_MAX_ALLOCATIONS}). */
+  allocated?: number;
   /** When the first read on this budget started (the interpreter's clock), so the reads share one deadline. */
   startedAt?: number;
 }
@@ -506,6 +538,30 @@ export interface ReadBudget {
  * work the step count does not see. A legitimate read of the large synthetic board takes about 25 ms.
  */
 export const DEFAULT_MAX_MILLIS = 5_000;
+
+/**
+ * Wall-clock milliseconds a bundle load may take: the dialect's derivation and its check together
+ * (the live 17 MB bundle loads in about half a second). Everything a load does in a count the bundle
+ * controls (definition sites, helper definitions, probes) checks it, so a hostile bundle's load ends
+ * in a budget error rather than holding the process for minutes.
+ */
+export const DEFAULT_MAX_LOAD_MILLIS = 15_000;
+
+/**
+ * What one `readClass` (or shared {@link ReadBudget}) may allocate: each object `new` makes, each
+ * array and closure (with the bindings of the scope it keeps), and each element added to an array (a
+ * literal's, a `push`, an append, a property a write adds, a native's result). The step count alone let
+ * one read keep tens of millions of objects (one step each: about 1.5 GB of heap) before it ended; this
+ * bounds what a read can hold at under 200 MB. It still covers `E.Sa(E.Range(0, MAX_RANGE))`, and a
+ * large synthetic board allocates a small fraction of it.
+ */
+export const DEFAULT_MAX_ALLOCATIONS = 3_000_000;
+
+/**
+ * The most definition sites of one helper `verifyDialect` follows (the live bundle has one each). Each
+ * is parsed and probed; past the bound the helper is unverified, never verified on the sites seen.
+ */
+export const MAX_HELPER_SITES = 64;
 
 /** The clock is read once every this many steps. */
 const CLOCK_EVERY = 1024;
@@ -600,6 +656,11 @@ class Scope {
 
   hasOwn(name: string): boolean {
     return this.vars.has(name);
+  }
+
+  /** The bindings this scope declares (not its parents'). */
+  get size(): number {
+    return this.vars.size;
   }
 
   declare(name: string, value: unknown): void {
@@ -713,8 +774,13 @@ export class BundleInterpreter {
   private readonly maxSteps: number;
   private readonly maxDepth: number;
   private readonly maxMillis: number;
+  private readonly maxAllocations: number;
+  private readonly maxLoadMillis: number;
   private readonly now: () => number;
+  /** When the bundle load (derivation, then the dialect check) must end, on the interpreter's clock. */
+  private readonly loadDeadline: number;
   private steps = 0;
+  private allocs = 0;
   private depth = 0;
   /** When this read must end (the interpreter's clock), and the step count at which the clock is next read. */
   private deadline = Infinity;
@@ -735,14 +801,24 @@ export class BundleInterpreter {
     this.maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
     this.maxDepth = opts.maxDepth ?? DEFAULT_MAX_DEPTH;
     this.maxMillis = opts.maxMillis ?? DEFAULT_MAX_MILLIS;
+    this.maxAllocations = opts.maxAllocations ?? DEFAULT_MAX_ALLOCATIONS;
+    this.maxLoadMillis = opts.maxLoadMillis ?? DEFAULT_MAX_LOAD_MILLIS;
     this.now = opts.now ?? (() => performance.now());
+    this.loadDeadline = this.now() + this.maxLoadMillis;
     // The bundle's own names, derived from its structure (every build renames them: #340); the
     // built-in v6.07 names when they cannot be, or when the caller gives a dialect (the tests' mini-bundles).
-    const derived = opts.dialect ? null : deriveDialect(bundle);
+    // A bundle that names a dialect class or member after a prototype key is refused outright.
+    let derived: ReturnType<typeof deriveDialect> = null;
+    try {
+      derived = opts.dialect ? null : deriveDialect(bundle, { checkpoint: () => this.checkLoad() });
+    } catch (e) {
+      if (e instanceof DialectError) throw new InterpError('forbidden', e.message);
+      throw e;
+    }
     if (derived) {
       this.dialect = dialectFrom(derived);
       this.helperClass = derived.serializer;
-      const helpers = derived.statics[derived.serializer] ?? {};
+      const helpers = Object.hasOwn(derived.statics, derived.serializer) ? derived.statics[derived.serializer]! : {};
       this.requiredHelpers = Object.keys(helpers)
         .filter((n) => REQUIRED_ROLES.includes(helpers[n]!))
         .sort();
@@ -750,8 +826,8 @@ export class BundleInterpreter {
     } else {
       const d = opts.dialect ?? {};
       this.dialect = {
-        readerMethods: { ...DEFAULT_DIALECT.readerMethods, ...d.readerMethods },
-        statics: { ...DEFAULT_DIALECT.statics, ...d.statics },
+        readerMethods: Object.assign(Object.create(null), DEFAULT_DIALECT.readerMethods, d.readerMethods),
+        statics: Object.assign(Object.create(null), DEFAULT_DIALECT.statics, d.statics),
         wrappers: d.wrappers ?? DEFAULT_DIALECT.wrappers,
       };
       this.helperClass = READER_HELPERS;
@@ -785,6 +861,7 @@ export class BundleInterpreter {
    */
   private budgeted<T>(budget: ReadBudget | undefined, run: () => T): T {
     this.steps = budget && Number.isFinite(budget.spent) && budget.spent > 0 ? budget.spent : 0;
+    this.allocs = budget && typeof budget.allocated === 'number' && Number.isFinite(budget.allocated) && budget.allocated > 0 ? budget.allocated : 0;
     this.depth = 0;
     // One deadline per read, or per shared budget: its first read records when it started.
     let started = this.now();
@@ -804,8 +881,16 @@ export class BundleInterpreter {
       }
       throw e;
     } finally {
-      if (budget) budget.spent = this.steps;
+      if (budget) {
+        budget.spent = this.steps;
+        budget.allocated = this.allocs;
+      }
     }
+  }
+
+  /** Throws a budget error once the bundle load has run past its deadline ({@link InterpOptions.maxLoadMillis}). */
+  private checkLoad(): void {
+    if (this.now() > this.loadDeadline) throw new InterpError('budget', `bundle load ran past ${this.maxLoadMillis} ms`);
   }
 
   /**
@@ -828,6 +913,7 @@ export class BundleInterpreter {
     // shared by the whole check, so a hostile bundle cannot spend more than one read's worth here.
     // Past the budget, a probe is unevaluable (the helper unverified), never a mismatch.
     const budget: ReadBudget = { spent: 0 };
+    this.checkLoad();
     const forms = this.helperForms(this.helperClass, Object.keys(natives), budget);
     // The required helpers are probed first: a runaway definition of another cannot spend the budget
     // they need. Object literals assigned to P are parsed under a bound of their own (see helperForms).
@@ -845,6 +931,7 @@ export class BundleInterpreter {
         let informative = 0;
         let ran = false;
         for (const probe of DIALECT_PROBES) {
+          this.checkLoad();
           const mine = runProbe(probe, native.length, (args) => native(...args));
           const theirs = runProbe(probe, native.length, (args) =>
             this.budgeted(budget, () => this.invoke(form.node, args, new Scope(), form.where)),
@@ -903,6 +990,13 @@ export class BundleInterpreter {
       if (list) list.push(form);
       else out.set(name, [form]);
     };
+    /** Whether `name` already has as many sites as the check follows (it is then unverified, once). */
+    const full = (name: string): boolean => {
+      const list = out.get(name);
+      if (!list || list.length < MAX_HELPER_SITES) return false;
+      if (list.length === MAX_HELPER_SITES) list.push({ unseen: `the bundle defines it at more than ${MAX_HELPER_SITES} sites` });
+      return true;
+    };
     const parseFn = (at: number, where: string): HelperForm => {
       try {
         return { node: this.budgeted(budget, () => this.parseFunctionAt(at, where)), where };
@@ -914,8 +1008,9 @@ export class BundleInterpreter {
     const esc = cls.replace(/\$/g, '\\$');
     // `P.name = <rhs>`: not `==`, not a member of something else (`x.P.name`).
     for (const m of src.matchAll(new RegExp(`(?<![\\w$.])${esc}\\.([\\w$]+)\\s*=(?!=)\\s*`, 'g'))) {
+      this.checkLoad();
       const name = m[1]!;
-      if (!wanted.has(name)) continue;
+      if (!wanted.has(name) || full(name)) continue;
       const at = m.index + m[0].length;
       const where = `${cls}.${name}`;
       if (/^function\b/.test(src.slice(at, at + 9))) {
@@ -943,6 +1038,7 @@ export class BundleInterpreter {
     let litSites = 0;
     let cutShort = false;
     for (const m of src.matchAll(new RegExp(`(?<![\\w$.])${esc}\\s*=\\s*(?=\\{)`, 'g'))) {
+      this.checkLoad();
       const room = this.maxSteps - litText;
       if (litSites >= MAX_LITERAL_SITES || room <= 0) {
         cutShort = true;
@@ -950,11 +1046,11 @@ export class BundleInterpreter {
       }
       litSites++;
       const at = m.index + m[0].length;
-      // The same offsets as the source (a prefix of it), so the nodes found point into the bundle.
+      // Only the text in the room is parsed, its nodes at the source's offsets, so they point into the bundle.
       const end = Math.min(src.length, at + room);
       let obj: AnyNode;
       try {
-        obj = parseExpressionAt(src.slice(0, end), at, { ecmaVersion: 'latest' }) as AnyNode;
+        obj = parseExpressionIn(src, at, end);
       } catch (e) {
         const raised = (e as { raisedAt?: unknown }).raisedAt;
         // A failure with no position (a host stack overflow) is charged the whole of its room.
@@ -976,7 +1072,7 @@ export class BundleInterpreter {
       for (const prop of obj.properties) {
         if (prop.type !== 'Property' || prop.computed) continue;
         const name = prop.key.type === 'Identifier' ? prop.key.name : prop.key.type === 'Literal' ? String(prop.key.value) : undefined;
-        if (name === undefined || !wanted.has(name)) continue;
+        if (name === undefined || !wanted.has(name) || full(name)) continue;
         const where = `${cls}.${name}`;
         if (prop.kind === 'init' && !prop.method && prop.value.type === 'FunctionExpression') add(name, { node: prop.value, where });
         else if (prop.kind === 'init' && prop.value.type === 'MemberExpression' && !prop.value.computed &&
@@ -1046,7 +1142,8 @@ export class BundleInterpreter {
     let failure: InterpError | undefined;
     let cost: number;
     try {
-      node = parseExpressionAt(this.bundle.src, pos, { ecmaVersion: 'latest' }) as AnyNode;
+      // At most one read's worth of text, and the parse costs only what it reads (see parseExpressionIn).
+      node = parseExpressionIn(this.bundle.src, pos, Math.min(this.bundle.src.length, pos + this.maxSteps + 1));
       cost = Math.max(1, node.end - pos);
     } catch (e) {
       const at = (e as { raisedAt?: unknown }).raisedAt;
@@ -1178,6 +1275,7 @@ export class BundleInterpreter {
     if ('absent' in data) return undefined;
     if (Array.isArray(data.value)) {
       this.spend(data.value.length, where, n.start);
+      this.allocate(1 + data.value.length, where, n.start);
       return [...data.value];
     }
     return data.value;
@@ -1339,10 +1437,20 @@ export class BundleInterpreter {
     if (native) {
       const where = `${cls}.${fn}`;
       const nargs = args.map((a) => this.toNative(a));
-      // Element work a native does over an array argument is charged before it runs.
-      for (const a of nargs) if (Array.isArray(a)) this.spend(a.length, where);
+      // Element work a native does over an array argument is charged before it runs, and so is the
+      // array it may make of it (Select, ToArray).
+      for (const a of nargs) {
+        if (Array.isArray(a)) {
+          this.spend(a.length, where);
+          this.allocate(1 + a.length, where);
+        }
+      }
       const outer = chargeNative;
-      chargeNative = (n) => this.spend(n, where);
+      // What a native counts (a range's elements) is allocated as well as worked through.
+      chargeNative = (n) => {
+        this.spend(n, where);
+        this.allocate(n, where);
+      };
       try {
         return fromNative(native(...nargs));
       } finally {
@@ -1356,6 +1464,7 @@ export class BundleInterpreter {
 
   private toNative(v: unknown): unknown {
     if (v instanceof Closure) {
+      this.allocate(1, v.where, v.node.start);
       const f = (...args: unknown[]) => this.invoke(v.node, args, v.scope, v.where);
       CALLBACKS.add(f);
       return f;
@@ -1377,6 +1486,17 @@ export class BundleInterpreter {
     if (this.steps >= this.nextClock) {
       this.nextClock = this.steps + CLOCK_EVERY;
       if (this.now() > this.deadline) throw new InterpError('budget', `read ran past ${this.maxMillis} ms`, where, offset);
+    }
+  }
+
+  /**
+   * Count `n` allocations (objects, arrays, closures, scopes, array elements) against this read's cap,
+   * before they are made: what one read can hold is bounded, not only how long it runs.
+   */
+  private allocate(n: number, where: string, offset?: number): void {
+    this.allocs += n;
+    if (this.allocs > this.maxAllocations) {
+      throw new InterpError('budget', `read allocated past ${this.maxAllocations} objects and elements`, where, offset);
     }
   }
 
@@ -1585,11 +1705,12 @@ export class BundleInterpreter {
             // An array stays dense: an index at most its length (overwrite or append), never `length`
             // itself or a far index, which would make a huge sparse array for free.
             if (!isIndex(k) || Number(k) > o.length) throw new InterpError('forbidden', `cannot set ${k} on an array of ${o.length}`, where, t.start);
+            if (Number(k) === o.length) this.allocate(1, where, t.start);
           } else if (proto !== Object.prototype && proto !== null) {
             throw new InterpError('forbidden', `cannot set ${k} on ${describe(o)}`, where, t.start);
           } else if (SHADOWING_KEYS.has(k)) {
             throw new InterpError('forbidden', `cannot set ${k}: it would shadow a built-in method`, where, t.start);
-          }
+          } else if (!Object.hasOwn(o, k)) this.allocate(1, where, t.start);
           o[k] = v;
           return v;
         }
@@ -1606,10 +1727,13 @@ export class BundleInterpreter {
         return n.prefix ? next : old;
       }
       case 'FunctionExpression':
+        // A closure keeps its scope, and the bindings in it, alive for as long as it is held.
+        this.allocate(1 + scope.size, where, n.start);
         return new Closure(n, scope, where);
       case 'NewExpression':
         return this.construct(n.callee as Expression, n.arguments as Expression[], scope, where, n);
       case 'ArrayExpression':
+        this.allocate(1 + n.elements.length, where, n.start);
         return n.elements.map((e) => {
           if (!e || e.type === 'SpreadElement') throw this.unsupported('array element', n, where);
           return this.eval(e, scope, where);
@@ -1750,6 +1874,7 @@ export class BundleInterpreter {
     const args = argNodes.map((a) => this.eval(a, scope, where));
     const name = callee.name;
     if (this.wrappers.has(name)) return args.length ? args[0] : null;
+    this.allocate(1, where, n.start);
     if (name === 'Array') return [];
     const obj: DecodedObject = { $type: this.bundle.typeNameOf.get(name) ?? name };
     if (args.length) {
@@ -1785,7 +1910,10 @@ export class BundleInterpreter {
         return fromNative(f(o, ...args));
       }
       if (o instanceof ClassRef) return this.callStatic(o.name, k, args);
-      if (Array.isArray(o) && k === 'push') return o.push(...args);
+      if (Array.isArray(o) && k === 'push') {
+        this.allocate(args.length, where, n.start);
+        return o.push(...args);
+      }
       throw this.unsupported(`call ${k} on ${describe(o)}`, n, where);
     }
     const f = this.eval(callee, scope, where);
