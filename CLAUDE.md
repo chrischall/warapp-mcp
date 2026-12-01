@@ -257,7 +257,7 @@ it ran), the local harness, and what has been verified so far.
 ## Commands
 
 `npm run build` (tsc, which emits `dist/**` — what `scripts/calibrate.mjs` imports — then the esbuild bundle) · `npm test` (typecheck + lint + vitest) ·
-`npm run test:coverage` (what CI runs: `npm test` plus the coverage thresholds in `vitest.config.ts`) · `npm run typecheck` ·
+`npm run test:coverage` (what CI runs: `npm test` plus the coverage thresholds in `vitest.config.ts`; a release-please PR runs `npm test` alone) · `npm run typecheck` ·
 `npm run lint` (Biome, lint only — no formatter; `biome.json` turns off the house-style rules such as
 `noNonNullAssertion`, which `noUncheckedIndexedAccess` makes the idiom). `exactOptionalPropertyTypes`
 is off until `src/analysis/planner.ts` is clean under it.
