@@ -5,8 +5,8 @@
 // made-up name sets; every name and value is invented, nothing is taken from the real bundle.
 import { describe, expect, it } from 'vitest';
 import { Reader, Writer } from '../../src/protocol/codec.js';
-import { canonicalize, deriveDialect, SERIALIZER_TEMPLATES } from '../../src/protocol/dialect.js';
-import { BundleInterpreter, parseBundle } from '../../src/protocol/interp.js';
+import { canonicalize, DialectError, deriveDialect, SERIALIZER_TEMPLATES } from '../../src/protocol/dialect.js';
+import { BundleInterpreter, InterpError, parseBundle } from '../../src/protocol/interp.js';
 import { BundleError, WarappBundle } from '../../src/protocol/bundle.js';
 
 interface Names {
@@ -270,5 +270,126 @@ describe('a client speaking another protocol is refused at load (#340)', () => {
 
   it('a newer protocol says the server needs an update', () => {
     expect(() => new WarappBundle(client({ ...B, protocol: 245 }), '245build')).toThrow(/needs an update/);
+  });
+});
+
+/** What `fn` threw (undefined when it returned). */
+function thrown(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (e) {
+    return e;
+  }
+  return undefined;
+}
+
+describe('a bundle cannot reach a prototype through the dialect tables', () => {
+  // The derived tables are keyed by the bundle's own names: a Serializer registered as `__proto__`
+  // wrote its helper roles onto Object.prototype (every object, process.env included), and one
+  // registered as `constructor` onto the global Object (`Object.keys` replaced by a string).
+  const KEYS = ['Ya', 'tc', '$c', 'cq', 'keys'];
+  const clean = (keys: typeof Object.keys) => {
+    for (const k of KEYS) delete (Object.prototype as unknown as Record<string, unknown>)[k];
+    for (const k of KEYS.slice(0, -1)) delete (Object as unknown as Record<string, unknown>)[k];
+    Object.keys = keys;
+  };
+
+  const cases: ReadonlyArray<readonly [string, Names]> = [
+    ['a Serializer registered as __proto__', { ...B, ser: '__proto__' }],
+    ['a Serializer registered as constructor', { ...B, ser: 'constructor' }],
+    ['a Serializer registered as prototype', { ...B, ser: 'prototype' }],
+    ['a helper named __proto__', { ...B, h: { ...B.h, int32: '__proto__' } }],
+    ['a helper named constructor', { ...B, h: { ...B.h, bool: 'constructor' } }],
+    ['a reader method named constructor', { ...B, int32: 'constructor' }],
+    ['a reader method named __proto__', { ...B, bool: '__proto__' }],
+    ['an Input class registered as constructor', { ...B, input: 'constructor' }],
+    ['a wrapper class registered as __proto__', { ...B, nint: '__proto__' }],
+  ];
+  for (const [label, names] of cases) {
+    it(`refuses ${label}, leaving every host object as it was`, () => {
+      const keys = Object.keys;
+      try {
+        const src = client(names);
+        expect(thrown(() => deriveDialect(parseBundle(src)))).toBeInstanceOf(DialectError);
+        const e = thrown(() => new BundleInterpreter(parseBundle(src)));
+        expect(e).toBeInstanceOf(InterpError);
+        expect((e as InterpError).kind).toBe('forbidden');
+        // Through the production entry point: refused like a client whose readers differ, so a recorded build stands in.
+        const b = thrown(() => new WarappBundle(src, 'hostile'));
+        expect(b).toBeInstanceOf(BundleError);
+        expect((b as BundleError).kind).toBe('dialect-mismatch');
+        for (const k of KEYS) {
+          expect(Object.hasOwn(Object.prototype, k), k).toBe(false);
+          expect(process.env[k]).toBeUndefined();
+        }
+        for (const k of KEYS.slice(0, -1)) expect(Object.hasOwn(Object, k), k).toBe(false);
+        expect(Object.keys).toBe(keys);
+      } finally {
+        clean(keys);
+      }
+    });
+  }
+
+  it('refuses a constructor helper that would replace Object.keys', () => {
+    const keys = Object.keys;
+    try {
+      const src = `${client({ ...B, ser: 'constructor' })}\nconstructor.keys=function(a){return a.${B.int32}()};`;
+      expect((thrown(() => new BundleInterpreter(parseBundle(src))) as InterpError).kind).toBe('forbidden');
+      expect(Object.keys).toBe(keys);
+    } finally {
+      clean(keys);
+    }
+  });
+
+  it('keeps every derived table without a prototype', () => {
+    const d = deriveDialect(parseBundle(client(B)))!;
+    expect(Object.getPrototypeOf(d.readerMethods)).toBeNull();
+    expect(Object.getPrototypeOf(d.statics)).toBeNull();
+    for (const table of Object.values(d.statics)) expect(Object.getPrototypeOf(table)).toBeNull();
+    // An inherited name is never a role.
+    expect(d.readerMethods.toString).toBeUndefined();
+    expect(d.statics.hasOwnProperty).toBeUndefined();
+  });
+});
+
+describe('a bundle load is bounded in time', () => {
+  /** The renamed build with `n` more Serializer statics, after a one-line pad of `mb` megabytes. */
+  const padded = (mb: number, n: number) => {
+    let tail = '';
+    for (let i = 0; i < n; i++) tail += `${B.ser}.k${i}=function(a){return a.${B.int32}()+${i}};`;
+    return `${client(B)}\n/*${'x'.repeat(mb * 1024 * 1024)}*/${tail}`;
+  };
+
+  it('derives the dialect of thousands of definitions on one long line in time linear in what it reads', { timeout: 30_000 }, () => {
+    // Each parse used to scan back to the line start (megabytes) before reading a character: 4,000
+    // statics on a 16 MB line took about half a minute, these minutes on a loaded machine.
+    const b = parseBundle(padded(4, 4000));
+    const t = performance.now();
+    const d = deriveDialect(b);
+    expect(performance.now() - t).toBeLessThan(10_000);
+    expect(d!.statics[B.ser]![B.h.int32]).toBe('int32');
+  });
+
+  it('ends the derivation at the load deadline, refused like a client this server cannot check', () => {
+    let clock = 0;
+    const tick = { now: () => (clock += 1), maxLoadMillis: 50 };
+    const e = thrown(() => new BundleInterpreter(parseBundle(padded(0, 200)), tick));
+    expect(e).toBeInstanceOf(InterpError);
+    expect((e as InterpError).kind).toBe('budget');
+    expect((e as Error).message).toMatch(/bundle load ran past 50 ms/);
+    clock = 0;
+    const b = thrown(() => new WarappBundle(padded(0, 200), 'slow', tick));
+    expect(b).toBeInstanceOf(BundleError);
+    expect((b as BundleError).kind).toBe('dialect-unverified');
+    expect((b as Error).message).toMatch(/could not be checked within the load's bounds/);
+  });
+
+  it('ends the dialect check at the same deadline, counted from construction', () => {
+    let clock = 0;
+    const interp = new BundleInterpreter(parseBundle(client(B)), { version: 244, now: () => clock, maxLoadMillis: 1000 });
+    clock = 1001;
+    expect(() => interp.verifyDialect()).toThrow(/bundle load ran past 1000 ms/);
+    const ok = new BundleInterpreter(parseBundle(client(B)), { version: 244, now: () => 0, maxLoadMillis: 1000 });
+    expect(ok.verifyDialect().mismatched).toEqual([]);
   });
 });

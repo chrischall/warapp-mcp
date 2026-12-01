@@ -7,7 +7,13 @@ What is true of the client protocol, the bundle reader and its dialect. The repo
   type name, the haxe Input and BinaryReader methods by what they read, the Serializer/SharedUtility/MessagePump/
   Enumerable helpers by canonical form; never runs bundle code); `BundleInterpreter` uses the derived names, falling
   back to the built-in v6.07 ones when any role is missing, and `verifyDialect` still probes the derived helpers
-  (`helperClass`, `requiredHelpers` by role). Every hand-written encoder, the `Method` table (243 and 244 renumbered it) and
+  (`helperClass`, `requiredHelpers` by role). The derivation's tables are keyed by the bundle's names: they
+  are null-prototype, and a bundle naming a dialect class or member `constructor`/`__proto__`/`prototype` is refused
+  (`DialectError` → `InterpError` 'forbidden' → `dialect-mismatch`). The derivation and `verifyDialect` share one load
+  deadline (`maxLoadMillis`, default 15 s; past it `InterpError` 'budget' → `dialect-unverified`); every definition is
+  parsed with `parseExpressionIn` (its own slice of the source, never acorn at an offset of the whole one-line bundle,
+  which scans back to the line start on every parse); each read is also capped in what it allocates
+  (`maxAllocations`, `DEFAULT_MAX_ALLOCATIONS`). Every hand-written encoder, the `Method` table (243 and 244 renumbered it) and
   the positional readers are 244's (244 changed no layout this server reads, only method ids); a bundle whose readers default to another protocol (`bundleProtocol`) is refused
   at load (`protocol-mismatch`, a stand-in refusal like a dialect one), since war.app answers in the protocol a
   request declares. The pin (`KNOWN_GOOD_BUNDLE`) is 639313901457980872. war.app's CDN serves a build by version only

@@ -3,6 +3,7 @@ import { DATE_EPOCH_MS, NO_DATE_SENTINEL, Reader, Writer } from '../../src/proto
 import {
   BundleInterpreter,
   DEFAULT_DIALECT,
+  DEFAULT_MAX_ALLOCATIONS,
   DEFAULT_MAX_MILLIS,
   DEFAULT_MAX_STEPS,
   InterpError,
@@ -761,5 +762,54 @@ describe('BundleInterpreter containment', () => {
     const parse = src.length - src.indexOf('function(a,b,d)');
     const tight = new BundleInterpreter(parseBundle(src), { ...still, maxSteps: parse + 10 });
     expect(interpError(() => tight.fieldsReadAs('t.Lg', 't.F')).kind).toBe('budget');
+  });
+});
+
+describe('what one read may allocate is bounded', () => {
+  // Within the default step and time limits one read could keep about 29 million objects (about
+  // 1.5 GB of heap): `new Y` is one step. The allocation cap ends it long before.
+  const read = (body: string, opts: ConstructorParameters<typeof BundleInterpreter>[1] = {}, budget?: ReadBudget) =>
+    new BundleInterpreter(parseBundle(`function Hx(){}W["h.X"]=Hx;W["h.Y"]=Hy;function Hy(){}Hx.Ha=function(a,b,d){${body}};`), opts).readClass(
+      'h.X',
+      new Reader(new Uint8Array(8)),
+      budget,
+    );
+  const CAP = { maxAllocations: 10_000, maxSteps: 50_000_000 };
+  const capped = (body: string) => {
+    const e = interpError(() => read(body, CAP));
+    expect(e.kind, body).toBe('budget');
+    expect(e.message).toMatch(/allocated past 10000 objects and elements/);
+  };
+
+  it('ends a read that keeps more objects, arrays, elements or closures than the cap', () => {
+    capped('var r=[],i;for(i=0;i<20000;i++){r.push(new Hy)}return r');
+    capped('var r=[],i;for(i=0;i<20000;i++){r[i]=[]}return r');
+    capped('var r=[],i;for(i=0;i<20000;i++){r.push(1)}return r');
+    capped('var r=[],i;for(i=0;i<20000;i++){r[r.length]=i}return r');
+    capped('var r=new Hy,i;for(i=0;i<20000;i++){r["k"+i]=i}return r');
+    capped('var r=[],i;for(i=0;i<20000;i++){r.push(function(){return i})}return r');
+    capped('var r=[],i;for(i=0;i<20000;i++){r.push(new Array)}return r');
+    capped('return E.Sa(E.Range(0,20000))');
+    capped('var x=E.Range(0,8000);return E.Sa(x)');
+  });
+
+  it('the default cap ends the 29-million-object read at a few million', () => {
+    const news = Array.from({ length: 1000 }, () => 'new Hy').join(',');
+    const e = interpError(() => read(`var r=[],i;for(i=0;i<29000;i++){r.push(${news})}return r`));
+    expect(e.kind).toBe('budget');
+    expect(e.message).toContain(`allocated past ${DEFAULT_MAX_ALLOCATIONS}`);
+  });
+
+  it('a read within the cap is untouched, and overwriting what exists allocates nothing', () => {
+    expect(read('var r=[0],i;for(i=0;i<20000;i++){r[0]=i}return r', CAP)).toEqual([19999]);
+    expect(read('var r=new Hy,i;for(i=0;i<20000;i++){r.k=i}return r.k', CAP)).toBe(19999);
+  });
+
+  it('several reads on one shared budget share one cap', () => {
+    const budget: ReadBudget = { spent: 0 };
+    const body = 'var r=[],i;for(i=0;i<4000;i++){r.push(new Hy)}return r.length';
+    expect(read(body, CAP, budget)).toBe(4000);
+    expect(budget.allocated).toBeGreaterThan(8000);
+    expect(interpError(() => read(body, CAP, budget)).message).toMatch(/allocated past/);
   });
 });
