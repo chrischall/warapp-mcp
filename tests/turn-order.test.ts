@@ -17,11 +17,33 @@ describe('factOfTurn', () => {
     expect(factOfTurn({ turn: 4, orders: [], moveOrder: [A, ME, B] }, ME)).toEqual({ turn: 4, source: 'move-order', full: [A, ME, B] });
   });
 
-  it('reads a player as before me when its j-th visible move ran before my j-th move', () => {
-    // A's first move before my first; B's only visible move after my first (its round is unknown: no fact);
-    // C's second visible move before my second (its round is 2 at least, so it moved before me in that round).
-    const orders = [dep(ME), dep(A), mv(A), mv(ME), mv(B), mv(C), mv(C), mv(ME)];
-    expect(factOfTurn({ turn: 6, orders }, ME)).toEqual({ turn: 6, source: 'orders', before: [A, C] });
+  it('reads a player as before me when its j-th visible move ran before my j-th move in an odd round', () => {
+    // A's first move before my first; B's only visible move after my first (its round is unknown: no fact).
+    const orders = [dep(ME), dep(A), mv(A), mv(ME), mv(B), mv(ME)];
+    expect(factOfTurn({ turn: 6, orders }, ME)).toEqual({ turn: 6, source: 'orders', before: [A] });
+  });
+
+  it('reads a player as AFTER me when it ran before my move in an even round (each round reverses the order)', () => {
+    // The client runs one move per player per round and reverses the order after every round (A B C, C B A, A B C):
+    // C's second visible move ran in round 2 at least; before my second (round 2), so C is next to me in round 2's
+    // reversed order — after me in the turn's order.
+    const orders = [mv(ME), mv(C), mv(C), mv(ME)];
+    expect(factOfTurn({ turn: 6, orders }, ME)).toEqual({ turn: 6, source: 'orders', after: [C] });
+    // Seen before me in rounds 1 and 3 (odd) only: before, as a snake gives.
+    expect(factOfTurn({ turn: 6, orders: [mv(A), mv(ME), mv(ME), mv(A), mv(ME)] }, ME)).toEqual({ turn: 6, source: 'orders', before: [A] });
+  });
+
+  it('drops a player read both ways in one turn (an odd and an even round): the turn is not what the rule says', () => {
+    const orders = [mv(A), mv(ME), mv(A), mv(ME)];
+    expect(factOfTurn({ turn: 6, orders }, ME)).toBeNull();
+  });
+
+  it('matches a turn shaped like a No-luck Cycle one, where war.app sent the order too (snake rounds)', () => {
+    // Order A B ME C: rounds A B ME C | C ME B A | A B ME C. Fog hides most of their moves.
+    const orders = [mv(B), mv(ME), mv(ME), mv(B), mv(A), mv(A), mv(ME), mv(C)];
+    const f = factOfTurn({ turn: 6, orders }, ME)!;
+    expect(f).toEqual({ turn: 6, source: 'orders', before: [B] });
+    // B's j=1 move before my first: before, as the MoveOrder [A, B, ME, C] says.
   });
 
   it('gives nothing when I made no move, nobody is read before me, or an Order Priority/Delay ran', () => {
@@ -80,6 +102,14 @@ describe('readTurnOrder', () => {
     expect(r.turns.find((t) => t.turn === 8)).toMatchObject({ beforeMe: [B, C], afterMe: [A] });
     // The past turns as read, nothing projected into them.
     expect(r.turns.find((t) => t.turn === 5)).toMatchObject({ status: 'known', beforeMe: [A], afterMe: [], unknown: [B, C] });
+  });
+
+  it('takes an "after me" fact (an even round) and flips it with each turn like any other', () => {
+    const facts: OrderFact[] = [{ turn: 6, source: 'orders', after: [C] }];
+    const r = readTurnOrder({ moveOrder: 'Cycle', turn: 7, me: ME, playing, facts, horizon: 1 });
+    expect(r.perOpponent.find((p) => p.player === C)).toEqual({ player: C, thisTurn: 'before', basis: 'orders', fromTurn: 6 });
+    expect(r.turns.find((t) => t.turn === 6)).toMatchObject({ status: 'known', beforeMe: [], afterMe: [C], unknown: [A, B] });
+    expect(r.turns.find((t) => t.turn === 8)).toMatchObject({ beforeMe: [], afterMe: [C] });
   });
 
   it('names the first mover only when every opponent agrees', () => {

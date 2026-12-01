@@ -9,11 +9,14 @@
 //
 // What is known of a past turn (an `OrderFact`):
 // - `move-order`: the turn's own MoveOrder, when war.app sent it (src/turn-orders.ts; null on every live read so far);
-// - `orders`: inferred from the order the turn's visible moves ran in. Moves run in rounds — every player's first
-//   attack/transfer in the move order, then every player's second, … — so a player's j-th visible move ran in round j
-//   or later (fog may hide earlier ones). When it ran before my j-th move (all of mine are visible, and round j at
-//   most when every move I sent ran), that player moved before me that turn. The converse is never sound under fog,
-//   so a turn says only "before me"; the alternation turns a "before" on one turn into an "after" on the next.
+// - `orders`: inferred from the order the turn's visible moves ran in. Moves run in rounds — one attack/transfer per
+//   player per round — and the client REVERSES the player order after every round (A B C, C B A, A B C, …: the
+//   turn's order on odd rounds, reversed on even ones; read from the client bundle, and every live turn read so far
+//   fits it, war.app's own MoveOrder included). A player's j-th visible move ran in round j or later (fog may hide
+//   earlier ones; an order that cannot run is skipped within its slot, so each round runs one per player). When it ran
+//   before my j-th move (all of mine are visible, and in round j when every move I sent ran), that player moved before
+//   me in round j: before me in the turn's order when j is odd, AFTER me when j is even. A player read both ways in one
+//   turn is dropped. The converse (a move after mine) is never sound under fog.
 // A turn with a visible Order Priority or Order Delay play is not used (it re-sorts that turn); one not visible (card
 // plays fogged) can still skew a fact, so facts that disagree are reported as a conflict, never resolved.
 
@@ -27,6 +30,8 @@ export interface OrderFact {
   full?: number[];
   /** The players read as moving before me: `orders` facts. */
   before?: number[];
+  /** The players read as moving after me (seen before my move in an even, reversed round): `orders` facts. */
+  after?: number[];
 }
 
 /** The cards that re-sort a turn's move order. */
@@ -55,11 +60,18 @@ export function factOfTurn(seen: SeenLike, me: number, o: { sentMoves?: number }
   const mine = at.get(me) ?? [];
   if (!mine.length || (o.sentMoves !== undefined && mine.length < o.sentMoves)) return null;
   const before: number[] = [];
+  const after: number[] = [];
   for (const [player, idx] of at) {
     if (player === me) continue;
-    if (idx.some((pos, j) => j < mine.length && pos < mine[j]!)) before.push(player);
+    // The rounds (1-based) where this player's move ran before mine: odd → before me, even → after me (snake).
+    const rounds = idx.map((pos, j) => (j < mine.length && pos < mine[j]! ? j + 1 : 0)).filter((r) => r > 0);
+    const inOdd = rounds.some((r) => r % 2 === 1);
+    const inEven = rounds.some((r) => r % 2 === 0);
+    if (inOdd && !inEven) before.push(player);
+    else if (inEven && !inOdd) after.push(player);
   }
-  return before.length ? { turn: seen.turn, source: 'orders', before } : null;
+  if (!before.length && !after.length) return null;
+  return { turn: seen.turn, source: 'orders', ...(before.length ? { before } : {}), ...(after.length ? { after } : {}) };
 }
 
 export interface TurnOrderRow {
@@ -106,6 +118,7 @@ function relationsOf(f: OrderFact, me: number): Map<number, OrderRelation> {
     f.full.forEach((p, i) => p !== me && out.set(p, i < mine ? 'before' : 'after'));
   }
   for (const p of f.before ?? []) out.set(p, 'before');
+  for (const p of f.after ?? []) out.set(p, 'after');
   return out;
 }
 

@@ -461,8 +461,8 @@ it is refused with error 50 `CardInstanceUnavailable`.
 
 **The last turn's orders (#427) — VERIFIED live 2026-11-22.** `LatestGameInfo` carries one
 `warlight.shared.GameTurn`: the turn just resolved, as this player may see it — { a null (the turn's optional
-`MoveOrder`, a list of int32 in-game ids in move order, by the bundle's reader: null on every live read so far; kept
-when sent, #693), the order list, int32
+`MoveOrder`, a list of int32 in-game ids in move order, by the bundle's reader: null on every live read of a Cycle or
+Random game so far, SENT in two No-luck Cycle games read 2026-12-01; kept when sent, #693), the order list, int32
 turn number **0-based** (one less than GameFeed's `numberOfTurns`; the info's own int is the turns completed), a
 date string }. Read with GetLatestGameInfo (read-only) on three games in progress whose settings had
 `CardPlayingsFogged` false: the list held every player's visible deploys and moves (each with its
