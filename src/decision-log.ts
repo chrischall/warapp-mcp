@@ -1836,6 +1836,7 @@ export function loggedTurns(log: Pick<DecisionLog, 'turns'>): Map<number, Logged
       outlook: decisionReading(e.decision),
       estimates: e.decision?.estimates ?? [],
       myIncome: typeof income === 'number' ? income : null,
+      ...(e.decision?.moves ? { moves: e.decision.moves.filter((m) => m.kind === 'attack').map((m) => ({ from: m.from, to: m.to, ...(m.winChance !== undefined ? { winChance: m.winChance } : {}) })) } : {}),
     });
   }
   return out;

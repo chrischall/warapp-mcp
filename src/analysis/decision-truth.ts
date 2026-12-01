@@ -14,6 +14,7 @@ import type { MapGraph } from './graph.js';
 import type { TrackGame } from './opponents.js';
 import { gameOutlook, OUTLOOK_TURNS, readingOf, type OutlookReading } from './outlook.js';
 import { type PlannerSettings, visibleState } from './plan/shared.js';
+import type { HistoryAttack } from './history-orders.js';
 
 /** One opponent's true figures on the board a turn was played on. */
 export interface OpponentTruth {
@@ -65,6 +66,8 @@ export interface TurnAccuracy {
   myIncome: number;
   /** Territories my logged board hid that held an enemy stack ≥ that income; `null` with no board logged. */
   hiddenStacks: number | null;
+  /** #698: my attacks that turn as they ran, beside the plan's win chance (absent without the history's orders). */
+  attacks?: AttackOutcome[];
 }
 
 /** Estimate ÷ truth over many samples. */
@@ -85,6 +88,8 @@ export interface AccuracySummary {
   /** Turns with a truth block, and how many of them hid an enemy stack ≥ my income. */
   turns: number;
   turnsWithHiddenStacks: number;
+  /** #698: the planned attacks by win-chance band (absent without the history's orders). */
+  attacks?: Partial<Record<ChanceBand, AttackBand>>;
 }
 
 /** What a logged entry offers the scoring: only what it logged. */
@@ -95,6 +100,67 @@ export interface LoggedTurn {
   estimates: readonly { player: number; estimate: number; source?: string; coverage: number | null; thin: boolean }[];
   /** My income as logged that turn (card armies out), when known. */
   myIncome: number | null;
+  /** #698: the plan's attacks with the win chance it gave each (absent in entries without a decision). */
+  moves?: readonly { from: number; to: number; winChance?: number }[];
+}
+
+/** #698: one attack of mine on a logged turn, as the history ran it, beside the plan's win chance. */
+export interface AttackOutcome {
+  from: number;
+  to: number;
+  /** The plan's win chance for this attack; `null` when the plan had no such attack (sent by hand, or changed). */
+  winChance: number | null;
+  /** Armies sent, and that moved (0: it never ran, its source emptied first). */
+  armies: number;
+  actual: number;
+  /** The target was not mine when it ran, and it captured. */
+  attack: boolean;
+  captured: boolean;
+}
+
+/** #698: attacks by the plan's win chance: how many ran as attacks, the chances summed (expected captures), and captures. */
+export interface AttackBand {
+  n: number;
+  expected: number;
+  captured: number;
+  /** Planned attacks that never ran as an attack (moved nothing, or the target was already mine). */
+  notRun: number;
+}
+
+/** The win-chance bands the summary counts attacks in. */
+export const CHANCE_BANDS = ['under-50', '50-70', '70-90', '90-99', 'certain'] as const;
+export type ChanceBand = (typeof CHANCE_BANDS)[number];
+export function chanceBand(c: number): ChanceBand {
+  return c >= 1 ? 'certain' : c >= 0.9 ? '90-99' : c >= 0.7 ? '70-90' : c >= 0.5 ? '50-70' : 'under-50';
+}
+
+/** Count one attack in its win-chance band (a planned one only; one that never ran as an attack as `notRun`). */
+export function addAttack(bands: Partial<Record<ChanceBand, AttackBand>>, a: AttackOutcome): void {
+  if (a.winChance === null) return;
+  const b = (bands[chanceBand(a.winChance)] ??= { n: 0, expected: 0, captured: 0, notRun: 0 });
+  if (!a.attack || a.actual === 0) {
+    b.notRun++;
+    return;
+  }
+  b.n++;
+  b.expected = Math.round((b.expected + a.winChance) * 1e6) / 1e6;
+  if (a.captured) b.captured++;
+}
+
+/** #698: the attacks of a turn's history beside the plan's moves. Pure. */
+export function attackOutcomes(ran: readonly HistoryAttack[], planned: LoggedTurn['moves']): AttackOutcome[] {
+  const chance = new Map((planned ?? []).filter((m) => m.winChance !== undefined).map((m) => [`${m.from}>${m.to}`, m.winChance!]));
+  return ran
+    .filter((a) => a.attack || chance.has(`${a.from}>${a.to}`))
+    .map((a) => ({
+      from: a.from,
+      to: a.to,
+      winChance: chance.get(`${a.from}>${a.to}`) ?? null,
+      armies: a.armies,
+      actual: a.actual,
+      attack: a.attack,
+      captured: a.attack && a.success,
+    }));
 }
 
 export interface TruthInput {
@@ -112,6 +178,8 @@ export interface TruthInput {
   game?: TrackGame;
   /** The logged turns, by turn played. */
   logged: ReadonlyMap<number, LoggedTurn>;
+  /** #698: my attack/transfer orders by turn played, with their results (`historyAttacksOf`). */
+  attacks?: ReadonlyMap<number, readonly HistoryAttack[]>;
 }
 
 export interface TruthResult {
@@ -181,6 +249,7 @@ export function decisionTruth(input: TruthInput): TruthResult {
   const samples: (CalibrationSample & { source: string | null })[] = [];
   const outlook = { right: 0, wrong: 0 };
   let withHidden = 0;
+  const bands: Partial<Record<ChanceBand, AttackBand>> = {};
   for (const turn of [...turns].sort((a, b) => a - b)) {
     const real = byBoard.get(turn - 1);
     if (!real) {
@@ -233,7 +302,10 @@ export function decisionTruth(input: TruthInput): TruthResult {
     const right = logged.outlook !== null && trueState !== null ? logged.outlook === trueState : null;
     if (right === true) outlook.right++;
     if (right === false) outlook.wrong++;
-    accuracy.set(turn, { estimates, outlook: { logged: logged.outlook, truth: trueState, right }, myIncome, hiddenStacks });
+    const ran = input.attacks?.get(turn);
+    const attacks = ran ? attackOutcomes(ran, logged.moves) : undefined;
+    for (const a of attacks ?? []) addAttack(bands, a);
+    accuracy.set(turn, { estimates, outlook: { logged: logged.outlook, truth: trueState, right }, myIncome, hiddenStacks, ...(attacks ? { attacks } : {}) });
   }
   const ratios = (xs: typeof samples) => xs.map((s) => s.estimate / s.truth);
   const byCoverage: AccuracySummary['byCoverage'] = {};
@@ -248,7 +320,15 @@ export function decisionTruth(input: TruthInput): TruthResult {
   return {
     truth,
     accuracy,
-    summary: { estimates: ratioView(ratios(samples)), byCoverage, bySource, outlook, turns: truth.size, turnsWithHiddenStacks: withHidden },
+    summary: {
+      estimates: ratioView(ratios(samples)),
+      byCoverage,
+      bySource,
+      outlook,
+      turns: truth.size,
+      turnsWithHiddenStacks: withHidden,
+      ...(input.attacks ? { attacks: Object.fromEntries(CHANCE_BANDS.filter((b) => bands[b]).map((b) => [b, bands[b]!])) } : {}),
+    },
     missing,
   };
 }

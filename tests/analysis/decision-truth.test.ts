@@ -162,3 +162,28 @@ describe('decisionTruth (#412 task 3)', () => {
     expect(ratioView([])).toBeNull();
   });
 });
+
+describe('#698: the planned attacks against what the history ran', () => {
+  const withMoves = new Map<number, LoggedTurn>([
+    [2, { ...logged.get(2)!, moves: [{ from: 2, to: 3, winChance: 0.9 }, { from: 1, to: 2, winChance: 0.6 }] }],
+    [3, { ...logged.get(3)!, moves: [{ from: 3, to: 4, winChance: 0.75 }] }],
+  ]);
+  it('bands each planned attack by its chance: ran, expected and captured; one that never ran apart', () => {
+    const r = run({
+      logged: withMoves,
+      attacks: new Map([
+        [2, [{ from: 2, to: 3, armies: 5, actual: 5, attack: true, success: true }, { from: 1, to: 2, armies: 2, actual: 2, attack: false, success: true }]],
+        [3, [{ from: 3, to: 4, armies: 4, actual: 4, attack: true, success: false }]],
+      ]),
+    });
+    expect(r.summary.attacks).toEqual({
+      '50-70': { n: 0, expected: 0, captured: 0, notRun: 1 },
+      '70-90': { n: 1, expected: 0.75, captured: 0, notRun: 0 },
+      '90-99': { n: 1, expected: 0.9, captured: 1, notRun: 0 },
+    });
+    expect(r.accuracy.get(3)!.attacks).toEqual([{ from: 3, to: 4, winChance: 0.75, armies: 4, actual: 4, attack: true, captured: false }]);
+    // Without the history's orders: no attack figures at all.
+    expect(run().summary).not.toHaveProperty('attacks');
+    expect(run().accuracy.get(2)).not.toHaveProperty('attacks');
+  });
+});

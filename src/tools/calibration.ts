@@ -7,6 +7,7 @@ import { toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { incomeCalibration, incomeSamples, type CalibrationGame } from '../analysis/income-calibration.js';
+import { addAttack, CHANCE_BANDS, type AttackBand, type ChanceBand } from '../analysis/decision-truth.js';
 import { profileFormatOf } from '../analysis/opponent-profile.js';
 import { listDecisionLogs, readDecisionLog, type DecisionLog } from '../decision-log.js';
 import { holdsSeat } from '../player-states.js';
@@ -48,6 +49,10 @@ export const CALIBRATION_NOTE =
   'consequences block is a proxy: a lost territory has many causes.';
 
 /** Every finished decision log in `dir` as the scoring reads it, in game-id order; lotteries counted apart. Never throws. */
+const ATTACKS_NOTE =
+  "#698: each planned attack by the plan's win chance: `n` ran as attacks, `expected` the chances summed (captures the " +
+  'plan expected), `captured` what took; `notRun` moved nothing (its source emptied) or found the target already mine.';
+
 export async function calibrationGames(dir: string): Promise<{ games: CalibrationGame[]; logs: number; lotteries: number; withoutTruth: number }> {
   const listed = (await listDecisionLogs(dir)).filter((l) => l.status !== 'active');
   const games: CalibrationGame[] = [];
@@ -123,6 +128,10 @@ export function registerCalibrationTool(server: McpServer, dataDir: () => string
       const games = format ? src.games.filter((g) => g.format === format) : src.games;
       const report = incomeCalibration(games);
       const rows = samples ? incomeSamples(games) : [];
+      // #698: the planned attacks by the plan's win chance, against what the history ran (logs given the truth since 0.29).
+      const bands: Partial<Record<ChanceBand, AttackBand>> = {};
+      for (const g of games) for (const e of Object.values(g.turns)) for (const a of e.accuracy?.attacks ?? []) addAttack(bands, a);
+      const attacks = CHANCE_BANDS.filter((b) => bands[b]).map((b) => ({ band: b, ...bands[b]! }));
       const job = harness ? await harnessView(dir!, rerun === true) : undefined;
       return respond(undefined, ['compact'], () => ({
         readAs: CALIBRATION_NOTE,
@@ -141,6 +150,7 @@ export function registerCalibrationTool(server: McpServer, dataDir: () => string
                 'No finished game with the end-of-game truth in its decision log yet: the truth is written when a finished ' +
                 "game's history is read (warapp_backfill_history, warapp_my_games' sweep, warapp_get_game on it).",
             }),
+        ...(attacks.length ? { attacks: { readAs: ATTACKS_NOTE, byChance: attacks } } : {}),
         ...(samples ? { samples: rows.slice(0, MAX_SAMPLES), ...(rows.length > MAX_SAMPLES ? { samplesLeftOut: rows.length - MAX_SAMPLES } : {}) } : {}),
         ...(job ? { harness: harnessOut(job) } : {}),
       }));

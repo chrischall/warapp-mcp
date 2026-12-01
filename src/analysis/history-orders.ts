@@ -60,3 +60,51 @@ export function historyOrdersOf(history: unknown, players: readonly Pick<Player,
   }
   return new Map([...out].sort((a, b) => a[0] - b[0]));
 }
+
+/** One attack/transfer of mine as it ran (#698): what was sent, what moved, and whether it captured. */
+export interface HistoryAttack {
+  from: number;
+  to: number;
+  /** Armies sent (`numArmies`). */
+  armies: number;
+  /** Armies that moved (`result.armies`): 0 when the order could not run (no armies left on its source). */
+  actual: number;
+  /** The target was not mine when it ran (`result.isAttack`). */
+  attack: boolean;
+  /** An attack that captured, a transfer that ran (`result.isSuccessful`). */
+  success: boolean;
+}
+
+/** My attack/transfer orders by the turn played, with their results (every order, percentage and modes included). Pure; never throws. */
+export function historyAttacksOf(history: unknown, players: readonly Pick<Player, 'id'>[], me: number): Map<number, HistoryAttack[]> {
+  const out = new Map<number, HistoryAttack[]>();
+  try {
+    if (!isRec(history)) return out;
+    const h = ['history', 'History'].map((k) => history[k]).find(isRec) ?? history;
+    const myInGame = [...playersByInGameId(players as Player[])].find(([, p]) => p.id === me)?.[0];
+    for (const key of Object.keys(h)) {
+      const m = /^turn_?(\d+)$/i.exec(key);
+      if (!m) continue;
+      const t = h[key];
+      const orders = isRec(t) ? t.orders : Array.isArray(t) ? t : undefined;
+      if (!Array.isArray(orders)) continue;
+      const list: HistoryAttack[] = [];
+      for (const o of orders) {
+        if (!isRec(o) || o.type !== 'GameOrderAttackTransfer') continue;
+        const p = int(o.playerID);
+        if (p === undefined || (p !== me && p !== myInGame)) continue;
+        const r = isRec(o.result) ? o.result : undefined;
+        const from = int(o.from);
+        const to = int(o.to);
+        const armies = int(o.numArmies ?? o.armies);
+        const actual = r ? int(r.armies) : undefined;
+        if (from === undefined || to === undefined || armies === undefined || actual === undefined || !r) continue;
+        list.push({ from, to, armies, actual, attack: yes(r.isAttack), success: yes(r.isSuccessful) });
+      }
+      out.set(Number(m[1]) + 1, list);
+    }
+  } catch {
+    // never throws
+  }
+  return new Map([...out].sort((a, b) => a[0] - b[0]));
+}

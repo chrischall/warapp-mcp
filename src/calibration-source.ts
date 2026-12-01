@@ -21,6 +21,8 @@ import { readCachedOrders } from './trend.js';
 import { buildGraph } from './analysis/graph.js';
 import { fogView } from './analysis/fog-view.js';
 import { fogBoards, readFogHistory, wallMultipliers } from './fog-history.js';
+import { decodeBoards, readDecisionLog, type LoggedSent } from './decision-log.js';
+import type { MyOrders } from './analysis/opponents.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -42,6 +44,8 @@ export interface CalibrationInput {
   boards: BoardsBasis;
   /** #568: the turns the captured fogged view gave (0 unless `boards` names it). */
   capturedTurns: number;
+  /** The turns the decision log's boards added to the board cache's (the cache keeps the newest ten only). */
+  loggedTurns: number;
   /** #503: what the opening benchmark's era and flags read. */
   opening: OpeningFacts;
 }
@@ -83,6 +87,54 @@ export function boardsFor(input: {
   );
   const cached = input.history.boards.map((b) => withOrders(b.turn + 1, fogView(graph, b.board, input.history.me, input.fog, allies)));
   return { cached, boards: 'rebuilt', capturedTurns: 0 };
+}
+
+/** The moves the board cache keeps of what was sent (`myOrdersOf`, src/tools/turn.ts): no percentage, no Transfer or Attack Only. */
+export function ordersOfSent(sent: LoggedSent): MyOrders {
+  return {
+    deploys: sent.deploys.map((d) => ({ territoryId: d.territoryId, armies: d.armies })),
+    moves: sent.moves.filter((m) => !m.percent && !m.mode).map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { commander: true as const } : {}) })),
+  };
+}
+
+/**
+ * My boards as this server saw them: the board cache's (the newest ten turns, with the orders it sent), every other
+ * turn the decision log kept a board for (planned or observed; with its `sent` orders), and on a board with no orders
+ * my orders from the history (#568: the tracker reads opponents low without them; a turn submitted by hand has none
+ * cached). Pure.
+ */
+export function seenBoards(cached: readonly TurnBoard[], logged: ReadonlyMap<number, { board: TurnBoard['board']; sent?: LoggedSent }>, history: Pick<RecordHistory, 'orders'>): { boards: TurnBoard[]; loggedTurns: number } {
+  const byTurn = new Map(cached.map((b) => [b.turn, b] as const));
+  let loggedTurns = 0;
+  for (const [turn, l] of logged) {
+    if (byTurn.has(turn)) continue;
+    byTurn.set(turn, { turn, board: l.board, ...(l.sent ? { orders: ordersOfSent(l.sent) } : {}) });
+    loggedTurns++;
+  }
+  const boards = [...byTurn.values()]
+    .map((b) => {
+      if (b.orders) return b;
+      const o = history.orders?.get(b.turn);
+      return o ? { ...b, orders: o } : b;
+    })
+    .sort((a, b) => a.turn - b.turn);
+  return { boards, loggedTurns };
+}
+
+/** The boards a game's decision log kept, as `playerId`, by turn, each with its sent orders. Never throws. */
+async function loggedBoards(dir: string, gameId: number, playerId: number): Promise<Map<number, { board: TurnBoard['board']; sent?: LoggedSent }>> {
+  const out = new Map<number, { board: TurnBoard['board']; sent?: LoggedSent }>();
+  try {
+    const log = await readDecisionLog(dir, gameId, playerId);
+    if (!log) return out;
+    for (const [turn, board] of decodeBoards(log)) {
+      const sent = log.turns[String(turn)]?.sent;
+      out.set(turn, { board, ...(sent ? { sent } : {}) });
+    }
+  } catch {
+    // none
+  }
+  return out;
 }
 
 /** #503: a finished game's facts for the opening benchmark's era split and flags. */
@@ -189,13 +241,16 @@ export async function calibrationSources(dir: string): Promise<CalibrationSource
       count(out.skipped, 'no-map');
       continue;
     }
-    const seenCached: TurnBoard[] =
-      fromReplay && replay!.playerId === history.me
-        ? replay!.boards.map((b) => {
-            const o = replay!.orders.get(b.turn);
-            return { turn: b.turn, board: b.board, ...(o ? { orders: o } : {}) };
-          })
-        : [];
+    const mine = fromReplay && replay!.playerId === history.me;
+    const fromCache: TurnBoard[] = mine
+      ? replay!.boards.map((b) => {
+          const o = replay!.orders.get(b.turn);
+          return { turn: b.turn, board: b.board, ...(o ? { orders: o } : {}) };
+        })
+      : [];
+    const { boards: seenCached, loggedTurns } = mine
+      ? seenBoards(fromCache, await loggedBoards(dir, replay!.game.id, replay!.playerId!), history)
+      : { boards: fromCache, loggedTurns: 0 };
     const recovered = fromReplay ? undefined : named.get(path);
     const gameId = fromReplay ? replay!.game.id : recovered?.gameId;
     // #568: the fogged view captured while the game was played (real ids: only with the settings record's players).
@@ -207,8 +262,8 @@ export async function calibrationSources(dir: string): Promise<CalibrationSource
       map,
       fog: settings.fog,
     });
-    const sentTurns = seenCached.length
-      ? seenCached.flatMap((b) => (b.orders ? [b.turn] : []))
+    const sentTurns = fromCache.length
+      ? fromCache.flatMap((b) => (b.orders ? [b.turn] : []))
       : recovered
         ? [...(await readCachedOrders(dir, recovered.gameId, recovered.playerId)).keys()]
         : [];
@@ -219,7 +274,7 @@ export async function calibrationSources(dir: string): Promise<CalibrationSource
       failedAttackTurns: [...new Set((rec.failedAttacks ?? []).map((f) => f.turn))].sort((a, b) => a - b),
       sentTurns: [...new Set(sentTurns)].sort((a, b) => a - b),
     };
-    out.inputs.push({ source: fromReplay ? 'settings-record' : 'record-only', history, settings, map, cached, boards, capturedTurns, opening });
+    out.inputs.push({ source: fromReplay ? 'settings-record' : 'record-only', history, settings, map, cached, boards, capturedTurns, loggedTurns, opening });
   }
   // A settings record whose game has no record: its pass has not run (or the record was pruned).
   for (const path of byPath.keys()) if (!seen.has(path)) count(out.statuses, 'missing');
