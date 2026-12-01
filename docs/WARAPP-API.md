@@ -326,7 +326,7 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
   shows it (Game → Move Order). So `warapp_plan_turn` keeps one known turn per game at
   `<dataDir>/move-order/<gameId>.json` (from `first_mover`, or the award under `Cycle`) and
   alternates it for later turns (`src/move-order.ts`).
-- **The cycle, read from the client bundle (#693), UNVERIFIED live.** The bundle carries the server's own
+- **The cycle, read from the client bundle (#693), VERIFIED live 2026-12-01 against finished games.** The bundle carries the server's own
   ServerGame: `CyclicMoveOrder` is one list of player ids made at the start (random, team by team; under
   `NoLuckCycle` by first-turn speed). Each turn the seats still `Playing` take it forward when the turn count is even
   and reversed when odd (a `Cycle` game created before 2019-08-23 counts turns differently), then the turn's Order
@@ -335,16 +335,22 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
   order per player per round in that order, then reverses it for the next round (A B C, C B A, A B C, …; an order
   that cannot run is skipped within its slot). Checked live 2026-12-01 against the visible orders of 17 resolved turns
   (every player seen moving before me was so in rounds of one parity only) and against war.app's own `MoveOrder` in
-  two No-luck Cycle games (the visible moves fit the snake in that order). `src/analysis/turn-order.ts` projects the
-  order from the turns this server kept.
-- **Move order in the game history — not read, UNVERIFIED.** The client's turn record carries the
-  turn's `MoveOrder` (player ids in the order they moved) beside `Orders`, `TurnNumber` and
-  `TurnTime`, and its game record a `CyclicMoveOrder`. Whether GameFeed's `GetHistory` sends either
-  (or a game in progress's orders, in the order they ran) has not been seen, and the in-progress
-  history shape itself is unverified (below), so nothing reads the first mover from it: one
-  off-by-one in the turn numbering would invert every turn after it. When a live history is
-  captured, record whether it carries a turn's move order and its turn numbering here, then add it
-  as a source in `src/move-order.ts`.
+  two No-luck Cycle games (the visible moves fit the snake in that order). **Turn to turn, checked on 13 finished
+  games' GameFeed histories** (11 Cycle, 1 No-luck Cycle, 1 Random; each turn's order taken from its deploys, which
+  list one per player per round): in every one of 198 consecutive-turn pairs under Cycle or No-luck Cycle without an
+  Order Priority or Order Delay play, the next turn's order was this turn's reversed over the seats in both (14 pairs
+  with such a play left out); under Random 26 of 30 pairs were neither the reverse nor the same order (a fresh draw).
+  Every deploy phase (247) fits the snake; the attack phase does too except for an occasional second order of one
+  player inside its slot (24 of 223 phases, e.g. `ABBCDD`), not explained yet. `src/analysis/turn-order.ts` projects
+  the order from the turns this server kept.
+- **Move order in the game history — not read; the order of the orders VERIFIED live 2026-12-01.** The client's turn
+  record carries the turn's `MoveOrder` beside `Orders`, `TurnNumber` and `TurnTime`, and its game record a
+  `CyclicMoveOrder`. GameFeed's `GetHistory` of a finished game sends neither (each `turnN` is `{ date, orders }`),
+  but its `orders` list every player's orders in the order they ran: the deploys round by round in the snake, then the
+  attacks and transfers the same way, then the card receipts (14 finished games read; above). So a finished game's
+  first mover per turn is its first deploy's player. Nothing reads it yet: the history is served once a game finishes,
+  and the in-progress history shape is unverified (below), so the live tools still read the order from the decision
+  log and the live board's own last turn.
 
 ## Order options and mods — keys verified, the options UNVERIFIED live (#165)
 
