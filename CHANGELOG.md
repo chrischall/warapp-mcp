@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.1](https://github.com/chrischall/warapp-mcp/compare/v0.28.0...v0.28.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **calibration:** give rebuilt and captured boards my own orders from the history ([#720](https://github.com/chrischall/warapp-mcp/issues/720)) ([18e0cb2](https://github.com/chrischall/warapp-mcp/commit/18e0cb2474fb799702f8e1c7eaa5692eea25cf54))
+
 ## [0.28.0](https://github.com/chrischall/warapp-mcp/compare/v0.27.0...v0.28.0) (2026-12-01)
 
 
