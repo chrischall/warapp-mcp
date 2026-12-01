@@ -266,7 +266,7 @@ describe('a held bonus a stack two steps away can reach keeps its hold (#172)', 
       [[1, 2], [1, 4], [1, 8], [1, 10], [1, 6], [2, 3], [2, 6], [2, 7], [3, 11], [4, 5], [4, 8], [7, 9], [7, 11], [9, 13], [9, 11], [10, 11], [10, 12]],
       [[100, 4, [1, 2, 3, 4]], [101, 2, [5, 6]], [102, 4, [7, 8]], [103, 3, [9, 10]], [104, 1, [11]], [105, 4, [12, 13]]],
     );
-    const p = planTurn({ graph: buildGraph(map), board: b, me: ME, income: 4, settings: STD, game: { players: [{ id: ME }, { id: ENEMY }], turn: 1 } });
+    const p = planTurn({ graph: buildGraph(map), board: b, me: ME, income: 4, settings: STD, game: { players: [{ id: ME }, { id: ENEMY }], turn: 1 }, options: { openingGuard: false } });
     expect(p.moves.filter((m) => m.from === 11)).toEqual([]);
     expect(p.rationale.join('\n')).toMatch(
       /Hold T11 \(#11\) against a stack two steps away \(kept 13 on T11 \(#11\): player 20 can reach it next turn from T12 \(#12\) via T10 \(#10\) \(~\d+ attacking; it needs \d+ to hold(; bring \d+ more next turn)?\)\)\./,

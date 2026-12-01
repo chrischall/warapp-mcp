@@ -55,7 +55,7 @@ function field(contact = false): BoardState {
   return board(ts);
 }
 const plan = (turn: number, income = 5, contact = false): TurnPlan =>
-  planTurn({ graph: g, board: field(contact), me: ME, income, settings: { ...STD, baseIncome: 5 }, game: { players: [{ id: ME }, { id: P2 }], turn } });
+  planTurn({ graph: g, board: field(contact), me: ME, income, settings: { ...STD, baseIncome: 5 }, game: { players: [{ id: ME }, { id: P2 }], turn }, options: { openingGuard: false } });
 const attacked = (p: TurnPlan) => p.moves.filter((m) => m.kind === 'attack').map((m) => m.to).sort((a, b) => a - b);
 const deployedTo = (p: TurnPlan) => new Map(p.deploys.map((d) => [d.territoryId, d.armies]));
 const bindLine = (p: TurnPlan) => p.rationale.find((r) => r.includes('#319 binds'));

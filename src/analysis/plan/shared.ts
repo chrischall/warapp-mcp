@@ -322,6 +322,11 @@ export interface PlanOptions {
    * plain holds take at most half my income, 70% when behind. Tests of earlier hold rules use it.
    */
   holdCap?: boolean;
+  /**
+   * #506: `false` turns the 1v1 opening guard off (a border beside the opponent keeps OPENING_GUARD armies on turns 1 to
+   * OPENING_GUARD_LAST); tests of other rules on 1v1 opening boards use it. Default on.
+   */
+  openingGuard?: boolean;
   /** Research only (the arena, scripts/arena.mjs): named experimental rule changes, off by default. */
   experiments?: readonly string[];
   /**

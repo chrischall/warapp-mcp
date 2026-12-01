@@ -38,6 +38,10 @@ export interface Hub {
   worth: number;
 }
 
+/** #506: the turns a 1v1 border beside the opponent keeps {@link OPENING_GUARD} armies, and how many. */
+export const OPENING_GUARD_LAST = 4;
+export const OPENING_GUARD = 2;
+
 /** The deploy book: the helpers every phase deploys, moves and values territories through. */
 export type DeployBook = ReturnType<typeof deployBook>;
 
@@ -70,11 +74,29 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
   // `fillSecondLine` deploys the rest before the leftover.
   const secondLine = secondLineOf(ctx);
   const secondLineKept = new Map([...secondLine].map(([id, e]) => [id, Math.min(e.size, Math.max(0, armiesOf(id)))]));
+  // #506 (owner decision 2026-12-01): in a 1v1, on turns 1 to OPENING_GUARD_LAST, a territory of mine beside a
+  // visible opponent keeps OPENING_GUARD armies whatever its orders. On 9 current-era 1v1s a one-army border beside the
+  // opponent fell in the opening 7 times of 11, one with two or more 2 of 23; 7 of the 11 were left on one army by my own
+  // move out the turn before. Never my commander's territory (rule 1k holds it), not under No-Split (an order sends the
+  // whole stack).
+  const openingGuard = new Set(
+    noSplit || ctx.opts.openingGuard === false || ctx.profile.format !== '1v1' || ctx.turnNow === null || ctx.turnNow < 1 || ctx.turnNow > OPENING_GUARD_LAST
+      ? []
+      : mine.filter(
+          (id) =>
+            !myCommanders.has(id) &&
+            neighborsOf(g, id).some((n) => {
+              const o = state.get(n)?.owner;
+              return o?.kind === 'player' && foe(o.playerId);
+            }),
+        ),
+  );
   /**
    * Armies that stay on my `id` whatever its orders: the guard, or (#165) the army kept next to an
-   * enemy, or (#276) a second-line garrison.
+   * enemy, or (#276) a second-line garrison, or (#506) the opening guard of a 1v1 border.
    */
-  const guardAt = (id: number) => (guard || sentinel.has(id) ? 1 : (secondLineKept.get(id) ?? 0));
+  const guardAt = (id: number) =>
+    openingGuard.has(id) ? OPENING_GUARD : guard || sentinel.has(id) ? 1 : (secondLineKept.get(id) ?? 0);
   // May start at −1 (a 0-army territory still owes its guard): deploys there pay for it first.
   for (const id of mine) avail.set(id, armiesOf(id) - guardAt(id));
   /** #179: what my `x` keeps to cover a finished-off player's exit, in `avail` terms (0 when none). */
@@ -141,6 +163,17 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
     const owed = -avail.get(id)!;
     if (owed > 0) deploy(id, Math.min(owed, roomAt(id)));
   }
+  // #506: the opening guard is owed the same way: a border beside the opponent short of it is paid first.
+  for (const id of [...openingGuard].sort(byNum)) {
+    const owed = -avail.get(id)!;
+    if (owed > 0) deploy(id, Math.min(owed, roomAt(id)));
+  }
+  const guarded = [...openingGuard].filter((id) => avail.get(id)! >= 0).sort(byNum);
+  const toppedUp = guarded.filter((id) => armiesOf(id) < OPENING_GUARD);
+  if (guarded.length)
+    rationale.push(
+      `Opening guard (#506): in a 1v1 on turns 1–${OPENING_GUARD_LAST}, ${guarded.map(label).join(', ')} ${guarded.length === 1 ? 'keeps' : 'each keep'} ${OPENING_GUARD} armies beside the opponent (a one-army border there fell 7 times of 11 in past openings, two armies 2 of 23)${toppedUp.length ? `; ${toppedUp.map(label).join(', ')} ${toppedUp.length === 1 ? 'is' : 'are'} topped up first` : ''}.`,
+    );
   const sentinelHeld = [...sentinel].filter((id) => avail.get(id)! >= 0).sort(byNum);
   const paid = sentinelHeld.filter((id) => armiesOf(id) === 0);
   if (sentinelHeld.length)

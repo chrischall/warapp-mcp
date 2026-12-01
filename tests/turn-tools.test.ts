@@ -2173,7 +2173,7 @@ describe('cards in the turn tools', () => {
       { id: 135, fogLevel: 1, owner: 0, armies: 12 },
       { id: 134, fogLevel: 1, owner: BOB.inGame, armies: 25 },
     ];
-    const duel = game('Playing', { numberOfTurns: '1', settings: modelledSettings() });
+    const duel = game('Playing', { numberOfTurns: '5', settings: modelledSettings() });
     duel.players = (duel.players as unknown[]).slice(0, 2);
     const dataDir = mkdtempSync(join(tmpdir(), 'warapp-mcp-first-mover-'));
     const harness = (turnsDone: string) =>
@@ -2187,24 +2187,25 @@ describe('cards in the turn tools', () => {
             }) satisfies Partial<ReplyFrame>,
         }),
       });
-    h = await harness('1');
+    h = await harness('5');
     const unknown = payload<CardsPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
     expect(unknown.firstMover).toBeNull();
     expect(unknown.cardAdvice).toBe('order-priority');
-    // Turn 2: the user says Ann moves first. Turn 4: remembered, so the card is not needed.
+    // Turn 6: the user says Ann moves first. Turn 8: remembered, so the card is not needed. (Past turn 4: #506's
+    // opening guard is not what this tests.)
     await h.harness.close();
-    h = await harness('1');
+    h = await harness('5');
     await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', first_mover: 'me' });
     await h.harness.close();
-    h = await harness('3');
+    h = await harness('7');
     const later = payload<CardsPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
-    expect(later.firstMover).toMatchObject({ who: 'you', source: 'remembered', from: { turn: 2, source: 'explicit' } });
+    expect(later.firstMover).toMatchObject({ who: 'you', source: 'remembered', from: { turn: 6, source: 'explicit' } });
     expect(later.cardAdvice).toBeNull();
-    // Turn 3 alternates: the opponent moves first, and the card is advised again.
+    // Turn 7 alternates: the opponent moves first, and the card is advised again.
     await h.harness.close();
-    h = await harness('2');
+    h = await harness('6');
     const odd = payload<CardsPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
-    expect(odd.firstMover).toMatchObject({ who: 'opponent', source: 'remembered', from: { turn: 2, source: 'explicit' } });
+    expect(odd.firstMover).toMatchObject({ who: 'opponent', source: 'remembered', from: { turn: 6, source: 'explicit' } });
     expect(odd.cardAdvice).toBe('order-priority');
   });
 
