@@ -24,6 +24,7 @@ export const Method = {
   RegisterChatView: 44,
   RetrieveChat: 45,
   RetrievePrivateMessageHistory: 46,
+  RetrieveGameGroupMessageHistory: 47,
   GetGameSettings: 49,
   GetMyGames: 51,
   AcceptGame: 61,
@@ -1091,6 +1092,24 @@ export interface RetrievePrivateMessageHistoryParams {
  */
 export function writeRetrievePrivateMessageHistoryParams(w: Writer, p: RetrievePrivateMessageHistoryParams): void {
   w.int32(p.gameId).string(beforeMarker(p.before)).int32(p.counterpart);
+}
+
+/** What RetrieveGameGroupMessageHistory asks for: one game group's messages older than `before`. */
+export interface RetrieveGameGroupMessageHistoryParams {
+  gameId: number;
+  /** The oldest message id received in this group; absent: none yet. */
+  before?: string;
+  /** The group's id. */
+  group: number;
+}
+
+/**
+ * RetrieveGameGroupMessageHistory(auth, …) — the history button of a game group's chat (#697). READ FROM THE CLIENT
+ * BUNDLE's writer, the same as RetrievePrivateMessageHistory's: the int32 game id, the lowest message id received in
+ * the group (string; 9999E14 when none), the group's int32 id. Reply as RetrieveChat's.
+ */
+export function writeRetrieveGameGroupMessageHistoryParams(w: Writer, p: RetrieveGameGroupMessageHistoryParams): void {
+  w.int32(p.gameId).string(beforeMarker(p.before)).int32(p.group);
 }
 
 interface SendChatParams {

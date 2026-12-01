@@ -45,6 +45,7 @@ import {
   writeGameRefreshParams,
   writeRetrieveChatParams,
   writeCreateGameGroupParams,
+  writeRetrieveGameGroupMessageHistoryParams,
   writeRetrievePrivateMessageHistoryParams,
   writeSendChatParams,
 } from '../protocol/methods.js';
@@ -305,9 +306,11 @@ export async function readChat(ctx: LiveContext, game: Game, me: ChatMe): Promis
       const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
         writeGameRefreshParams(w, { gameId: game.id, chat: true, nonChat: false, lobby: game.state === 'WaitingForPlayers' }),
       );
-      const refreshed = readGameRefreshChat(await ctx.bundle(), env.body);
+      const bundle = await ctx.bundle();
+      const groups = readGameGroups(bundle, env.body.fork());
+      const refreshed = readGameRefreshChat(bundle, env.body);
       if (refreshed) {
-        const { lines, olderUnread } = await withOlder(ctx, game, me, refreshed);
+        const { lines, olderUnread } = await withOlder(ctx, game, me, refreshed, groups);
         const read: ChatRead = lines.length < (feed?.length ?? 0) ? withFeed(lines, feed!) : { source: 'web', lines };
         return olderUnread.length ? { ...read, olderUnread } : read;
       }
@@ -320,6 +323,19 @@ export async function readChat(ctx: LiveContext, game: Game, me: ChatMe): Promis
 
 /** The most private conversations whose history one chat read asks for (one request each). */
 export const MAX_PRIVATE_HISTORY = 8;
+
+/** The most game groups whose history one chat read asks for (one request each, #697). */
+export const MAX_GROUP_HISTORY = 8;
+
+/**
+ * The ids of the game's groups I am in, newest first (#697): those the chat lines name, and those a groups list
+ * names (a group whose members cannot be read is kept: war.app lists a player's own groups).
+ */
+export function myGroupIds(lines: readonly ChatLine[], groups: readonly GameGroupInfo[] | undefined, gameId: number, meInGame: number): number[] {
+  const ids = new Set(lines.flatMap((l) => (l.group !== undefined ? [l.group] : [])));
+  for (const g of groups ?? []) if (g.gameId === gameId && (g.members === null || g.members.includes(meInGame))) ids.add(g.id);
+  return [...ids].sort((a, b) => b - a);
+}
 
 /**
  * GameRefresh's chat with the messages it leaves out added (#363, #387). Sent `-1` markers (as the client
@@ -335,6 +351,7 @@ async function withOlder(
   game: Game,
   me: NonNullable<ChatMe>,
   refreshed: ChatLine[],
+  groupsRead?: GameGroupInfo[],
 ): Promise<{ lines: ChatLine[]; olderUnread: ChatChannel[] }> {
   let lines = refreshed;
   const olderUnread: ChatChannel[] = [];
@@ -374,7 +391,45 @@ async function withOlder(
     }
     if (failed) olderUnread.push('private');
   }
+  // #697: GameRefresh leaves out a game group's messages once war.app counts them as seen (live 2026-12-01: a group
+  // message the client showed was missing). The group's history button sends RetrieveGameGroupMessageHistory (47),
+  // per group I am in. The chat read names a group only by its lines, so when it names none and no groups list came
+  // with it, one details read (GameRefresh, chat off) gives the game's groups. Groups are private conversations of
+  // several players, so a game that turns private messaging off, or with fewer than two other human seats, is not asked.
+  const others = game.players.filter((p) => !p.isAI && inGameOf(p) !== undefined && inGameOf(p) !== me.inGameId).length;
+  if (game.settings?.privateMessaging !== false && others >= 2) {
+    let groups = groupsRead;
+    let ids = myGroupIds(lines, groups, game.id, me.inGameId);
+    if (!ids.length && groups === undefined) {
+      try {
+        const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
+          writeGameRefreshParams(w, { gameId: game.id, chat: false, nonChat: true, lobby: game.state === 'WaitingForPlayers' }),
+        );
+        groups = readGameGroups(await ctx.bundle(), env.body);
+      } catch {
+        // No groups read: none asked.
+      }
+      ids = myGroupIds(lines, groups, game.id, me.inGameId);
+    }
+    let failed = false;
+    for (const group of ids.slice(0, MAX_GROUP_HISTORY)) {
+      const got = await history('RetrieveGameGroupMessageHistory', Method.RetrieveGameGroupMessageHistory, (w) =>
+        writeRetrieveGameGroupMessageHistoryParams(w, { gameId: game.id, before: oldestId(lines, (l) => l.group === group), group }),
+      );
+      // A history line names its group; one that does not (read as public: the client sends a group message on channel
+      // -1) is the group asked for.
+      if (got) lines = mergeChatLines(lines, got.map((l) => (l.group === undefined && l.to === undefined ? inGroup(l, group) : l)));
+      else failed = true;
+    }
+    if (failed) olderUnread.push('unknown');
+  }
   return { lines, olderUnread };
+}
+
+/** A line of a group's history that does not name its group, as a message in it. */
+function inGroup(l: ChatLine, group: number): ChatLine {
+  const { team: _team, ...rest } = l;
+  return { ...rest, channel: 'unknown', group };
 }
 
 /** A web read shorter than GameFeed's list, filled from it (#313). */
@@ -624,7 +679,8 @@ export function shown(
 export const readingFields = (r: ChatReading | undefined): { intent?: ChatReading['intent']; advice?: ChatReading['advice'] } =>
   r ? { intent: r.intent, ...(r.advice ? { advice: r.advice } : {}) } : {};
 
-const CHANNEL_ARGS = ['all', ...CHAT_CHANNELS] as const;
+// #697: `group` picks the game-group messages (their channel is `unknown`, each with its `group`).
+const CHANNEL_ARGS = ['all', ...CHAT_CHANNELS, 'group'] as const;
 
 export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource } = {}): void {
   server.registerTool(
@@ -634,7 +690,8 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
       description: untrustedDescription(
         'Read the chat of a war.app (Warzone) game: the most recent messages, oldest first, each with its sender ' +
           '(`from`, a delimited name; `fromId`, the GameFeed id), `text` (delimited), `time` (plus `localTime` when WARAPP_TIMEZONE is set), `turn`, `channel` ' +
-          '(`public`, `team` with its `team`, `private` with its recipient `to`, or `unknown`), `mine`, and `new` ' +
+          '(`public`, `team` with its `team`, `private` with its recipient `to`, or `unknown`; a game-group message is `unknown` ' +
+          'with its `group` id), `mine`, and `new` ' +
           '(not yet marked seen, and not mine), plus `unread` per channel over the whole chat. The chat is read ' +
           "through your signed-in war.app tab or linked session (the web client's GameRefresh, which tells the " +
           'channels apart), else from GameFeed (channels `unknown`); when the web read has fewer messages than ' +
@@ -660,7 +717,7 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
           .max(1000)
           .optional()
           .describe(`Most recent messages to return (default ${DEFAULT_LIMIT}).`),
-        channel: z.enum(CHANNEL_ARGS).optional().describe('Only this channel: public, team, private or unknown (default all).'),
+        channel: z.enum(CHANNEL_ARGS).optional().describe('Only this channel: public, team, private, unknown, or group (the game-group messages, part of unknown) (default all).'),
         mark_seen: z
           .boolean()
           .optional()
@@ -687,13 +744,21 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
       }
       const { fresh, unread, cursor } = await chatUnread(ctx, game.id, me, read.lines);
       const byInGame = playersByInGameId(game.players);
-      const wanted = (l: ChatLine) => channel === undefined || channel === 'all' || l.channel === channel;
+      const wanted = (l: ChatLine) =>
+        channel === undefined || channel === 'all' || (channel === 'group' ? l.group !== undefined : l.channel === channel);
       const picked = read.lines.map((l, i) => [l, fresh[i]!, i] as const).filter(([l]) => wanted(l));
       // #415: each message another player sent is labelled, and an unread one advised on (this machine's logs only).
       const reading = chatReader(read.lines, game, me, await chatAdviceContext(ctx, game, me));
       const messages = picked.slice(-n).map(([l, isNew, i]) => ({ ...shown(l, isNew, game.players, byInGame, me, game.map), ...readingFields(reading(i, isNew)) }));
       const marked = mark_seen
-        ? await markChatSeen(ctx, game.id, me, read, cursor, channel === undefined || channel === 'all' ? [...CHAT_CHANNELS] : [channel])
+        ? await markChatSeen(
+            ctx,
+            game.id,
+            me,
+            read,
+            cursor,
+            channel === undefined || channel === 'all' ? [...CHAT_CHANNELS] : [channel === 'group' ? 'unknown' : channel],
+          )
         : undefined;
       // Unread messages the mark covered that `limit` kept out of `messages`.
       const markedUnshown = marked ? picked.slice(0, Math.max(0, picked.length - n)).filter(([, isNew]) => isNew).length : 0;
