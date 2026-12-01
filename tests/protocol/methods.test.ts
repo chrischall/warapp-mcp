@@ -1285,3 +1285,24 @@ describe('quickmatch methods (#638)', () => {
     expect(hex((w) => m.writeGetQuickmatchLeaderboardsParams(w, 'MD', 50))).toBe('01' + '02' + '4D44' + '32000000' + '32000000');
   });
 });
+
+describe('picksReader (data audit 2026-12-01): the end-of-game pass reads a seat\'s picks over a live context', async () => {
+  const { picksReader } = await import('../../src/tools/live-context.js');
+  it('sends GetTerritoryPicks with the game and the in-game id and reads the list', async () => {
+    const sent: number[] = [];
+    const ctx = {
+      rpc: {
+        call: async (_name: string, _method: number, write: (w: Writer) => void) => {
+          const w = new Writer();
+          write(w);
+          sent.push(w.bytes().length);
+          const out = new Writer();
+          out.bool(true).list([5, 6], (ww, id) => ww.int32(id));
+          return { body: new Reader(out.bytes()) };
+        },
+      },
+    } as never;
+    expect(await picksReader(ctx)(45796354, 1234567)).toEqual([5, 6]);
+    expect(sent).toHaveLength(1);
+  });
+});

@@ -146,12 +146,12 @@ describe('attacksBetween (data audit 2026-12-01): truce outcomes from the whole 
   const history = {
     turn3: { orders: [move(765432, 2, 1, 3, { result: res(true) }), move(123456, 1, 2, 3, { result: res(true) })] },
     turn4: { orders: [move(765432, 2, 1, 3, { result: res(false) })] }, // a transfer: no attack
-    turn6: { orders: [move(765432, 2, 1, 3, { result: res(true) })] }, // past the truce
+    turn6: { orders: [move(765432, 2, 1, 3, { result: res(true) }), move(123456, 1, 2, 3, { result: res(true) })] }, // past the truce
   };
   it('lists the turns each side attacked the other within the turns given, holders from the turn\'s board', () => {
     const boards = new Map([3, 4, 5, 6].map((n) => [n, owned({ 1: ANN, 2: BOB })]));
     expect(attacksBetween(history, players, boards, ANN, BOB, 2, 5)).toEqual({ aOnB: [4], bOnA: [4] });
-    expect(attacksBetween(history, players, boards, ANN, BOB, 1, 9)).toEqual({ aOnB: [4], bOnA: [4, 7] });
+    expect(attacksBetween(history, players, boards, ANN, BOB, 1, 9)).toEqual({ aOnB: [4, 7], bOnA: [4, 7] });
     expect(attacksBetween('x', players, boards, ANN, BOB, 1, 9)).toEqual({ aOnB: [], bOnA: [] });
   });
 });

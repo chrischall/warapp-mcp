@@ -187,3 +187,15 @@ describe('#698: the planned attacks against what the history ran', () => {
     expect(run().accuracy.get(2)).not.toHaveProperty('attacks');
   });
 });
+
+describe('several opponents', () => {
+  it('scores each opponent, ascending by id', () => {
+    const OTHER = 1003;
+    const two = new Map<number, LoggedTurn>([
+      [2, { ...logged.get(2)!, estimates: [{ player: OTHER, estimate: 5, coverage: null, thin: false }, { player: FOE, estimate: 3, coverage: 0.2, thin: true }] }],
+    ]);
+    const r = run({ opponents: [OTHER, FOE], logged: two });
+    expect(r.accuracy.get(2)!.estimates.map((e) => e.player)).toEqual([FOE, OTHER]);
+    expect(r.truth.get(2)!.opponents.map((o) => o.player)).toEqual([FOE, OTHER]);
+  });
+});

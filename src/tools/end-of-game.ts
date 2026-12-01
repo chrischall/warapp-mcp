@@ -453,7 +453,7 @@ async function truceOutcomes(
     const ledger = await readLedger(dataDir, gameId, me);
     if (!ledger) return [];
     const byTurn = new Map(boards.map((b) => [b.turn, b.board]));
-    const last = read.numberOfTurns ?? Math.max(0, ...boards.map((b) => b.turn));
+    const last = read.numberOfTurns ?? boards.at(-1)?.turn ?? 0;
     return ledger.agreements
       .filter((a) => a.agreedTurn !== undefined && !a.parties)
       .map((a) => {

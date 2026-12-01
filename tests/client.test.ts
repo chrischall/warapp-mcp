@@ -104,6 +104,9 @@ describe('WarappClient.getGame', () => {
     const game = await client(b.fetchImpl, cache).getGame(12345678);
     expect(b.calls[0]!.url).toContain('GetMap=false');
     expect(game.map?.id).toBe(39905);
+    // The game's map is remembered by its id.
+    expect(cache.forGame(12345678)?.id).toBe(39905);
+    expect(cache.forGame(1)).toBeUndefined();
   });
 
   it('uses a cached map for a new game when settings name the map id', async () => {
