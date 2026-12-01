@@ -1,0 +1,237 @@
+// #568: my fogged view of every turn kept while a game is played (GetTurns), and the harness's boards from it.
+// Synthetic decoded records in the bundle's read order (field names made up), as the other decoded-reply tests build.
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { boardsFor } from '../src/calibration-source.js';
+import { cellOf, fogBoards, fogHistoryDir, fogHistoryPath, MAX_FOG_HISTORIES, mergeFogHistory, missingTurns, readFogHistory, readTurnsReturn, wallMultipliers } from '../src/fog-history.js';
+import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
+import type { GameMap } from '../src/normalize.js';
+
+const ANN = 4412345677; // in-game 123456
+const BOB = 7176543229; // in-game 765432
+const players = [{ id: ANN }, { id: BOB }];
+const armies = (n: number, hidden = false) => ({ $type: 'warlight.shared.Armies', h: hidden, n, u: null });
+const ts = (fog: number, id: number, owner: number, n: number, hidden = false) => ({ $type: 'warlight.shared.TerritoryStanding', f: fog, i: id, a: armies(n, hidden), o: owner, r: null });
+const standing = (cells: unknown[]) => ({ $type: 'warlight.shared.GameStanding', x: [], y: null, t: cells.map((c) => [(c as { i: number }).i, c]) });
+const order = (updates: unknown[] | null) => ({ $type: 'warlight.shared.GameOrderAttackTransfer', at: false, m: 3, p: false, f: 1, a: armies(3), t: 2, $a: 123456, Sf: null, Yg: updates });
+const gameTurn = (index: number, orders: unknown[]) => ({ $type: 'warlight.shared.GameTurn', Mi: null, ac: orders, xh: index, CY: '2026-12-01' });
+
+describe('fog history (#568)', () => {
+  it('reads a TerritoryStanding by read order; hidden armies are null', () => {
+    expect(cellOf(ts(1, 7, 123456, 5))).toEqual([7, 1, 123456, 5]);
+    expect(cellOf(ts(4, 8, -1, 0, true))).toEqual([8, 4, -1, null]);
+    expect(cellOf({ $type: 'x' })).toBeUndefined();
+  });
+
+  it("reads GetTurns' reply: the start, and each turn's standing updates in order, 1-based", () => {
+    const ret = {
+      $type: 'warlight.shared.GetTurnsReturn',
+      s: [standing([ts(1, 1, 123456, 5), ts(2, 2, 0, 2), ts(4, 3, -1, 0, true)])],
+      t: [gameTurn(0, [order([ts(1, 2, 123456, 3), ts(2, 1, 123456, 1)]), order(null)])],
+    };
+    expect(readTurnsReturn(ret)).toEqual({
+      start: [
+        [1, 1, 123456, 5],
+        [2, 2, 0, 2],
+        [3, 4, -1, null],
+      ],
+      turns: { '1': [[2, 1, 123456, 3], [1, 2, 123456, 1]] },
+    });
+  });
+
+  it('builds every turn\'s board: the start for turn 1, each turn\'s updates for the next; players by GameFeed id', () => {
+    const h = { start: [[1, 1, 123456, 5], [2, 2, 765432, 2], [3, 4, -1, null]] as [number, number, number, number | null][], turns: { '1': [[2, 1, 123456, 3], [3, 2, 0, 2]] as [number, number, number, number | null][] } };
+    const boards = fogBoards(h, players);
+    expect(boards.map((b) => b.turn)).toEqual([1, 2]);
+    expect(boards[0]!.board.territories).toEqual([
+      { territoryId: 1, owner: { kind: 'player', playerId: ANN }, armies: 5, fogLevel: 'You' },
+      { territoryId: 2, owner: { kind: 'player', playerId: BOB }, armies: 2, fogLevel: 'Visible' },
+      { territoryId: 3, owner: { kind: 'unknown' }, armies: null, fogLevel: 'Fogged' },
+    ]);
+    expect(boards[1]!.board.territories.map((t) => [t.territoryId, t.owner.kind, t.armies])).toEqual([
+      [1, 'player', 5],
+      [2, 'player', 3],
+      [3, 'neutral', 2],
+    ]);
+    // A gap stops the boards: what follows it would be wrong.
+    expect(fogBoards({ ...h, turns: { ...h.turns, '3': [] } }, players).map((b) => b.turn)).toEqual([1, 2]);
+  });
+
+  it('keeps visible deploys and board-changing card plays, and replays them as the client does', () => {
+    const deploy = { $type: 'warlight.shared.GameOrderDeploy', t: 2, n: 4, $a: 765432, Sf: null, Yg: null };
+    const airlift = {
+      $type: 'warlight.shared.GameOrderPlayCardAirlift',
+      r: armies(10),
+      from: 1,
+      flag: 0,
+      to: 3,
+      g: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
+      $a: 123456,
+      Sf: { $type: 'warlight.shared.GameOrderPlayCardAirliftResult', got: armies(3), z: 0 },
+      Yg: null,
+    };
+    const blockade = { $type: 'warlight.shared.GameOrderPlayCardBlockade', t: 2, g: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', $a: 765432, Sf: null, Yg: null };
+    const got = readTurnsReturn({ $type: 'warlight.shared.GetTurnsReturn', s: [], t: [gameTurn(0, [deploy, airlift, blockade])] })!;
+    expect(got.turns['1']).toEqual([
+      ['d', 2, 4],
+      ['a', 1, 3, 3],
+      ['b', 2],
+    ]);
+    const start: [number, number, number, number | null][] = [
+      [1, 1, 123456, 5],
+      [2, 2, 765432, 2],
+      [3, 1, 123456, 1],
+    ];
+    const after = (walls = {}) => fogBoards({ start, turns: got.turns }, players, walls)[1]!.board.territories.map((t) => [t.territoryId, t.owner.kind, t.armies]);
+    // 2: 2 + 4 deployed, then walled at 3× → 18, neutral; 1 → 3 by the Airlift's 3.
+    expect(after({ blockade: 3 })).toEqual([
+      [1, 'player', 2],
+      [2, 'neutral', 18],
+      [3, 'player', 4],
+    ]);
+    // With no multiplier known, the wall's armies are unknown.
+    expect(after()[1]).toEqual([2, 'neutral', null]);
+    // A Bomb halves its target, rounding down; an Emergency Blockade walls it at its own multiplier.
+    const bomb = { $type: 'warlight.shared.GameOrderPlayCardBomb', t: 1, g: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', $a: 765432, Sf: null, Yg: null };
+    const abandon = { $type: 'warlight.shared.GameOrderPlayCardAbandon', t: 3, g: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', $a: 123456, Sf: null, Yg: null };
+    const more = readTurnsReturn({ $type: 'warlight.shared.GetTurnsReturn', s: [], t: [gameTurn(0, [bomb, abandon])] })!;
+    expect(more.turns['1']).toEqual([
+      ['h', 1],
+      ['e', 3],
+    ]);
+    expect(fogBoards({ start, turns: more.turns }, players, { abandon: 2 })[1]!.board.territories.map((t) => [t.territoryId, t.owner.kind, t.armies])).toEqual([
+      [1, 'player', 2],
+      [2, 'player', 2],
+      [3, 'neutral', 2],
+    ]);
+  });
+
+  describe('the store', () => {
+    let dir: string;
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), 'fog-history-'));
+    });
+    afterEach(async () => {
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it('merges captures by turn, needs a start, and says which turns are still missing', async () => {
+      expect(await mergeFogHistory(dir, 9, ANN, { turns: { '1': [] } })).toBe(false);
+      expect(await mergeFogHistory(dir, 9, ANN, { start: [[1, 1, 123456, 5]], turns: { '1': [[1, 1, 123456, 6]] } })).toBe(true);
+      expect(await mergeFogHistory(dir, 9, ANN, { turns: { '2': [] } })).toBe(true);
+      const h = (await readFogHistory(dir, 9, ANN))!;
+      expect(Object.keys(h.turns)).toEqual(['1', '2']);
+      expect(missingTurns(h, 4)).toEqual([3, 4]);
+      expect(missingTurns(undefined, 2)).toEqual([1, 2]);
+    });
+
+    it('reads a file that is not one as nothing', async () => {
+      await mkdir(fogHistoryDir(dir), { recursive: true });
+      await writeFile(fogHistoryPath(dir, 9, ANN), 'not json');
+      expect(await readFogHistory(dir, 9, ANN)).toBeUndefined();
+      await writeFile(fogHistoryPath(dir, 9, ANN), JSON.stringify({ version: 1, gameId: 8, playerId: ANN, start: [], turns: {} }));
+      expect(await readFogHistory(dir, 9, ANN)).toBeUndefined();
+    });
+
+    it(`keeps at most ${MAX_FOG_HISTORIES} games, the least recently written dropped`, async () => {
+      await mkdir(fogHistoryDir(dir), { recursive: true });
+      const old = new Date(Date.UTC(2026, 0, 1));
+      for (let g = 1; g <= MAX_FOG_HISTORIES; g++) {
+        const path = fogHistoryPath(dir, g, ANN);
+        await writeFile(path, '{}');
+        await utimes(path, old, new Date(old.getTime() + g * 1000));
+      }
+      expect(await mergeFogHistory(dir, 999, ANN, { start: [[1, 1, 123456, 5]], turns: {} })).toBe(true);
+      const left = await readdir(fogHistoryDir(dir));
+      expect(left).toHaveLength(MAX_FOG_HISTORIES);
+      expect(left).not.toContain(`1-${ANN}.json`);
+      expect(left).toContain(`999-${ANN}.json`);
+    });
+  });
+});
+
+describe('wallMultipliers (#568)', () => {
+  it("reads the Blockade and Emergency Blockade cards' MultiplyAmount, when set and usable", () => {
+    expect(wallMultipliers({ BlockadeCard: { MultiplyAmount: 4 }, EmergencyBlockadeCard: { MultiplyAmount: '2.5' } })).toEqual({ blockade: 4, abandon: 2.5 });
+    expect(wallMultipliers({ BlockadeCard: { MultiplyAmount: 0 }, EmergencyBlockadeCard: null })).toEqual({});
+    expect(wallMultipliers(undefined)).toEqual({});
+  });
+});
+
+describe('boardsFor (#568): the boards the harness replays', () => {
+  const map: GameMap = { id: 1, name: 'm', territories: [1, 2, 3].map((id) => ({ id, name: `T${id}`, connectedTo: [id - 1, id + 1].filter((x) => x >= 1 && x <= 3) })), bonuses: [], distributionModes: [] };
+  const b = (owner1: number) => ({ source: 'gamefeed' as const, verified: true, territories: [1, 2, 3].map((id) => ({ territoryId: id, owner: id === 1 ? { kind: 'player' as const, playerId: owner1 } : { kind: 'neutral' as const }, armies: 2 })) });
+  const history = { me: 1, numberOfTurns: 2, players: [{ id: 1, isAI: false }, { id: 2, isAI: false }], boards: [0, 1, 2].map((turn) => ({ turn, board: b(1) })) };
+
+  it('fills the turns the cache lacks from the capture, never past the history', () => {
+    const r = boardsFor({ cached: [{ turn: 2, board: b(1) }], captured: [1, 2, 3, 4].map((turn) => ({ turn, board: b(1) })), history, map, fog: 'Foggy' });
+    expect(r.boards).toBe('cache+capture');
+    expect(r.cached.map((x) => x.turn)).toEqual([1, 2, 3]);
+    expect(r.capturedTurns).toBe(2);
+  });
+
+  it('with no board at all, rebuilds my view from the history under the fog rule', () => {
+    const r = boardsFor({ cached: [], captured: [], history, map, fog: 'Foggy' });
+    expect(r.boards).toBe('rebuilt');
+    expect(r.cached.map((x) => x.turn)).toEqual([1, 2, 3]);
+    expect(r.cached[0]!.board.territories.map((t) => t.fogLevel)).toEqual(['You', 'Visible', 'Fogged']);
+    expect(boardsFor({ cached: [{ turn: 1, board: b(1) }], captured: [], history, map, fog: 'Foggy' }).boards).toBe('cache');
+  });
+});
+
+describe('captureFogHistory (#568): one GetTurns for the turns not kept, while the game is played', async () => {
+  const { captureFogHistory } = await import('../src/tools/fog-capture.js');
+  const { Method } = await import('../src/protocol/methods.js');
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'fog-capture-'));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  const ret = (indexes: number[]) => ({
+    $type: 'warlight.shared.GetTurnsReturn',
+    s: [standing([ts(1, 1, 123456, 5)])],
+    t: indexes.map((i) => gameTurn(i, [order([ts(1, 1, 123456, 5 + i)])])),
+  });
+  const ctxFor = (answer: () => unknown) => {
+    const asked: number[][] = [];
+    const ctx = {
+      dataDir: dir,
+      rpc: {
+        call: async (_name: string, method: number, write: (w: { int32: (n: number) => unknown; bool: () => unknown; list: (l: number[]) => unknown }) => void) => {
+          expect(method).toBe(Method.GetTurns);
+          const w = { int32: () => w, bool: () => w, list: (l: number[]) => (asked.push([...l]), w) };
+          write(w as never);
+          return { body: { bool: () => true } };
+        },
+      },
+      bundle: async () => ({ readClass: answer }),
+    };
+    return { ctx: ctx as never, asked };
+  };
+
+  it('asks only for the turns it lacks (0-based), keeps them, and asks nothing once all are kept', async () => {
+    const { ctx, asked } = ctxFor(() => ret([0, 1]));
+    expect(await captureFogHistory(ctx, { id: 5, state: 'Playing', numberOfTurns: 2 }, ANN)).toBe(2);
+    expect(asked).toEqual([[0, 1]]);
+    expect(await captureFogHistory(ctx, { id: 5, state: 'Playing', numberOfTurns: 2 }, ANN)).toBe(0);
+    expect(asked).toHaveLength(1);
+    const later = ctxFor(() => ret([2]));
+    expect(await captureFogHistory(later.ctx, { id: 5, state: 'Playing', numberOfTurns: 3 }, ANN)).toBe(1);
+    expect(later.asked).toEqual([[2]]);
+    expect(Object.keys((await readFogHistory(dir, 5, ANN))!.turns)).toEqual(['1', '2', '3']);
+  });
+
+  it('reads nothing for a finished game (its fog is lifted), and never throws', async () => {
+    const { ctx, asked } = ctxFor(() => ret([0]));
+    expect(await captureFogHistory(ctx, { id: 5, state: 'Finished', numberOfTurns: 2 }, ANN)).toBe(0);
+    expect(asked).toEqual([]);
+    const broken = ctxFor(() => {
+      throw new Error('boom');
+    });
+    expect(await captureFogHistory(broken.ctx, { id: 6, state: 'Playing', numberOfTurns: 1 }, ANN)).toBe(0);
+  });
+});

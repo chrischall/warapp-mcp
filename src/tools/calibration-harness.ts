@@ -24,7 +24,7 @@ import {
   type RatioSummary,
 } from '../analysis/calibrate.js';
 import { addCalibration, type Calibration } from '../analysis/game-lessons.js';
-import { calibrationSources, type SkipReason } from '../calibration-source.js';
+import { calibrationSources, type BoardsBasis, type SkipReason } from '../calibration-source.js';
 import { holdsSeat } from '../player-states.js';
 import { graphOf } from './common.js';
 import { plannerSettings } from './turn.js';
@@ -37,12 +37,29 @@ export interface HarnessCounts {
   recordOnly: number;
   benchmarked: number;
   samples: number;
+  /** #568: the games by where their boards came from (`BoardsBasis`), and the turns the captured fogged view gave. */
+  boards: Partial<Record<BoardsBasis, number>>;
+  capturedTurns: number;
+  /**
+   * #568: the games scored and samples taken on boards rebuilt by the fog rule — apart from `scored` and `samples`,
+   * which count only boards this server saw (cached or captured), as `calibrationRebuilt` is apart from `calibration`.
+   */
+  rebuiltScored: number;
+  rebuiltSamples: number;
 }
 
 export interface HarnessResult {
   counts: HarnessCounts;
-  /** format → estimator (tracker, prior, plan) → coverage band → summary. */
+  /**
+   * format → estimator (tracker, prior, plan) → coverage band → summary, over the boards this server saw (cached while it
+   * played, or captured then: #568) — the figures as before.
+   */
   calibration: Record<string, Record<string, Record<string, RatioSummary | null>>>;
+  /**
+   * #568 (owner decision 2026-12-01): the same over the games with no board of their own, seen through the fog rule from
+   * the history (`rebuilt`): an approximation, kept apart so it never moves the figures above.
+   */
+  calibrationRebuilt: Record<string, Record<string, Record<string, RatioSummary | null>>>;
   benchmark: Record<string, BenchmarkAggregate>;
   byEra: ReturnType<typeof benchmarkByEra>;
   /**
@@ -83,8 +100,9 @@ const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 /** Run the harness over `dir`. Never requests. */
 export async function calibrationHarness(dir: string, opts: HarnessOptions = {}): Promise<HarnessResult> {
   const src = await calibrationSources(dir);
-  const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0 };
+  const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0, boards: {}, capturedTurns: 0, rebuiltScored: 0, rebuiltSamples: 0 };
   const byFormat: Record<string, Record<string, Calibration>> = {};
+  const rebuiltByFormat: Record<string, Record<string, Calibration>> = {};
   const benchByFormat: Record<string, Benchmark[]> = {};
   const eraEntries: EraEntry[] = [];
   const lossEntries: LossEntry[] = [];
@@ -93,6 +111,8 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
     opts.signal?.throwIfAborted();
     const { history: h, settings, map, cached } = input;
     if (input.source === 'record-only') counts.recordOnly++;
+    counts.boards[input.boards] = (counts.boards[input.boards] ?? 0) + 1;
+    counts.capturedTurns += input.capturedTurns;
     const me = h.me;
     const graph = graphOf(applyBonusOverrides(map, settings));
     const seated = h.players.filter((p) => holdsSeat(p.state));
@@ -114,10 +134,15 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
       players: asPlaying,
       opponents,
     });
-    counts.samples += samples.length;
-    if (samples.length) counts.scored++;
+    if (input.boards === 'rebuilt') {
+      counts.rebuiltSamples += samples.length;
+      if (samples.length) counts.rebuiltScored++;
+    } else {
+      counts.samples += samples.length;
+      if (samples.length) counts.scored++;
+    }
     const agg = aggregateEstimates(samples);
-    const f = (byFormat[format] ??= {});
+    const f = ((input.boards === 'rebuilt' ? rebuiltByFormat : byFormat)[format] ??= {});
     for (const [k, c] of Object.entries(agg)) f[k] = addCalibration(f[k] ?? {}, c);
     const bench = openingBenchmark({
       graph,
@@ -164,12 +189,17 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
     await yieldToLoop();
   }
   opts.signal?.throwIfAborted();
-  const calibration: HarnessResult['calibration'] = {};
-  for (const [format, ests] of Object.entries(byFormat))
-    for (const [k, c] of Object.entries(ests))
-      for (const [band, stats] of Object.entries(c)) ((calibration[format] ??= {})[k] ??= {})[band] = ratioSummary(stats);
+  const summarize = (from: Record<string, Record<string, Calibration>>): HarnessResult['calibration'] => {
+    const out: HarnessResult['calibration'] = {};
+    for (const [format, ests] of Object.entries(from))
+      for (const [k, c] of Object.entries(ests))
+        for (const [band, stats] of Object.entries(c)) ((out[format] ??= {})[k] ??= {})[band] = ratioSummary(stats);
+    return out;
+  };
+  const calibration = summarize(byFormat);
+  const calibrationRebuilt = summarize(rebuiltByFormat);
   const benchmark: Record<string, BenchmarkAggregate> = {};
   for (const [format, list] of Object.entries(benchByFormat)) benchmark[format] = aggregateBenchmarks(list);
   benchmark.all = aggregateBenchmarks(Object.values(benchByFormat).flat());
-  return { counts, calibration, benchmark, byEra: benchmarkByEra(eraEntries), earlyLosses: earlyLossesByEra(lossEntries) };
+  return { counts, calibration, calibrationRebuilt, benchmark, byEra: benchmarkByEra(eraEntries), earlyLosses: earlyLossesByEra(lossEntries) };
 }

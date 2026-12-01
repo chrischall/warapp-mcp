@@ -18,6 +18,9 @@ import type { TurnBoard } from './analysis/opponents.js';
 import { playerRecordSalt } from './player-record-store.js';
 import { gamesDir, loadReplay } from './replay.js';
 import { readCachedOrders } from './trend.js';
+import { buildGraph } from './analysis/graph.js';
+import { fogView } from './analysis/fog-view.js';
+import { fogBoards, readFogHistory, wallMultipliers } from './fog-history.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -29,10 +32,51 @@ export interface CalibrationInput {
   settings: GameSettings;
   /** The stored map (base values; the settings' overrides are applied by the caller). */
   map: GameMap;
-  /** My cached boards with the orders this server sent (none for `record-only`). */
+  /**
+   * My boards with the orders this server sent: cached while it played, the turns the cache lacks filled from the fogged
+   * view captured while the game was played (#568, exact), or — with none of either — rebuilt from the history under the
+   * fog rule (#568, an approximation).
+   */
   cached: TurnBoard[];
+  /** #568: where `cached` came from: `cache` (what this server saw), `cache+capture`, `capture`, or `rebuilt`. */
+  boards: BoardsBasis;
+  /** #568: the turns the captured fogged view gave (0 unless `boards` names it). */
+  capturedTurns: number;
   /** #503: what the opening benchmark's era and flags read. */
   opening: OpeningFacts;
+}
+
+/** #568: where a game's boards came from. */
+export type BoardsBasis = 'cache' | 'cache+capture' | 'capture' | 'rebuilt' | 'none';
+
+/**
+ * #568: `cached` with the turns it lacks taken from the fogged view captured while the game was played (exact), and,
+ * with no board at all, the history's boards seen through the fog rule (`fogView`; an approximation). Pure.
+ */
+export function boardsFor(input: {
+  cached: TurnBoard[];
+  captured: { turn: number; board: TurnBoard['board'] }[];
+  history: RecordHistory;
+  map: GameMap;
+  fog: string | undefined;
+}): { cached: TurnBoard[]; boards: BoardsBasis; capturedTurns: number } {
+  const have = new Set(input.cached.map((b) => b.turn));
+  const lastTruth = Math.max(-1, ...input.history.boards.map((b) => b.turn));
+  // A captured board for turn T is my view of history board T − 1: none past the history's end.
+  const fill = input.captured.filter((b) => !have.has(b.turn) && b.turn - 1 <= lastTruth);
+  if (fill.length) {
+    const cached = [...input.cached, ...fill.map((b) => ({ turn: b.turn, board: b.board }))].sort((a, b) => a.turn - b.turn);
+    return { cached, boards: input.cached.length ? 'cache+capture' : 'capture', capturedTurns: fill.length };
+  }
+  if (input.cached.length) return { cached: input.cached, boards: 'cache', capturedTurns: 0 };
+  if (!input.history.boards.length) return { cached: [], boards: 'none', capturedTurns: 0 };
+  const graph = buildGraph(input.map);
+  const me = input.history.players.find((p) => p.id === input.history.me);
+  const allies = new Set(
+    input.history.players.filter((p) => p.id !== input.history.me && typeof me?.team === 'number' && me.team >= 0 && p.team === me.team).map((p) => p.id),
+  );
+  const cached = input.history.boards.map((b) => ({ turn: b.turn + 1, board: fogView(graph, b.board, input.history.me, input.fog, allies) }));
+  return { cached, boards: 'rebuilt', capturedTurns: 0 };
 }
 
 /** #503: a finished game's facts for the opening benchmark's era split and flags. */
@@ -139,7 +183,7 @@ export async function calibrationSources(dir: string): Promise<CalibrationSource
       count(out.skipped, 'no-map');
       continue;
     }
-    const cached: TurnBoard[] =
+    const seenCached: TurnBoard[] =
       fromReplay && replay!.playerId === history.me
         ? replay!.boards.map((b) => {
             const o = replay!.orders.get(b.turn);
@@ -148,8 +192,17 @@ export async function calibrationSources(dir: string): Promise<CalibrationSource
         : [];
     const recovered = fromReplay ? undefined : named.get(path);
     const gameId = fromReplay ? replay!.game.id : recovered?.gameId;
-    const sentTurns = cached.length
-      ? cached.flatMap((b) => (b.orders ? [b.turn] : []))
+    // #568: the fogged view captured while the game was played (real ids: only with the settings record's players).
+    const fog = fromReplay && replay!.playerId === history.me ? await readFogHistory(dir, replay!.game.id, replay!.playerId!) : undefined;
+    const { cached, boards, capturedTurns } = boardsFor({
+      cached: seenCached,
+      captured: fog ? fogBoards(fog, replay!.game.players, wallMultipliers(settings.raw)) : [],
+      history,
+      map,
+      fog: settings.fog,
+    });
+    const sentTurns = seenCached.length
+      ? seenCached.flatMap((b) => (b.orders ? [b.turn] : []))
       : recovered
         ? [...(await readCachedOrders(dir, recovered.gameId, recovered.playerId)).keys()]
         : [];
@@ -160,7 +213,7 @@ export async function calibrationSources(dir: string): Promise<CalibrationSource
       failedAttackTurns: [...new Set((rec.failedAttacks ?? []).map((f) => f.turn))].sort((a, b) => a - b),
       sentTurns: [...new Set(sentTurns)].sort((a, b) => a - b),
     };
-    out.inputs.push({ source: fromReplay ? 'settings-record' : 'record-only', history, settings, map, cached, opening });
+    out.inputs.push({ source: fromReplay ? 'settings-record' : 'record-only', history, settings, map, cached, boards, capturedTurns, opening });
   }
   // A settings record whose game has no record: its pass has not run (or the record was pruned).
   for (const path of byPath.keys()) if (!seen.has(path)) count(out.statuses, 'missing');

@@ -1168,6 +1168,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   decision log keeps it on the turn's entry (`incomeLow`: `low`, `falls`, `belowEstimate`; dropped by a re-plan, never
   written on a turn already sent) beside the moves' `winChance` and the next turn's income, so an expected figure can
   be measured before one is reported.
+- **My fogged view of every turn (#568; owner decision 2026-12-01: both the exact and the simple view).** Exact:
+  `warapp_plan_turn` (not a what-if) asks `GetTurns` once for the turns of the game it has not kept yet (`captureFogHistory`,
+  `src/tools/fog-capture.ts`; started with the plan's own work and awaited before its answer, never failing it) and keeps
+  them at `<dataDir>/fog-history/<gameId>-<me>.json` (`src/fog-history.ts`: the starting board and each turn's standing
+  updates, deploys and board-changing card plays, by in-game id; 0600, atomic, at most 200 games). Only while the game
+  is played: war.app lifts the fog at its end. `fogBoards` replays them into every turn's board (live 2026-12-01: equal to
+  war.app's board on 4 games in play). Simple: a finished game with no board of its own is seen through the fog rule from
+  its whole history (`fogView`, `src/analysis/fog-view.ts`: by GameFeed's fog setting, `Foggy` when absent; card vision
+  and mods not modelled). The harness (`boardsFor`, `src/calibration-source.ts`) fills the turns the board cache lacks from
+  the captured view and rebuilds only a game with neither; `counts.boards` says which, and the rebuilt games' figures are
+  kept apart (`calibrationRebuilt`) so the approximation never moves the figures read from boards this server saw.
 - **The raw history is bounded (#709, `src/history-window.ts`).** The history is for this server to store and analyse; the
   model gets its summary (`historyRead`) in the compact and full views, and the turns only when it asks with view "raw"
   (owner, 2026-12-01: hand the model the minimum unless it asks for detail to analyse itself). The raw view carries the GameFeed

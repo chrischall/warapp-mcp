@@ -1094,6 +1094,15 @@ export function writeRetrievePrivateMessageHistoryParams(w: Writer, p: RetrieveP
   w.int32(p.gameId).string(beforeMarker(p.before)).int32(p.counterpart);
 }
 
+/**
+ * GetTurns(auth, …) — the client's history slider (#568). READ FROM THE CLIENT BUNDLE's writer: the int32 game id, an
+ * optional list of int32 turn indexes (0-based; the client asks 0..n−1, at most 1,000 at a time), then a bool (the client
+ * sends true). Reply: a result flag, then `GetTurnsReturn` (the starting standing(s), then each turn's `GameTurn`).
+ */
+export function writeGetTurnsParams(w: Writer, p: { gameId: number; turns: readonly number[] }): void {
+  w.int32(p.gameId).bool(true).list(p.turns, (x, t) => x.int32(t)).bool(true);
+}
+
 /** What RetrieveGameGroupMessageHistory asks for: one game group's messages older than `before`. */
 export interface RetrieveGameGroupMessageHistoryParams {
   gameId: number;

@@ -579,7 +579,10 @@ validates `0 ≤ luck ≤ 1`; `0.16` in its tutorial level), `RoundingMode` is `
   first entry's key names and entry count where they apply; identifiers only, never values or
   owner text). `warapp_get_game` reports it in the compact and full views when the history was
   asked for (the client keeps the key names, `Game.feedKeys`, only then), and `warapp_map_stats`
-  lists it per game (`collected.unreadableGames`, at most 10). **Live check:** one
+  lists it per game (`collected.unreadableGames`, at most 10). The turns themselves come only in the raw view, paged
+  (#709, owner 2026-12-01): whole turns within about 2.5 MB, `historyWindow.next` as the next `history_from`;
+  `history_player` and `history_boards: false` shrink a page. A caller that wants a whole history reads page by page
+  (or, in a script, `WarappClient.getGame(id, { history: true })`). **Live check:** one
   `warapp_get_game` with `include_history` on a finished game: `historyRead.layout` (or the
   `historyUnreadable` keys) names the real shape, and `historyRead.last` against
   `numberOfTurns` settles the `standing<N>` numbering; then record it here and tighten the reader. `GetChat` is passed through raw too, and it is third-party text: `src/chat.ts` reads

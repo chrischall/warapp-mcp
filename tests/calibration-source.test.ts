@@ -86,7 +86,10 @@ describe('calibrationSources (#318)', () => {
     // Labels, not ids: the key is never reversed.
     expect(alone.history.me).toBe(1);
     expect(alone.history.players.map((p) => p.id)).toEqual([1, 2]);
-    expect(alone.cached).toEqual([]);
+    // #568: with no board of its own, its fogged view is rebuilt from the history (each history board n as turn n + 1).
+    expect(alone.boards).toBe('rebuilt');
+    expect(alone.cached.map((b) => b.turn)).toEqual(alone.history.boards.map((b) => b.turn + 1));
+    expect(alone.cached[0]!.board.territories.some((t) => t.fogLevel === 'You')).toBe(true);
     expect(alone.settings.mapId).toBe(77);
     expect(alone.map.id).toBe(77);
     expect(r.skipped).toEqual({});
@@ -105,6 +108,10 @@ describe('calibrationSources (#318)', () => {
     const r = await calibrationHarness(dir, { turns: 1 });
     expect(r.counts.histories).toEqual({ captured: 2 });
     expect(r.counts.recordOnly).toBe(1);
+    // #568: the record-only game's boards are rebuilt by the fog rule; it is counted apart from the scored games.
+    expect(r.counts.boards).toMatchObject({ rebuilt: 1 });
+    expect(r.counts.scored + r.counts.rebuiltScored).toBeLessThanOrEqual(2);
+    expect(Object.keys(r.calibrationRebuilt).length > 0 || r.counts.rebuiltSamples === 0).toBe(true);
     expect(r.counts.benchmarked).toBeGreaterThan(0);
     expect(r.benchmark).toHaveProperty('all');
     expect(r.byEra).toBeDefined();

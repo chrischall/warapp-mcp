@@ -129,7 +129,7 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 80 [78] | **BeginFirstTurn** | params: int32 gameId — read from the bundle, not verified live; see [Begin first turn](#begin-first-turn) |
 | 81 [79] | GetTerritoryPicks | params: int32 gameId, int32 in-game player id; verified for my own id. `warapp_get_team` also asks it with a teammate's id while picking (UNVERIFIED, V6); a refusal reads as unknown |
 | 82 [80] | **UnCommit** | params: int32 gameId — see [UnCommit](#uncommit) |
-| 83 [81] | GetTurns | |
+| 83 [81] | **GetTurns** | params: int32 gameId, optional list of int32 turn indexes (0-based), bool (the client: true); reply `GetTurnsReturn`: the starting `GameStanding`(s), then each `GameTurn` — the history slider; see [My fogged view of every turn](#my-fogged-view-of-every-turn-568) (VERIFIED live 2026-12-01) |
 | 160 | **JoinLadder** | params: int32 ladder (`LadderEnum`), int32 games at once; result one bool (joining ended a vacation) — see [Ladders](#ladders) (read from the bundle, UNVERIFIED live) |
 | 161 | **LeaveLadder** | params: int32 ladder; no result — see [Ladders](#ladders) (UNVERIFIED live) |
 | 162 | **GetLadderSeasons** | **no auth**; no params; reply `GetLadderSeasonsReturn` (UNVERIFIED live) |
@@ -1931,3 +1931,20 @@ cap). `warapp_submit_turn`'s `cities` sends it (encoder golden-pinned to the bun
 Request frames contain the account email in plaintext. Treat captures as personal data:
 keep them out of the repository, logs and tool output. Test fixtures are built from
 synthetic values with the encoder.
+
+## My fogged view of every turn (#568)
+
+**`GetTurns` (83), VERIFIED live 2026-12-01 (read-only).** The client's history slider asks it for turns 0..n−1 (at most
+1,000 a request). For a game **in play** it answers my fogged view: the starting `GameStanding` (`TerritoryStanding` per
+territory, read order: fog level — 1 mine, 2 visible, 3 owner only, 4 fogged —, territory id, `Armies` (a hidden flag,
+the count, special units), owner (in-game id; 0 neutral; negative hidden), an optional dict), then each `GameTurn`
+(MoveOrder, my visible orders, the 0-based turn, a date). Every order the client cannot replay alone carries its
+standing updates (the base order's last field: a list of `TerritoryStanding`, absolute after the order). Three kinds
+carry none and the client applies them itself: a **deploy** (its armies added), an **Airlift** (its result's armies moved
+from one territory to another), a **Blockade / Emergency Blockade** (neutral at armies × the card's `MultiplyAmount`,
+rounded half down) and a **Bomb** (halved). Replaying them so (`src/fog-history.ts`) gave war.app's live board exactly, every
+visible territory's owner and armies, on 4 games in play (63, 176, 149 and 141 visible territories; one with Airlifts and
+a Blockade). For a **finished** game war.app lifts the fog: every territory reads `Visible`, so the view can only be kept
+while the game is played. `GetGameStandings` (84) refuses a list of turns (server error 126 `StandingNonStandard`); the
+client asks it only for the distribution standing (`[-1]`).
+
