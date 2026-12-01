@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { inGameOf } from '../live.js';
 import { leavers, parseFeedTime } from '../normalize.js';
 import { Method, writeBootPlayerParams } from '../protocol/methods.js';
-import { gameIdArg, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
+import { gameIdArg, isoAfter, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
 import { gameInPlay } from './end-game-common.js';
 import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
@@ -114,9 +114,11 @@ export function registerBootPlayerTool(server: McpServer, ctx: LiveContext): voi
               account: shownAccount(seat.name, me),
               game: { id: gameId, name: game.name === undefined ? null : untrustedText(game.name), state: game.state },
               player: { player: target.id, inGameId, name: untrustedText(target.name) },
-              waitingMinutes: entry?.waitingMinutes ?? null,
-              turnStartedAt: start === undefined ? null : new Date(start).toISOString(),
+              // Absolute times only: the preview is hashed into the confirmation, and minutes counted from the
+              // clock (the wait so far) would change it within a minute, refusing the confirm as DRAFT_CHANGED.
+              turnStartedAt: isoAfter(start, 0),
               directBootMinutes: rules.directBootMinutes ?? null,
+              directBootAt: isoAfter(start, rules.directBootMinutes),
               becomes,
               unverified:
                 'BootPlayer is read from the client bundle and not yet verified live. The wait is read from lastTurnTime (unverified as the ' +

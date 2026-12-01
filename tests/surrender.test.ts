@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { recordOutlook } from '../src/outlook-log.js';
@@ -7,6 +7,7 @@ import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './help
 
 let h: Harness | undefined;
 afterEach(async () => {
+  vi.restoreAllMocks();
   await h?.harness.close();
   h = undefined;
 });
@@ -390,8 +391,29 @@ describe('warapp_surrender', () => {
       const preview = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
       const v = preview.preview as Record<string, unknown>;
       const l = v.leavers as { players: Array<Record<string, unknown>>; unverified: string };
-      expect(l.players).toEqual([expect.objectContaining({ id: 1001, becomes: 'neutral', autoBootInMinutes: 0 })]);
+      // Absolute times only: a minute count from the clock would change the hashed preview before the confirm.
+      expect(l.players).toEqual([
+        { id: 1001, name: '⟦Opponent 1⟧', becomes: 'neutral', autoBootAt: '2026-01-03T00:00:00.000Z', directBootAt: '2026-01-03T00:00:00.000Z' },
+      ]);
+      expect(l).toMatchObject({ turnStartedAt: '2026-01-01T00:00:00.000Z' });
       expect(l.unverified).toMatch(/lastTurnTime/);
+    });
+
+    it('keeps the preview identical across the clock, so a confirm 90 s after it still surrenders (leaver in the window)', async () => {
+      const s = surrenderServer();
+      const stalled = [me(), { ...opp(1), hasCommittedOrders: 'False' }, opp(2)];
+      const after = feedGame([me('SurrenderAccepted'), opp(1), opp(2)], 'Playing');
+      h = await harness([feedGame(stalled), feedGame(stalled), feedGame(stalled), after], s.warapp);
+      const t0 = Date.parse('2026-01-02T12:00:00Z');
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(t0);
+      const first = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
+      clock.mockReturnValue(t0 + 90_000);
+      const second = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
+      expect(second.preview).toEqual(first.preview);
+      expect((first.preview as Record<string, unknown>).leavers).toBeDefined();
+      const p = payload(await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken: first.confirmToken }));
+      expect(s.sent).toHaveLength(1);
+      expect(p).toMatchObject({ status: 'surrendered', outcome: 'confirmed' });
     });
   });
 });

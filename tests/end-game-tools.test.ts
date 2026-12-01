@@ -1,6 +1,6 @@
 // #630–#632: warapp_team_surrender, warapp_vote_to_end and warapp_boot_player, against a synthetic war.app
 // (the game details through the chat bundle, GameFeed through the fixture). Nothing here reaches war.app.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { directBootBlock } from '../src/tools/boot-player.js';
@@ -367,11 +367,34 @@ describe('warapp_boot_player (#632)', () => {
     expect(preview.warning).toMatch(/BOOTS player 7176543229 from game .* becomes an AI/);
     expect(preview.player).toEqual({ player: Number(BOB.feed), inGameId: BOB.inGame, name: untrustedText('Bob') });
     expect(preview.directBootMinutes).toBe(2880);
+    // Absolute times, never minutes counted from the clock (they would change the hashed preview).
+    expect(preview.turnStartedAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(preview.directBootAt).toBe('2026-01-03T00:00:00.000Z');
+    expect(preview).not.toHaveProperty('waitingMinutes');
     expect(preview.unverified).toMatch(/banked boot time/);
     expect(s.sent).toEqual([]);
     const p = payload(await h.call('warapp_boot_player', { game_id: GAME, player: 'Bob', confirmToken: pv.confirmToken }));
     expect(s.sent).toEqual([{ gameId: GAME, playerId: BOB.inGame, modHook: false, left: 0 }]);
     expect(p).toMatchObject({ status: 'booted', outcome: 'confirmed', player: Number(BOB.feed), inGameId: BOB.inGame });
+  });
+
+  it('keeps the preview identical across the clock, so a confirm 90 s after it still boots', async () => {
+    const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot });
+    const boot = feedGame([me, stalled, cat]);
+    h = await liveHarness({ pages: SIGNED_IN, feed: [boot, boot, boot, feedGame([me, { ...bob, state: 'Booted' }, cat])], warapp: s.warapp });
+    const t0 = Date.parse('2026-01-05T00:00:00Z');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(t0);
+    try {
+      const first = payload<Record<string, any>>(await h.call('warapp_boot_player', { game_id: GAME, player: 'Bob' }));
+      clock.mockReturnValue(t0 + 90_000);
+      const second = payload<Record<string, any>>(await h.call('warapp_boot_player', { game_id: GAME, player: 'Bob' }));
+      expect(previewOf(second)).toEqual(previewOf(first));
+      const p = payload(await h.call('warapp_boot_player', { game_id: GAME, player: 'Bob', confirmToken: first.confirmToken }));
+      expect(s.sent).toHaveLength(1);
+      expect(p).toMatchObject({ status: 'booted', outcome: 'confirmed' });
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('reads error 445 (booted and turned into an AI) back as a boot, and words error 38', async () => {

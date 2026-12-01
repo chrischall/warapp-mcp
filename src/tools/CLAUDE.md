@@ -553,7 +553,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `ended` (my seat `EndedByVote` or the game over). `warapp_boot_player` (`player`) is gated on GameFeed: `DirectBoot`
   minutes against `leavers`' wait from `lastTurnTime` (`directBootBlock`; off at 0 or ≥ `NO_BOOT_MINUTES`), never myself,
   a committed player or an AI; banked time and vacations are not in GameFeed, so war.app may still refuse (38, nothing
-  changes); 445 (booted and turned into an AI) reads back as a boot; `booted` from GameFeed (`Booted` or turned AI).
+  changes); 445 (booted and turned into an AI) reads back as a boot; `booted` from GameFeed (`Booted` or turned AI). Its preview shows `turnStartedAt` and `directBootAt` (absolute ISO times), never the minutes waited: the
+  preview is hashed into the confirmation (mcp-utils `confirmWrite` binds `shown: preview`), so a clock-derived count
+  refused every confirm made over a minute later as `DRAFT_CHANGED`. Every write preview keeps to stable values.
   `warapp_get_game`'s `leavers` adds `canBootNow` (+ `bootNote`) and `warapp_my_games` adds per game `teamSurrender` (an
   open proposal on my team, `owedByMe`) and `endVotes` (any vote cast) from its existing details read, with `votesNote`.
 - **Surrender is `Surrender` (68) via `warapp_surrender`, confirm-gated** (`undo` takes back a
@@ -561,6 +563,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   outcome from GameFeed (`surrendered` / `pending` — the others' acceptance is needed when the game's
   `InstantSurrender` says so, and MAY be needed with more than two players when it is unread (#228) — /
   `still_playing` after an undo — GameFeed has no pending state — / `unchanged`; lobbies refused), never from the reply, which has no result.
+  Its `leavers` (opponents within 24 hours of a boot) carry `autoBootAt` / `directBootAt` and `turnStartedAt`, absolute
+  times, not minutes from the clock (the hashed preview must not change before the confirm); only a player crossing
+  into the 24-hour window between preview and confirm still changes it.
 - **A speed first turn hides the board until Begin.** With MoveOrder `NoLuckCycle` war.app sends
   no standing on turn 1 (or while picking) until the player presses Begin, which starts their
   turn timer; the live tools say so instead of the lobby error. `warapp_begin_turn` sends

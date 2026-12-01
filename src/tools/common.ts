@@ -187,6 +187,17 @@ export const bonusNamer = (map: GameMap) => {
   return (id: number) => ({ id, name: names.get(id) ?? String(id) });
 };
 
+/**
+ * The ISO time `minutes` after `start` (epoch ms), or null when either is missing or the result is no valid date
+ * (GameFeed may send a TimeSpan maximum for "no boot"). For a write preview: it is hashed into the confirmation, so
+ * it must carry absolute times, never minutes counted from the clock, which change before the confirm.
+ */
+export function isoAfter(start: number | undefined, minutes: number | undefined): string | null {
+  if (start === undefined || minutes === undefined || !Number.isFinite(start) || !Number.isFinite(minutes)) return null;
+  const at = start + minutes * 60_000;
+  return Math.abs(at) <= 8.64e15 ? new Date(at).toISOString() : null;
+}
+
 export const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /**
