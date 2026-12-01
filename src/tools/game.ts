@@ -12,6 +12,8 @@ import { lossReport } from './how-lost.js';
 import { endOfGame, finishedAccount, type EndOfGameResult } from './end-of-game.js';
 import { foldFinished, type FinishedFold } from './profile-hook.js';
 import { NO_BOOT_MINUTES } from './boot-player.js';
+import { readDecisionLog } from '../decision-log.js';
+import { turnOrderFor } from './turn-order.js';
 
 const VIEWS = ['compact', 'full', 'raw'] as const;
 
@@ -136,7 +138,12 @@ export function registerGameTool(
           'pieces toward the next one and `of` how many make one; read by shape, UNVERIFIED live; `null` when unread), and ' +
           '`settings` (each card in play with a `duration`, and Sanctions\' `percentage` — negative raises the target\'s income — ' +
           'with its `effect` and `targets`: opponents, or your side when negative) — a ' +
-          'failed read is `cardsUnread`, never an error. For the map\'s bonuses and chokepoints use warapp_get_map. Read-only.',
+          'failed read is `cardsUnread`, never an error. ' +
+          'While the game is played and this server kept turns of it, `turnOrder` (#693) says who moves before me: per ' +
+          'turn (the last turns read, this one and the next five) the order when known, else `beforeMe`/`afterMe`/`unknown` by ' +
+          'player id, each row `known` (read from that turn) or `projected` (Cycle: the order reverses every turn); ' +
+          '`perOpponent` for this turn; `firstMover` only when every opponent agrees; Random games project nothing. ' +
+          'For the map\'s bonuses and chokepoints use warapp_get_map. Read-only.',
       ),
       _meta: lookupMeta(['warzone game', 'war.app game', 'whose turn is it', 'game status']),
       annotations: readAnnotations('Get a war.app game'),
@@ -184,8 +191,13 @@ export function registerGameTool(
         }
       }
       const cardRead = cards ? await cards(game) : {};
+      // #693: the move order this turn and the next ones, from the turns this server kept (no request). The account is
+      // the decision log's own.
+      const log = dir && game.state === 'Playing' ? await readDecisionLog(dir(), game.id).catch(() => undefined) : undefined;
+      const turnOrder = log ? await turnOrderFor({ dataDir: dir!(), game, me: log.playerId, log }) : undefined;
       const folded = {
         ...cardRead,
+        ...(turnOrder ? { turnOrder } : {}),
         ...(fold && fold.status !== 'off' ? { profileFold: fold } : {}),
         ...(lost ? { howLost: lost } : {}),
         ...(end && end.status !== 'off' ? { endOfGame: end } : {}),

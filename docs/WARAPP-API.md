@@ -326,6 +326,13 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
   shows it (Game → Move Order). So `warapp_plan_turn` keeps one known turn per game at
   `<dataDir>/move-order/<gameId>.json` (from `first_mover`, or the award under `Cycle`) and
   alternates it for later turns (`src/move-order.ts`).
+- **The cycle, read from the client bundle (#693), UNVERIFIED live.** The bundle carries the server's own
+  ServerGame: `CyclicMoveOrder` is one list of player ids made at the start (random, team by team; under
+  `NoLuckCycle` by first-turn speed). Each turn the seats still `Playing` take it forward when the turn count is even
+  and reversed when odd (a `Cycle` game created before 2019-08-23 counts turns differently), then the turn's Order
+  Priority / Order Delay plays re-sort it for that turn; `Random` draws a fresh order every turn. So in a free-for-all
+  too, the first mover moves last on the next turn. `src/analysis/turn-order.ts` projects it from the turns this
+  server kept.
 - **Move order in the game history — not read, UNVERIFIED.** The client's turn record carries the
   turn's `MoveOrder` (player ids in the order they moved) beside `Orders`, `TurnNumber` and
   `TurnTime`, and its game record a `CyclicMoveOrder`. Whether GameFeed's `GetHistory` sends either

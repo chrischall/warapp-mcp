@@ -31,7 +31,7 @@ const play = (kind: string, player: number) => {
   return o;
 };
 const receive = (player: number) => ({ $type: 'warlight.shared.GameOrderReceiveCard', ox: [[12, 1]], LF: [], $a: player, Sf: null, Yg: null });
-const turn = (orders: unknown[], index = 17) => ({ $type: 'warlight.shared.GameTurn', Li: null, ac: orders, vh: index, zY: '2026-11-22T00:00:00.000Z' });
+const turn = (orders: unknown[], index = 17, moveOrder: number[] | null = null) => ({ $type: 'warlight.shared.GameTurn', Li: moveOrder, ac: orders, vh: index, zY: '2026-11-22T00:00:00.000Z' });
 const info = (t: unknown) => ({ $type: 'warlight.shared.LatestGameInfo', PN: [], lE: t, vh: 18 });
 
 describe('readSeenTurn (#570)', () => {
@@ -61,5 +61,17 @@ describe('readSeenTurn (#570)', () => {
     const seen = readSeenTurn(info(turn(many)), players)!;
     expect(seen.orders).toHaveLength(MAX_SEEN_ORDERS);
     expect(seen.omitted).toBe(3);
+  });
+
+  it("#693: reads the turn's MoveOrder, when war.app sends it, as GameFeed ids in move order", () => {
+    const seen = readSeenTurn(info(turn([move(7, 8, 4, 123456)], 17, [765432, 123456])), players)!;
+    expect(seen.moveOrder).toEqual([BOB, ANN]);
+    expect(seen.orders).toEqual([{ player: ANN, kind: 'move', from: 7, to: 8, armies: 4, mode: 'attack-transfer' }]);
+  });
+
+  it('#693: no MoveOrder (null, as read live) or one naming a seat not in the game is left out', () => {
+    expect(readSeenTurn(info(turn([deploy(7, 5, 123456)])), players)).not.toHaveProperty('moveOrder');
+    expect(readSeenTurn(info(turn([deploy(7, 5, 123456)], 17, [765432, 999])), players)).not.toHaveProperty('moveOrder');
+    expect(readSeenTurn(info(turn([], 17, [765432, 123456])), players)?.moveOrder).toEqual([BOB, ANN]);
   });
 });
