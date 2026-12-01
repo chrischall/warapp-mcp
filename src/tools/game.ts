@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { WarappClient } from '../client.js';
 import { leavers, type Game, type GameSettings } from '../normalize.js';
 import { recordFinalResult } from '../outlook-log.js';
+import { historyWindow, type HistoryWindow } from '../history-window.js';
 import { historyReport } from '../trend.js';
 import { currentTurn, gameIdArg, mapSummary, readAnnotations, respond, turnsCompleted, untrustedDescription, viewArg } from './common.js';
 import type { CardStateRead } from './card-state-view.js';
@@ -155,10 +156,34 @@ export function registerGameTool(
           .describe(
             'Also fetch past turns (GetHistory; war.app documents it for finished games). The result then says ' +
               'whether the history read (`historyRead`: boards, first and last turn, layout) or why not ' +
-              '(`historyUnreadable`: reason and the reply\'s top-level key names); the raw turns themselves only in ' +
-              'view "full" or "raw" (they can run to megabytes). Default false.',
+              '(`historyUnreadable`: reason and the reply\'s top-level key names); the turns themselves only in ' +
+              'view "raw", for an analysis of your own, bounded (#709): whole turns, oldest first, while they fit in about 2.5 MB, with ' +
+              '`historyWindow` saying which turns came and, when more did not fit, `next` to pass as `history_from`; `history_player` ' +
+              'keeps one player\'s orders and `history_boards: false` leaves the boards out. Default false.',
           ),
         include_chat: z.boolean().optional().describe('Also fetch the game chat (GetChat). Default false.'),
+        history_from: z.coerce
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('With include_history in view "raw": the first turn of history to include (default the first; #709).'),
+        history_to: z.coerce
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('With include_history in view "raw": the last turn of history to include (default the last).'),
+        history_player: z.coerce
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe('With include_history in view "raw": only this player\'s orders (GameFeed id); the boards stay whole.'),
+        history_boards: z
+          .boolean()
+          .optional()
+          .describe('With include_history in view "raw": false leaves out the per-turn boards, the orders alone (default true).'),
         view: viewArg(
           VIEWS,
           'compact (default) keeps the game state and turn, players with committed flags, a settings digest and a map ' +
@@ -167,7 +192,7 @@ export function registerGameTool(
         ),
       }),
     },
-    async ({ game_id, include_history, include_chat, view }) => {
+    async ({ game_id, include_history, include_chat, view, history_from, history_to, history_player, history_boards }) => {
       const game = await client.getGame(game_id, {
         settings: true,
         ...(include_history ? { history: true } : {}),
@@ -205,10 +230,28 @@ export function registerGameTool(
       // #302: with the history asked for, whether it read, and if not why (key names and counts only).
       const report = include_history ? historyReport(game) : undefined;
       const historyRead = report ? ('read' in report ? { historyRead: report.read } : { historyUnreadable: report.unreadable }) : {};
+      // #709: the raw turns bounded to a window a client can read in one message.
+      const bounded = (): { game: Game; historyWindow?: HistoryWindow } => {
+        if (game.history === undefined) return { game };
+        const w = historyWindow(game.history, {
+          ...(history_from !== undefined ? { from: history_from } : {}),
+          ...(history_to !== undefined ? { to: history_to } : {}),
+          // The history names players by in-game id: the GameFeed id less two check digits each end.
+          ...(history_player !== undefined ? { player: String(history_player).slice(2, -2) } : {}),
+          ...(history_boards === false ? { boards: false } : {}),
+        });
+        return { game: { ...game, history: w.history }, ...(w.window ? { historyWindow: w.window } : {}) };
+      };
       return respond(view, VIEWS, (rung) => {
         if (rung === 'compact') return { ...compact(game), ...folded, ...historyRead };
-        if (rung === 'full') return { game: { ...game, map: game.map ? mapSummary(game.map) : undefined }, ...folded, ...historyRead };
-        return { game };
+        // The history is for the server to store and analyse (the end-of-game pass reads it whole); the model gets its
+        // summary (`historyRead`) unless it asks for the turns themselves with view "raw" (owner, 2026-12-01).
+        if (rung === 'full') {
+          const { history: _h, ...rest } = game;
+          return { game: { ...rest, map: game.map ? mapSummary(game.map) : undefined }, ...folded, ...historyRead };
+        }
+        const b = bounded();
+        return { game: b.game, ...(b.historyWindow ? { historyWindow: b.historyWindow } : {}) };
       });
     },
   );

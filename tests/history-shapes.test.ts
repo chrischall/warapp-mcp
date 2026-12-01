@@ -287,7 +287,7 @@ describe('warapp_get_game says why the history did not read (#302)', () => {
     expect(c.historyUnreadable).toBeUndefined();
   });
 
-  it('compact leaves the raw history out (a long game overflows a hosted reply); full still carries it', async () => {
+  it('compact and full leave the raw history out (a long game overflows a reply; owner 2026-12-01); raw carries it', async () => {
     const f = finished();
     const id = String((f.players as Array<{ id: string }>)[0]!.id);
     const st = [{ terrID: '1', ownedBy: id, armies: '2' }];
@@ -296,6 +296,9 @@ describe('warapp_get_game says why the history did not read (#302)', () => {
     expect(c.historyRead).toBeDefined();
     expect(c.history).toBeUndefined();
     const full = payload(await h.call('warapp_get_game', { game_id: 12345678, include_history: true, view: 'full' }));
-    expect((full.game as Record<string, unknown>).history).toBeDefined();
+    expect((full.game as Record<string, unknown>).history).toBeUndefined();
+    expect(full.historyRead).toBeDefined();
+    const raw = payload(await h.call('warapp_get_game', { game_id: 12345678, include_history: true, view: 'raw' }));
+    expect((raw.game as Record<string, unknown>).history).toBeDefined();
   });
 });

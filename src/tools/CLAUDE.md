@@ -1168,6 +1168,15 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   decision log keeps it on the turn's entry (`incomeLow`: `low`, `falls`, `belowEstimate`; dropped by a re-plan, never
   written on a turn already sent) beside the moves' `winChance` and the next turn's income, so an expected figure can
   be measured before one is reported.
+- **The raw history is bounded (#709, `src/history-window.ts`).** The history is for this server to store and analyse; the
+  model gets its summary (`historyRead`) in the compact and full views, and the turns only when it asks with view "raw"
+  (owner, 2026-12-01: hand the model the minimum unless it asks for detail to analyse itself). The raw view carries the GameFeed
+  history in a window of whole turns, oldest first, while the compact JSON stays within `HISTORY_MAX_CHARS` (2.5 M; the raw view
+  indents it, about twice that, plus the map): a 54-turn history on a 2,770-territory map was a 31 MB result, past the
+  10 MiB a stdio MCP client reads in one message, and the client then dropped the connection. `historyWindow` says which
+  turns came and `next`, the `history_from` to read on; `history_from` / `history_to` pick a range, `history_player` keeps
+  one player's orders (GameFeed id; the boards stay whole) and `history_boards: false` leaves the boards out. The
+  end-of-game pass and `historyRead` still read the whole history.
 - **The decision log (#412, `src/decision-log.ts`; design record `docs/PLAN-DECISIONS-412.md`).** Per game, one
   account's entry for every turn it plays, at `<dataDir>/decisions/<gameId>.json` (`{ version: 1, gameId, playerId,
   status: 'active' | 'finished' | 'compacted', turns }`), name-free (player ids and the map's own names; every player
