@@ -49,8 +49,9 @@ and read what it writes after the auth; its caller shows where each argument com
 - **Before and after.** To show a fix changes the live result, build the commit before it in a git worktree
   (`git worktree add <scratch>/old <sha>`, symlink `node_modules`, `npm run build`), run the same read with both
   builds and compare counts, then `git worktree remove`.
-- **Order from a finished history.** A turn's player order is the order of first appearance among its
-  `GameOrderDeploy` orders (every seat deploys each round). Leave out a turn with an Order Priority or Order Delay
+- **Order from a finished history.** A turn's player order is the order of first appearance in its first round of
+  deploys, or of attacks (a seat with no income may attack without deploying, so check each phase on its own). Read an
+  attack whose `result.armies` is "0" with the order right after it as one slot. Leave out a turn with an Order Priority or Order Delay
   play (`GameOrderPlayCard…` with OrderPriority/OrderDelay in the type): it re-sorts that turn only.
 - **Own income against the truth.** Compare a turn's `decision.expected.nextIncome` with the next turn's
   `next.income` in the decision log, and look at the board for lost territories and failed captures.
@@ -62,8 +63,10 @@ and read what it writes after the auth; its caller shows where each argument com
   with an Order Priority/Delay play left out. Random draws afresh (26 of 30 pairs neither reversed nor the same).
   Within a turn the order **snakes**: one order per player per round, reversed every round (A B C, C B A, …), which
   every one of 247 deploy phases fits. So an opponent's j-th move before my j-th means it moves before me when j is
-  odd, after me when j is even (#696; #694 had read every case as "before"). **Open:** 24 of 223 attack phases show
-  an extra order by one player inside its slot (`ABBCDD`), not explained.
+  odd, after me when j is even (#696; #694 had read every case as "before"). The `ABBCDD` attack phases (24 of 223)
+  are explained (#704): an order that cannot run (nothing left on its source) is still listed, with `ActualArmies` 0,
+  and the player's next order, listed right after it, ran in its slot; 6 were my check misplacing a seat that attacked
+  without deploying. All 247 attack phases fit. The live last turn carries the same result, kept as `actual`.
 - **Game-group chat (#697, #699), verified 2026-12-01.** GameRefresh leaves out a group's messages once war.app counts
   them as seen, as it does on the other channels. The group's history is RetrieveGameGroupMessageHistory (47: game
   id, oldest message id received, group id). On the one game with groups: 1 group message before the fix, 18 after.
