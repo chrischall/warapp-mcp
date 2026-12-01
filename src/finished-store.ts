@@ -117,6 +117,13 @@ export interface FinishedRecord {
    * when it never planned the game.
    */
   outlook?: FinalOutlook;
+  /**
+   * Data audit 2026-12-01: each two-party truce I agreed (the ledger's), the turns it was in force (`from` agreed, `to`
+   * ended or the game's end) and the turns on which either side attacked the other then, from the whole history.
+   */
+  truces?: { agreement: string; partner: string; from: number; to: number; theirAttacks: number[]; myAttacks: number[] }[];
+  /** #506 (data audit 2026-12-01): every other human seat's pick list after the game, by key (absent: none read). */
+  seatPicks?: Record<string, number[]>;
   /** My pick list as war.app read it back, and the award read from it (`src/pick-list.ts`); `null` when none was kept. */
   picks?: { list: number[]; award?: AwardReading | null } | null;
   starts?: Record<string, number[]>;

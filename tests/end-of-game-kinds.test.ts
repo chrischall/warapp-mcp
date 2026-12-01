@@ -160,3 +160,37 @@ describe('#437 task 4: the game kinds at the end-of-game pass', () => {
     expect(rec.failedAttacks).toEqual([]);
   });
 });
+
+describe('data audit 2026-12-01: what the pass keeps from the history and the seats', async () => {
+  const { writePickList } = await import('../src/pick-list.js');
+  const { emptyLedger, writeLedger } = await import('../src/relations-store.js');
+  it("reads every other seat's pick list in a picked game, and scores a truce against the attacks while in force", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-audit-'));
+    await writePickList(dir, GAME, ME, [1, 2]);
+    await writeLedger(dir, {
+      ...emptyLedger(GAME, ME),
+      agreements: [
+        { id: 'a1', with: FOE, kind: 'truce', status: 'agreed', createdTurn: 1, agreedTurn: 1, terms: { scope: 'all', noticeTurns: 1 }, history: [{ turn: 1, status: 'agreed' }] } as never,
+      ],
+    });
+    const atk = (player: number, from: number, to: number) => ({
+      type: 'GameOrderAttackTransfer',
+      playerID: String(player),
+      from: String(from),
+      to: String(to),
+      attackTransfer: 'AttackTransfer',
+      byPercent: 'False',
+      numArmies: '3',
+      result: { isAttack: 'True', isSuccessful: 'False', armies: '3', attackingArmiesKilled: '1', defendingArmiesKilled: '1' },
+    });
+    const { fetchImpl } = stubFetch(game('Eliminated', { turn1: { orders: [atk(FOE, 5, 2)] } }));
+    const client = new WarappClient({ env: CREDS, fetchImpl, sleep: async () => undefined, mapCache: new MapCache() });
+    const read = await client.getGame(GAME, { history: true, settings: true });
+    const asked: number[] = [];
+    await endOfGame({ client, dataDir: dir, env: {}, picks: async (_g, id) => (asked.push(id), [5, 6]) }, GAME, ME, read, { history: read, retry: true });
+    const rec = await record(dir);
+    expect(asked).toHaveLength(1);
+    expect(Object.values(rec.seatPicks)).toEqual([[5, 6]]);
+    expect(rec.truces).toEqual([{ agreement: 'a1', partner: expect.any(String), from: 1, to: 3, theirAttacks: [2], myAttacks: [] }]);
+  });
+});

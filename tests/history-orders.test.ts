@@ -134,3 +134,24 @@ describe('#698: my attacks as they ran, beside the plan\'s win chance', async ()
     expect([0.3, 0.5, 0.7, 0.95, 1].map(chanceBand)).toEqual(['under-50', '50-70', '70-90', '90-99', 'certain']);
   });
 });
+
+describe('attacksBetween (data audit 2026-12-01): truce outcomes from the whole history', async () => {
+  const { attacksBetween } = await import('../src/analysis/history-orders.js');
+  const owned = (who: Record<number, number>) => ({
+    source: 'gamefeed' as const,
+    verified: false,
+    territories: Object.entries(who).map(([t, p]) => ({ territoryId: Number(t), owner: { kind: 'player' as const, playerId: p }, armies: 3 })),
+  });
+  const res = (isAttack: boolean) => ({ isAttack: isAttack ? 'True' : 'False', isSuccessful: 'False', armies: '3' });
+  const history = {
+    turn3: { orders: [move(765432, 2, 1, 3, { result: res(true) }), move(123456, 1, 2, 3, { result: res(true) })] },
+    turn4: { orders: [move(765432, 2, 1, 3, { result: res(false) })] }, // a transfer: no attack
+    turn6: { orders: [move(765432, 2, 1, 3, { result: res(true) })] }, // past the truce
+  };
+  it('lists the turns each side attacked the other within the turns given, holders from the turn\'s board', () => {
+    const boards = new Map([3, 4, 5, 6].map((n) => [n, owned({ 1: ANN, 2: BOB })]));
+    expect(attacksBetween(history, players, boards, ANN, BOB, 2, 5)).toEqual({ aOnB: [4], bOnA: [4] });
+    expect(attacksBetween(history, players, boards, ANN, BOB, 1, 9)).toEqual({ aOnB: [4], bOnA: [4, 7] });
+    expect(attacksBetween('x', players, boards, ANN, BOB, 1, 9)).toEqual({ aOnB: [], bOnA: [] });
+  });
+});

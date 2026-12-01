@@ -35,7 +35,7 @@ import {
 import { respond } from './common.js';
 import { sweepFinished, sweepWindow } from './end-of-game.js';
 import { mintMeta } from './hints.js';
-import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
+import { picksReader, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { BRIDGE_NOTE } from './live.js';
 import { fetchMyGames, finishedGamesOf } from './my-games.js';
 import { accountUnknown, defineGatedWrite, refuse } from './write-kit.js';
@@ -278,7 +278,7 @@ function registerBackfillTool(server: McpServer, ctx: LiveContext, env: EnvSourc
       if (token === undefined) throw accountUnknown(ctx, 'nothing was read');
       const ids = finishedGamesOf(games, me);
       const size = Math.min(window ?? sweepWindow(), MAX_FINISHED_RECORDS);
-      const r = await sweepFinished({ client: ctx.client, dataDir: ctx.dataDir, env }, token, ids, {
+      const r = await sweepFinished({ client: ctx.client, dataDir: ctx.dataDir, env, picks: picksReader(ctx) }, token, ids, {
         limit: limit ?? BACKFILL_DEFAULT,
         window: size,
         report: true,
