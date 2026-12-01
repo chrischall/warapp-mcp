@@ -35,6 +35,24 @@ const turn = (orders: unknown[], index = 17, moveOrder: number[] | null = null) 
 const info = (t: unknown) => ({ $type: 'warlight.shared.LatestGameInfo', PN: [], lE: t, vh: 18 });
 
 describe('readSeenTurn (#570)', () => {
+  it("reads a move's result: the armies it actually moved, 0 for an order that moved nothing", () => {
+    // The result's first field is ActualArmies (then the attackers and defenders killed, also Armies).
+    const result = (actual: number) => ({
+      $type: 'warlight.shared.GameOrderAttackTransferResult',
+      Zg: { $type: 'warlight.shared.Armies', n: actual, u: [] },
+      dl: { $type: 'warlight.shared.Armies', n: 1, u: [] },
+      Vk: { $type: 'warlight.shared.Armies', n: 1, u: [] },
+      Gl: true,
+      Em: actual > 0,
+    });
+    const ran = { ...move(7, 8, 4, 123456), Sf: result(4) };
+    const skipped = { ...move(9, 10, 2, 765432), Sf: result(0) };
+    const seen = readSeenTurn(info(turn([ran, skipped])), players)!;
+    expect(seen.orders.map((o) => o.actual)).toEqual([4, 0]);
+    // A result without its armies says nothing.
+    expect(readSeenTurn(info(turn([move(7, 8, 4, 123456)])), players)!.orders[0]).not.toHaveProperty('actual');
+  });
+
   it('reads every visible order with its player, turn 1-based', () => {
     const seen = readSeenTurn(info(turn([deploy(7, 5, 123456), deploy(9, 3, 765432), move(7, 8, 4, 123456), move(9, 10, 2, 765432, 2), play('Reinforcement', 765432), receive(123456)])), players);
     expect(seen).toEqual({

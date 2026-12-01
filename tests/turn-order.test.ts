@@ -13,6 +13,25 @@ const dep = (player: number): SeenOrder => ({ player, kind: 'deploy', territoryI
 const card = (player: number, name: string): SeenOrder => ({ player, kind: 'card', card: name });
 
 describe('factOfTurn', () => {
+  it('counts a move that moved nothing and the order that ran in its slot, listed right after it, as one slot', () => {
+    // Round 1 runs A then me; A's first order had no armies left (actual 0), so its second, listed right after it,
+    // took the slot. Round 2 reverses: me, then A. Counted as two slots, A reads before me in rounds 1 and 2: no fact.
+    const skipped: SeenOrder = { ...mv(A), actual: 0 };
+    const orders = [skipped, { ...mv(A), actual: 3 }, mv(ME), mv(ME), mv(A)];
+    expect(factOfTurn({ turn: 5, orders }, ME)).toEqual({ turn: 5, source: 'orders', before: [A] });
+    // My own order that moved nothing still counts as sent: the turn is read, not refused as withdrawn orders.
+    const mine = [mv(A), { ...mv(ME), actual: 0 }, mv(ME)];
+    expect(factOfTurn({ turn: 7, orders: mine }, ME, { sentMoves: 2 })).toEqual({ turn: 7, source: 'orders', before: [A] });
+  });
+
+  it("keeps a move that moved nothing as its player's slot when that player's next move is not right after it", () => {
+    // Live 2026-12-01 (game 2 of the read): A0 M M A M — the order that ran in A's slot was out of view; A0 still
+    // shows A's slot came before my first move (round 1: A before me).
+    const orders = [{ ...mv(A), actual: 0 }, mv(ME), mv(ME), mv(A), mv(ME)];
+    expect(factOfTurn({ turn: 2, orders }, ME)).toEqual({ turn: 2, source: 'orders', before: [A] });
+  });
+
+
   it('takes the MoveOrder whole when war.app sent it with my seat in it', () => {
     expect(factOfTurn({ turn: 4, orders: [], moveOrder: [A, ME, B] }, ME)).toEqual({ turn: 4, source: 'move-order', full: [A, ME, B] });
   });

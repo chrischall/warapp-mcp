@@ -39,7 +39,7 @@ const RESORTING_CARDS = new Set(['Order Priority', 'Order Delay']);
 
 interface SeenLike {
   turn: number;
-  orders: readonly { player: number | null; kind: string; card?: string }[];
+  orders: readonly { player: number | null; kind: string; card?: string; actual?: number }[];
   moveOrder?: readonly number[];
 }
 
@@ -50,15 +50,22 @@ interface SeenLike {
 export function factOfTurn(seen: SeenLike, me: number, o: { sentMoves?: number } = {}): OrderFact | null {
   if (seen.orders.some((x) => x.kind === 'card' && x.card !== undefined && RESORTING_CARDS.has(x.card))) return null;
   if (seen.moveOrder && seen.moveOrder.length >= 2 && seen.moveOrder.includes(me)) return { turn: seen.turn, source: 'move-order', full: [...seen.moveOrder] };
+  // A move that moved nothing (`actual` 0: no armies left on its source) shares its slot with the player's next order,
+  // which war.app runs in it and lists right after it (finished games' histories, 2026-12-01: 34 of 41; the other 7
+  // were the player's last order). Counted apart, the pair would shift the player's later rounds by one. One not
+  // followed by its player's move keeps its place: under fog the order that ran in that slot may be out of view.
+  const moves = seen.orders.map((x, i) => [x, i] as const).filter(([x]) => x.kind === 'move' && x.player !== null);
   const at = new Map<number, number[]>();
-  seen.orders.forEach((x, i) => {
-    if (x.kind !== 'move' || x.player === null) return;
-    const list = at.get(x.player) ?? [];
+  let listedMine = 0;
+  moves.forEach(([x, i], k) => {
+    if (x.player === me) listedMine++;
+    if (x.actual === 0 && moves[k + 1]?.[0].player === x.player) return;
+    const list = at.get(x.player!) ?? [];
     list.push(i);
-    at.set(x.player, list);
+    at.set(x.player!, list);
   });
   const mine = at.get(me) ?? [];
-  if (!mine.length || (o.sentMoves !== undefined && mine.length < o.sentMoves)) return null;
+  if (!mine.length || (o.sentMoves !== undefined && listedMine < o.sentMoves)) return null;
   const before: number[] = [];
   const after: number[] = [];
   for (const [player, idx] of at) {

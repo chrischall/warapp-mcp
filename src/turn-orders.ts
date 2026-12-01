@@ -11,10 +11,12 @@
 // #693: the GameTurn's first field is its MoveOrder (the bundle's reader: an optional list of int32 in-game player ids
 // in the order they moved, then the orders, the turn number and the time). Live it has been null on every read so far
 // (Cycle games, where war.app leaves the cycle for players to deduce); when it is sent it is kept as `moveOrder`.
+// A move's result is read for one figure only, the armies it actually moved (`actual`): an order that could not run
+// moved 0 and is still listed, beside the player's next order that ran in its slot.
 import { playersByInGameId } from './live.js';
 import type { Player } from './normalize.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
-import { decodeOrder, orderClass } from './team-orders.js';
+import { armiesOf, decodeOrder, orderClass } from './team-orders.js';
 
 /** Orders kept per turn at most (a mega game can show hundreds); the rest are counted. */
 export const MAX_SEEN_ORDERS = 3000;
@@ -37,6 +39,11 @@ export interface SeenOrder {
   card?: string;
   /** Any other order: its class name (e.g. `GameOrderReceiveCard`). */
   cls?: string;
+  /**
+   * A move: the armies it actually moved, from its result (`ActualArmies`), when the result carries them. 0: the order
+   * could not run (nothing left on its source) and the player's next order ran in its slot (finished games' histories, 2026-12-01).
+   */
+  actual?: number;
 }
 
 export interface SeenTurn {
@@ -50,6 +57,21 @@ export interface SeenTurn {
 }
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+
+const ATTACK_RESULT = /\.GameOrderAttackTransferResult$/;
+
+/**
+ * The armies a move actually moved: its result record (the base order's optional result, after the player) read by
+ * the bundle's reader as ActualArmies, AttackingArmiesKilled, …, each an `Armies` — the first is ActualArmies.
+ * `undefined` without a result or its armies. In a finished game's GameFeed history the same field is
+ * `result.armies`, "0" on the orders that moved nothing.
+ */
+function actualArmies(o: DecodedRecord): number | undefined {
+  const result = fields(o).find((v): v is DecodedRecord => isObj(v) && typeof v.$type === 'string' && ATTACK_RESULT.test(v.$type));
+  if (!result) return undefined;
+  const first = fields(result).find((v) => armiesOf(v) !== undefined);
+  return first === undefined ? undefined : armiesOf(first)!.count;
+}
 
 /** The resolved turn in a decoded LatestGameInfo, its players mapped to GameFeed ids; `undefined` without one. */
 export function readSeenTurn(info: unknown, players: readonly Player[]): SeenTurn | undefined {
@@ -89,6 +111,7 @@ export function readSeenTurn(info: unknown, players: readonly Player[]): SeenTur
         mode: d.mode,
         ...(d.percent ? { percent: true as const } : {}),
         ...(d.commander ? { commander: true as const } : {}),
+        ...((n) => (n === undefined ? {} : { actual: n }))(actualArmies(o)),
       });
     else if (d.kind === 'card') orders.push({ player, kind: 'card', card: d.name });
     else orders.push({ player, kind: 'discard' });
