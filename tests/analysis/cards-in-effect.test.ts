@@ -53,7 +53,7 @@ describe('cardsInEffect: Diplomacy (PLAN-TEAMS D3, T9)', () => {
   it('#680: keeps a Diplomacy between two other players as a pact between them, under the same "only when sure" rules', () => {
     const FOE2 = 1044;
     const four = new Map([...players(), [44, { id: FOE2 }]]);
-    expect(run([diplomacy(33, 22, 6), diplomacy(22, 33, 7)], { players: four }).diplomacyOthers).toEqual([{ players: [FOE, MATE], untilTurn: 7 }]);
+    expect(run([diplomacy(33, 22, 6), diplomacy(22, 33, 7)], { players: four }).diplomacyOthers).toEqual([{ players: [FOE, MATE], untilTurn: 7, fromTurn: 5 }]);
     expect(run([diplomacy(11, 22, 7)]).diplomacyOthers).toBeUndefined();
     // Not sure: no turn, past or beyond its duration, a player not playing or unknown, the card not in play.
     expect(run([diplomacy(22, 33, 7)], { turn: null }).diplomacyOthers).toBeUndefined();

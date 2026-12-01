@@ -160,10 +160,35 @@ export interface KnownPact {
   untilTurn?: number;
   /** In notice: the first turn fewer than two parties are left. */
   endsTurn?: number;
-  /** #686: what my boards show of the parties keeping it (a ledger pact only: card and mod pacts follow the game). */
+  /**
+   * #686: what my boards show of the parties keeping it. Owner decision of 2026-12-01: card and mod pacts are watched
+   * too (the game enforces them, so a take between the parties shows the card wore off, a Gift, or a misread).
+   */
   flags?: PactWatchFlag[];
-  /** #686: a party took, in view, a territory another party held while it bound them: it no longer counts as a pact. */
+  /**
+   * #686, owner decision of 2026-12-01: the pairs of parties one of which took, in view, a territory the other held while
+   * it bound them (ascending pairs). Only those two stop counting as at peace; the pact's other pairs still do.
+   */
+  brokenPairs?: [number, number][];
+  /** #686: every pair of its parties has broken with each other: it no longer counts as a pact at all. */
   broken?: boolean;
+}
+
+const pairOf = (x: number, y: number): [number, number] => (x < y ? [x, y] : [y, x]);
+
+/** #686: whether parties `x` and `y` of `k` have broken with each other. */
+export const pairBroken = (k: Pick<KnownPact, 'brokenPairs'>, x: number, y: number): boolean => {
+  const [a, b] = pairOf(x, y);
+  return (k.brokenPairs ?? []).some(([p, q]) => p === a && q === b);
+};
+
+/** #686: the watch's verdict on a pact's parties: its broken pairs, and `broken` once every pair is. */
+function watched(parties: readonly number[], flags: readonly PactWatchFlag[]): Pick<KnownPact, 'flags' | 'brokenPairs' | 'broken'> {
+  const keys = new Map<string, [number, number]>();
+  for (const f of flags) if (f.kind === 'broken') keys.set(pairOf(f.by, f.against).join(','), pairOf(f.by, f.against));
+  const brokenPairs = [...keys.values()].filter(([a, b]) => parties.includes(a) && parties.includes(b)).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const pairs = (parties.length * (parties.length - 1)) / 2;
+  return { flags: [...flags], ...(brokenPairs.length ? { brokenPairs } : {}), ...(pairs > 0 && brokenPairs.length >= pairs ? { broken: true } : {}) };
 }
 
 /** #686: one event my boards show between two parties of a pact I am not in. */
@@ -246,7 +271,8 @@ export function pactsWithoutMe(input: {
   me: number;
   turn: number;
   players: readonly RelationPlayer[];
-  diplomacy?: readonly { players: readonly [number, number]; untilTurn: number }[] | undefined;
+  /** `fromTurn`: the first turn the card binds (its expiry less the game's Diplomacy duration), when known. */
+  diplomacy?: readonly { players: readonly [number, number]; untilTurn: number; fromTurn?: number }[] | undefined;
   mod?: readonly (readonly [number, number])[] | undefined;
   /** #686: my boards, to watch the ledger's pacts (`pactBreachWatch`); absent: not watched. */
   watch?: { graph: MapGraph; boards: readonly TurnBoard[]; cards?: readonly string[] | undefined } | undefined;
@@ -262,36 +288,58 @@ export function pactsWithoutMe(input: {
       source: a.source ?? 'ledger',
       agreement: a.id,
       ...(st.endsTurn !== undefined ? { endsTurn: st.endsTurn } : {}),
-      ...(flags ? { flags, ...(flags.some((f) => f.kind === 'broken') ? { broken: true } : {}) } : {}),
+      ...(flags ? watched(st.remaining, flags) : {}),
     });
   }
   const pair = (x: number, y: number) => (x === y || x === me || y === me || !bound(players, x) || !bound(players, y) ? undefined : [x, y].sort(byNum));
+  // #686, owner decision of 2026-12-01: a pact the game enforces is watched too, as one agreed from `from` (a card: the
+  // first turn it binds; the mod's alliance, whose start is not read: the turn just resolved only) until `until`.
+  const watchGame = (parties: number[], from: number, until: number | undefined): Pick<KnownPact, 'flags' | 'brokenPairs' | 'broken'> => {
+    if (!input.watch) return {};
+    const a: Agreement = {
+      id: 'game',
+      with: parties[1]!,
+      parties,
+      kind: 'truce',
+      status: 'agreed',
+      createdTurn: from,
+      agreedTurn: from,
+      ...(until !== undefined ? { endedTurn: until } : {}),
+      terms: { scope: 'all', noticeTurns: 0 },
+      history: [],
+    };
+    return watched(parties, pactBreachWatch(a, { ...input.watch, me, turn, players }));
+  };
   for (const d of input.diplomacy ?? []) {
     const p = pair(d.players[0], d.players[1]);
-    if (p && d.untilTurn > turn) out.push({ parties: p, source: 'card', untilTurn: d.untilTurn });
+    if (p && d.untilTurn > turn) out.push({ parties: p, source: 'card', untilTurn: d.untilTurn, ...watchGame(p, d.fromTurn ?? turn - 1, d.untilTurn) });
   }
   for (const m of input.mod ?? []) {
     const p = pair(m[0], m[1]);
-    if (p) out.push({ parties: p, source: 'mod' });
+    if (p) out.push({ parties: p, source: 'mod', ...watchGame(p, turn - 1, undefined) });
   }
   const key = (k: KnownPact) => k.parties.join(',');
   return out.sort((x, y) => (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : x.source.localeCompare(y.source)));
 }
 
-/** #686: the pacts that still count: a broken one does not. */
+/** #686: the pacts that still count: one every pair of which has broken does not (a pact with some pairs broken does). */
 export const pactsInForce = (pacts: readonly KnownPact[]): KnownPact[] => pacts.filter((k) => !k.broken);
 
-/** The players `player` is at peace with by `pacts` (every other party of a pact naming it, a broken one aside), ascending. */
+/** The parties of `k` that `player` is still at peace with (its broken pairs aside), ascending. */
+export const peersOf = (k: KnownPact, player: number): number[] => k.parties.filter((p) => p !== player && !pairBroken(k, p, player)).sort(byNum);
+
+/** The players `player` is at peace with by `pacts` (every other party of a pact naming it, a broken pair aside), ascending. */
 export function atPeaceWith(pacts: readonly KnownPact[], player: number): number[] {
-  return [...new Set(pactsInForce(pacts).filter((k) => k.parties.includes(player)).flatMap((k) => k.parties.filter((p) => p !== player)))].sort(byNum);
+  return [...new Set(pactsInForce(pacts).filter((k) => k.parties.includes(player)).flatMap((k) => peersOf(k, player)))].sort(byNum);
 }
 
-/** Pairs of players at peace with each other by `pacts` (a broken one aside), as `a,b` keys (a < b). */
+/** Pairs of players at peace with each other by `pacts` (a broken pair aside), as `a,b` keys (a < b). */
 export function pactPairs(pacts: readonly KnownPact[]): [number, number][] {
   const out = new Map<string, [number, number]>();
   for (const k of pactsInForce(pacts))
     for (let i = 0; i < k.parties.length; i++)
-      for (let j = i + 1; j < k.parties.length; j++) out.set(`${k.parties[i]},${k.parties[j]}`, [k.parties[i]!, k.parties[j]!]);
+      for (let j = i + 1; j < k.parties.length; j++)
+        if (!pairBroken(k, k.parties[i]!, k.parties[j]!)) out.set(`${k.parties[i]},${k.parties[j]}`, [k.parties[i]!, k.parties[j]!]);
   return [...out.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1]);
 }
 
@@ -342,7 +390,9 @@ export function pactJointThreats(graph: MapGraph, board: BoardState, me: number,
         const was = best.get(owner);
         if (!was || armies > was.armies) best.set(owner, { player: owner, from: n, armies });
       }
-      if (best.size >= 2) out.push({ territory: t, pact, stacks: [...best.values()].sort((x, y) => x.player - y.player) });
+      // #686: only parties still at peace with another party beside it strike together.
+      const stacks = [...best.values()].filter((s) => [...best.keys()].some((q) => q !== s.player && !pairBroken(pact, s.player, q)));
+      if (stacks.length >= 2) out.push({ territory: t, pact, stacks: stacks.sort((x, y) => x.player - y.player) });
     }
   }
   return out;
@@ -368,6 +418,8 @@ export function pactThreatWarnings(threats: readonly PactThreat[]): string[] {
 export function pactsBasis(all: readonly KnownPact[]): string {
   const pacts = pactsInForce(all);
   if (!pacts.length) return '';
-  const list = pacts.map((k) => `players ${k.parties.join(' and ')} (${pactLabel(k)})`).join('; ');
+  const list = pacts
+    .map((k) => `players ${k.parties.join(' and ')} (${pactLabel(k)}${k.brokenPairs?.length ? `; ${k.brokenPairs.map(([a, b]) => `${a} and ${b}`).join(', ')} broke with each other` : ''})`)
+    .join('; ');
   return ` Known pacts between other players: ${list} — they may act together; each opponent's strength above is its own (report only, #680).`;
 }

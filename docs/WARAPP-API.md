@@ -353,7 +353,7 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
   record carries the turn's `MoveOrder` beside `Orders`, `TurnNumber` and `TurnTime`, and its game record a
   `CyclicMoveOrder`. GameFeed's `GetHistory` of a finished game sends neither (each `turnN` is `{ date, orders }`),
   but its `orders` list every player's orders in the order they ran: the deploys round by round in the snake, then the
-  attacks and transfers the same way, then the card receipts (14 finished games read; above). So a finished game's
+  attacks and transfers the same way, then the card receipts (13 finished games read; above). So a finished game's
   first mover per turn is its first deploy's player. Nothing reads it yet: the history is served once a game finishes,
   and the in-progress history shape is unverified (below), so the live tools still read the order from the decision
   log and the live board's own last turn.

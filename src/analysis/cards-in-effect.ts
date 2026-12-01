@@ -80,7 +80,8 @@ export interface CardsInEffect {
    * #680: Diplomacy cards between two other players (GameFeed ids, ascending; the longest card per pair) that are
    * sure by the same rules — a pact between them, report only. Absent when none.
    */
-  diplomacyOthers?: { players: [number, number]; untilTurn: number }[];
+  /** `fromTurn`: the first turn the card binds (`untilTurn` − Duration, as for Sanctions). */
+  diplomacyOthers?: { players: [number, number]; untilTurn: number; fromTurn: number }[];
 }
 
 /** The most a sanctioned income can be (the client bundle's cap). */
@@ -182,7 +183,7 @@ export function cardsInEffect(input: CardsInEffectInput): CardsInEffect {
   const myInGame = mine?.[0];
   const myTeam = mine && carriesTeam(mine[1].team) ? mine[1].team : undefined;
   const diplomacy = new Map<number, number>();
-  const others = new Map<string, { players: [number, number]; untilTurn: number }>();
+  const others = new Map<string, { players: [number, number]; untilTurn: number; fromTurn: number }>();
   const sanctionsOnMe: SureSanction[] = [];
   const sanctionsOnOthers: SureSanction[] = [];
   const unsure: string[] = [];
@@ -199,7 +200,7 @@ export function cardsInEffect(input: CardsInEffectInput): CardsInEffect {
         if (timingDoubt(a, turn, durationOf(dipSettings), 'Diplomacy')) continue;
         const pair = [px.id, py.id].sort((p, q) => p - q) as [number, number];
         const was = others.get(pair.join(','));
-        if (!was || a.untilTurn! > was.untilTurn) others.set(pair.join(','), { players: pair, untilTurn: a.untilTurn! });
+        if (!was || a.untilTurn! > was.untilTurn) others.set(pair.join(','), { players: pair, untilTurn: a.untilTurn!, fromTurn: a.untilTurn! - durationOf(dipSettings)! });
         continue;
       }
       if (myInGame === undefined) continue;

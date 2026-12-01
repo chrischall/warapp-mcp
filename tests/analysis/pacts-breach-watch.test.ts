@@ -73,7 +73,7 @@ describe('pactBreachWatch', () => {
 describe('pactsWithoutMe with the watch, and a broken pact no longer counted', () => {
   const after = at(4, mine(4, 3, X), mine(5, 1, X), mine(6, 3, X), mine(7, 2, Y));
 
-  it('marks a ledger pact broken; card and mod pacts follow the game (not watched)', () => {
+  it('marks a ledger pact broken; a mod alliance is watched over the turn just resolved only', () => {
     const known = pactsWithoutMe({
       pacts: [reported([X, Y])],
       me: ME,
@@ -96,5 +96,34 @@ describe('pactsWithoutMe with the watch, and a broken pact no longer counted', (
     const b = board([mine(4, 3), mine(3, 3, X), mine(5, 3, Y)]);
     expect(pactJointThreats(graph, b, ME, [broken])).toEqual([]);
     expect(pactJointThreats(graph, b, ME, [{ ...broken, broken: false }])).toHaveLength(1);
+  });
+
+  // Owner decisions of 2026-12-01 (#686 follow-up).
+  it('watches a game-enforced pact too: a Diplomacy card from the turn it binds, a mod alliance over the last turn', () => {
+    const watch = { graph, boards: [before, after], cards: NO_CARDS };
+    const card = (fromTurn: number) =>
+      pactsWithoutMe({ me: ME, turn: 5, players, diplomacy: [{ players: [X, Y], untilTurn: 7, fromTurn }], watch })[0]!;
+    // The take ran on turn 3's orders: a card binding from turn 3 saw it; one binding from turn 4 did not.
+    expect(card(3)).toMatchObject({ source: 'card', broken: true, brokenPairs: [[X, Y]] });
+    expect(card(4).broken).toBeUndefined();
+    // The mod's alliance has no start turn read: only the turn just resolved (turn 3's orders, read on turn 4).
+    expect(pactsWithoutMe({ me: ME, turn: 4, players, mod: [[X, Y]], watch })[0]).toMatchObject({ source: 'mod', broken: true });
+    expect(pactsWithoutMe({ me: ME, turn: 5, players, mod: [[X, Y]], watch })[0]!.broken).toBeUndefined();
+  });
+
+  it('in a pact of three, a break between two parties ends peace between those two only', () => {
+    const known = pactsWithoutMe({ pacts: [reported([X, Y, Z])], me: ME, turn: 5, players, watch: { graph, boards: [before, after], cards: NO_CARDS } });
+    expect(known[0]).toMatchObject({ parties: [X, Y, Z], brokenPairs: [[X, Y]] });
+    expect(known[0]!.broken).toBeUndefined();
+    expect(atPeaceWith(known, X)).toEqual([Z]);
+    expect(atPeaceWith(known, Z)).toEqual([X, Y]);
+    expect(pactPairs(known)).toEqual([
+      [X, Z],
+      [Y, Z],
+    ]);
+    // X and Y beside my territory 4 no longer strike together; X and Z still may.
+    const pact: KnownPact = { parties: [X, Y, Z], source: 'reported', agreement: 'p1', brokenPairs: [[X, Y]], flags: [] };
+    expect(pactJointThreats(graph, board([mine(4, 3), mine(3, 3, X), mine(5, 3, Y)]), ME, [pact])).toEqual([]);
+    expect(pactJointThreats(graph, board([mine(4, 3), mine(3, 3, X), mine(5, 3, Z)]), ME, [pact])).toHaveLength(1);
   });
 });

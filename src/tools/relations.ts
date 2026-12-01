@@ -875,6 +875,8 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
                 ...(k.endsTurn !== undefined ? { endsTurn: k.endsTurn } : {}),
                 // #686: what my boards show of the parties keeping it; `broken`: it no longer counts as a pact.
                 ...(k.broken ? { broken: true } : {}),
+                // #686 (owner, 2026-12-01): the pairs that broke with each other; the pact's other pairs still hold.
+                ...(k.brokenPairs ? { brokenPairs: k.brokenPairs.map((pr) => pr.map(playerName)) } : {}),
                 ...(k.flags?.length
                   ? { flags: k.flags.map((f) => ({ ...f, by: playerName(f.by), against: playerName(f.against), territories: f.territories.map(name) })) }
                   : {}),

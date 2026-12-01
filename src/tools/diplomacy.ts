@@ -34,7 +34,7 @@ import {
 } from '../analysis/relations.js';
 import type { Game, GameMap, Player } from '../normalize.js';
 import { ledgerTruces, readLedger } from '../relations-store.js';
-import { atPeaceWith, pactLabel, pactsInForce } from '../analysis/pacts.js';
+import { atPeaceWith, pactLabel, pactsInForce, peersOf } from '../analysis/pacts.js';
 import { isTeamGame } from '../teams.js';
 import { bonusNamer, currentTurn, gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
@@ -327,10 +327,14 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
       const pacts = setup.truces?.pacts ?? [];
       const peaceOf = (partner: number): string | undefined => {
         // #686: a broken pact no longer counts as peace.
-        const with_ = pactsInForce(pacts).filter((k) => k.parties.includes(partner));
+        // #686 (owner, 2026-12-01): only the parties it has not broken with.
+        const with_ = pactsInForce(pacts)
+          .filter((k) => k.parties.includes(partner))
+          .map((k) => ({ k, peers: peersOf(k, partner) }))
+          .filter((x) => x.peers.length > 0);
         if (!with_.length) return undefined;
         return `Player ${partner} is already at peace with ${with_
-          .map((k) => `player${k.parties.length > 2 ? 's' : ''} ${k.parties.filter((x) => x !== partner).join(', ')} (${pactLabel(k)})`)
+          .map(({ k, peers }) => `player${peers.length > 1 ? 's' : ''} ${peers.join(', ')} (${pactLabel(k)})`)
           .join('; ')}: a truce with it does not free it from them, and they may act together (#680, report only).`;
       };
       return respond(view, VIEWS, (rung) => {
@@ -379,6 +383,7 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
                   ...(k.endsTurn !== undefined ? { endsTurn: k.endsTurn } : {}),
                   // #686: a party broke it in view: it no longer counts (report only).
                   ...(k.broken ? { broken: true } : {}),
+                  ...(k.brokenPairs ? { brokenPairs: k.brokenPairs.map((pr) => pr.map(playerRef)) } : {}),
                   ...(k.flags?.length ? { flags: k.flags.map((f) => ({ ...f, by: playerRef(f.by), against: playerRef(f.against), territories: f.territories.map(name) })) } : {}),
                 })),
               }
