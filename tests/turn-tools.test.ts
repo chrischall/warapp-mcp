@@ -1127,8 +1127,9 @@ describe('warapp_plan_turn — threat trend', () => {
     // Cold: the signed-in account, the game (with its map), the game list (its teams), the board, the history,
     // and every time the game details for a pending surrender (#317, never cached: it can change any moment).
     // Warm: the account, the map and the teams are cached. Then turns 3 and 4 are cached on disk, so no
-    // history read at all.
-    expect(counts).toEqual([6, 4, 3]);
+    // history read at all. #568: every plan also asks GetTurns once for the turns it has not kept of my fogged view
+    // (the test's server does not answer it, so the turn stays missing and is asked again).
+    expect(counts).toEqual([7, 5, 4]);
     expect(live.calls.map((c) => c.url.includes('GetMap=false'))).toEqual([false, true, true, true, true]);
     expect(live.calls.filter((c) => c.url.includes('GetHistory=true'))).toHaveLength(2);
   });
@@ -1171,6 +1172,7 @@ describe('warapp_plan_turn — threat trend', () => {
       Method.GameRefresh,
       Method.GetLatestGameInfo,
       Method.GetMyGames,
+      Method.GetTurns,
     ]);
 
     // The full view gives the whole advice.

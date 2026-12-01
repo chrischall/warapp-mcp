@@ -86,7 +86,10 @@ describe('calibrationSources (#318)', () => {
     // Labels, not ids: the key is never reversed.
     expect(alone.history.me).toBe(1);
     expect(alone.history.players.map((p) => p.id)).toEqual([1, 2]);
-    expect(alone.cached).toEqual([]);
+    // #568: with no board of its own, its fogged view is rebuilt from the history (each history board n as turn n + 1).
+    expect(alone.boards).toBe('rebuilt');
+    expect(alone.cached.map((b) => b.turn)).toEqual(alone.history.boards.map((b) => b.turn + 1));
+    expect(alone.cached[0]!.board.territories.some((t) => t.fogLevel === 'You')).toBe(true);
     expect(alone.settings.mapId).toBe(77);
     expect(alone.map.id).toBe(77);
     expect(r.skipped).toEqual({});

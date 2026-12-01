@@ -226,6 +226,7 @@ import {
 import { foggedStack, likelyStackAt } from '../analysis/commander-fog.js';
 import { VACATED_FOG_ARMIES } from '../analysis/plan/vacated.js';
 import { nextIncomeLow } from '../analysis/income-range.js';
+import { captureFogHistory } from './fog-capture.js';
 import { incomeRules } from '../analysis/player.js';
 import { recordIncomeLow } from '../decision-log.js';
 import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
@@ -3384,6 +3385,9 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
             nextIncome: plan.expected.nextIncome,
           })
         : { view: {}, warnings: [] };
+      // #568: my fogged view of every turn kept while the game is played (one GetTurns for the turns not kept yet),
+      // started here so it overlaps the rest of the plan, and awaited before the answer (never failing it).
+      let fogCapture: Promise<number> | undefined;
       // #412: the decision log — this turn's decision (a what-if plan is only an observation of the board,
       // never the turn's decision), and the previous turn's outcome from this board and income.
       if (ctx.dataDir && turn !== null) {
@@ -3408,6 +3412,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
             cards: { hand: handLog(myCards), advice: cardAdviceLog(advice.view) },
             times: bootTimes(game),
           });
+        if (!whatIf) fogCapture = captureFogHistory(ctx, game, me.id);
       }
       // B4: the planner does not read what my chat messages promised (words change no estimate), so a
       // plan that breaks a commitment still in force says so here; warapp_submit_turn warns again.
@@ -3891,6 +3896,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
         ),
       );
       const inScope = (p: number) => !scope.large || scope.near.includes(p);
+      await fogCapture;
       return respond(view, VIEWS, (rung) => ({
         game: { id: game.id, name: game.name ?? null, turn: currentTurn(game) },
         player: { id: me.id, name: me.name },
