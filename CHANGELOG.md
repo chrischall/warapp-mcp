@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.27.0](https://github.com/chrischall/warapp-mcp/compare/v0.26.0...v0.27.0) (2026-12-01)
+
+
+### Features
+
+* **calibration:** keep my fogged view of every turn while a game is played, and rebuild it for older games ([#712](https://github.com/chrischall/warapp-mcp/issues/712)) ([fc1e279](https://github.com/chrischall/warapp-mcp/commit/fc1e27942c6b22787fa3033beca03f6b6c386ee0))
+
+
+### Bug Fixes
+
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 in the security group across 1 directory ([#706](https://github.com/chrischall/warapp-mcp/issues/706)) ([13952d2](https://github.com/chrischall/warapp-mcp/commit/13952d2c66c7b32aab8a76f8e11f0c002953505d))
+* **game:** page a large game's raw history by turns, and keep it out of the full view ([#710](https://github.com/chrischall/warapp-mcp/issues/710)) ([7d668eb](https://github.com/chrischall/warapp-mcp/commit/7d668eba62799e7e323d0cb4acfa742277de388b))
+
+
+### Documentation
+
+* **research:** GetTurns, the past-games list and the own-income backfill as data sources ([#708](https://github.com/chrischall/warapp-mcp/issues/708)) ([5d50eaf](https://github.com/chrischall/warapp-mcp/commit/5d50eafcc476f6e52d4cdbfc92b9004bf8d8a7a2))
+
 ## [0.26.0](https://github.com/chrischall/warapp-mcp/compare/v0.25.0...v0.26.0) (2026-12-01)
 
 
