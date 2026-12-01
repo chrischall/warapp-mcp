@@ -43,6 +43,8 @@ export interface HarnessCounts {
   capturedTurns: number;
   /** Turns the decision log's boards added to the board cache's. */
   loggedTurns: number;
+  /** Games set aside past their time budget, by their place in the run (1-based; no id). */
+  slow: number[];
   /**
    * #568: the games scored and samples taken on boards rebuilt by the fog rule — apart from `scored` and `samples`,
    * which count only boards this server saw (cached or captured), as `calibrationRebuilt` is apart from `calibration`.
@@ -139,10 +141,18 @@ export interface HarnessOptions {
    * on a busy data dir the run outlasts the 300 s a call may stay silent (Claude Code's idle timeout and
    * mcp-host's `UPSTREAM_TIMEOUT_MS`, both reset by a progress notification).
    */
-  progress?: (done: number, total: number) => void;
+  progress?: (done: number, total: number, slow?: number) => void;
   /** Stops the run between games (the call was cancelled): rejects with the signal's reason. */
   signal?: AbortSignal;
+  /** A game's time budget (default {@link GAME_BUDGET_MS}). */
+  gameBudgetMs?: number;
 }
+
+/** A game's time budget in the harness (ms): past it the game is set aside (`counts.slow`). */
+export const GAME_BUDGET_MS = 5 * 60_000;
+
+/** Thrown by the per-turn checkpoint when a game passes its budget. */
+class SlowGame extends Error {}
 
 /** Lets the event loop run between games, so a progress notification or a cancellation gets through. */
 const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -150,7 +160,7 @@ const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 /** Run the harness over `dir`. Never requests. */
 export async function calibrationHarness(dir: string, opts: HarnessOptions = {}): Promise<HarnessResult> {
   const src = await calibrationSources(dir);
-  const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0, boards: {}, capturedTurns: 0, loggedTurns: 0, rebuiltScored: 0, rebuiltSamples: 0 };
+  const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0, boards: {}, capturedTurns: 0, loggedTurns: 0, slow: [], rebuiltScored: 0, rebuiltSamples: 0 };
   const byFormat: Record<string, Record<string, Calibration>> = {};
   const rebuiltByFormat: Record<string, Record<string, Calibration>> = {};
   const checkSeen: Record<string, EstimateSample[]> = {};
@@ -166,6 +176,13 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
     counts.boards[input.boards] = (counts.boards[input.boards] ?? 0) + 1;
     counts.capturedTurns += input.capturedTurns;
     counts.loggedTurns += input.loggedTurns;
+    // A game over its time budget is set aside (counted, by its place in the run), so one slow game never holds the run:
+    // its figures read so far stand only where they were already counted, the rest of it is left out.
+    const deadline = Date.now() + (opts.gameBudgetMs ?? GAME_BUDGET_MS);
+    const checkpoint = () => {
+      if (Date.now() > deadline) throw new SlowGame();
+    };
+    try {
     const me = h.me;
     const graph = graphOf(applyBonusOverrides(map, settings));
     const seated = h.players.filter((p) => holdsSeat(p.state));
@@ -186,6 +203,7 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
       game: trackGame(asPlaying, settings, map),
       players: asPlaying,
       opponents,
+      checkpoint,
     });
     if (input.boards === 'rebuilt') {
       counts.rebuiltSamples += samples.length;
@@ -209,6 +227,7 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
         game: trackGame(asPlaying, settings, map),
         players: asPlaying,
         opponents,
+        checkpoint,
       });
       (checkSeen[format] ??= []).push(...samples.map((s) => ({ ...s, turn: s.turn + 1e6 * done })));
       (checkRebuilt[format] ??= []).push(...rebuiltSamples.map((s) => ({ ...s, turn: s.turn + 1e6 * done })));
@@ -216,6 +235,7 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
     const f = ((input.boards === 'rebuilt' ? rebuiltByFormat : byFormat)[format] ??= {});
     for (const [k, c] of Object.entries(agg)) f[k] = addCalibration(f[k] ?? {}, c);
     const bench = openingBenchmark({
+      checkpoint,
       graph,
       me,
       history: h.boards,
@@ -256,7 +276,11 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
       });
       eraEntries.push({ era, basis, format, territories: graph.territoryById.size, flags, bench });
     }
-    opts.progress?.(++done, src.inputs.length);
+    } catch (e) {
+      if (!(e instanceof SlowGame)) throw e;
+      counts.slow.push(done + 1);
+    }
+    opts.progress?.(++done, src.inputs.length, counts.slow.length);
     await yieldToLoop();
   }
   opts.signal?.throwIfAborted();

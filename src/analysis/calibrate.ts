@@ -27,7 +27,6 @@ import { symmetricStart, trackOpponents, unevenStart } from './opponents.js';
 import { turnIncomes } from './finished-game.js';
 import {
   aggregateCalibration,
-  calibrationSamples,
   CALIBRATION_HIGH,
   CALIBRATION_LOW,
   type Calibration,
@@ -86,12 +85,14 @@ export interface EstimateInput extends CalibrationInput {
  * out). A turn on which none of the three has a figure is left out. Pure.
  */
 export function estimateSamples(input: EstimateInput): EstimateSample[] {
-  const tracker = new Map(calibrationSamples(input).map((s) => [`${s.turn}:${s.opponent}`, s]));
+  // The tracker's figure is `calibrationSamples`' own (the same tracks, read once per turn here: the tracker over the
+  // boards up to each turn is the harness's heaviest step, and was run twice).
   const truthBoard = new Map(input.history.map((b) => [b.turn, b.board]));
   const cached = [...input.cached].sort((a, b) => a.turn - b.turn);
   const rules = incomeRules(input.incomeSettings);
   const out: EstimateSample[] = [];
   for (const cur of cached) {
+    input.checkpoint?.();
     const truth = truthBoard.get(cur.turn - 1);
     if (!truth) continue;
     const upTo = cached.filter((b) => b.turn <= cur.turn);
@@ -121,15 +122,15 @@ export function estimateSamples(input: EstimateInput): EstimateSample[] {
     for (const o of [...input.opponents].sort((a, b) => a - b)) {
       const t = real.get(o);
       if (!t || t.income <= 0) continue;
-      const tr = tracker.get(`${cur.turn}:${o}`);
+      const track = tracks.find((x) => x.playerId === o);
       const e = estimates.find((x) => x.playerId === o);
-      const coverage = tr?.coverage ?? tracks.find((x) => x.playerId === o)?.coverage?.share ?? null;
+      const coverage = track?.coverage?.share ?? null;
       const sample: EstimateSample = {
         turn: cur.turn,
         opponent: o,
         truth: t.income,
         coverage,
-        tracker: tr?.estimate ?? null,
+        tracker: track && track.income !== null ? track.income : null,
         prior: e?.prior ?? null,
         plan: e?.estimate ?? null,
       };
@@ -187,6 +188,8 @@ export const GAP_TURN = 4;
 export const GAP_FACTOR = 1.5;
 
 export interface BenchmarkInput {
+  /** Called before each turn's plan; may throw to stop the game (the harness's per-game time budget). */
+  checkpoint?: () => void;
   graph: MapGraph;
   me: number;
   /** The history boards (by completed turns): board 0 is the start. */
@@ -275,6 +278,7 @@ export function openingBenchmark(input: BenchmarkInput): Benchmark {
   let exact = true;
   let board = start;
   for (let n = 1; n <= (input.turns ?? BENCHMARK_TURNS); n++) {
+    input.checkpoint?.();
     const next = history.get(n);
     if (!next) return { turns, exact, stopped: 'history-ends' };
     const income = boardIncome(input.graph, landOf(board, input.me), rules).total;

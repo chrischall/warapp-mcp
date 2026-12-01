@@ -7,7 +7,7 @@ import { calibrationHarness } from './calibration-harness.js';
 const port = parentPort;
 if (port) {
   const { dir } = workerData as { dir: string };
-  calibrationHarness(dir, { progress: (done, total) => port.postMessage({ type: 'progress', done, total }) }).then(
+  calibrationHarness(dir, { progress: (done, total, slow) => port.postMessage({ type: 'progress', done, total, slow }) }).then(
     (result) => port.postMessage({ type: 'done', result }),
     (e: unknown) => port.postMessage({ type: 'error', message: e instanceof Error ? e.message : String(e) }),
   );

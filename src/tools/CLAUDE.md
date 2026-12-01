@@ -1318,7 +1318,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `HARNESS_WAIT_MS` (25 s; a small data dir answers at once), then answers `started`/`running` (games done of total, the
   last kept result as `previous`); a later call reads the progress, then `done` with the result, kept name-free at
   `<dataDir>/calibration/harness.json` (not in the state bundle) and returned at once afterwards; `rerun: true` starts a
-  fresh run; a failed run is reported once, and a run past `HARNESS_LIMIT_MS` (3 h) is stopped. The run goes in a worker
+  fresh run; a failed run is reported once, and a run past `HARNESS_LIMIT_MS` (3 h) is stopped. **A game past `GAME_BUDGET_MS` (5 min) is set aside** (checked before each turn's work in the tracker, estimate and opening-benchmark loops, the `checkpoint` hook): counted by its place in the run in `counts.slow`, the running view's `slow` saying how many so far, and the run goes on — one large-map game (60 rebuilt boards with my orders, #720) held a run at 45 of 54 for over 50 minutes. `estimateSamples` reads the tracker once per turn (it ran twice: identical figures, a quarter faster locally). The run goes in a worker
   thread (`src/tools/calibration-worker.ts`, found beside the module as tsc emits it or as the bundle sits; without it —
   tests from src/ — on the main thread, yielding between games): one game can take a minute of synchronous planner work,
   which on the main thread held every other tool call (measured locally: 45 games, 74 s, one of 67 s; through the worker
