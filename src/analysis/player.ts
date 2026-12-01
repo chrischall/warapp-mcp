@@ -37,7 +37,7 @@ export function territoryIncome(territories: number, base: number, per: number):
 }
 
 /** The income settings {@link boardIncome} needs: base (MinimumArmyBonus) and BonusArmyPer (0 = off). */
-interface IncomeRules {
+export interface IncomeRules {
   base: number;
   per: number;
 }

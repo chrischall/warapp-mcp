@@ -1150,6 +1150,15 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   written for 60 days deleted, like the boards. `loadReplay(dataDir, gameId)` rebuilds the planner's
   inputs from the data directory alone: `{ game, settings, map, playerId, boards, orders }`
   (`undefined` without a settings record; `map` absent when the store evicted it).
+- **The income range (#698, `src/analysis/income-range.ts`, report only; owner decision 2026-12-01).** `expected.nextIncome`
+  is the best case (every capture lands, nothing falls): against the income received it was never low and too high on
+  45% of 110 turns, 46 of the 49 misses losing a territory. `warapp_plan_turn` adds `nextIncomeLow` and
+  `nextIncomeLowFalls`: the same income rule, taken as a difference from `nextIncome` (an army cap's cut stays), less
+  every conceded border and every border the headroom table says falls to a single deploy below its opponent's own
+  estimate; absent when that costs nothing. Tool layer only: no plan reads it, the golden corpus is unchanged. The
+  decision log keeps it on the turn's entry (`incomeLow`: `low`, `falls`, `belowEstimate`; dropped by a re-plan, never
+  written on a turn already sent) beside the moves' `winChance` and the next turn's income, so an expected figure can
+  be measured before one is reported.
 - **The decision log (#412, `src/decision-log.ts`; design record `docs/PLAN-DECISIONS-412.md`).** Per game, one
   account's entry for every turn it plays, at `<dataDir>/decisions/<gameId>.json` (`{ version: 1, gameId, playerId,
   status: 'active' | 'finished' | 'compacted', turns }`), name-free (player ids and the map's own names; every player
