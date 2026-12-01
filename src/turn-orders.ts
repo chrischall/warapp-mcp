@@ -8,6 +8,9 @@
 // (its own fields hold in-game ids not mapped here); any other order kind (a card received, an active card worn
 // off, …) is kept by its class name only. Attack results (the `…Result` records) are not decoded: what an attack
 // achieved shows on the next board. Ids and counts only, never a name. Pure; tolerant: nothing throws.
+// #693: the GameTurn's first field is its MoveOrder (the bundle's reader: an optional list of int32 in-game player ids
+// in the order they moved, then the orders, the turn number and the time). Live it has been null on every read so far
+// (Cycle games, where war.app leaves the cycle for players to deduce); when it is sent it is kept as `moveOrder`.
 import { playersByInGameId } from './live.js';
 import type { Player } from './normalize.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
@@ -42,6 +45,8 @@ export interface SeenTurn {
   orders: SeenOrder[];
   /** Orders past {@link MAX_SEEN_ORDERS}, not kept. */
   omitted?: number;
+  /** #693: the turn's move order as war.app sent it (GameFeed ids, first mover first); absent when not sent. */
+  moveOrder?: number[];
 }
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
@@ -53,9 +58,14 @@ export function readSeenTurn(info: unknown, players: readonly Player[]): SeenTur
   if (!turn) return undefined;
   const own = fields(turn);
   const ints = own.filter(isInt);
-  const list = own.find((v): v is unknown[] => Array.isArray(v));
+  // The order list is the last list; a list before it is the MoveOrder (#693).
+  const lists = own.filter((v): v is unknown[] => Array.isArray(v));
+  const list = lists.at(-1);
   if (ints.length !== 1 || !list) return undefined;
   const byInGame = playersByInGameId(players);
+  const order = lists.length === 2 ? lists[0]! : undefined;
+  const moveOrder =
+    order && order.length > 0 && order.every((v) => isInt(v) && byInGame.has(v)) ? order.map((v) => byInGame.get(v as number)!.id) : undefined;
   const orders: SeenOrder[] = [];
   let omitted = 0;
   for (const o of list) {
@@ -83,5 +93,5 @@ export function readSeenTurn(info: unknown, players: readonly Player[]): SeenTur
     else if (d.kind === 'card') orders.push({ player, kind: 'card', card: d.name });
     else orders.push({ player, kind: 'discard' });
   }
-  return { turn: ints[0]! + 1, orders, ...(omitted ? { omitted } : {}) };
+  return { turn: ints[0]! + 1, orders, ...(omitted ? { omitted } : {}), ...(moveOrder ? { moveOrder } : {}) };
 }

@@ -64,6 +64,19 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `{ who, source, from?, line }` (`line`: "You move first on turn N (…)"). The game history is not
   read for it (UNVERIFIED whether an in-progress `GetHistory` carries the orders in the order they ran).
   `warapp_check_plan` writes no move order and still tries both orders unless `first_mover` is given.
+  **Every seat's order (#693, `src/analysis/turn-order.ts` pure, `src/tools/turn-order.ts`).** From the client
+  bundle's ServerGame: a Cycle / NoLuckCycle game keeps one `CyclicMoveOrder`, taken forward on even turn counts and
+  reversed on odd ones by the seats still playing, re-sorted for its own turn by Order Priority / Order Delay plays;
+  Random draws every turn. A resolved turn kept in the decision log (`seen`, #570; the live board's last turn too) is
+  a fact: the GameTurn's own `MoveOrder` when war.app sends it (`readSeenTurn` keeps it as `moveOrder`; null on every
+  live read so far), else `factOfTurn`'s sound inference — a player's j-th visible move ran before my j-th move, so it
+  moved before me (never "after": fog hides moves); no fact from a turn with a visible Order Priority/Delay play, no
+  move of mine, or fewer of my moves listed than I sent. `readTurnOrder` projects them (a relation flips each turn;
+  disagreeing facts are a `conflict`, left unknown): rows for the last read turns (`known`), this one and the next
+  `TURN_ORDER_HORIZON` (5) (`projected`; Random: `unknown`), `perOpponent` and `firstMover` only when every opponent
+  still playing agrees. `warapp_get_game` reports it as `turnOrder` (the decision log's account; no request) and
+  `warapp_plan_turn`'s full view too; when no other source gives a first mover, the plan takes that `firstMover` as
+  `inferred`, never verified (it orders moves, never sizes a hold) and never written to the move-order store.
 - **Chat has channels (part A1 of `docs/PLAN-TEAMS.md`).** The `GameRefresh` read of **public** messages is
   VERIFIED LIVE 2026-11-14 (count, time, turn, sender and channel matched GameFeed `GetChat=true`); team and
   private channels, `mark_seen` / the cursor, `warapp_plan_turn`'s `chat.unread`, `chatActivity` and sending

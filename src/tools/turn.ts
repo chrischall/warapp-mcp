@@ -87,6 +87,8 @@ import { SERVER_ERROR_MESSAGES, type WarappServerError } from '../protocol/rpc.j
 import { inferFirstMover } from '../move-order.js';
 import { KNOWN_MODS } from '../known-mods.js';
 import { assumedWarning, awardView, firstMoverFor, loadAward, openingThreat } from './award.js';
+import { turnOrderFor } from './turn-order.js';
+import type { TurnOrderRead } from '../analysis/turn-order.js';
 import { boardCardsInEffect, CARDS_IN_EFFECT_UNVERIFIED, sanctionMyIncome } from './card-effects.js';
 import { sanctionPercentage } from '../analysis/cards-in-effect.js';
 import type { SureDiplomacy } from '../analysis/cards-in-effect.js';
@@ -2015,7 +2017,11 @@ export async function livePlanSetup(
           orderPriorityPossible: opponentCanHold(game.settings, 'Order Priority', turn - 1),
         })
       : null;
-  const mover = await firstMoverFor(ctx.dataDir, game, me, turn, first_mover, award, { write, ...(inferred ? { inferred } : {}) });
+  const keptMover = await firstMoverFor(ctx.dataDir, game, me, turn, first_mover, award, { write, ...(inferred ? { inferred } : {}) });
+  // #693: the move order of every seat, from the turns kept and this board's last turn (no request). It fills the
+  // first mover only when nothing above gave one and every opponent still playing reads the same way; never verified.
+  const turnOrder = await turnOrderFor({ dataDir: ctx.dataDir, game, me: me.id, info }).catch(() => undefined);
+  const mover = keptMover.firstMover === undefined && turnOrder?.firstMover ? fromTurnOrder(turnOrder.firstMover, keptMover.warnings) : keptMover;
   const settings = plannerSettings(game.settings);
   const rules = cardRules(game.settings);
   // A team shares one hand (#163): mine and my teammates' cards.
@@ -2281,6 +2287,23 @@ export async function livePlanSetup(
     seenPlays: playsShown ? lastPlays : undefined,
     // #606: the earlier boards (and my orders on them) for the strategy view's summary of past turns.
     pastBoards: history.boards,
+    // #693: who moves before me, this turn and the next ones (plan_turn's full view).
+    turnOrder,
+  };
+}
+
+/** #693: the plan's first mover from the turn order: inferred, never verified (it orders moves, never sizes a hold). */
+function fromTurnOrder(f: NonNullable<TurnOrderRead['firstMover']>, warnings: string[]): Awaited<ReturnType<typeof firstMoverFor>> {
+  const said = f.basis === 'move-order' ? "war.app's move order for an earlier turn" : 'the order earlier turns\' visible moves ran in';
+  return {
+    firstMover: f.who,
+    verified: false,
+    view: {
+      who: f.who === 'me' ? 'you' : 'opponent',
+      source: 'inferred',
+      line: `${f.who === 'me' ? 'You move' : 'Every opponent moves'} first on turn ${f.turn} (the move order alternates every turn; from ${said}, not verified).`,
+    },
+    warnings,
   };
 }
 
@@ -3022,7 +3045,10 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
           'neither takes alone) are advice, never in `orders`; `cards.team` says who plays each card, leaving theirs to them. ' +
           '`firstMover` is who the plan takes to move first this turn (null when unknown) and its `source`: ' +
           '"explicit" (`first_mover`), "award", or "remembered" — a turn this server kept, alternated (two players, ' +
-          'cyclic order). ' +
+          'cyclic order) — or "inferred" (#693: from the move order of earlier turns, any number of players, only when every ' +
+          'opponent still playing moves on the same side of you; never verified, so it orders moves but sizes no hold). ' +
+          'View "full" adds `turnOrder`: who moves before you on the last turns read, this one and the next five (as ' +
+          'warapp_get_game reports it). ' +
           'When one opponent touches two or more of your borders and no fixed split of the deploys there holds them all, ' +
           '`guess` is a randomized split, weighted by what each border is worth, against an opponent who would read a fixed ' +
           'one, and `guessOrders` the plan\'s `orders` with that split — optional (the user chooses; `orders` stay the ' +
@@ -3966,6 +3992,8 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
         })(),
         // #127: who moves first this turn and how it is known; null when unknown.
         firstMover: mover.view,
+        // #693: who moves before me this turn and the next ones (full view only).
+        ...(rung === 'full' && setup.turnOrder ? { turnOrder: setup.turnOrder } : {}),
         // #166: what the award of picks showed (absent when no pick list is kept for this game).
         ...(award ? { award: awardView(award, game, turn, name) } : {}),
         trendSource: trend?.source ?? null,

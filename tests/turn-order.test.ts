@@ -1,0 +1,122 @@
+// #693: who moves before whom, this turn and the next few, from the turns this server saw. Synthetic orders only.
+import { describe, expect, it } from 'vitest';
+import { factOfTurn, readTurnOrder, type OrderFact } from '../src/analysis/turn-order.js';
+import type { SeenOrder } from '../src/turn-orders.js';
+
+const ME = 10;
+const A = 20;
+const B = 30;
+const C = 40;
+
+const mv = (player: number, from = 1, to = 2): SeenOrder => ({ player, kind: 'move', from, to, armies: 3, mode: 'attack-transfer' });
+const dep = (player: number): SeenOrder => ({ player, kind: 'deploy', territoryId: 1, armies: 2 });
+const card = (player: number, name: string): SeenOrder => ({ player, kind: 'card', card: name });
+
+describe('factOfTurn', () => {
+  it('takes the MoveOrder whole when war.app sent it with my seat in it', () => {
+    expect(factOfTurn({ turn: 4, orders: [], moveOrder: [A, ME, B] }, ME)).toEqual({ turn: 4, source: 'move-order', full: [A, ME, B] });
+  });
+
+  it('reads a player as before me when its j-th visible move ran before my j-th move', () => {
+    // A's first move before my first; B's only visible move after my first (its round is unknown: no fact);
+    // C's second visible move before my second (its round is 2 at least, so it moved before me in that round).
+    const orders = [dep(ME), dep(A), mv(A), mv(ME), mv(B), mv(C), mv(C), mv(ME)];
+    expect(factOfTurn({ turn: 6, orders }, ME)).toEqual({ turn: 6, source: 'orders', before: [A, C] });
+  });
+
+  it('gives nothing when I made no move, nobody is read before me, or an Order Priority/Delay ran', () => {
+    expect(factOfTurn({ turn: 3, orders: [mv(A), dep(ME)] }, ME)).toBeNull();
+    expect(factOfTurn({ turn: 3, orders: [mv(ME), mv(A)] }, ME)).toBeNull();
+    expect(factOfTurn({ turn: 3, orders: [card(B, 'Order Priority'), mv(A), mv(ME)] }, ME)).toBeNull();
+    expect(factOfTurn({ turn: 3, orders: [mv(A), mv(ME), card(ME, 'Order Delay')] }, ME)).toBeNull();
+    expect(factOfTurn({ turn: 3, orders: [card(A, 'Order Delay')], moveOrder: [A, ME] }, ME)).toBeNull();
+  });
+
+  it('gives nothing when fewer of my moves ran than I sent (my rounds are then unknown)', () => {
+    expect(factOfTurn({ turn: 3, orders: [mv(A), mv(ME)] }, ME, { sentMoves: 2 })).toBeNull();
+    expect(factOfTurn({ turn: 3, orders: [mv(A), mv(ME)] }, ME, { sentMoves: 1 })).toEqual({ turn: 3, source: 'orders', before: [A] });
+  });
+});
+
+describe('readTurnOrder', () => {
+  const playing = [A, B, C];
+
+  it('projects a known Cycle order: forward and reversed turn by turn', () => {
+    const facts: OrderFact[] = [{ turn: 7, source: 'move-order', full: [A, ME, B, C] }];
+    const r = readTurnOrder({ moveOrder: 'Cycle', turn: 8, me: ME, playing, facts, horizon: 2 });
+    expect(r.turns.map((t) => [t.turn, t.status, t.order])).toEqual([
+      [7, 'known', [A, ME, B, C]],
+      [8, 'projected', [C, B, ME, A]],
+      [9, 'projected', [A, ME, B, C]],
+      [10, 'projected', [C, B, ME, A]],
+    ]);
+    expect(r.turns[1]).toMatchObject({ beforeMe: [C, B], afterMe: [A], unknown: [] });
+    expect(r.perOpponent).toEqual([
+      { player: A, thisTurn: 'after', basis: 'move-order', fromTurn: 7 },
+      { player: B, thisTurn: 'before', basis: 'move-order', fromTurn: 7 },
+      { player: C, thisTurn: 'before', basis: 'move-order', fromTurn: 7 },
+    ]);
+    expect(r.firstMover).toBeNull();
+  });
+
+  it('drops a seat no longer playing from the projected order', () => {
+    const r = readTurnOrder({ moveOrder: 'Cycle', turn: 8, me: ME, playing: [A, C], facts: [{ turn: 7, source: 'move-order', full: [A, ME, B, C] }], horizon: 0 });
+    expect(r.turns.at(-1)).toMatchObject({ turn: 8, order: [C, ME, A] });
+  });
+
+  it('builds relations from inferred facts across turns, flipping with each turn between', () => {
+    const facts: OrderFact[] = [
+      { turn: 5, source: 'orders', before: [A] },
+      { turn: 6, source: 'orders', before: [B, C] },
+    ];
+    const r = readTurnOrder({ moveOrder: 'NoLuckCycle', turn: 7, me: ME, playing, facts, horizon: 1 });
+    // A before me on 5 → before on 7; B and C before me on 6 → after on 7.
+    expect(r.perOpponent).toEqual([
+      { player: A, thisTurn: 'before', basis: 'orders', fromTurn: 5 },
+      { player: B, thisTurn: 'after', basis: 'orders', fromTurn: 6 },
+      { player: C, thisTurn: 'after', basis: 'orders', fromTurn: 6 },
+    ]);
+    expect(r.turns.find((t) => t.turn === 7)).toMatchObject({ status: 'projected', order: null, beforeMe: [A], afterMe: [B, C], unknown: [] });
+    expect(r.turns.find((t) => t.turn === 8)).toMatchObject({ beforeMe: [B, C], afterMe: [A] });
+    // The past turns as read, nothing projected into them.
+    expect(r.turns.find((t) => t.turn === 5)).toMatchObject({ status: 'known', beforeMe: [A], afterMe: [], unknown: [B, C] });
+  });
+
+  it('names the first mover only when every opponent agrees', () => {
+    const allAfter = readTurnOrder({ moveOrder: 'Cycle', turn: 6, me: ME, playing, facts: [{ turn: 5, source: 'orders', before: [A, B, C] }], horizon: 0 });
+    expect(allAfter.firstMover).toEqual({ who: 'me', turn: 6, basis: 'orders' });
+    const allBefore = readTurnOrder({ moveOrder: 'Cycle', turn: 6, me: ME, playing: [A], facts: [{ turn: 4, source: 'orders', before: [A] }], horizon: 0 });
+    expect(allBefore.firstMover).toEqual({ who: 'opponent', turn: 6, basis: 'orders' });
+    const partial = readTurnOrder({ moveOrder: 'Cycle', turn: 6, me: ME, playing, facts: [{ turn: 5, source: 'orders', before: [A] }], horizon: 0 });
+    expect(partial.firstMover).toBeNull();
+  });
+
+  it('reports a conflict rather than picking a side', () => {
+    const facts: OrderFact[] = [
+      { turn: 5, source: 'orders', before: [A] },
+      { turn: 6, source: 'orders', before: [A] },
+    ];
+    const r = readTurnOrder({ moveOrder: 'Cycle', turn: 7, me: ME, playing: [A], facts, horizon: 0 });
+    expect(r.perOpponent).toEqual([{ player: A, thisTurn: null, basis: null, conflict: true }]);
+    expect(r.firstMover).toBeNull();
+  });
+
+  it('under Random lists past turns only and says upcoming ones are unknown', () => {
+    const r = readTurnOrder({ moveOrder: 'Random', turn: 6, me: ME, playing, facts: [{ turn: 5, source: 'move-order', full: [B, ME, A, C] }], horizon: 1 });
+    expect(r.cyclic).toBe(false);
+    expect(r.turns.map((t) => [t.turn, t.status])).toEqual([
+      [5, 'known'],
+      [6, 'unknown'],
+      [7, 'unknown'],
+    ]);
+    expect(r.turns[1]).toMatchObject({ order: null, beforeMe: [], afterMe: [], unknown: [A, B, C] });
+    expect(r.perOpponent.every((p) => p.thisTurn === null)).toBe(true);
+    expect(r.firstMover).toBeNull();
+  });
+
+  it('keeps at most the newest past turns asked', () => {
+    const facts: OrderFact[] = [3, 4, 5, 6].map((turn) => ({ turn, source: 'orders' as const, before: [turn % 2 ? A : B] }));
+    const r = readTurnOrder({ moveOrder: 'Cycle', turn: 7, me: ME, playing: [A, B], facts, horizon: 0, pastTurns: 2 });
+    expect(r.turns.map((t) => t.turn)).toEqual([5, 6, 7]);
+  });
+});

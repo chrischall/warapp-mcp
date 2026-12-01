@@ -488,7 +488,7 @@ export interface DecisionEntry {
    * #570: every visible order of every player on this turn, as the player saw it once it resolved (the next
    * turn's LatestGameInfo): ids and counts only, players by GameFeed id. Absent when never read.
    */
-  seen?: { orders: SeenOrder[]; omitted?: number };
+  seen?: { orders: SeenOrder[]; omitted?: number; moveOrder?: number[] };
 }
 
 export type DecisionLogStatus = 'active' | 'finished' | 'compacted';
@@ -1500,7 +1500,7 @@ export async function recordCheck(
  */
 export async function recordSeenTurn(dir: string, gameId: number, playerId: number, seen: SeenTurn, opts: DecisionLogOptions = {}): Promise<boolean> {
   try {
-    const kept = { orders: seen.orders, ...(seen.omitted ? { omitted: seen.omitted } : {}) };
+    const kept = { orders: seen.orders, ...(seen.omitted ? { omitted: seen.omitted } : {}), ...(seen.moveOrder ? { moveOrder: seen.moveOrder } : {}) };
     return await updateDecisionLog(
       dir,
       gameId,
