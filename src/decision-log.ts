@@ -58,7 +58,7 @@ import { open, readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type AccuracySummary, estimateOff, type LoggedTurn, type TruthResult, type TurnAccuracy, type TurnTruth } from './analysis/decision-truth.js';
 import type { OutlookLean, OutlookReading, OutlookState } from './analysis/outlook.js';
-import type { IncomeJump, IncomeRise, IncomeTrip, ObservedLow, OpponentTrack } from './analysis/opponents.js';
+import type { IncomeJump, IncomeRise, IncomeTrip, MyOrders, ObservedLow, OpponentTrack } from './analysis/opponents.js';
 import type { EnemyDeployEstimate, PlanInput, TurnPlan } from './analysis/plan/shared.js';
 import type { BoardState, TerritoryState } from './board.js';
 import { unpinGames, writeJsonAtomic } from './map-store.js';
@@ -326,6 +326,14 @@ export interface LoggedSent {
   purchases?: readonly { territoryId: number; count: number }[];
 }
 
+/** The moves the board cache keeps of what was sent (`myOrdersOf`, src/tools/turn.ts): no percentage, no Transfer or Attack Only. */
+export function ordersOfSent(sent: LoggedSent): MyOrders {
+  return {
+    deploys: sent.deploys.map((d) => ({ territoryId: d.territoryId, armies: d.armies })),
+    moves: sent.moves.filter((m) => !m.percent && !m.mode).map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { commander: true as const } : {}) })),
+  };
+}
+
 /** Who chose orders that differ from the logged decision, and why when said. */
 export interface DecisionOverride {
   by: 'hand' | 'agent';
@@ -408,6 +416,8 @@ export interface LoggedCards {
   played?: string[];
   /** How many cards were discarded. */
   discarded?: number;
+  /** Data audit 2026-12-01: each seat's whole cards and pieces by type, as the standing showed them (`cardsSeen`). */
+  seats?: { player: number; whole: number; pieces: Record<string, number> }[];
 }
 
 /** One headroom row as logged: the smallest deploy that takes the border (`null`: none) and what it protects. */
@@ -672,6 +682,8 @@ export interface DecisionLog {
   truthMissing?: number[];
   /** #586: the game's map id, set by a planned turn (its stored map is pinned while the log is kept). */
   mapId?: number;
+  /** Commit pace ({@link commitPace}): per seat (GameFeed id), per turn, minutes into the turn when first seen committed. */
+  commits?: Record<string, Record<string, number>>;
 }
 
 /** One planned turn as handed to {@link recordDecision}. */
@@ -699,7 +711,7 @@ export interface DecisionRecord {
   /** #437: the plan's first mover (`null`: unknown). */
   firstMover?: LoggedFirstMover | null;
   /** #437: my hand and the card advice offered. */
-  cards?: Pick<LoggedCards, 'hand' | 'advice'>;
+  cards?: Pick<LoggedCards, 'hand' | 'advice' | 'seats'>;
   /** #437: the turn's start and boot deadlines, when the game read gives them. */
   times?: Pick<DecisionTimes, 'turnStartedAt' | 'bootAt'>;
   /** The clock (epoch ms) for `plannedAt`; default now. */
@@ -812,6 +824,17 @@ export function decodeBoards(log: Pick<DecisionLog, 'turns'>): Map<number, Board
     const b = boardAt(log, turn);
     if (b) out.set(turn, b);
   }
+  return out;
+}
+
+/**
+ * The kept boards that are my exact view, by turn: every board but an observation filled from GameFeed's history
+ * (`source: 'history'`, whose in-progress shape is unverified). Data audit 2026-12-01: what the harness, the
+ * fogged-view capture and the threat trend read before asking war.app again.
+ */
+export function exactBoards(log: Pick<DecisionLog, 'turns'>): Map<number, BoardState> {
+  const out = new Map<number, BoardState>();
+  for (const [turn, b] of decodeBoards(log)) if (log.turns[String(turn)]?.source !== 'history') out.set(turn, b);
   return out;
 }
 
@@ -990,6 +1013,7 @@ function logOf(c: unknown, gameId: number): DecisionLog | undefined {
     ...(isRec(c.opponents) ? { opponents: c.opponents as Record<string, OpponentSeen> } : {}),
     ...(isRec(c.picks) ? { picks: c.picks as unknown as PicksLog } : {}),
     ...(isInt(c.mapId) ? { mapId: c.mapId } : {}),
+    ...(isRec(c.commits) ? { commits: c.commits as Record<string, Record<string, number>> } : {}),
   };
 }
 
@@ -1572,6 +1596,37 @@ export interface SeatRead {
   state?: string | undefined;
   isAI: boolean;
   humanTurnedIntoAI: boolean;
+  /** GameFeed's `hasCommittedOrders` (data audit 2026-12-01: commit pace). */
+  hasCommittedOrders?: boolean;
+}
+
+/** Turns of commit pace kept per seat (the newest). */
+export const MAX_COMMIT_TURNS = 60;
+
+/**
+ * Commit pace (data audit 2026-12-01; owner: minutes into the turn, kept in the decision log only): per seat that
+ * committed this turn and has no figure for it yet, the minutes from the turn's start (GameFeed's `lastTurnTime`,
+ * read as the start: unverified) to the read that first saw it committed, an upper bound (reads are not continuous).
+ * Pure.
+ */
+export function commitPace(
+  was: DecisionLog['commits'],
+  players: readonly SeatRead[],
+  turn: number,
+  turnStartedAt: number | undefined,
+  now: number,
+): DecisionLog['commits'] {
+  if (turnStartedAt === undefined || now < turnStartedAt) return was;
+  let out = was;
+  for (const p of players) {
+    if (!p.hasCommittedOrders || p.isAI) continue;
+    const mine = out?.[String(p.id)];
+    if (mine?.[String(turn)] !== undefined) continue;
+    const next = { ...mine, [String(turn)]: Math.round((now - turnStartedAt) / 60_000) };
+    const keys = Object.keys(next).map(Number).sort((a, b) => b - a).slice(0, MAX_COMMIT_TURNS);
+    out = { ...out, [String(p.id)]: Object.fromEntries(keys.sort((a, b) => a - b).map((k) => [String(k), next[String(k)]!])) };
+  }
+  return out;
 }
 
 /**
@@ -1619,6 +1674,8 @@ export interface SeatsRecord {
   create?: boolean;
   /** The clock (epoch ms) for `at`; default now. */
   now?: number;
+  /** The turn's start (epoch ms; GameFeed's `lastTurnTime`), for commit pace; absent: none kept. */
+  turnStartedAt?: number;
 }
 
 /**
@@ -1642,9 +1699,10 @@ export async function recordSeats(dir: string, gameId: number, playerId: number,
           opponents[String(p.id)] = { firstSeen: rec.turn, ...(p.isAI ? { ai: true as const } : {}) };
           met = true;
         }
-        const same = !!log.seats && JSON.stringify(seats) === JSON.stringify(log.seats);
+        const commits = commitPace(log.commits, rec.players, rec.turn, rec.turnStartedAt, rec.now ?? Date.now());
+        const same = !!log.seats && JSON.stringify(seats) === JSON.stringify(log.seats) && commits === log.commits;
         if (same && !events.length && !met && hasContent(log)) return undefined;
-        return withEvents({ ...log, seats, ...(Object.keys(opponents).length ? { opponents } : {}) }, events);
+        return withEvents({ ...log, seats, ...(Object.keys(opponents).length ? { opponents } : {}), ...(commits ? { commits } : {}) }, events);
       },
       opts,
     );

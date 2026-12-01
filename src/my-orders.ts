@@ -65,6 +65,40 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInt
 const isOrder = (v: unknown) => isObj(v) && typeof v.$type === 'string' && v.$type.startsWith(ORDER_PREFIX);
 
 /**
+ * A card play's targets, by class in the writer's field order (the bundle's `GameOrderPlayCard<X>` writers): a
+ * territory, a bonus, a player (GameFeed id), Gift's territory and player, Diplomacy's two players, Airlift's from, to and
+ * armies. `fields` undefined when the class or its fields do not read; `missingPlayer` an in-game id no seat matches.
+ */
+export function cardTargetsOf(
+  d: { cls: string; own: readonly unknown[] },
+  feedId: (inGame: number) => number | undefined,
+): { fields?: Record<string, unknown>; missingPlayer?: number } {
+  const ints = d.own.filter(isInt);
+  let fieldsOf: Record<string, unknown> | undefined;
+  let missingPlayer: number | undefined;
+  const who = (n: number | undefined) => {
+    if (n === undefined) return undefined;
+    const id = feedId(n);
+    if (id === undefined) missingPlayer = n;
+    return id;
+  };
+  if (PLAIN_CARDS.has(d.cls)) fieldsOf = {};
+  else if (TERRITORY_CARDS.has(d.cls) && ints.length === 1) fieldsOf = { target: ints[0] };
+  else if (d.cls === 'Surveillance' && ints.length === 1) fieldsOf = { bonus: ints[0] };
+  else if (PLAYER_CARDS.has(d.cls) && ints.length === 1) fieldsOf = { player: who(ints[0]) };
+  else if (d.cls === 'Gift' && ints.length === 2) fieldsOf = { target: ints[1], player: who(ints[0]) };
+  else if (d.cls === 'Diplomacy' && ints.length === 2) fieldsOf = { players: [who(ints[0]), who(ints[1])] };
+  else if (d.cls === 'Airlift') {
+    // An optional Armies, then from, a legacy count the client leaves 0, to.
+    const army = armiesOf(d.own[0]);
+    if (army && ints.length === 3) {
+      fieldsOf = { from: ints[0], to: ints[2], armies: army.count, ...(army.commander ? { commander: true as const } : {}) };
+    }
+  }
+  return { ...(fieldsOf ? { fields: fieldsOf } : {}), ...(missingPlayer !== undefined ? { missingPlayer } : {}) };
+}
+
+/**
  * The list of my orders in a decoded LatestGameInfo: the one field that is a non-empty list of GameOrder
  * records. `undefined` (unknown) when there is none, or more than one.
  */
@@ -126,28 +160,7 @@ export function myOrdersOf(info: unknown, players: readonly Player[]): MyOrders 
       continue;
     }
     const card = { kind: 'card' as const, card: d.cardId ?? d.name, cardType: d.name };
-    const ints = d.own.filter(isInt);
-    let fieldsOf: Record<string, unknown> | undefined;
-    let missingPlayer: number | undefined;
-    const who = (n: number | undefined) => {
-      if (n === undefined) return undefined;
-      const id = feedId(n);
-      if (id === undefined) missingPlayer = n;
-      return id;
-    };
-    if (PLAIN_CARDS.has(d.cls)) fieldsOf = {};
-    else if (TERRITORY_CARDS.has(d.cls) && ints.length === 1) fieldsOf = { target: ints[0] };
-    else if (d.cls === 'Surveillance' && ints.length === 1) fieldsOf = { bonus: ints[0] };
-    else if (PLAYER_CARDS.has(d.cls) && ints.length === 1) fieldsOf = { player: who(ints[0]) };
-    else if (d.cls === 'Gift' && ints.length === 2) fieldsOf = { target: ints[1], player: who(ints[0]) };
-    else if (d.cls === 'Diplomacy' && ints.length === 2) fieldsOf = { players: [who(ints[0]), who(ints[1])] };
-    else if (d.cls === 'Airlift') {
-      // An optional Armies, then from, a legacy count the client leaves 0, to.
-      const army = armiesOf(d.own[0]);
-      if (army && ints.length === 3) {
-        fieldsOf = { from: ints[0], to: ints[2], armies: army.count, ...(army.commander ? { commander: true as const } : {}) };
-      }
-    }
+    const { fields: fieldsOf, missingPlayer } = cardTargetsOf(d, feedId);
     if (missingPlayer !== undefined) {
       unread.push(`${cls} (player ${missingPlayer} is not in the game)`);
       continue;

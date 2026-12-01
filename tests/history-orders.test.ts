@@ -112,9 +112,13 @@ describe('#698: my attacks as they ran, beside the plan\'s win chance', async ()
         move(765432, 9, 1, 5, { result: res(5, true, false) }), // not mine
       ],
     },
+    turn2: { orders: [move(123456, 1, 2, 1, { result: res(1, true, false) }), move(123456, 1, 2, 1, { result: 'x' })] }, // the second's result does not read: left out
   };
   it('reads results and joins them to the plan by from → to', () => {
-    const ran = historyAttacksOf(history, players, ANN).get(5)!;
+    const all = historyAttacksOf(history, players, ANN);
+    expect([...all.keys()]).toEqual([3, 5]);
+    expect(all.get(3)).toHaveLength(1);
+    const ran = all.get(5)!;
     expect(ran).toHaveLength(5);
     const got = attackOutcomes(ran, [
       { from: 1, to: 2, winChance: 0.9 },

@@ -21,8 +21,8 @@ import { readCachedOrders } from './trend.js';
 import { buildGraph } from './analysis/graph.js';
 import { fogView } from './analysis/fog-view.js';
 import { fogBoards, readFogHistory, wallMultipliers } from './fog-history.js';
-import { decodeBoards, readDecisionLog, type LoggedSent } from './decision-log.js';
-import type { MyOrders } from './analysis/opponents.js';
+import { exactBoards, ordersOfSent, readDecisionLog, type LoggedSent } from './decision-log.js';
+export { ordersOfSent };
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -89,14 +89,6 @@ export function boardsFor(input: {
   return { cached, boards: 'rebuilt', capturedTurns: 0 };
 }
 
-/** The moves the board cache keeps of what was sent (`myOrdersOf`, src/tools/turn.ts): no percentage, no Transfer or Attack Only. */
-export function ordersOfSent(sent: LoggedSent): MyOrders {
-  return {
-    deploys: sent.deploys.map((d) => ({ territoryId: d.territoryId, armies: d.armies })),
-    moves: sent.moves.filter((m) => !m.percent && !m.mode).map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { commander: true as const } : {}) })),
-  };
-}
-
 /**
  * My boards as this server saw them: the board cache's (the newest ten turns, with the orders it sent), every other
  * turn the decision log kept a board for (planned or observed; with its `sent` orders), and on a board with no orders
@@ -127,7 +119,7 @@ async function loggedBoards(dir: string, gameId: number, playerId: number): Prom
   try {
     const log = await readDecisionLog(dir, gameId, playerId);
     if (!log) return out;
-    for (const [turn, board] of decodeBoards(log)) {
+    for (const [turn, board] of exactBoards(log)) {
       const sent = log.turns[String(turn)]?.sent;
       out.set(turn, { board, ...(sent ? { sent } : {}) });
     }
@@ -248,16 +240,16 @@ export async function calibrationSources(dir: string): Promise<CalibrationSource
           return { turn: b.turn, board: b.board, ...(o ? { orders: o } : {}) };
         })
       : [];
-    const { boards: seenCached, loggedTurns } = mine
-      ? seenBoards(fromCache, await loggedBoards(dir, replay!.game.id, replay!.playerId!), history)
-      : { boards: fromCache, loggedTurns: 0 };
+    const logged = mine ? await loggedBoards(dir, replay!.game.id, replay!.playerId!) : new Map<number, { board: TurnBoard['board']; sent?: LoggedSent }>();
+    const { boards: seenCached, loggedTurns } = mine ? seenBoards(fromCache, logged, history) : { boards: fromCache, loggedTurns: 0 };
     const recovered = fromReplay ? undefined : named.get(path);
     const gameId = fromReplay ? replay!.game.id : recovered?.gameId;
     // #568: the fogged view captured while the game was played (real ids: only with the settings record's players).
     const fog = fromReplay && replay!.playerId === history.me ? await readFogHistory(dir, replay!.game.id, replay!.playerId!) : undefined;
     const { cached, boards, capturedTurns } = boardsFor({
       cached: seenCached,
-      captured: fog ? fogBoards(fog, replay!.game.players, wallMultipliers(settings.raw)) : [],
+      // The capture's replay restarts from a logged board after a turn it did not ask (GetTurns is asked only for gaps).
+      captured: fog ? fogBoards(fog, replay!.game.players, wallMultipliers(settings.raw), new Map([...logged].map(([t, l]) => [t, l.board]))) : [],
       history,
       map,
       fog: settings.fog,

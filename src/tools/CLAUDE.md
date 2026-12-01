@@ -1193,6 +1193,19 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `historyAttacksOf`) puts on every logged turn my attacks as the history ran them beside the plan's `winChance`
   (`accuracy.attacks`), and the game's summary counts the planned ones by win-chance band (`n` ran, `expected` the
   chances summed, `captured`, `notRun`); `warapp_calibration` reports them over every finished log (`attacks.byChance`).
+  **What is captured live, and what is asked only when missing (data audit 2026-12-01).** `GetTurns` is asked only for
+  turns whose resulting board the decision log does not keep (`missingTurns`' `logged`, `exactBoards`: every logged board
+  but an observation filled from GameFeed's history): a game planned every turn asks nothing. The capture's replay
+  restarts from a logged board after a turn it did not ask (`fogBoards`' `seeds`), and each turn it reads keeps its
+  visible orders on that turn's decision-log entry (`seen`, by `seenOrderOf`) and my own in the board cache where it has
+  none (`mySeenOrders`: a turn submitted by hand). `captureSeenTurn` does the same for the turn just resolved. The threat
+  trend (`boardHistory`) reads the decision log's exact boards and the capture's replay before GameFeed's in-progress
+  history, which is now asked only for the turns neither holds. `seen` moves carry `result` (attack and success flags,
+  attackers and defenders killed: the bundle's GameOrderAttackTransferResult read order, UNVERIFIED live) and card plays
+  their `targets` (`cardTargetsOf`, shared with warapp_get_my_orders). The decision log keeps `commits` (`commitPace`: per
+  seat, per turn, minutes into the turn when a GameFeed read first saw it committed, an upper bound; from every GameFeed
+  read, no request) and each planned turn's `cards.seats` (`cardsSeen`: every seat's whole cards and pieces the standing
+  carries; others' under fog UNVERIFIED live, a seat with no entry left out).
 - **The raw history is bounded (#709, `src/history-window.ts`).** The history is for this server to store and analyse; the
   model gets its summary (`historyRead`) in the compact and full views, and the turns only when it asks with view "raw"
   (owner, 2026-12-01: hand the model the minimum unless it asks for detail to analyse itself). The raw view carries the GameFeed

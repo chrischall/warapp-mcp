@@ -35,7 +35,9 @@ import type { JoinScreen, OpenGame, PolicyCheck } from '../open-games.js';
 import { policyChecks, type JoinAccount } from '../open-games.js';
 import { pinStoredMap } from '../map-store.js';
 import { nameFreeSettings } from '../replay.js';
-import { readSeenTurn } from '../turn-orders.js';
+import { readSeenTurn, type SeenOrder } from '../turn-orders.js';
+import { readCachedOrders, writeOrdersCache } from '../trend.js';
+import type { MyOrders } from '../analysis/opponents.js';
 import {
   type CheckPlanSummary,
   type DecisionLogMode,
@@ -188,7 +190,28 @@ export async function captureSeenTurn(ctx: Ctx, game: Pick<Game, 'id' | 'players
   if (!ctx.dataDir || turn === null) return false;
   const seen = readSeenTurn(info, game.players);
   if (!seen || seen.turn !== turn - 1) return false;
-  return recordSeenTurn(ctx.dataDir, game.id, me, seen, modeOf(ctx));
+  const ok = await recordSeenTurn(ctx.dataDir, game.id, me, seen, modeOf(ctx));
+  // Data audit 2026-12-01: a turn submitted by hand has no orders in the board cache, and the tracker reads opponents
+  // low without them (#568); the resolved turn lists every order of mine (my own are never fogged), so cache them.
+  try {
+    const mine = mySeenOrders(seen.orders, me);
+    if (mine && !(await readCachedOrders(ctx.dataDir, game.id, me)).has(seen.turn)) await writeOrdersCache(ctx.dataDir, game.id, me, seen.turn, mine);
+  } catch {
+    // best effort
+  }
+  return ok;
+}
+
+/** My orders in a resolved turn's list, as the board cache keeps them (no percentage, no Transfer or Attack Only); `undefined` with none. Pure. */
+export function mySeenOrders(orders: readonly SeenOrder[], me: number): MyOrders | undefined {
+  const mine = orders.filter((o) => o.player === me);
+  const deploys = mine.flatMap((o) => (o.kind === 'deploy' && o.territoryId !== undefined && o.armies !== undefined ? [{ territoryId: o.territoryId, armies: o.armies }] : []));
+  const moves = mine.flatMap((o) =>
+    o.kind === 'move' && o.from !== undefined && o.to !== undefined && o.armies !== undefined && !o.percent && (o.mode === undefined || o.mode === 'attack-transfer')
+      ? [{ from: o.from, to: o.to, armies: o.armies, ...(o.commander ? { commander: true as const } : {}) }]
+      : [],
+  );
+  return deploys.length || moves.length ? { deploys, moves } : undefined;
 }
 
 /** Log warapp_check_plan's summary of the turn (the latest run wins). Never throws. */
@@ -371,10 +394,10 @@ const SEATS_SEEN_MAX = 2000;
  * over — that starts a log; never a request. A read whose seats did not change since the last capture in this
  * process is skipped. Never throws.
  */
-export async function captureSeats(ctx: Ctx & Partial<Pick<LiveContext, 'cachedInviteToken'>>, game: Pick<Game, 'id' | 'state' | 'players' | 'numberOfTurns'>): Promise<void> {
+export async function captureSeats(ctx: Ctx & Partial<Pick<LiveContext, 'cachedInviteToken'>>, game: Pick<Game, 'id' | 'state' | 'players' | 'numberOfTurns' | 'lastTurnTime'>): Promise<void> {
   try {
     if (!ctx.dataDir || offMode(ctx) || !game.players.length) return;
-    const sig = JSON.stringify(game.players.map((p) => [p.id, p.state ?? null, !!p.humanTurnedIntoAI, !!p.isAI]));
+    const sig = JSON.stringify([turnOfGame(game), game.players.map((p) => [p.id, p.state ?? null, !!p.humanTurnedIntoAI, !!p.isAI, !!p.hasCommittedOrders])]);
     const key = `${ctx.dataDir}\0${game.id}`;
     if (seatsSeen.get(key) === sig) return;
     const ids = new Set(game.players.map((p) => p.id));
@@ -392,7 +415,8 @@ export async function captureSeats(ctx: Ctx & Partial<Pick<LiveContext, 'cachedI
     }
     // Not mine (yet): not remembered, so a later read that knows the account captures it.
     if (me === undefined) return;
-    await recordSeats(ctx.dataDir, game.id, me, { turn: turnOfGame(game), players: game.players, create }, modeOf(ctx));
+    const started = parseFeedTime(game.lastTurnTime);
+    await recordSeats(ctx.dataDir, game.id, me, { turn: turnOfGame(game), players: game.players, create, ...(started !== undefined ? { turnStartedAt: started } : {}) }, modeOf(ctx));
     if (seatsSeen.size >= SEATS_SEEN_MAX) seatsSeen.delete(seatsSeen.keys().next().value as string);
     seatsSeen.set(key, sig);
   } catch {

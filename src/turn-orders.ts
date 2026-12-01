@@ -17,6 +17,7 @@ import { playersByInGameId } from './live.js';
 import type { Player } from './normalize.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
 import { armiesOf, decodeOrder, orderClass } from './team-orders.js';
+import { cardTargetsOf } from './my-orders.js';
 
 /** Orders kept per turn at most (a mega game can show hundreds); the rest are counted. */
 export const MAX_SEEN_ORDERS = 3000;
@@ -37,6 +38,12 @@ export interface SeenOrder {
   commander?: true;
   /** A card play: the card's name. */
   card?: string;
+  /**
+   * A card play's targets (data audit 2026-12-01), as `warapp_get_my_orders` reads them: a territory (`target`), a bonus,
+   * a player (GameFeed id), Gift's territory and player, Diplomacy's players, Airlift's from, to and armies. Absent when
+   * they did not read (or name a player not in the game).
+   */
+  targets?: Record<string, unknown>;
   /** Any other order: its class name (e.g. `GameOrderReceiveCard`). */
   cls?: string;
   /**
@@ -44,6 +51,13 @@ export interface SeenOrder {
    * could not run (nothing left on its source) and the player's next order ran in its slot (finished games' histories, 2026-12-01).
    */
   actual?: number;
+  /**
+   * A move's result (data audit 2026-12-01; the bundle's GameOrderAttackTransferResult, read order: ActualArmies,
+   * AttackingArmiesKilled, an optional damage dict, DefendingArmiesKilled, an optional luck figure, IsAttack,
+   * IsSuccessful): whether it attacked, whether it succeeded (captured, or a transfer ran), and the attackers and
+   * defenders killed. Absent when the result did not read. UNVERIFIED live.
+   */
+  result?: { attack: boolean; success: boolean; killed: [attackers: number, defenders: number] };
 }
 
 export interface SeenTurn {
@@ -73,6 +87,44 @@ function actualArmies(o: DecodedRecord): number | undefined {
   return first === undefined ? undefined : armiesOf(first)!.count;
 }
 
+/** A move's result: attack and success flags, attackers and defenders killed; `undefined` when it does not read. */
+function resultOf(o: DecodedRecord): SeenOrder['result'] {
+  const result = fields(o).find((v): v is DecodedRecord => isObj(v) && typeof v.$type === 'string' && ATTACK_RESULT.test(v.$type));
+  if (!result) return undefined;
+  const own = fields(result);
+  const counts = own.map((v) => armiesOf(v)).filter((a) => a !== undefined);
+  const flags = own.filter((v): v is boolean => typeof v === 'boolean');
+  if (counts.length < 3 || flags.length < 2) return undefined;
+  return { attack: flags[0]!, success: flags[1]!, killed: [counts[1]!.count, counts[2]!.count] };
+}
+
+/** One decoded order as a {@link SeenOrder}, its player mapped to a GameFeed id by `byInGame`. Pure. */
+export function seenOrderOf(o: DecodedRecord, byInGame: ReadonlyMap<number, Pick<Player, 'id'>>): SeenOrder {
+  const inGame = fields(o).filter(isInt).at(-1);
+  const player = inGame !== undefined && byInGame.has(inGame) ? byInGame.get(inGame)!.id : null;
+  const d = decodeOrder(o);
+  if (!d) return { player, kind: 'other', cls: orderClass(o) };
+  if (d.kind === 'deploy') return { player, kind: 'deploy', territoryId: d.territoryId, armies: d.armies };
+  if (d.kind === 'move')
+    return {
+      player,
+      kind: 'move',
+      from: d.from,
+      to: d.to,
+      armies: d.armies,
+      mode: d.mode,
+      ...(d.percent ? { percent: true as const } : {}),
+      ...(d.commander ? { commander: true as const } : {}),
+      ...((n) => (n === undefined ? {} : { actual: n }))(actualArmies(o)),
+      ...((r) => (r ? { result: r } : {}))(resultOf(o)),
+    };
+  if (d.kind === 'card') {
+    const t = cardTargetsOf(d, (n) => (n === 0 ? 0 : byInGame.get(n)?.id));
+    return { player, kind: 'card', card: d.name, ...(t.fields && t.missingPlayer === undefined && Object.keys(t.fields).length ? { targets: t.fields } : {}) };
+  }
+  return { player, kind: 'discard' };
+}
+
 /** The resolved turn in a decoded LatestGameInfo, its players mapped to GameFeed ids; `undefined` without one. */
 export function readSeenTurn(info: unknown, players: readonly Player[]): SeenTurn | undefined {
   if (!isObj(info)) return undefined;
@@ -96,25 +148,7 @@ export function readSeenTurn(info: unknown, players: readonly Player[]): SeenTur
       omitted++;
       continue;
     }
-    const inGame = fields(o).filter(isInt).at(-1);
-    const player = inGame !== undefined && byInGame.has(inGame) ? byInGame.get(inGame)!.id : null;
-    const d = decodeOrder(o);
-    if (!d) orders.push({ player, kind: 'other', cls: orderClass(o) });
-    else if (d.kind === 'deploy') orders.push({ player, kind: 'deploy', territoryId: d.territoryId, armies: d.armies });
-    else if (d.kind === 'move')
-      orders.push({
-        player,
-        kind: 'move',
-        from: d.from,
-        to: d.to,
-        armies: d.armies,
-        mode: d.mode,
-        ...(d.percent ? { percent: true as const } : {}),
-        ...(d.commander ? { commander: true as const } : {}),
-        ...((n) => (n === undefined ? {} : { actual: n }))(actualArmies(o)),
-      });
-    else if (d.kind === 'card') orders.push({ player, kind: 'card', card: d.name });
-    else orders.push({ player, kind: 'discard' });
+    orders.push(seenOrderOf(o, byInGame));
   }
   return { turn: ints[0]! + 1, orders, ...(omitted ? { omitted } : {}), ...(moveOrder ? { moveOrder } : {}) };
 }
