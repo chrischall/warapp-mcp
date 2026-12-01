@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.0](https://github.com/chrischall/warapp-mcp/compare/v0.27.0...v0.28.0) (2026-12-01)
+
+
+### Features
+
+* **calibration:** measure how far the rebuilt fogged view moves an estimate ([#716](https://github.com/chrischall/warapp-mcp/issues/716)) ([2fe4f55](https://github.com/chrischall/warapp-mcp/commit/2fe4f556c0ed25728e484d47f07947efd12e1f63))
+* **planner:** in a 1v1 opening, keep two armies on every border beside the opponent ([#718](https://github.com/chrischall/warapp-mcp/issues/718)) ([8b6b61b](https://github.com/chrischall/warapp-mcp/commit/8b6b61baa1368b27e16e961c91c7193df3936a9e))
+
 ## [0.27.0](https://github.com/chrischall/warapp-mcp/compare/v0.26.0...v0.27.0) (2026-12-01)
 
 
