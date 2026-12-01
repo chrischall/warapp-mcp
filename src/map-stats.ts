@@ -53,7 +53,7 @@ export interface GameRecord {
   /** Usable history boards read; 0 when the history did not parse. */
   turnsSeen: number;
   /**
-   * The history layout the boards were read in (`historyReport`'s `layout`, e.g. `standing-keys+1`).
+   * The history layout the boards were read in (`historyReport`'s `layout`, e.g. `standing-keys+distribution`).
    * GameFeed's finished-game shape is UNVERIFIED (#302), so a record keeps it: once the live check
    * settles a layout as misnumbered, adding it to {@link RETIRED_LAYOUTS} drops every record read
    * under it (deleted from the cache and fetched again). Absent on a record cached before it existed,
@@ -65,10 +65,11 @@ export interface GameRecord {
 
 /**
  * History layouts whose records are no longer trusted (#302): a record read under one is not
- * readable, so it is never cached and a cached one is deleted and fetched again. Empty until the
- * live check of GameFeed's finished-game history says which numbering is wrong.
+ * readable, so it is never cached and a cached one is deleted and fetched again. The guessed "+1"
+ * numbering of top-level `standing<N>` keys is retired (2026-12-01: `standing<N>` is the board after N
+ * completed turns, docs/WARAPP-API.md), so a record read under it is read again.
  */
-export const RETIRED_LAYOUTS: ReadonlySet<string> = new Set<string>();
+export const RETIRED_LAYOUTS: ReadonlySet<string> = new Set<string>(['standing-keys+1', 'standing-keys+1+distribution']);
 
 const byId = (a: number, b: number) => a - b;
 

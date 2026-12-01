@@ -1145,12 +1145,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `HOSTED_MARKERS` in `src/hosted.ts`), and `mint.yaml` never sets `WARAPP_STATS`. GameIDFeed + GameFeed
   `GetHistory=true` through `WarappClient`, ≥ 1 s apart, finished games cached forever as
   name-free records at `<dataDir>/stats/<mapId>/<gameId>.json`. #302: the history is read from
-  `history`, else the reply's top-level `standing<N>` / `turn<N>` / `distributionStanding` keys (shape
-  UNVERIFIED, docs/WARAPP-API.md; a `distributionStanding` with no player land is the board before
-  picks, so `standing0` is the start), and an unreadable one says why, name-free (`historyReport` in
+  `history`, else the reply's top-level `standing<N>` / `turn<N>` / `distributionStanding` keys (`standing<N>` = N
+  completed turns, VERIFIED 2026-12-01, docs/WARAPP-API.md; a `distributionStanding` is entry 0 only where no
+  `standing0` came), and an unreadable one says why, name-free (`historyReport` in
   `src/trend.ts`: a reason and key names only) — `collected.unreadableGames` here, `historyUnreadable` /
   `historyRead` in `warapp_get_game` with `include_history`. A record keeps the history `layout` it was
-  read in: a layout added to `RETIRED_LAYOUTS` (`src/map-stats.ts`, empty until the live check) makes its
+  read in: a layout in `RETIRED_LAYOUTS` (`src/map-stats.ts`: the retired "+1" numberings) makes its
   records unreadable, never cached and a cached one deleted and fetched again. Each game is read with
   `GetMap=false` (a cached map is attached by its id); only a finished game on an uncached map
   costs one more request, for the map.
@@ -1191,6 +1191,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `src/calibration-source.ts`): the board cache's newest ten, plus every turn the decision log kept a board for (planned
   or observed; its `sent` orders as the cache keeps them, `ordersOfSent`), and a board with no orders takes my orders
   from the history (a turn submitted by hand); `counts.loggedTurns` says how many turns the log added.
+  **The pass reads the history once (`historyIndex`, `src/analysis/history-index.ts`):** the report, boards,
+  my orders, the stats, the truce outcomes and the decision log's attacks all take that one index (each reader
+  still accepts a raw history and indexes it itself).
   **The end-of-game pass reads the history's orders behind the cache's** (collector 3, `withHistoryOrders` in
   `src/tools/end-of-game.ts`): a turn the cache lacks on which the history shows an order of mine counts as committed
   (no longer a no-show for a game submitted by hand) and feeds the failed attacks, habits and lessons.

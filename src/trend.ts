@@ -46,10 +46,9 @@ const STANDING_KEY = /^standing_?(\d+)$/i;
 /** How a history is read (#302). */
 export interface HistoryOptions {
   /**
-   * The game's completed turns (GameFeed `numberOfTurns`): with top-level `standing<N>` keys it
-   * decides whether `standing0` is the start (the last N reaches it) or the board after the first
-   * turn (the last N is one short), unless a distribution standing beside the keys decides (it
-   * outranks this). UNVERIFIED either way.
+   * The game's completed turns (GameFeed `numberOfTurns`). No longer read: it once decided a guessed
+   * "+1" numbering of top-level `standing<N>` keys, retired once `standing<N>` = N completed turns was
+   * verified (parseHistory). Kept so callers compile.
    */
   numberOfTurns?: number;
 }
@@ -63,7 +62,7 @@ function standingOf(entry: unknown): unknown {
 /** History entries as (completed turns, raw standing), with the layout they were read in. */
 interface Parsed {
   entries: Array<[number, unknown]>;
-  /** How the entries were found, e.g. `array`, `wrapper:turns>array`, `numbered-keys`, `standing-keys+1+distribution`. */
+  /** How the entries were found, e.g. `array`, `wrapper:turns>array`, `numbered-keys`, `standing-keys+distribution`. */
   layout: string;
   /** What the history was: `array`, `object`, `string` (did not parse as JSON), or another `typeof`. */
   shape: string;
@@ -121,27 +120,19 @@ function parseHistory(history: unknown, opts: HistoryOptions = {}): Parsed {
     if (m) standings.push([Number(m[1]), standingOf(v)]);
   }
   if (standings.length) {
-    // Top-level `standing<N>` keys (#302), `turn<N>` beside them being orders: is standing0 the
-    // start, or the board after the first turn? UNVERIFIED. A distribution standing beside them
-    // decides: one on which no player holds land is the board before picks, so standing0 is the
-    // start (the board after picks); one with player land is the start itself, so standing0 is one
-    // turn on. Without one, the game's completed turns decide when the last N reaches them or
-    // falls one short.
-    const last = Math.max(...standings.map(([n]) => n));
-    const t = opts.numberOfTurns;
-    const offset =
-      dist !== undefined
-        ? playerLand(dist)
-          ? 1
-          : 0
-        : t !== undefined && last === t - 1
-          ? 1
-          : 0;
-    const entries: Array<[number, unknown]> = standings.map(([n, v]) => [n + offset, v]);
+    // Top-level `standing<N>` keys (#302), `turn<N>` beside them being orders: `standing<N>` is the
+    // board after N completed turns, `standing0` the start (the board after picks), and `turn<N>`
+    // leads from `standing<N>` to `standing<N+1>` (turn N + 1 played) — VERIFIED 2026-12-01
+    // (docs/WARAPP-API.md), the one numbering the order walkers (src/analysis/history-index.ts)
+    // share. A guessed "+1" reading (standing0 one turn on, when a distribution standing held land
+    // or the last N fell one short of numberOfTurns) was retired: it never fired on a real history
+    // and, had it fired, would have numbered the boards apart from the orders. A distribution
+    // standing is the start only where no standing0 is (a land-free one is the board before picks).
+    const entries: Array<[number, unknown]> = standings.map(([n, v]) => [n, v]);
     if (dist !== undefined && !entries.some(([n]) => n === 0)) entries.push([0, standingOf(dist)]);
     return {
       entries,
-      layout: `standing-keys${offset ? '+1' : ''}${dist !== undefined ? '+distribution' : ''}`,
+      layout: `standing-keys${dist !== undefined ? '+distribution' : ''}`,
       shape: 'object',
     };
   }
@@ -185,8 +176,12 @@ export function boardFromHistory(
 /** A parsed board with in-game owner ids mapped back to GameFeed player ids. */
 function feedOwners(board: BoardState | undefined, players: readonly Player[]): BoardState | undefined {
   if (!board) return undefined;
-  const byInGame = playersByInGameId(players);
-  const feedIds = new Set(players.map((p) => p.id));
+  return feedOwnersWith(board, playersByInGameId(players), new Set(players.map((p) => p.id)));
+}
+
+/** {@link feedOwners} with the id maps built once for a whole history. */
+function feedOwnersWith(board: BoardState | undefined, byInGame: ReadonlyMap<number, Player>, feedIds: ReadonlySet<number>): BoardState | undefined {
+  if (!board) return undefined;
   return {
     ...board,
     territories: board.territories.map((t): TerritoryState => {
@@ -208,20 +203,46 @@ export function historyBoards(
   players: readonly Player[],
   opts: HistoryOptions = {},
 ): Array<{ turn: number; board: BoardState }> {
+  return readHistoryBoards(history, players, opts).boards;
+}
+
+/** A history read once: its boards ({@link historyBoards}) with the entries and layout they came from. */
+export interface HistoryBoardsRead {
+  boards: Array<{ turn: number; board: BoardState }>;
+  /** The entries found (boards or not), as (completed turns, raw standing). */
+  entries: Array<[number, unknown]>;
+  layout: string;
+  shape: string;
+}
+
+/**
+ * Parse a history once into {@link historyBoards}' boards plus what {@link historyReport} needs (the entries,
+ * layout and shape), so one read serves both. Never throws: a parse that throws reads as no entries.
+ */
+export function readHistoryBoards(history: unknown, players: readonly Player[], opts: HistoryOptions = {}): HistoryBoardsRead {
+  let parsed: Parsed;
   try {
+    parsed = parseHistory(history, opts);
+  } catch {
+    return { boards: [], entries: [], layout: 'none', shape: 'object' };
+  }
+  let boards: Array<{ turn: number; board: BoardState }> = [];
+  try {
+    const byInGame = playersByInGameId(players);
+    const feedIds = new Set(players.map((p) => p.id));
     const seen = new Set<number>();
-    const out: Array<{ turn: number; board: BoardState }> = [];
-    for (const [turn, raw] of parseHistory(history, opts).entries) {
+    for (const [turn, raw] of parsed.entries) {
       if (seen.has(turn)) continue;
-      const board = feedOwners(boardFromStanding(raw), players);
+      const board = feedOwnersWith(boardFromStanding(raw), byInGame, feedIds);
       if (!board) continue;
       seen.add(turn);
-      out.push({ turn, board });
+      boards.push({ turn, board });
     }
-    return out.sort((a, b) => a.turn - b.turn);
+    boards.sort((a, b) => a.turn - b.turn);
   } catch {
-    return [];
+    boards = [];
   }
+  return { boards, ...parsed };
 }
 
 /** At most this many key names go into a report (#302). */
@@ -273,23 +294,18 @@ export interface HistoryRead {
  */
 export function historyReport(
   game: Pick<Game, 'history' | 'players' | 'numberOfTurns' | 'feedKeys'>,
-  opts: { needPlayerLand?: boolean } = {},
+  opts: { needPlayerLand?: boolean; read?: () => HistoryBoardsRead } = {},
 ): { read: HistoryRead } | { unreadable: HistoryUnreadable } {
   const keys = safeKeys(game.feedKeys ?? []);
   if (game.history === undefined) return { unreadable: { reason: 'absent', keys } };
-  let parsed: Parsed;
-  try {
-    parsed = parseHistory(game.history, game.numberOfTurns !== undefined ? { numberOfTurns: game.numberOfTurns } : {});
-  } catch {
-    parsed = { entries: [], layout: 'none', shape: 'object' };
-  }
-  const { entries, shape, layout } = parsed;
+  // `opts.read`: the same history already read (a history index's), so it is not parsed again.
+  const { entries, shape, layout, boards } =
+    opts.read?.() ?? readHistoryBoards(game.history, game.players, game.numberOfTurns !== undefined ? { numberOfTurns: game.numberOfTurns } : {});
   if (shape === 'string') return { unreadable: { reason: 'not-json', keys, shape } };
   if (!entries.length) {
     const own = isRec(game.history) ? { historyKeys: safeKeys(Object.keys(game.history)) } : {};
     return { unreadable: { reason: 'no-turns', keys, shape, ...own } };
   }
-  const boards = historyBoards(game.history, game.players, game.numberOfTurns !== undefined ? { numberOfTurns: game.numberOfTurns } : {});
   if (!boards.length) {
     const first = entries[0]![1];
     const entryKeys = isRec(first) ? { entryKeys: safeKeys(Object.keys(first)) } : {};

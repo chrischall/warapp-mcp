@@ -24,3 +24,24 @@ export function asBool(v: unknown): boolean | undefined {
   return s === 'true' ? true : s === 'false' ? false : undefined;
 }
 
+/** A plain record (an object, not an array, not null). */
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * An integer the loose way the history walkers read one (`Number` of a number or a non-blank string, kept when an
+ * integer): unlike {@link asInt} it takes `" 5 "`, `"1e3"` and integers past the safe range. `undefined` otherwise.
+ */
+export function looseInt(v: unknown): number | undefined {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : Number.NaN;
+  return Number.isInteger(n) ? n : undefined;
+}
+
+/** A finite number from a number or a string (`Number`, so `""` is 0), else 0. */
+export function numOrZero(v: unknown): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : Number.NaN;
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** `true`, or a `"true"` string in any case (untrimmed); anything else is false. */
+export const isTrue = (v: unknown): boolean => v === true || (typeof v === 'string' && v.toLowerCase() === 'true');
+

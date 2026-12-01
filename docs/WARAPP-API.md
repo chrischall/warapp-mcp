@@ -570,11 +570,22 @@ validates `0 ≤ luck ≤ 1`; `0.16` in its tutorial level), `RoundingMode` is `
   `turn<N>` (orders there: never read as a board when it carries orders, below) and `distributionStanding` gathered into one object
   (the layout older Warlight-era API clients read; not seen live here), else a per-turn
   `standings` list (one that does not read as the current board) or `turns` list. Under
-  top-level `standing<N>` keys a `distributionStanding` beside them decides: one on which no
-  player holds land is the board before picks, so `standing0` is the start; one with player land
-  is the start itself, so `standing0` is the board after the first turn. Without one, `standing0`
-  is the start when the last N reaches `numberOfTurns` and the board after the first turn when it
-  is one short — **UNVERIFIED**. Without `standing<N>` keys, turn-numbered keys (`turn<N>` / `<N>`)
+  top-level `standing<N>` keys, `standing<N>` is the board after N completed turns (`standing0` the
+  start, the board after picks) and `turn<N>` holds turn N + 1's orders, leading from `standing<N>` to
+  `standing<N+1>` — **VERIFIED 2026-12-01**: `turn<N>` against this server's cached orders (above), and the
+  boards on 46 of 46 finished games this server captured (every one's first board 0 and last board its
+  `numberOfTurns`, 17 of them beside a land-free `distributionStanding`, 29 with none), with the end-of-game
+  stats, which read each turn's attacks on `standing<N>`, matching the client's Defeat screen. One numbering
+  serves the boards and the orders (`historyIndex`, `src/analysis/history-index.ts`: the end-of-game pass reads a
+  history once and every reader takes the index). **The "+1" reading is retired (2026-12-01):** it read
+  `standing0` as the board after the first turn when a `distributionStanding` beside the keys held player land,
+  or (with none) when the last N fell one short of `numberOfTurns`. It fired on 0 of the 46 games (no
+  land-holding distribution standing came — a manual-pick game's is the board before picks, an automatic game
+  sends none — and the last N always reached `numberOfTurns`), and had it fired it would have numbered the boards
+  one turn apart from the orders, which never shift: a missing final board then shifted every board instead of
+  leaving the last one out. Now a `distributionStanding` is entry 0 only where no `standing0` came, and the
+  layouts `standing-keys+1` / `standing-keys+1+distribution` are in `RETIRED_LAYOUTS` (`src/map-stats.ts`), so
+  a map-statistics record read under one is read again. `numberOfTurns` is no longer read by the parser. Without `standing<N>` keys, turn-numbered keys (`turn<N>` / `<N>`)
   are read as boards, but an entry that carries orders (an `orders` list with no standing key, or a
   list of records naming an order `type`) never is, and a `distributionStanding` is entry 0 only
   when a player holds land on it (a land-free one is the board before picks, never turn 1's
@@ -588,10 +599,8 @@ validates `0 ≤ luck ≤ 1`; `0.16` in its tutorial level), `RoundingMode` is `
   lists it per game (`collected.unreadableGames`, at most 10). The turns themselves come only in the raw view, paged
   (#709, owner 2026-12-01): whole turns within about 2.5 MB, `historyWindow.next` as the next `history_from`;
   `history_player` and `history_boards: false` shrink a page. A caller that wants a whole history reads page by page
-  (or, in a script, `WarappClient.getGame(id, { history: true })`). **Live check:** one
-  `warapp_get_game` with `include_history` on a finished game: `historyRead.layout` (or the
-  `historyUnreadable` keys) names the real shape, and `historyRead.last` against
-  `numberOfTurns` settles the `standing<N>` numbering; then record it here and tighten the reader. `GetChat` is passed through raw too, and it is third-party text: `src/chat.ts` reads
+  (or, in a script, `WarappClient.getGame(id, { history: true })`). The live check this
+  paragraph asked for is done (the `standing<N>` numbering above). `GetChat` is passed through raw too, and it is third-party text: `src/chat.ts` reads
   it loosely (`{ playerID, date, turn, message }`, `playerID` the in-game id — verified live 2026-11-14:
   for public messages it matched the web client's `GameRefresh` chat read in count, time, turn and
   sender, `docs/WEB-PROTOCOL.md` "Chat"). **Whether it returns
@@ -699,9 +708,9 @@ public wiki page "Game ID feed API" (read 2026-11-12, not called live):
   (#302: every layout listed under "Board state", and each unreadable game's reason in
   `collected.unreadableGames`).
   **Assumed:** the first board where players hold land is the starting picks, and an entry's
-  number is the count of completed turns. Each cached record keeps the `layout` it was read in, so
-  once the live check settles a layout as misnumbered, adding it to `RETIRED_LAYOUTS`
-  (`src/map-stats.ts`, empty until then) makes every record read under it unreadable: never cached,
+  number is the count of completed turns (verified for `standing<N>` keys, 2026-12-01: above). Each cached
+  record keeps the `layout` it was read in, and a layout in `RETIRED_LAYOUTS` (`src/map-stats.ts`: the retired
+  "+1" ones) makes every record read under it unreadable: never cached,
   and a cached one deleted and fetched again (`retired-layout`).
 - Throttle (ours, not war.app's): at most 50 new games per call (default 10), ≥ 1 s between
   requests, finished games cached forever at `<dataDir>/stats/<mapId>/<gameId>.json` as

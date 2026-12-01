@@ -29,7 +29,8 @@
 // with no transition in the history left after the last turn (`leftAtEnd`): its line runs to the end. Pure; never
 // throws.
 import type { Player } from '../normalize.js';
-import { playersByInGameId } from '../live.js';
+import { asHistoryIndex } from './history-index.js';
+import { isRecord as isRec, isTrue as yes, numOrZero as num } from '../scalars.js';
 
 /** One player's end-of-game stats. */
 export interface PlayerEndStats {
@@ -99,32 +100,24 @@ const OUT_STATES = new Set(['Eliminated', 'SurrenderAccepted', 'Booted']);
  */
 const AT_END_STATES = new Set(['SurrenderAccepted', 'Booted']);
 
-const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const num = (v: unknown): number => {
-  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : Number.NaN;
-  return Number.isFinite(n) ? n : 0;
-};
-const yes = (v: unknown): boolean => v === true || (typeof v === 'string' && v.toLowerCase() === 'true');
 const SAFE_STATE = /^[A-Za-z]{1,40}$/;
 
 /**
  * The stats from a GameFeed history (the gathered `standing<N>` / `turn<N>` object, or a `history` wrapper of
- * it), `undefined` when no turn's orders read. `players`: the game's players (owners may be in-game ids).
+ * it, or a {@link HistoryIndex} of it: src/analysis/history-index.ts), `undefined` when no turn's orders read.
+ * `players`: the game's players (owners may be in-game ids; given an index, its own id maps are read).
  */
 export function endGameStats(
   history: unknown,
   players: readonly (Pick<Player, 'id' | 'feedId'> & Partial<Pick<Player, 'state' | 'humanTurnedIntoAI'>>)[],
 ): EndGameStatsResult | undefined {
   try {
-    const h = unwrap(history);
-    if (!h) return undefined;
-    const byInGame = playersByInGameId(players as Player[]);
-    const feedIds = new Set(players.map((p) => p.id));
+    const ix = asHistoryIndex(history, players);
+    if (!ix.root) return undefined;
     const feedOf = (raw: unknown): number | undefined => {
       const n = num(raw);
       if (!Number.isInteger(n) || n <= 0) return undefined;
-      if (feedIds.has(n)) return n;
-      return byInGame.get(n)?.id;
+      return ix.feedIdOf(n);
     };
     const out = new Map<number, PlayerEndStats>(
       players.map((p) => [p.id, { produced: 0, lost: 0, killed: 0, killedNeutral: 0, cardsPlayed: 0, cardsReceived: 0, deployed: [], luck: [0], offensiveLuck: [0], defensiveLuck: [0] }]),
@@ -149,17 +142,10 @@ export function endGameStats(
       }
     };
     let turnsRead = 0;
-    const turns = Object.keys(h)
-      .map((k) => /^turn_?(\d+)$/i.exec(k))
-      .filter((m): m is RegExpExecArray => m !== null)
-      .map((m) => ({ n: Number(m[1]), key: m[0] }))
-      .sort((a, b) => a.n - b.n);
-    for (const { n, key } of turns) {
-      const t = h[key];
-      const orders = isRec(t) ? t.orders : Array.isArray(t) ? t : undefined;
-      if (!Array.isArray(orders)) continue;
+    // The orders of turn n + 1 start on the board after n completed turns (`standing<n>`): the index's one numbering.
+    for (const { n, orders } of ix.sorted) {
       turnsRead++;
-      const owner = ownersOf(h[`standing${n}`] ?? h[`standing_${n}`], feedOf);
+      const owner = ownersOf(ix.standingAt(n), feedOf);
       const turn = n + 1;
       const deployed = new Map<number, number>();
       const ordered = new Set<number>();
@@ -268,13 +254,6 @@ export function endGameStats(
   } catch {
     return undefined;
   }
-}
-
-/** The gathered history object (a `history` / `History` wrapper opened). */
-function unwrap(history: unknown): Record<string, unknown> | undefined {
-  if (!isRec(history)) return undefined;
-  for (const k of ['history', 'History']) if (isRec(history[k])) return history[k] as Record<string, unknown>;
-  return history;
 }
 
 /** A raw standing's owners by territory id: a player's GameFeed id, `neutral`, or absent (unknown). */

@@ -25,12 +25,20 @@ const held = (b: { territories: Array<{ owner: { kind: string; playerId?: number
   b?.territories.filter((t) => t.owner.kind === 'player' && t.owner.playerId === A).length;
 
 describe('historyBoards: the shapes GameFeed may send (#302)', () => {
-  it('reads top-level standingN keys after a distributionStanding as one turn on (numberOfTurns = last N + 1)', () => {
-    // 3 completed turns: distribution, then standing0..standing2 after turns 1..3; turnN are orders.
-    const h = { distributionStanding: standing(0), standing0: standing(1), turn0: { orders: [] }, standing1: standing(2), turn1: {}, standing2: standing(3) };
-    const boards = historyBoards(h, PLAYERS, { numberOfTurns: 3 });
-    expect(boards.map((b) => [b.turn, held(b.board)])).toEqual([[0, 1], [1, 2], [2, 3], [3, 4]]);
+  it('reads standingN as N completed turns whatever numberOfTurns or a land-holding distributionStanding say (the "+1" reading is retired)', () => {
+    // standing<N> is the board after N completed turns, the numbering turn<N> (turn N + 1's orders) shares
+    // (VERIFIED 2026-12-01). A distribution standing never shifts it; it stands in for standing0 only when absent.
+    const h = { distributionStanding: standing(9), standing0: standing(0), turn0: { orders: [] }, standing1: standing(1), turn1: {}, standing2: standing(2) };
+    for (const opts of [{}, { numberOfTurns: 3 }, { numberOfTurns: 2 }]) {
+      expect(historyBoards(h, PLAYERS, opts).map((b) => [b.turn, held(b.board)])).toEqual([[0, 1], [1, 2], [2, 3]]);
+    }
     expect(held(boardFromHistory(h, 2, PLAYERS, { numberOfTurns: 3 }))).toBe(3);
+    expect(historyReport({ history: h, players: PLAYERS, numberOfTurns: 3 })).toEqual({
+      read: { turns: 3, first: 0, last: 2, layout: 'standing-keys+distribution' },
+    });
+    // Last N one short of numberOfTurns: the final board is missing, never every board shifted.
+    const short = { standing0: standing(0), standing1: standing(1) };
+    expect(historyBoards(short, PLAYERS, { numberOfTurns: 2 }).map((b) => [b.turn, held(b.board)])).toEqual([[0, 1], [1, 2]]);
   });
 
   it('reads standingN as N completed turns when the keys reach numberOfTurns (standing0 the start)', () => {
@@ -38,9 +46,9 @@ describe('historyBoards: the shapes GameFeed may send (#302)', () => {
     expect(historyBoards(h, PLAYERS, { numberOfTurns: 2 }).map((b) => [b.turn, held(b.board)])).toEqual([[0, 1], [1, 2], [2, 3]]);
   });
 
-  it('without numberOfTurns, a distributionStanding puts standing0 one turn on', () => {
-    const h = { distributionStanding: standing(0), standing0: standing(1) };
-    expect(historyBoards(h, PLAYERS).map((b) => b.turn)).toEqual([0, 1]);
+  it('a distributionStanding with player land is entry 0 only when no standing0 came', () => {
+    expect(historyBoards({ distributionStanding: standing(0), standing1: standing(1) }, PLAYERS).map((b) => [b.turn, held(b.board)])).toEqual([[0, 1], [1, 2]]);
+    expect(historyBoards({ distributionStanding: standing(5), standing0: standing(0) }, PLAYERS).map((b) => [b.turn, held(b.board)])).toEqual([[0, 1]]);
   });
 
   it('a distributionStanding with no player land is the board before picks: standing0 is the start, whatever numberOfTurns says', () => {
@@ -156,9 +164,9 @@ describe('historyReport: why a history is unreadable, name-free (#302)', () => {
   });
 
   it('a readable history reports its turns and layout', () => {
-    const h = { distributionStanding: standing(0), standing0: standing(1), standing1: standing(2) };
+    const h = { distributionStanding: standing(0), standing0: standing(0), standing1: standing(1), standing2: standing(2) };
     expect(historyReport(g({ history: h }))).toEqual({
-      read: { turns: 3, first: 0, last: 2, layout: 'standing-keys+1+distribution' },
+      read: { turns: 3, first: 0, last: 2, layout: 'standing-keys+distribution' },
     });
   });
 
@@ -185,7 +193,7 @@ describe('map statistics read the top-level layout and say why a game is unreada
       state: 'Finished',
       numberOfTurns: 2,
       players: PLAYERS.map((p) => ({ ...p, state: p.id === A ? 'Won' : 'Eliminated' })),
-      history: { distributionStanding: standing(0), standing0: standing(1), standing1: standing(2) },
+      history: { standing0: standing(0), standing1: standing(1), standing2: standing(2) },
     };
     const r = recordFromGame(game, MAP);
     expect(r.turnsSeen).toBe(3);
@@ -224,6 +232,9 @@ describe('map statistics read the top-level layout and say why a game is unreada
     // A record cached before layouts were kept has none and stays readable.
     const { layout: _, ...old } = r;
     expect(readableRecord(old, new Set(['standing-keys']))).toBe(true);
+    // The retired "+1" numbering is in the default set: a record read under it is read again.
+    expect(readableRecord({ ...r, layout: 'standing-keys+1' })).toBe(false);
+    expect(readableRecord({ ...r, layout: 'standing-keys+1+distribution' })).toBe(false);
   });
 
   it('the collector lists each unreadable game with its reason', async () => {
@@ -281,9 +292,9 @@ describe('warapp_get_game says why the history did not read (#302)', () => {
     const f = finished();
     const id = String((f.players as Array<{ id: string }>)[0]!.id);
     const st = [{ terrID: '1', ownedBy: id, armies: '2' }];
-    h = await harnessFor({ ...f, distributionStanding: st, standing0: st, standing1: st });
+    h = await harnessFor({ ...f, distributionStanding: st, standing0: st, standing1: st, standing2: st });
     const c = payload(await h.call('warapp_get_game', { game_id: 12345678, include_history: true }));
-    expect(c.historyRead).toEqual({ turns: 3, first: 0, last: 2, layout: 'standing-keys+1+distribution' });
+    expect(c.historyRead).toEqual({ turns: 3, first: 0, last: 2, layout: 'standing-keys+distribution' });
     expect(c.historyUnreadable).toBeUndefined();
   });
 

@@ -8,35 +8,27 @@
 // byPercent, numArmies, result }`, playerID the in-game id. As the cache (`myOrdersOf`, src/tools/turn.ts), `moves`
 // leaves out a percentage order (its count is no army count) and a Transfer Only or Attack Only one (it may not
 // run). Card plays are left out (`cardPlays` absent: unknown, as in caches written before it). Pure; never throws.
+//
+// Each reader takes the raw history or a {@link HistoryIndex} of it (src/analysis/history-index.ts): the end-of-game
+// pass indexes a history once and hands the index to every reader. Given an index, its own id maps are read (built
+// for the same players).
 import type { Player } from '../normalize.js';
-import { playersByInGameId } from '../live.js';
 import type { MyOrders } from './opponents.js';
 import type { BoardState } from '../board.js';
-
-const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const int = (v: unknown): number | undefined => {
-  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : Number.NaN;
-  return Number.isInteger(n) ? n : undefined;
-};
-const yes = (v: unknown): boolean => v === true || (typeof v === 'string' && v.toLowerCase() === 'true');
+import { asHistoryIndex } from './history-index.js';
+import { isRecord as isRec, isTrue as yes, looseInt as int } from '../scalars.js';
 
 /** My orders by the turn played (`turn<N>` → N + 1); a turn whose orders read but hold none of mine is `{ deploys: [], moves: [] }`. */
 export function historyOrdersOf(history: unknown, players: readonly Pick<Player, 'id'>[], me: number): Map<number, MyOrders> {
   const out = new Map<number, MyOrders>();
   try {
-    if (!isRec(history)) return out;
-    const h = ['history', 'History'].map((k) => history[k]).find(isRec) ?? history;
-    const myInGame = [...playersByInGameId(players as Player[])].find(([, p]) => p.id === me)?.[0];
+    const ix = asHistoryIndex(history, players);
+    const myInGame = ix.inGameOf(me);
     const mine = (raw: unknown) => {
       const n = int(raw);
       return n !== undefined && (n === me || n === myInGame);
     };
-    for (const key of Object.keys(h)) {
-      const m = /^turn_?(\d+)$/i.exec(key);
-      if (!m) continue;
-      const t = h[key];
-      const orders = isRec(t) ? t.orders : Array.isArray(t) ? t : undefined;
-      if (!Array.isArray(orders)) continue;
+    for (const { n, orders } of ix.turns) {
       const deploys: { territoryId: number; armies: number }[] = [];
       const moves: { from: number; to: number; armies: number }[] = [];
       for (const o of orders) {
@@ -54,7 +46,7 @@ export function historyOrdersOf(history: unknown, players: readonly Pick<Player,
           if (from !== undefined && to !== undefined && armies !== undefined) moves.push({ from, to, armies });
         }
       }
-      out.set(Number(m[1]) + 1, { deploys, moves });
+      out.set(n + 1, { deploys, moves });
     }
   } catch {
     // never throws: what read so far stands
@@ -80,15 +72,9 @@ export interface HistoryAttack {
 export function historyAttacksOf(history: unknown, players: readonly Pick<Player, 'id'>[], me: number): Map<number, HistoryAttack[]> {
   const out = new Map<number, HistoryAttack[]>();
   try {
-    if (!isRec(history)) return out;
-    const h = ['history', 'History'].map((k) => history[k]).find(isRec) ?? history;
-    const myInGame = [...playersByInGameId(players as Player[])].find(([, p]) => p.id === me)?.[0];
-    for (const key of Object.keys(h)) {
-      const m = /^turn_?(\d+)$/i.exec(key);
-      if (!m) continue;
-      const t = h[key];
-      const orders = isRec(t) ? t.orders : Array.isArray(t) ? t : undefined;
-      if (!Array.isArray(orders)) continue;
+    const ix = asHistoryIndex(history, players);
+    const myInGame = ix.inGameOf(me);
+    for (const { n, orders } of ix.turns) {
       const list: HistoryAttack[] = [];
       for (const o of orders) {
         if (!isRec(o) || o.type !== 'GameOrderAttackTransfer') continue;
@@ -102,7 +88,7 @@ export function historyAttacksOf(history: unknown, players: readonly Pick<Player
         if (from === undefined || to === undefined || armies === undefined || actual === undefined || !r) continue;
         list.push({ from, to, armies, actual, attack: yes(r.isAttack), success: yes(r.isSuccessful) });
       }
-      out.set(Number(m[1]) + 1, list);
+      out.set(n + 1, list);
     }
   } catch {
     // never throws
@@ -132,23 +118,16 @@ export function attacksBetween(
 ): AttacksBetween {
   const out: AttacksBetween = { aOnB: [], bOnA: [] };
   try {
-    if (!isRec(history)) return out;
-    const h = ['history', 'History'].map((k) => history[k]).find(isRec) ?? history;
-    const byInGame = playersByInGameId(players as Player[]);
+    const ix = asHistoryIndex(history, players);
     const feedOf = (raw: unknown) => {
       const n = int(raw);
-      if (n === undefined) return undefined;
-      return players.some((p) => p.id === n) ? n : byInGame.get(n)?.id;
+      return n === undefined ? undefined : ix.feedIdOf(n);
     };
-    for (const key of Object.keys(h)) {
-      const m = /^turn_?(\d+)$/i.exec(key);
-      if (!m) continue;
-      const turn = Number(m[1]) + 1;
+    for (const { n, orders } of ix.turns) {
+      const turn = n + 1;
       if (turn < from || turn > to) continue;
       const board = boards.get(turn - 1);
-      const t = h[key];
-      const orders = isRec(t) ? t.orders : Array.isArray(t) ? t : undefined;
-      if (!board || !Array.isArray(orders)) continue;
+      if (!board) continue;
       const holder = new Map(board.territories.map((x) => [x.territoryId, x.owner.kind === 'player' ? x.owner.playerId : undefined]));
       for (const o of orders) {
         if (!isRec(o) || o.type !== 'GameOrderAttackTransfer' || !isRec(o.result) || !yes(o.result.isAttack)) continue;
