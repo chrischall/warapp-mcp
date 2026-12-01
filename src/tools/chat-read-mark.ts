@@ -299,8 +299,7 @@ export function registerMarkChatReadTool(server: McpServer, ctx: LiveContext): v
 /** This machine's mark for one game, over the lines read in the plan (the messages the war.app mark covers). */
 async function localHalf(ctx: LiveContext, me: Me, p: GamePlan): Promise<Record<string, unknown>> {
   if (p.local.kind !== 'mark') return { status: 'already-seen' };
-  const { cursor } = await chatUnread(ctx, p.gameId, me, p.local.read.lines);
-  const marked = await markChatSeen(ctx, p.gameId, me, p.local.read, cursor, p.channels);
+  const marked = await markChatSeen(ctx, p.gameId, me, p.local.read, p.channels);
   return marked ? { status: 'marked', channels: marked } : { status: 'not-written', warning: 'This machine keeps no chat marks (no data directory).' };
 }
 

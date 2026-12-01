@@ -29,7 +29,7 @@ import {
   markNew,
   readChatCursor,
   unreadCounts,
-  writeChatCursor,
+  updateChatCursor,
   type ChatCursor,
   type CursorLine,
   type UnreadCounts,
@@ -589,21 +589,22 @@ export async function privateToMeUnread(ctx: LiveContext, game: Game, plan: Plan
 
 /**
  * Mark every message of `read` on `channels` as seen (from GameFeed, which names no channel, only
- * `unknown` and the whole chat): the channels marked, or undefined when nothing could be written.
+ * `unknown` and the whole chat): the channels marked, or undefined when nothing could be written. The
+ * mark is made on the cursor as kept when it is written (read under the file's lock), so marks made
+ * together all land.
  */
 export async function markChatSeen(
   ctx: Pick<LiveContext, 'dataDir'>,
   gameId: number,
   me: ChatMe,
   read: Pick<ChatRead, 'source' | 'feedFill'> & { lines: readonly ChatLine[] },
-  cursor: ChatCursor | undefined,
   channels: ChatChannel[],
 ): Promise<ChatChannel[] | undefined> {
   if (!ctx.dataDir) return undefined;
-  const base = cursor ?? { gameId, playerId: me?.token ?? null, channels: {} };
   // A filled web read names the channels of its web messages (GameFeed's added ones are `unknown`).
   const opts = { namesChannels: namesChannels(read) };
-  return (await writeChatCursor(ctx.dataDir, advanceCursor(base, cursorLines(read.lines, me), channels, opts)))
+  const lines = cursorLines(read.lines, me);
+  return (await updateChatCursor(ctx.dataDir, gameId, me?.token ?? null, (base) => advanceCursor(base, lines, channels, opts)))
     ? markedChannels(channels, opts)
     : undefined;
 }
@@ -742,7 +743,7 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
           game.chat === undefined ? { ...header, messages: [], count: 0 } : { ...header, raw: untrustedRaw(game.chat) },
         );
       }
-      const { fresh, unread, cursor } = await chatUnread(ctx, game.id, me, read.lines);
+      const { fresh, unread } = await chatUnread(ctx, game.id, me, read.lines);
       const byInGame = playersByInGameId(game.players);
       const wanted = (l: ChatLine) =>
         channel === undefined || channel === 'all' || (channel === 'group' ? l.group !== undefined : l.channel === channel);
@@ -756,7 +757,6 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
             game.id,
             me,
             read,
-            cursor,
             channel === undefined || channel === 'all' ? [...CHAT_CHANNELS] : [channel === 'group' ? 'unknown' : channel],
           )
         : undefined;

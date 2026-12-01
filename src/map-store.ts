@@ -29,7 +29,7 @@
 // and replaced by the next write) and nothing here throws. Another process sharing the data directory
 // may lose an index entry to a concurrent write, which only costs one map download.
 
-import { randomBytes } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Bonus, DistributionMode, GameMap, Territory } from './normalize.js';
@@ -60,7 +60,8 @@ const pinsPath = (dir: string) => join(mapsDir(dir), 'pinned.json');
 /** Write `body` as JSON at `path` atomically (0600; folder 0700). */
 export async function writeJsonAtomic(path: string, folder: string, body: unknown): Promise<void> {
   await mkdir(folder, { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  // Unique per write: two writers of one path never share (and race on) a temp file.
+  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   try {
     await writeFile(tmp, JSON.stringify(body), { mode: 0o600 });
     await rename(tmp, path);
@@ -68,6 +69,44 @@ export async function writeJsonAtomic(path: string, folder: string, body: unknow
     await unlink(tmp).catch(() => {});
     throw e;
   }
+}
+
+export interface UpdateJsonOptions {
+  /**
+   * A file that exists but does not parse (or cannot be read) is left as it is and nothing is written
+   * (the call returns `undefined`). Without it, such a file reads as absent and the change replaces it.
+   */
+  keepUnreadable?: boolean;
+}
+
+/**
+ * Read-modify-write the JSON file at `path` under its in-process path lock (src/path-lock.ts): `mutate`
+ * gets the parsed file (`undefined` when absent, or unreadable without `keepUnreadable`) and returns the
+ * body to write, or `undefined` to write nothing. The body goes through {@link writeJsonAtomic} (a unique
+ * temp file, 0600 in a 0700 `folder`); the result is the body written, else `undefined`. Overlapping
+ * updates of one path in this process run one after the other, so none loses another's change; another
+ * process sharing the data directory is not covered (the later writer wins, never a torn file). A failed
+ * write throws: the stores that promise never to throw catch it.
+ */
+export async function updateJson<T>(
+  path: string,
+  folder: string,
+  mutate: (current: unknown) => T | undefined | Promise<T | undefined>,
+  opts: UpdateJsonOptions = {},
+): Promise<T | undefined> {
+  return withPathLock(path, async () => {
+    let current: unknown;
+    try {
+      current = JSON.parse(await readFile(path, 'utf8'));
+    } catch (e) {
+      if (opts.keepUnreadable && (e as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
+      current = undefined;
+    }
+    const next = await mutate(current);
+    if (next === undefined) return undefined;
+    await writeJsonAtomic(path, folder, next);
+    return next;
+  });
 }
 
 function territoryOf(t: unknown): Territory | undefined {

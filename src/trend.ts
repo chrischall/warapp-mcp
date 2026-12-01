@@ -21,8 +21,9 @@
 // And (#275 b) the survival side store: by turn, the deploy estimate each opponent was planned
 // against (`estimates`), and the opponents whose estimate a tripwire marked untrusted
 // (`tripwires`, src/analysis/tripwire.ts). Player ids and numbers only, never a name.
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { updateJson } from './map-store.js';
 import { boardFromStanding, type BoardState, type TerritoryState } from './board.js';
 import { playersByInGameId } from './live.js';
 import type { MyOrders } from './analysis/opponents.js';
@@ -376,22 +377,26 @@ const EMPTY = (): RawCache => ({ turns: {}, orders: {}, expected: {}, estimates:
 /** The raw cache for `gameId` as `playerId` saw it: boards, orders and expected incomes by turn; empty when absent or unusable. */
 async function readCache(dir: string, gameId: number, playerId: number): Promise<RawCache> {
   try {
-    const c: unknown = JSON.parse(await readFile(boardCachePath(dir, gameId), 'utf8'));
-    if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId) return EMPTY();
-    const rest = {
-      orders: isRec(c.orders) ? c.orders : {},
-      expected: isRec(c.expected) ? c.expected : {},
-      estimates: isRec(c.estimates) ? c.estimates : {},
-      tripwires: Array.isArray(c.tripwires) ? (c.tripwires as unknown[]) : [],
-      seenPlays: isRec(c.seenPlays) ? c.seenPlays : {},
-    };
-    if (isRec(c.turns)) return { turns: c.turns, ...rest };
-    // A single-board cache written before turns were kept.
-    if (typeof c.turn === 'number') return { turns: { [String(c.turn)]: c.board }, ...rest };
-    return { turns: {}, ...rest };
+    return cacheOf(JSON.parse(await readFile(boardCachePath(dir, gameId), 'utf8')), gameId, playerId);
   } catch {
     return EMPTY();
   }
+}
+
+/** {@link readCache} on a file already parsed (`undefined`: absent or unreadable). */
+function cacheOf(c: unknown, gameId: number, playerId: number): RawCache {
+  if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId) return EMPTY();
+  const rest = {
+    orders: isRec(c.orders) ? c.orders : {},
+    expected: isRec(c.expected) ? c.expected : {},
+    estimates: isRec(c.estimates) ? c.estimates : {},
+    tripwires: Array.isArray(c.tripwires) ? (c.tripwires as unknown[]) : [],
+    seenPlays: isRec(c.seenPlays) ? c.seenPlays : {},
+  };
+  if (isRec(c.turns)) return { turns: c.turns, ...rest };
+  // A single-board cache written before turns were kept.
+  if (typeof c.turn === 'number') return { turns: { [String(c.turn)]: c.board }, ...rest };
+  return { turns: {}, ...rest };
 }
 
 /** The cache's optional parts as written back: the orders, expected incomes and survival store, when any are kept. */
@@ -420,13 +425,23 @@ function newestTurns(rec: Record<string, unknown>, upTo = Infinity, keep = CACHE
     .sort((a, b) => a - b);
 }
 
-/** Write a game's cache file atomically, then prune old games. */
-async function writeCache(dir: string, body: CachedBoards): Promise<void> {
-  const path = boardCachePath(dir, body.gameId);
-  await mkdir(join(dir, 'boards'), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(body), { mode: 0o600 });
-  await rename(tmp, path);
+/**
+ * Change a game's cache file as `playerId` sees it: `change` gets the cache read under the file's path
+ * lock and returns the body to write (`undefined`: write nothing), written atomically through a unique
+ * temp file; then old games are pruned. Overlapping writers of one game in this process all land (a board,
+ * the orders and the survival store written together lost one another's change before). Throws on a
+ * failed write; every exported writer catches.
+ */
+async function updateCache(
+  dir: string,
+  gameId: number,
+  playerId: number,
+  change: (cache: RawCache) => Omit<CachedBoards, 'gameId' | 'playerId'> | undefined,
+): Promise<void> {
+  await updateJson(boardCachePath(dir, gameId), join(dir, 'boards'), (raw) => {
+    const body = change(cacheOf(raw, gameId, playerId));
+    return body && ({ gameId, playerId, ...body } satisfies CachedBoards);
+  });
   await pruneBoardCaches(dir);
 }
 
@@ -494,11 +509,12 @@ export async function writeOrdersCache(
   orders: MyOrders,
 ): Promise<boolean> {
   try {
-    const cache = await readCache(dir, gameId, playerId);
-    const all = { ...cache.orders, [String(turn)]: { deploys: orders.deploys, moves: orders.moves, ...(orders.sent ? { sent: orders.sent } : {}), ...(orders.cards ? { cards: orders.cards } : {}) } };
-    const kept: Record<string, MyOrders> = {};
-    for (const n of newestTurns(all)) kept[String(n)] = all[String(n)] as MyOrders;
-    await writeCache(dir, { gameId, playerId, turns: cache.turns as Record<string, BoardState>, ...extras(cache), orders: kept });
+    await updateCache(dir, gameId, playerId, (cache) => {
+      const all = { ...cache.orders, [String(turn)]: { deploys: orders.deploys, moves: orders.moves, ...(orders.sent ? { sent: orders.sent } : {}), ...(orders.cards ? { cards: orders.cards } : {}) } };
+      const kept: Record<string, MyOrders> = {};
+      for (const n of newestTurns(all)) kept[String(n)] = all[String(n)] as MyOrders;
+      return { turns: cache.turns as Record<string, BoardState>, ...extras(cache), orders: kept };
+    });
     return true;
   } catch {
     return false;
@@ -512,11 +528,12 @@ export async function writeOrdersCache(
  */
 export async function dropOrdersCache(dir: string, gameId: number, playerId: number, turn: number): Promise<boolean> {
   try {
-    const cache = await readCache(dir, gameId, playerId);
-    if (!(String(turn) in cache.orders)) return true;
-    const orders = { ...cache.orders } as Record<string, MyOrders>;
-    delete orders[String(turn)];
-    await writeCache(dir, { gameId, playerId, turns: cache.turns as Record<string, BoardState>, ...extras(cache), orders });
+    await updateCache(dir, gameId, playerId, (cache) => {
+      if (!(String(turn) in cache.orders)) return undefined;
+      const orders = { ...cache.orders } as Record<string, MyOrders>;
+      delete orders[String(turn)];
+      return { turns: cache.turns as Record<string, BoardState>, ...extras(cache), orders };
+    });
     return true;
   } catch {
     return false;
@@ -601,16 +618,17 @@ export async function writeBoardCache(
   expectedNextIncome?: number,
 ): Promise<boolean> {
   try {
-    const cache = await readCache(dir, gameId, playerId);
     // A team game's teammate orders are this turn's entries, not the board: never cached (C1).
     const { teammateOrders: _entries, ...plain } = board;
-    const kept = { ...cache.turns, [String(turn)]: plain };
-    const turns: Record<string, BoardState> = {};
-    for (const n of newestTurns(kept, turn)) turns[String(n)] = kept[String(n)] as BoardState;
-    const allExpected = { ...cache.expected, ...(expectedNextIncome !== undefined ? { [String(turn)]: expectedNextIncome } : {}) };
-    const expected: Record<string, unknown> = {};
-    for (const n of newestTurns(allExpected, turn)) expected[String(n)] = allExpected[String(n)];
-    await writeCache(dir, { gameId, playerId, turns, ...extras({ ...cache, expected }) });
+    await updateCache(dir, gameId, playerId, (cache) => {
+      const kept = { ...cache.turns, [String(turn)]: plain };
+      const turns: Record<string, BoardState> = {};
+      for (const n of newestTurns(kept, turn)) turns[String(n)] = kept[String(n)] as BoardState;
+      const allExpected = { ...cache.expected, ...(expectedNextIncome !== undefined ? { [String(turn)]: expectedNextIncome } : {}) };
+      const expected: Record<string, unknown> = {};
+      for (const n of newestTurns(allExpected, turn)) expected[String(n)] = allExpected[String(n)];
+      return { turns, ...extras({ ...cache, expected }) };
+    });
     return true;
   } catch {
     return false;
@@ -685,15 +703,11 @@ export async function writeSurvival(
   s: { estimates: ReadonlyMap<number, number>; tripwires: readonly Tripwire[] },
 ): Promise<boolean> {
   try {
-    const cache = await readCache(dir, gameId, playerId);
-    const all = { ...cache.estimates, [String(turn)]: Object.fromEntries([...s.estimates].map(([p, e]) => [String(p), e])) };
-    const estimates: Record<string, unknown> = {};
-    for (const n of newestTurns(all, Infinity, SURVIVAL_TURNS)) estimates[String(n)] = all[String(n)];
-    await writeCache(dir, {
-      gameId,
-      playerId,
-      turns: cache.turns as Record<string, BoardState>,
-      ...extras({ ...cache, estimates, tripwires: [...s.tripwires] }),
+    await updateCache(dir, gameId, playerId, (cache) => {
+      const all = { ...cache.estimates, [String(turn)]: Object.fromEntries([...s.estimates].map(([p, e]) => [String(p), e])) };
+      const estimates: Record<string, unknown> = {};
+      for (const n of newestTurns(all, Infinity, SURVIVAL_TURNS)) estimates[String(n)] = all[String(n)];
+      return { turns: cache.turns as Record<string, BoardState>, ...extras({ ...cache, estimates, tripwires: [...s.tripwires] }) };
     });
     return true;
   } catch {
@@ -722,11 +736,12 @@ export async function readSeenPlays(dir: string, gameId: number, playerId: numbe
  */
 export async function writeSeenPlays(dir: string, gameId: number, playerId: number, turn: number, players: readonly number[]): Promise<boolean> {
   try {
-    const cache = await readCache(dir, gameId, playerId);
-    const all = { ...cache.seenPlays, [String(turn)]: [...players] };
-    const seenPlays: Record<string, unknown> = {};
-    for (const n of newestTurns(all, Infinity, SURVIVAL_TURNS)) seenPlays[String(n)] = all[String(n)];
-    await writeCache(dir, { gameId, playerId, turns: cache.turns as Record<string, BoardState>, ...extras({ ...cache, seenPlays }) });
+    await updateCache(dir, gameId, playerId, (cache) => {
+      const all = { ...cache.seenPlays, [String(turn)]: [...players] };
+      const seenPlays: Record<string, unknown> = {};
+      for (const n of newestTurns(all, Infinity, SURVIVAL_TURNS)) seenPlays[String(n)] = all[String(n)];
+      return { turns: cache.turns as Record<string, BoardState>, ...extras({ ...cache, seenPlays }) };
+    });
     return true;
   } catch {
     return false;

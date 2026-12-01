@@ -15,8 +15,9 @@
 // explicitly outranks one read from the award. Turn number and the two words only: no names.
 // Best effort and never throws; a game's file not written for 60 days is deleted on the first
 // write of a process.
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { updateJson } from './map-store.js';
 import type { BoardState, TerritoryState } from './board.js';
 import { armiesToTake, type KillRates } from './analysis/combat.js';
 import type { MyOrders } from './analysis/opponents.js';
@@ -231,11 +232,14 @@ async function prune(dir: string): Promise<void> {
 export async function writeFirstMover(dir: string, gameId: number, playerId: number, seen: FirstMoverSeen): Promise<boolean> {
   if (!isTurn(seen.turn) || !isMover(seen.firstMover) || !isSource(seen.source)) return false;
   try {
-    const path = firstMoverPath(dir, gameId);
-    await mkdir(join(dir, 'move-order'), { recursive: true, mode: 0o700 });
-    const tmp = `${path}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify({ gameId, playerId, turn: seen.turn, firstMover: seen.firstMover, source: seen.source }), { mode: 0o600 });
-    await rename(tmp, path);
+    // Under the file's path lock, through a unique temp file: overlapping writes of one game never share one.
+    await updateJson(firstMoverPath(dir, gameId), join(dir, 'move-order'), () => ({
+      gameId,
+      playerId,
+      turn: seen.turn,
+      firstMover: seen.firstMover,
+      source: seen.source,
+    }));
     await prune(dir);
     return true;
   } catch {
