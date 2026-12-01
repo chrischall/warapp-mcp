@@ -225,6 +225,9 @@ import {
 } from './commander-check.js';
 import { foggedStack, likelyStackAt } from '../analysis/commander-fog.js';
 import { VACATED_FOG_ARMIES } from '../analysis/plan/vacated.js';
+import { nextIncomeLow } from '../analysis/income-range.js';
+import { incomeRules } from '../analysis/player.js';
+import { recordIncomeLow } from '../decision-log.js';
 import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 
@@ -2947,7 +2950,10 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
           'keep only the opponents in view or holding land within 2 steps of yours, and `scale` sums the rest: their count, ' +
           'summed deploy estimate and the biggest; the orders are planned as before): your income, deploys and attacks/transfers by territory name and id (each attack with ' +
           '`winChance`, its exact capture probability), the expected captures, completed bonuses and next income ' +
-          '(with `nextIncomeIfConcededFall` and `bonusesAtRisk` when the plan concedes borders of a bonus you hold), ' +
+          '(with `nextIncomeIfConcededFall` and `bonusesAtRisk` when the plan concedes borders of a bonus you hold; ' +
+          '#698: `nextIncome` is the best case, every capture landing and nothing falling, and `nextIncomeLow` with ' +
+          '`nextIncomeLowFalls` the low end, the conceded borders and those the headroom says fall to less than their ' +
+          "opponent's estimate gone), " +
           'the borders given up (`conceded`), the `frontier` budget, `incomeTrend` (my income over the last five turns, its slope per turn and whether it is flat; #303), in a 1v1 the `gates` (every border facing the opponent against its one floating deploy: what they need, what stands on them, the shortfall), your cards (plays and discards when you must), ' +
           'warnings and the reasoning. Its `orders` array is exactly what warapp_submit_turn takes — review it with ' +
           'the user first. Every plan reads the game profile (`profile`: format 1v1/ffa/teams, phase, standing ' +
@@ -3697,6 +3703,20 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
         ...(mover.firstMover !== undefined && mover.verified ? { firstMover: mover.firstMover } : {}),
         ...(advised ? { orderPriority: true } : {}),
       });
+      // #698: the low end of next income — the conceded borders and those the headroom says fall to less than
+      // their opponent's own estimate gone (report only; kept in the decision log to be scored against the outcome).
+      const incomeLow = nextIncomeLow({
+        graph,
+        rules: incomeRules(game.settings),
+        board,
+        me: me.id,
+        captures: plan.expected.captures,
+        conceded: plan.conceded,
+        nextIncome: plan.expected.nextIncome,
+        headroom,
+        estimateOf: (p) => estimates.find((e) => e.playerId === p)?.estimate,
+      });
+      if (incomeLow && ctx.dataDir && turn !== null && !whatIf) await recordIncomeLow(ctx.dataDir, game.id, me.id, turn, incomeLow, ctx.decisionLog ? { mode: ctx.decisionLog } : {});
       const guessOrders = guess ? guessOrdersOf(orders, guess) : undefined;
       // Owner request 2026-11-24: with Airlift cards in hand, the best plan that plays them, ALONGSIDE the plain
       // plan (whose orders never change): candidates scored by the plain plan's own measure (airlift-plan.ts).
@@ -4156,6 +4176,8 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
             return { id, name: b.name, value: b.value };
           }),
           nextIncome: plan.expected.nextIncome,
+          // #698: the low end, when a border falling would cost income (conceded, or below its opponent's estimate).
+          ...(incomeLow ? { nextIncomeLow: incomeLow.low, nextIncomeLowFalls: incomeLow.falls.map(name) } : {}),
           // #109: present only when the plan's concessions put income at risk.
           ...(plan.expected.nextIncomeIfConcededFall !== undefined
             ? {

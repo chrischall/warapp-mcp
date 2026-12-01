@@ -109,6 +109,8 @@ interface PlanPayload {
     bonusesCompleted: Array<Named & { value: number }>;
     nextIncome: number;
     nextIncomeIfConcededFall?: number;
+    nextIncomeLow?: number;
+    nextIncomeLowFalls?: Named[];
     bonusesAtRisk?: Array<Named & { value: number; conceded: Named[] }>;
   };
   warnings: string[];
@@ -469,6 +471,9 @@ describe('warapp_plan_turn', () => {
     expect(p.conceded.map((c) => c.id)).toEqual([157, 159, 161]);
     expect(p.expected.nextIncome).toBe(7);
     expect(p.expected.nextIncomeIfConcededFall).toBe(5);
+    // #698: the low end counts the conceded borders too (and any the headroom says fall below Bob's estimate).
+    expect(p.expected.nextIncomeLow).toBe(5);
+    expect(p.expected.nextIncomeLowFalls!.map((t) => t.id)).toEqual(expect.arrayContaining([157, 159, 161]));
     expect(p.expected.bonusesAtRisk).toEqual([
       {
         id: 118,
@@ -490,6 +495,7 @@ describe('warapp_plan_turn', () => {
     const { tools } = await h.harness.client.listTools();
     const tool = tools.find((t) => t.name === 'warapp_plan_turn')!;
     expect(tool.description).toContain('`nextIncomeIfConcededFall`');
+    expect(tool.description).toContain('`nextIncomeLow`');
     expect(tool.description).toContain('`bonusesAtRisk`');
   });
 

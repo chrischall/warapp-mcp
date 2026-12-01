@@ -27,6 +27,7 @@ import {
   recordSubmission,
   recordChat,
   recordCheck,
+  recordIncomeLow,
   compactLog,
   type LoggedChatMessage,
   updateDecisionLog,
@@ -649,6 +650,27 @@ describe('capture helpers (#412 task 2)', () => {
     await recordSubmission(dir, GAME, ME, 4, { sent, orders: sent, by: 'agent' });
     expect((await readDecisionLog(dir, GAME))!.turns['4']!.override).toEqual({ by: 'agent' });
     expect(await recordSubmission(dir, GAME, ME, 5, { sent, orders: sent }, { mode: 'off' })).toBe(false);
+  });
+});
+
+describe('the low end of next income (#698)', () => {
+  const low = { low: 7, falls: [3, 5], belowEstimate: [5] };
+
+  it('sits beside the decision, and a re-plan drops it', async () => {
+    await record(2);
+    expect(await recordIncomeLow(dir, GAME, ME, 2, low)).toBe(true);
+    expect((await readDecisionLog(dir, GAME))!.turns['2']!.incomeLow).toEqual(low);
+    await record(2);
+    expect((await readDecisionLog(dir, GAME))!.turns['2']!.incomeLow).toBeUndefined();
+  });
+
+  it('is not written on a turn with no decision, or one whose orders went (the plan after it is not logged)', async () => {
+    await recordIncomeLow(dir, GAME, ME, 4, low);
+    expect((await readDecisionLog(dir, GAME))?.turns['4']?.incomeLow).toBeUndefined();
+    await record(1);
+    await recordSubmission(dir, GAME, ME, 1, { sent: { deploys: [], moves: [] }, orders: { deploys: [], moves: [] } });
+    await recordIncomeLow(dir, GAME, ME, 1, low);
+    expect((await readDecisionLog(dir, GAME))!.turns['1']!.incomeLow).toBeUndefined();
   });
 });
 

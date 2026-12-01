@@ -489,6 +489,11 @@ export interface DecisionEntry {
    * turn's LatestGameInfo): ids and counts only, players by GameFeed id. Absent when never read.
    */
   seen?: { orders: SeenOrder[]; omitted?: number; moveOrder?: number[] };
+  /**
+   * #698: the low end of the plan's next income (`decision.expected.nextIncome` is the best case) and the borders it
+   * counts as falling: conceded, and those falling below their opponent's estimate. Absent when equal to the best case.
+   */
+  incomeLow?: { low: number; falls: number[]; belowEstimate: number[] };
 }
 
 export type DecisionLogStatus = 'active' | 'finished' | 'compacted';
@@ -1486,6 +1491,37 @@ export async function recordCheck(
       (log) => {
         const was = log.turns[String(turn)] ?? {};
         return { ...log, turns: { ...log.turns, [String(turn)]: { ...was, checks: { ...was.checks, checkPlan: kept } } } };
+      },
+      opts,
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * #698: keep the low end of the plan's next income on that turn's entry (`incomeLow`; the plan's `nextIncome` is the
+ * best case), to be scored against the next turn's income. Only on an entry with a decision. Never throws.
+ */
+export async function recordIncomeLow(
+  dir: string,
+  gameId: number,
+  playerId: number,
+  turn: number,
+  low: { low: number; falls: readonly number[]; belowEstimate: readonly number[] },
+  opts: DecisionLogOptions = {},
+): Promise<boolean> {
+  try {
+    return await updateDecisionLog(
+      dir,
+      gameId,
+      playerId,
+      (log) => {
+        const was = log.turns[String(turn)];
+        // A plan logged after the orders went is not logged (recordDecision keeps the sent turn's): neither is its low end.
+        if (!was?.decision || was.sent) return log;
+        const incomeLow = { low: low.low, falls: [...low.falls], belowEstimate: [...low.belowEstimate] };
+        return { ...log, turns: { ...log.turns, [String(turn)]: { ...was, incomeLow } } };
       },
       opts,
     );
