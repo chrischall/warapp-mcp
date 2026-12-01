@@ -75,7 +75,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   after mine says nothing under fog). Live 2026-12-01: in all 17 turns read, every player seen before me was so in
   rounds of one parity only, as the snake gives (a fixed order would put it before me in every round); the turn-to-turn
   reversal is verified on 13 finished games' GameFeed histories (198 of 198 Cycle / No-luck Cycle turn pairs without an
-  Order Priority/Delay play; docs/WARAPP-API.md); no fact from a turn with a visible Order Priority/Delay play, no
+  Order Priority/Delay play; docs/WARAPP-API.md); a move whose result moved 0 armies (`actual`, an order that could
+  not run) and its player's next move listed right after it are one slot, since war.app ran the second in the first's
+  place; one not followed so keeps its place (the order that ran may be out of view); no fact from a turn with a visible Order Priority/Delay play, no
   move of mine, or fewer of my moves listed than I sent. `readTurnOrder` projects them (a relation flips each turn;
   disagreeing facts are a `conflict`, left unknown): rows for the last read turns (`known`), this one and the next
   `TURN_ORDER_HORIZON` (5) (`projected`; Random: `unknown`), `perOpponent` and `firstMover` only when every opponent

@@ -340,8 +340,14 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
   list one per player per round): in every one of 198 consecutive-turn pairs under Cycle or No-luck Cycle without an
   Order Priority or Order Delay play, the next turn's order was this turn's reversed over the seats in both (14 pairs
   with such a play left out); under Random 26 of 30 pairs were neither the reverse nor the same order (a fresh draw).
-  Every deploy phase (247) fits the snake; the attack phase does too except for an occasional second order of one
-  player inside its slot (24 of 223 phases, e.g. `ABBCDD`), not explained yet. `src/analysis/turn-order.ts` projects
+  Every deploy phase (247) and every attack phase (247) fits the snake once an order that moved nothing is read as
+  the client's "an order that cannot run is skipped": its result's `ActualArmies` is 0 (the history's `result.armies`
+  "0", no luck figures), it is still listed, and the player's next order, listed right after it, ran in the same slot
+  (34 of 41; the other 7 were the player's last order). Counted as slots of their own they made 18 phases read
+  `ABBCDD`; the other 6 apparent misfits were a seat with attacks but no deploys, placed wrongly by the check. The live
+  GameTurn carries the same result records (1,045 visible moves read with their `ActualArmies` on 2026-12-01, 25 of
+  them 0); `readSeenTurn` keeps it as `actual`, and `factOfTurn` counts such a move and its player's next one, listed
+  right after it, as one slot. `src/analysis/turn-order.ts` projects
   the order from the turns this server kept.
 - **Move order in the game history — not read; the order of the orders VERIFIED live 2026-12-01.** The client's turn
   record carries the turn's `MoveOrder` beside `Orders`, `TurnNumber` and `TurnTime`, and its game record a
