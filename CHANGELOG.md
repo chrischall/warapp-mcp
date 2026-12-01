@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.29.0](https://github.com/chrischall/warapp-mcp/compare/v0.28.1...v0.29.0) (2026-12-01)
+
+
+### Features
+
+* **calibration:** score every kept board, read the history's orders in the end-of-game pass, and grade planned attacks ([#723](https://github.com/chrischall/warapp-mcp/issues/723)) ([36525bf](https://github.com/chrischall/warapp-mcp/commit/36525bff9a9c90a8ebec8393603d6ef1414cc0f9))
+* **calibration:** set aside a game past its time budget so one slow game never holds the harness ([#729](https://github.com/chrischall/warapp-mcp/issues/729)) ([10ca915](https://github.com/chrischall/warapp-mcp/commit/10ca91591a02fc4c81d646191aa5e847ca53ff90))
+* **capture:** ask GetTurns only for turns the decision log lacks, and keep what each read already carries ([#725](https://github.com/chrischall/warapp-mcp/issues/725)) ([442cca0](https://github.com/chrischall/warapp-mcp/commit/442cca0ddd2914afe4aff2704597830fb187504c))
+* **end-of-game:** keep every seat's picks and each truce's outcome, and read opponents' levels at first contact ([#730](https://github.com/chrischall/warapp-mcp/issues/730)) ([7d18dc4](https://github.com/chrischall/warapp-mcp/commit/7d18dc4a10ebbbf5ddd955b476ea12a9c4592b12))
+
+
+### Bug Fixes
+
+* **relations:** read a capture shaped like an agreed handover as open, not as the ally breaking the truce ([#728](https://github.com/chrischall/warapp-mcp/issues/728)) ([fe4e95b](https://github.com/chrischall/warapp-mcp/commit/fe4e95bbfa1252d0f667497f5fc019cd005b5940))
+
 ## [0.28.1](https://github.com/chrischall/warapp-mcp/compare/v0.28.0...v0.28.1) (2026-12-01)
 
 
