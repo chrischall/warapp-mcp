@@ -238,3 +238,14 @@ describe('calibrationSources (#318)', () => {
     expect(anon.opening).toEqual({ planned: false, bootedTurn: null, failedAttackTurns: [], sentTurns: [] });
   });
 });
+
+describe('rebuiltBias (#568): the rebuilt view against the boards seen, same opponent and turn', async () => {
+  const { rebuiltBias } = await import('../src/tools/calibration-harness.js');
+  const s = (turn: number, opponent: number, plan: number | null, truth = 10) => ({ turn, opponent, truth, coverage: null, tracker: null, prior: null, plan });
+  it('pairs by turn and opponent, and says how far and which way the rebuilt view reads', () => {
+    const r = rebuiltBias([s(2, 7, 10), s(3, 7, 8), s(4, 7, 5)], [s(2, 7, 4), s(3, 7, 8), s(9, 7, 1)]);
+    expect(r.plan).toEqual({ pairs: 2, seen: 0.894, rebuilt: 0.566, ratio: 0.632, lower: 0.5, higher: 0 });
+    expect(r.tracker).toBeUndefined();
+    expect(rebuiltBias([s(2, 7, null)], [s(2, 7, 5)])).toEqual({});
+  });
+});

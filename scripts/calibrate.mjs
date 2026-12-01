@@ -83,6 +83,10 @@ function print(r) {
   // #568: where the boards came from, and the games with none of their own, seen through the fog rule (kept apart).
   out.push('', `Boards: ${JSON.stringify(r.counts.boards ?? {})}; captured turns used: ${r.counts.capturedTurns ?? 0}; rebuilt: ${r.counts.rebuiltScored ?? 0} games, ${r.counts.rebuiltSamples ?? 0} opponent-turns (apart from the scored ones)`);
   out.push('(a2) the same, games with no board of their own, rebuilt from the history under the fog rule (an approximation)');
+  // #568: how far the rebuilt view moves an estimate, on the games this server saw (same opponent, same turn).
+  for (const [format, ests] of Object.entries(r.rebuiltCheck ?? {}))
+    for (const [k, b] of Object.entries(ests))
+      out.push(`  check ${format.padEnd(5)} ${k.padEnd(8)} pairs=${b.pairs} seen=${b.seen} rebuilt=${b.rebuilt} rebuilt/seen=${b.ratio} lower=${b.lower} higher=${b.higher}`);
   for (const [format, ests] of Object.entries(r.calibrationRebuilt ?? {}))
     for (const [k, bands] of Object.entries(ests))
       for (const [band, s] of Object.entries(bands))

@@ -20,11 +20,12 @@ import {
   type Benchmark,
   type BenchmarkAggregate,
   type EraEntry,
+  type EstimateSample,
   type LossEntry,
   type RatioSummary,
 } from '../analysis/calibrate.js';
 import { addCalibration, type Calibration } from '../analysis/game-lessons.js';
-import { calibrationSources, type BoardsBasis, type SkipReason } from '../calibration-source.js';
+import { boardsFor, calibrationSources, type BoardsBasis, type SkipReason } from '../calibration-source.js';
 import { holdsSeat } from '../player-states.js';
 import { graphOf } from './common.js';
 import { plannerSettings } from './turn.js';
@@ -60,6 +61,12 @@ export interface HarnessResult {
    * the history (`rebuilt`): an approximation, kept apart so it never moves the figures above.
    */
   calibrationRebuilt: Record<string, Record<string, Record<string, RatioSummary | null>>>;
+  /**
+   * #568: how far the rebuilt view (`fogView`) moves an estimate, measured on the games this server did see: each is
+   * scored again on boards rebuilt from its history, and the two estimates of the same opponent on the same turn compared.
+   * format → estimator → the pairs' summary. What `calibrationRebuilt` is worth rests on it.
+   */
+  rebuiltCheck: Record<string, Partial<Record<'tracker' | 'prior' | 'plan', RebuiltBias>>>;
   benchmark: Record<string, BenchmarkAggregate>;
   byEra: ReturnType<typeof benchmarkByEra>;
   /**
@@ -67,6 +74,47 @@ export interface HarnessResult {
    * did, read from every finished game's history boards (a teammate's capture is no loss).
    */
   earlyLosses: ReturnType<typeof earlyLossesByEra>;
+}
+
+/** #568: one estimator's pairs (seen board, rebuilt view) of the same opponent on the same turn. */
+export interface RebuiltBias {
+  pairs: number;
+  /** Geometric means of estimate ÷ truth: on the boards this server saw, and on the rebuilt view. */
+  seen: number;
+  rebuilt: number;
+  /** Geometric mean of rebuilt ÷ seen: under 1, the rebuilt view reads opponents lower. */
+  ratio: number;
+  /** Share of pairs the rebuilt view reads lower, and higher. */
+  lower: number;
+  higher: number;
+}
+
+const ESTIMATORS = ['tracker', 'prior', 'plan'] as const;
+const r3 = (x: number) => Math.round(x * 1000) / 1000;
+const geo = (xs: readonly number[]) => r3(Math.exp(xs.reduce((a, x) => a + Math.log(x), 0) / xs.length));
+
+/** #568: the pairs of `seen` and `rebuilt` samples (same turn, same opponent), per estimator with both positive. Pure. */
+export function rebuiltBias(seen: readonly EstimateSample[], rebuilt: readonly EstimateSample[]): Partial<Record<(typeof ESTIMATORS)[number], RebuiltBias>> {
+  const other = new Map(rebuilt.map((s) => [`${s.turn}:${s.opponent}`, s]));
+  const out: Partial<Record<(typeof ESTIMATORS)[number], RebuiltBias>> = {};
+  for (const k of ESTIMATORS) {
+    const pairs = seen.flatMap((a) => {
+      const b = other.get(`${a.turn}:${a.opponent}`);
+      const x = a[k];
+      const y = b?.[k];
+      return x && y && x > 0 && y > 0 && a.truth > 0 ? [{ x, y, t: a.truth }] : [];
+    });
+    if (!pairs.length) continue;
+    out[k] = {
+      pairs: pairs.length,
+      seen: geo(pairs.map((p) => p.x / p.t)),
+      rebuilt: geo(pairs.map((p) => p.y / p.t)),
+      ratio: geo(pairs.map((p) => p.y / p.x)),
+      lower: r3(pairs.filter((p) => p.y < p.x).length / pairs.length),
+      higher: r3(pairs.filter((p) => p.y > p.x).length / pairs.length),
+    };
+  }
+  return out;
 }
 
 /** What the opening benchmark approximates: printed by the script and reported by the tool. */
@@ -103,6 +151,8 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
   const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0, boards: {}, capturedTurns: 0, rebuiltScored: 0, rebuiltSamples: 0 };
   const byFormat: Record<string, Record<string, Calibration>> = {};
   const rebuiltByFormat: Record<string, Record<string, Calibration>> = {};
+  const checkSeen: Record<string, EstimateSample[]> = {};
+  const checkRebuilt: Record<string, EstimateSample[]> = {};
   const benchByFormat: Record<string, Benchmark[]> = {};
   const eraEntries: EraEntry[] = [];
   const lossEntries: LossEntry[] = [];
@@ -142,6 +192,24 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
       if (samples.length) counts.scored++;
     }
     const agg = aggregateEstimates(samples);
+    // #568: a game this server saw is scored again on boards rebuilt from its history, to measure the rebuilt view.
+    if (input.boards !== 'rebuilt' && input.boards !== 'none' && samples.length) {
+      const again = boardsFor({ cached: [], captured: [], history: h, map, fog: settings.fog });
+      const rebuiltSamples = estimateSamples({
+        graph,
+        me,
+        cached: again.cached,
+        history: h.boards,
+        plannerSettings: ps,
+        incomeSettings: settings,
+        settings,
+        game: trackGame(asPlaying, settings, map),
+        players: asPlaying,
+        opponents,
+      });
+      (checkSeen[format] ??= []).push(...samples.map((s) => ({ ...s, turn: s.turn + 1e6 * done })));
+      (checkRebuilt[format] ??= []).push(...rebuiltSamples.map((s) => ({ ...s, turn: s.turn + 1e6 * done })));
+    }
     const f = ((input.boards === 'rebuilt' ? rebuiltByFormat : byFormat)[format] ??= {});
     for (const [k, c] of Object.entries(agg)) f[k] = addCalibration(f[k] ?? {}, c);
     const bench = openingBenchmark({
@@ -201,5 +269,7 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
   const benchmark: Record<string, BenchmarkAggregate> = {};
   for (const [format, list] of Object.entries(benchByFormat)) benchmark[format] = aggregateBenchmarks(list);
   benchmark.all = aggregateBenchmarks(Object.values(benchByFormat).flat());
-  return { counts, calibration, calibrationRebuilt, benchmark, byEra: benchmarkByEra(eraEntries), earlyLosses: earlyLossesByEra(lossEntries) };
+  const rebuiltCheck: HarnessResult['rebuiltCheck'] = {};
+  for (const format of Object.keys(checkSeen)) rebuiltCheck[format] = rebuiltBias(checkSeen[format]!, checkRebuilt[format] ?? []);
+  return { counts, calibration, calibrationRebuilt, rebuiltCheck, benchmark, byEra: benchmarkByEra(eraEntries), earlyLosses: earlyLossesByEra(lossEntries) };
 }
