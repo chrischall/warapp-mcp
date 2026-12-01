@@ -255,6 +255,13 @@ describe('captureFogHistory (#568): one GetTurns for the turns not kept, while t
     expect((await readCachedOrders(dir, 5, ANN)).get(1)?.moves).toEqual([{ from: 1, to: 2, armies: 3 }]);
   });
 
+  it("honours the configured decision-log mode: with the log off, no turn's orders are written to it", async () => {
+    const { ctx } = ctxFor(() => ret([0]));
+    await captureFogHistory({ ...(ctx as object), decisionLog: 'off' } as never, { id: 8, state: 'Playing', numberOfTurns: 1, players: players as never }, ANN);
+    const { readDecisionLog } = await import('../src/decision-log.js');
+    expect(await readDecisionLog(dir, 8, ANN)).toBeUndefined();
+  });
+
   it('does not ask for a turn whose resulting board the decision log keeps', async () => {
     const { recordObservations } = await import('../src/decision-log.js');
     const board = { source: 'browser' as const, verified: true, territories: [{ territoryId: 1, owner: { kind: 'player' as const, playerId: ANN }, armies: 5, fogLevel: 'You' }] };

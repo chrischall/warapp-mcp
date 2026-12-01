@@ -5,7 +5,7 @@
 // data dir, or any failure: nothing kept. Never throws.
 import { readFogHistory, missingTurns, mergeFogHistory, readTurnsReturn } from '../fog-history.js';
 import type { Game } from '../normalize.js';
-import { exactBoards, readDecisionLog, recordSeenTurn } from '../decision-log.js';
+import { exactBoards, readDecisionLog, recordSeenTurn, type DecisionLogMode } from '../decision-log.js';
 import { playersByInGameId } from '../live.js';
 import type { DecodedRecord } from '../protocol/decoded.js';
 import { readCachedOrders, writeOrdersCache } from '../trend.js';
@@ -18,7 +18,7 @@ import type { LiveContext } from './live-context.js';
 const GET_TURNS_RETURN = 'warlight.shared.GetTurnsReturn';
 
 /** The turns kept by this call (`0`: none needed or none read). */
-export async function captureFogHistory(ctx: Pick<LiveContext, 'dataDir' | 'rpc' | 'bundle'>, game: Pick<Game, 'id' | 'state' | 'numberOfTurns' | 'players'>, me: number): Promise<number> {
+export async function captureFogHistory(ctx: Pick<LiveContext, 'dataDir' | 'rpc' | 'bundle'> & Partial<Pick<LiveContext, 'decisionLog'>>, game: Pick<Game, 'id' | 'state' | 'numberOfTurns' | 'players'>, me: number): Promise<number> {
   try {
     if (!ctx.dataDir || game.state !== 'Playing') return 0;
     const completed = turnsCompleted(game as Game) ?? 0;
@@ -37,7 +37,7 @@ export async function captureFogHistory(ctx: Pick<LiveContext, 'dataDir' | 'rpc'
     if (!Object.keys(turns).length && !got.start) return 0;
     // Data audit 2026-12-01: each turn read is a turn this server did not plan; keep its visible orders on its
     // decision-log entry (#570's `seen`) and, when the board cache has none, my own orders (a turn submitted by hand).
-    await keepOrders(ctx.dataDir, game, me, Object.fromEntries(Object.entries(got.orders).filter(([n]) => Number(n) <= completed)));
+    await keepOrders(ctx.dataDir, game, me, ctx.decisionLog, Object.fromEntries(Object.entries(got.orders).filter(([n]) => Number(n) <= completed)));
     return (await mergeFogHistory(ctx.dataDir, game.id, me, { ...(got.start ? { start: got.start } : {}), turns })) ? Object.keys(turns).length : 0;
   } catch {
     return 0;
@@ -45,14 +45,14 @@ export async function captureFogHistory(ctx: Pick<LiveContext, 'dataDir' | 'rpc'
 }
 
 /** Each read turn's visible orders into the decision log, and my own into the board cache where it has none. Never throws. */
-async function keepOrders(dir: string, game: Pick<Game, 'id' | 'players'>, me: number, orders: Record<string, DecodedRecord[]>): Promise<void> {
+async function keepOrders(dir: string, game: Pick<Game, 'id' | 'players'>, me: number, mode: DecisionLogMode | undefined, orders: Record<string, DecodedRecord[]>): Promise<void> {
   try {
     const byInGame = playersByInGameId(game.players);
     const cached = await readCachedOrders(dir, game.id, me);
     for (const [n, list] of Object.entries(orders)) {
       const turn = Number(n);
       const seen = list.slice(0, MAX_SEEN_ORDERS).map((o) => seenOrderOf(o, byInGame));
-      await recordSeenTurn(dir, game.id, me, { turn, orders: seen, ...(list.length > MAX_SEEN_ORDERS ? { omitted: list.length - MAX_SEEN_ORDERS } : {}) });
+      await recordSeenTurn(dir, game.id, me, { turn, orders: seen, ...(list.length > MAX_SEEN_ORDERS ? { omitted: list.length - MAX_SEEN_ORDERS } : {}) }, mode ? { mode } : {});
       const mine = mySeenOrders(seen, me);
       if (mine && !cached.has(turn)) await writeOrdersCache(dir, game.id, me, turn, mine);
     }
