@@ -7,6 +7,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { createBlobStore, mintUploadSlot, type BlobStore } from '@chrischall/mcp-utils/export';
 import { afterEach, describe, expect, it } from 'vitest';
 import { collectExport, encodeBundle } from '../src/state-bundle.js';
+import { COLLECTOR_VERSION } from '../src/finished-store.js';
 import { Method } from '../src/protocol/methods.js';
 import type { Writer } from '../src/protocol/codec.js';
 import { liveHarness, payload, textOf, type Harness } from './helpers.js';
@@ -223,14 +224,14 @@ describe('warapp_backfill_history', () => {
   it('lists every game considered one by one: what it holds and what this call did', async () => {
     await harness();
     const r = await backfill({ limit: 2 });
-    expect(r.collectorVersion).toBe(1);
+    expect(r.collectorVersion).toBe(COLLECTOR_VERSION);
     expect(r.games).toHaveLength(30);
     expect(r.games[0]).toEqual({
       gameId: 2029,
       state: 'recorded',
       outdated: false,
       status: 'history-unreadable',
-      collector: 1,
+      collector: COLLECTOR_VERSION,
       failure: { reason: 'absent' },
       kinds: ['legacy'],
       result: 'won',
@@ -279,7 +280,7 @@ describe('warapp_backfill_history', () => {
     expect(listed.games.every((g) => g.outdated && g.collector === 0)).toBe(true);
     const r = await backfill({ game_ids: [2029, 2028], reread: 'outdated' });
     expect(r.processedCount).toBe(2);
-    expect(r.games.every((g) => !g.outdated && g.collector === 1)).toBe(true);
+    expect(r.games.every((g) => !g.outdated && g.collector === COLLECTOR_VERSION)).toBe(true);
     expect(historyReads()).toBe(4);
   });
 

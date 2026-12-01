@@ -33,6 +33,7 @@
 import { readdir, readFile, stat, unlink, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FinishedCapture, FinishedOutcome, GameKind, PlayerTurn } from './analysis/finished-game.js';
+import type { MyOrders } from './analysis/opponents.js';
 import { highestIncomes, seatIn, type EndGameStatsResult, type PlayerEndStats } from './analysis/end-game-stats.js';
 import { profileFormatOf, type ProfileFormat } from './analysis/opponent-profile.js';
 import { writeJsonAtomic } from './map-store.js';
@@ -66,9 +67,10 @@ const KEY = /^[0-9a-f]{32}$/;
  * The version of what the end-of-game pass collects and processes from a history. Bump it whenever the capture
  * or its processing (profiles, map record, lessons, decision-log truth, stats) gains or changes a metric:
  * warapp_backfill_history's `reread: 'outdated'` then reads again the history of every game whose record was
- * kept under an older one (a record kept before this field reads as 0). 1: the first versioned capture.
+ * kept under an older one (a record kept before this field reads as 0). 1: the first versioned capture. 2 (#568): my
+ * own orders per turn (`myOrders`), which the calibration harness's rebuilt and captured boards need.
  */
-export const COLLECTOR_VERSION = 1;
+export const COLLECTOR_VERSION = 2;
 
 /** What a pass left: the capture, or why the history did not come. */
 export type FinishedStatus = 'captured' | 'history-unreadable' | 'read-failed';
@@ -132,6 +134,12 @@ export interface FinishedRecord {
   boards?: { turn: number; d?: true; t: StoredTerritory[] }[];
   /** The history boards left out between the opening and the closing ones kept (absent: none). */
   boardsOmitted?: number;
+  /**
+   * #568: my own orders on each turn whose starting board is kept (board `turn` − 1), from the history's orders
+   * (`historyOrdersOf`): deploys `[territory, armies]`, moves `[from, to, armies]` as the board cache keeps them.
+   * Absent on records kept before collector 2 (unknown, never "none sent").
+   */
+  myOrders?: { turn: number; d: [number, number][]; m: [number, number, number][] }[];
   /**
    * #523: every player's end-of-game stats, by key, as the client's end-of-game screen shows them (absent on records
    * kept before them, and when the history's orders did not read): see {@link StoredEndStats}. `version`: how they
@@ -368,6 +376,8 @@ export interface RecordParts {
   kinds?: GameKind[] | undefined;
   /** #523: the stats read off the history's orders (captured only). */
   stats?: EndGameStatsResult | undefined;
+  /** #568: my orders by turn played (captured only; `historyOrdersOf`). */
+  myOrders?: ReadonlyMap<number, MyOrders> | undefined;
 }
 
 /** The stored record: every player id replaced by its `playerKey`. Pure. */
@@ -422,6 +432,7 @@ export function finishedRecordOf(p: RecordParts): FinishedRecord {
       : {}),
     ...(stored ?? {}),
     ...(kept?.omitted ? { boardsOmitted: kept.omitted } : {}),
+    ...(kept && p.myOrders ? { myOrders: storedOrders(p.myOrders, kept.boards) } : {}),
     ...(h && p.stats ? { stats: storedStats(p.stats, h, key) } : {}),
   };
 }
@@ -453,6 +464,15 @@ export function storedStats(stats: EndGameStatsResult, c: FinishedCapture, key: 
     };
   }
   return { version: END_STATS_VERSION, turnsRead: stats.turnsRead, players };
+}
+
+/** #568: my orders on the turns whose starting board is kept, in their stored shape. Pure. */
+function storedOrders(orders: ReadonlyMap<number, MyOrders>, boards: readonly { turn: number }[]): NonNullable<FinishedRecord['myOrders']> {
+  const starts = new Set(boards.map((b) => b.turn + 1));
+  return [...orders]
+    .filter(([turn]) => starts.has(turn))
+    .sort((a, b) => a[0] - b[0])
+    .map(([turn, o]) => ({ turn, d: o.deploys.map((x) => [x.territoryId, x.armies] as [number, number]), m: o.moves.map((x) => [x.from, x.to, x.armies] as [number, number, number]) }));
 }
 
 /** The opening and closing boards a record keeps, and how many between them it leaves out. Pure. */
@@ -520,6 +540,8 @@ export interface RecordHistory {
   numberOfTurns: number | null;
   players: { id: number; isAI: boolean; team?: number; state?: string }[];
   boards: { turn: number; board: BoardState }[];
+  /** #568: my orders by turn played, when the record kept them (absent: unknown). */
+  orders?: Map<number, MyOrders>;
 }
 
 /**
@@ -584,5 +606,13 @@ function decodeHistory(rec: FinishedRecord, byKey: ReadonlyMap<string, number>):
     boards.push({ turn, board: { source: 'gamefeed', verified: false, territories } });
     prev = territories;
   }
-  return { me, numberOfTurns: rec.outcome?.turn ?? null, players, boards };
+  const orders = Array.isArray(rec.myOrders)
+    ? new Map(
+        rec.myOrders.map((o): [number, MyOrders] => [
+          o.turn,
+          { deploys: o.d.map(([territoryId, armies]) => ({ territoryId, armies })), moves: o.m.map(([from, to, armies]) => ({ from, to, armies })) },
+        ]),
+      )
+    : undefined;
+  return { me, numberOfTurns: rec.outcome?.turn ?? null, players, boards, ...(orders ? { orders } : {}) };
 }

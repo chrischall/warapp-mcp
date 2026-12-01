@@ -349,6 +349,12 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
   them 0); `readSeenTurn` keeps it as `actual`, and `factOfTurn` counts such a move and its player's next one, listed
   right after it, as one slot. `src/analysis/turn-order.ts` projects
   the order from the turns this server kept.
+- **A finished history's order fields — VERIFIED live 2026-12-01** (game 45672032, `turn1`/`turn2`): a deploy is
+  `{ type: "GameOrderDeploy", playerID, armies, deployOn }`, a move `{ type: "GameOrderAttackTransfer", playerID, from,
+  to, attackTransfer: "AttackTransfer", attackTeammates, byPercent, numArmies, result: { isAttack, isSuccessful, armies,
+  attackingArmiesKilled, defendingArmiesKilled, offenseLuck, defenseLuck } }`, numbers as strings, `playerID` the in-game
+  id. `turn<N>` holds turn N + 1's orders: `turn2` equalled the orders this server cached for turn 3 (#568,
+  `historyOrdersOf`).
 - **Move order in the game history — not read; the order of the orders VERIFIED live 2026-12-01.** The client's turn
   record carries the turn's `MoveOrder` beside `Orders`, `TurnNumber` and `TurnTime`, and its game record a
   `CyclicMoveOrder`. GameFeed's `GetHistory` of a finished game sends neither (each `turnN` is `{ date, orders }`),
