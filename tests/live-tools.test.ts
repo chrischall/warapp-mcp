@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { untrustedText } from '../src/tools/common.js';
 import { CHAT_ADVICE_NOTE } from '../src/tools/chat-advice.js';
 import { NO_STANDING_REASON } from '../src/analysis/chat-read.js';
-import { writeGameDetailsAndChat, writeSendChatReply, type SyntheticMessage } from './protocol/chat-bundle.js';
+import { writeGameDetailsAndChat, writeSendChatReply, type SyntheticGroup, type SyntheticMessage } from './protocol/chat-bundle.js';
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -1150,10 +1150,34 @@ describe('warapp_get_chat', () => {
       const MINE: SyntheticMessage = { id: 10, date: at(5), from: ANN.inGame, text: 'gl hf', turn: 1 };
       const TEAM: SyntheticMessage = { id: 3, date: at(3), from: BOB.inGame, text: 'push north', channel: 1, turn: 1 };
       const PRIVATE: SyntheticMessage = { id: 2, date: at(2), from: BOB.inGame, text: 'truce?', privateTo: ANN.inGame, turn: 1 };
-      function server(opts: { retrieve?: () => Partial<ReplyFrame>; history?: () => Partial<ReplyFrame> } = {}) {
+      function server(
+        opts: {
+          retrieve?: () => Partial<ReplyFrame>;
+          history?: () => Partial<ReplyFrame>;
+          /** #697: the chat read's messages and groups, the details read's groups, a group's history. */
+          chat?: SyntheticMessage[];
+          chatGroups?: SyntheticGroup[];
+          detailGroups?: SyntheticGroup[];
+          group?: (id: number) => Partial<ReplyFrame>;
+        } = {},
+      ) {
         const asked: Array<Record<string, unknown>> = [];
+        const refreshes: Array<{ chat: boolean; nonChat: boolean }> = [];
         const warapp = routes({
-          [Method.GameRefresh]: () => ({ body: (w) => writeGameDetailsAndChat(w, [MINE]) }),
+          [Method.GameRefresh]: (req) => {
+            const r = req.body;
+            r.int32();
+            const chat = r.bool();
+            refreshes.push({ chat, nonChat: r.bool() });
+            if (!chat) return { body: (w) => writeGameDetailsAndChat(w, [], null, {}, opts.detailGroups ? { groups: opts.detailGroups } : {}) };
+            return { body: (w) => writeGameDetailsAndChat(w, opts.chat ?? [MINE], null, {}, opts.chatGroups ? { groups: opts.chatGroups } : {}) };
+          },
+          [Method.RetrieveGameGroupMessageHistory]: (req) => {
+            const r = req.body;
+            const a = { m: 'RetrieveGameGroupMessageHistory', gameId: r.int32(), before: r.string(), group: r.int32() };
+            asked.push(a);
+            return opts.group ? opts.group(a.group) : { body: (w) => writeSendChatReply(w, []) };
+          },
           [Method.RetrieveChat]: (req) => {
             const r = req.body;
             asked.push({ m: 'RetrieveChat', gameId: r.int32(), publicBefore: r.string(), teamBefore: r.string() });
@@ -1165,7 +1189,7 @@ describe('warapp_get_chat', () => {
             return opts.history ? opts.history() : { body: (w) => writeSendChatReply(w, [PRIVATE]) };
           },
         });
-        return { asked, warapp };
+        return { asked, refreshes, warapp };
       }
 
       it('asks for what is older than the oldest message received per channel, and per private counterpart', async () => {
@@ -1206,6 +1230,71 @@ describe('warapp_get_chat', () => {
         expect(p.source).toBe('web');
         expect(p.messages.map((m) => m.text)).toEqual(['⟦gl hf⟧']);
         expect(p.olderUnread).toEqual(['public', 'team', 'private']);
+      });
+
+      describe('game groups (#697): their seen messages come only from the group history', () => {
+        const GROUP = 7001;
+        const IN_GROUP: SyntheticMessage = { id: 4, date: at(4), from: BOB.inGame, group: GROUP, text: 'we three hold the east', turn: 1 };
+        const mineIn = (id: number): SyntheticGroup => ({ id, gameId: GAME, creator: BOB.inGame, name: 'east', members: [BOB.inGame, ANN.inGame] });
+        // A group needs two other human seats: Bob and Cat.
+        const CAT = { feed: '5512121299', inGame: 121212 };
+        const three = () => {
+          const g = game('Playing');
+          const players = (g.players as Array<Record<string, string>>).map((p, i) => (i === 2 ? { ...p, id: CAT.feed, name: 'Cat' } : p));
+          return { ...g, players };
+        };
+
+        it('a game with one other human seat asks for no group', async () => {
+          const s = server({ detailGroups: [mineIn(GROUP)] });
+          h = await liveHarness({ feed: [game('Playing')], pages: SIGNED_IN_ANN, warapp: s.warapp });
+          await h.call('warapp_get_chat', { game_id: GAME });
+          expect(s.refreshes).toHaveLength(1);
+          expect(s.asked.some((a) => a.m === 'RetrieveGameGroupMessageHistory')).toBe(false);
+        });
+
+        it('reads the groups from a details read when the chat names none, and asks each group I am in for its history', async () => {
+          const other: SyntheticGroup = { id: 7002, gameId: GAME, creator: BOB.inGame, name: 'x', members: [BOB.inGame, 123] };
+          const s = server({ detailGroups: [mineIn(GROUP), other], group: () => ({ body: (w) => writeSendChatReply(w, [IN_GROUP]) }) });
+          h = await liveHarness({ feed: [three()], pages: SIGNED_IN_ANN, warapp: s.warapp });
+          const p = payload<{ messages: Array<Record<string, unknown>> } & Record<string, unknown>>(await h.call('warapp_get_chat', { game_id: GAME }));
+          expect(s.refreshes).toEqual([
+            { chat: true, nonChat: false },
+            { chat: false, nonChat: true },
+          ]);
+          expect(s.asked.filter((a) => a.m === 'RetrieveGameGroupMessageHistory')).toEqual([
+            { m: 'RetrieveGameGroupMessageHistory', gameId: GAME, before: OLDEST, group: GROUP },
+          ]);
+          expect(p.messages.find((m) => m.text === '⟦we three hold the east⟧')).toMatchObject({ channel: 'unknown', group: GROUP, new: true });
+          expect(p.unread).toMatchObject({ unknown: 1 });
+          const only = payload<{ messages: Array<Record<string, unknown>>; count: number }>(
+            await h.call('warapp_get_chat', { game_id: GAME, channel: 'group' }),
+          );
+          expect(only.messages.map((m) => m.text)).toEqual(['⟦we three hold the east⟧']);
+          expect(only.count).toBe(1);
+        });
+
+        it('a group the chat names is asked from its oldest message, with no details read', async () => {
+          const OLDER: SyntheticMessage = { ...IN_GROUP, id: 1, text: 'east?' };
+          const s = server({ chat: [MINE, IN_GROUP], group: () => ({ body: (w) => writeSendChatReply(w, [OLDER]) }) });
+          h = await liveHarness({ feed: [three()], pages: SIGNED_IN_ANN, warapp: s.warapp });
+          const p = payload<{ messages: Array<Record<string, unknown>> }>(await h.call('warapp_get_chat', { game_id: GAME }));
+          expect(s.refreshes).toEqual([{ chat: true, nonChat: false }]);
+          expect(s.asked.filter((a) => a.m === 'RetrieveGameGroupMessageHistory')).toEqual([
+            { m: 'RetrieveGameGroupMessageHistory', gameId: GAME, before: '4', group: GROUP },
+          ]);
+          expect(p.messages.filter((m) => m.group === GROUP).map((m) => m.text)).toEqual(['⟦east?⟧', '⟦we three hold the east⟧']);
+        });
+
+        it('a history line without its group gets the group asked for; a failed one names unknown in olderUnread', async () => {
+          const bare: SyntheticMessage = { id: 5, date: at(5), from: BOB.inGame, text: 'no group field', turn: 1 };
+          const s = server({ chatGroups: [mineIn(GROUP), mineIn(GROUP + 1)], group: (id) => (id === GROUP ? { body: (w) => writeSendChatReply(w, [bare]) } : { error: { code: 752, message: 'x' } }) });
+          h = await liveHarness({ feed: [three()], pages: SIGNED_IN_ANN, warapp: s.warapp });
+          const p = payload<{ messages: Array<Record<string, unknown>> } & Record<string, unknown>>(await h.call('warapp_get_chat', { game_id: GAME }));
+          // The groups came with the chat read: no details read.
+          expect(s.refreshes).toHaveLength(1);
+          expect(p.messages.find((m) => m.text === '⟦no group field⟧')).toMatchObject({ channel: 'unknown', group: GROUP });
+          expect(p.olderUnread).toEqual(['unknown']);
+        });
       });
 
       it('no private history when the game turns private messages off', async () => {

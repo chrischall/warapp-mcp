@@ -91,7 +91,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (#363: an own team message), so the web read also asks `RetrieveChat` (45) and, unless private messaging is off,
   `RetrievePrivateMessageHistory` (46) per other human seat (at most `MAX_PRIVATE_HISTORY`, 8)** — the client's "show
   older messages", markers the oldest id received or `999900000000000000` (`OLDEST_CHAT_MARKER`) — merged by id; a
-  failed one is named in `olderUnread`. A private message to me carries `toMe: true`; inbox entries count them (#387). **A web read with fewer messages than GameFeed's chat (#313:
+  failed one is named in `olderUnread`. A private message to me carries `toMe: true`; inbox entries count them (#387).
+  **Game groups (#697):** GameRefresh leaves out a group's seen messages too (live 2026-12-01), so the read also asks
+  `RetrieveGameGroupMessageHistory` (47) per group I am in (at most `MAX_GROUP_HISTORY`, 8): the groups the lines name,
+  else the chat reply's groups list, else one details GameRefresh (chat off). Not asked with private messaging off or
+  fewer than two other human seats. A history line without its group is the group asked for (`unknown`); a failed
+  read names `unknown` in `olderUnread`. `warapp_get_chat`'s `channel: group` picks the group messages. **A web read with fewer messages than GameFeed's chat (#313:
   a finished game's surrender line was missing) uses GameFeed's too**, from the GameFeed read the tool already made
   (`readChat` in `src/tools/chat.ts`, no extra request): with no web message GameFeed's list stands in, else the
   GameFeed messages no web message matches (same sender, times within a second, or the same text when either has no

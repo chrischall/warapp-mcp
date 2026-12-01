@@ -79,12 +79,13 @@ function warapp(
       }
       if (req.method === Method.GameRefresh) {
         const id = req.body.int32();
-        refreshed.push(id);
+        // The chat read only: #697's groups read (chat off) is not a chat read.
+        if (req.body.bool()) refreshed.push(id);
         if (fail.includes(id)) return { error: { code: 17, message: 'not in game' } };
         return { body: (w) => writeGameDetailsAndChat(w, chats[id]?.() ?? []) };
       }
       // The older-message reads (#363, #387): nothing older here.
-      if (req.method === Method.RetrieveChat || req.method === Method.RetrievePrivateMessageHistory) {
+      if (req.method === Method.RetrieveChat || req.method === Method.RetrievePrivateMessageHistory || req.method === Method.RetrieveGameGroupMessageHistory) {
         return { body: (w) => writeSendChatReply(w, []) };
       }
       throw new Error(`unexpected method ${req.method}`);

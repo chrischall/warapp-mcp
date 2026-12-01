@@ -784,7 +784,13 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
   group of the game with exactly those members and that name when the groups list is present, else the newest line in a
   group with no sender whose text names it (the creation line) — and uses the reply's id only when the chat shows
   neither. The client has no way to rename or delete a group (only Create 356, Leave 357, Add 358).
-- **Other chat methods** (not used): 47 RetrieveGameGroupMessageHistory, 357 LeaveGameGroup, 358 AddToGameGroup. Push 242
+- **Group history (#697): `RetrieveGameGroupMessageHistory` (47)**, read from the client bundle's writer: int32 gameId,
+  the lowest message id received in the group (decimal text; 9999E14 when none), int32 group id — the shape of 46. Reply
+  as RetrieveChat's. Live 2026-12-01 a group message the client showed was missing from GameRefresh (no line carried a
+  group), as seen messages are on the other channels, so `warapp_get_chat` asks this per group (see `src/tools/CLAUDE.md`).
+  The client's own GameRefresh sends its group chat views (group id → highest id seen) in the second dict; this server
+  sends it absent. UNVERIFIED live.
+- **Other chat methods** (not used): 357 LeaveGameGroup, 358 AddToGameGroup. Push 242
   `ChatRoomNewMessage` is the site's chat rooms, not a game's chat.
 - **Push:** `GameUpdated` (246 in 244, 245 in 243, 241 in 242) carries, after the game id, two bools the client's handler logs as
   `chat=` and `nonChat=`. `src/push/socketio.ts` reads the first when present: a push with it set is

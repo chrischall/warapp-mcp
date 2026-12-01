@@ -494,6 +494,7 @@ describe('methods', () => {
       RegisterChatView: 44,
       RetrieveChat: 45,
       RetrievePrivateMessageHistory: 46,
+      RetrieveGameGroupMessageHistory: 47,
       GetGameSettings: 49,
       GetMyGames: 51,
       AcceptGame: 61,
