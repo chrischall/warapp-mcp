@@ -27,10 +27,12 @@ war.app behaves rather than on what the client bundle says.
 
 | Source | How to read it | What it holds | Limits |
 |---|---|---|---|
-| A finished game's GameFeed history | `warapp_get_game` `{ include_history: true, view: "raw" }` | `history.turnN` = `{ date, orders }` with **every player's orders in the order they ran** (deploys round by round, then attacks/transfers, then card receipts); `standingN` boards; `distributionStanding` | Served once a game is finished; no `MoveOrder` field; ~1 MB per game, so extract in the script |
+| A finished game's GameFeed history | `warapp_get_game` `{ include_history: true, view: "raw" }`, or `WarappClient.getGame(id, { history: true })` in a script (the local server's raw view of a 2,770-territory game crashed it on 2026-12-01, failing every call after) | The **whole board** each turn (every territory `Visible`: truth, not my fogged view), and `history.turnN` = `{ date, orders }` with **every player's orders in the order they ran** (deploys round by round, then attacks/transfers, then card receipts); `standingN` boards; `distributionStanding` | Served once a game is finished; no `MoveOrder` field; ~1 MB per game, so extract in the script |
 | The decision log | `~/.config/warapp-mcp/decisions/<gameId>.json` (local), `warapp_turn_history` (hosted) | Per planned turn: the plan (`decision`: moves with `winChance`, `expected`), `sent`, `seen` (the visible orders of the resolved turn, `moveOrder` when sent), `next.income`, `incomeLow` (#698) | Local logs hold few turns (play runs hosted). Hosted `warapp_turn_history` groups orders by player, so the order they ran is lost there |
 | The live board's last turn | `warapp_turn_history { read_last_turn: true }`, `warapp_get_game` | The resolved turn's visible orders; war.app's own `MoveOrder` | `MoveOrder` seen only in No-luck Cycle games so far |
 | `warapp_calibration` | hosted or local | Opponent income estimate ÷ true income on finished games, by format, phase, coverage, stage; `harness: true` adds the opening benchmark and `earlyLosses` | The harness runs in the background, and every poll returns the whole report (very large): poll rarely |
+| `GetTurns` (83), the client's history slider | `WarappRpc.call('GetTurns', 83, w => w.int32(game).bool(true).list(turns, int32).bool(true))` | `GetTurnsReturn`: the starting board(s), then each turn's `GameTurn` (MoveOrder, every visible order with its result and the standing updates the client applies to rebuild that turn's board) | **Works for games still in play** (every past turn, not only the last) and finished ones; error 575 when a game's history cannot be downloaded. Nothing reads it yet. `GetGameStandings` (84) refuses a list of turns (126 `StandingNonStandard`) |
+| My game list, finished games included | A form POST to `/MultiPlayer/PastGames` (`Offset`, `Sort` 3/0/1, `PerPage` up to 200); reply: hex, int32 total, int32 count, then `GameInfo` records (`gameOf`) | Every game of mine, the ones in play included (92 on 2026-12-01) | The page's HTML itself shows only the sidebar's games. `warapp_backfill_history` sees the finished ones through `GetMyGames` (53, all captured) |
 | The cached client bundle | `~/.config/warapp-mcp/bundle/<version>.<sha>.js` | The protocol: method ids (the `MessageType` switch of names), each request's writer and reply reader | Minified names change per build: find a method by its name string in the switch, then its writer by the method id |
 
 **Finding a method's request shape in the bundle:** search for the method's name (e.g.
@@ -57,6 +59,11 @@ and read what it writes after the auth; its caller shows where each argument com
   `next.income` in the decision log, and look at the board for lost territories and failed captures.
 
 ## Findings
+
+- **Own income: the best case against the real (#698), backfill 2026-12-01.** Rebuilt on my real orders over 878 turns
+  of 46 finished games: exact 64%, real below 36%, never above; 86% of the shortfall is land lost. Captures: 96% on a
+  neutral, 53% on a player (41% current era). A territory facing a player fell 31% of turns (interior: never), from 4%
+  (FFA, my stack bigger than any beside) to 57% (1v1, threat 4× mine). Details on #698.
 
 - **Turn order (#693; #694, #696, #701), verified 2026-12-01.** A Cycle or No-luck Cycle game keeps one order and
   reverses it every turn over the seats still playing: 198 of 198 consecutive-turn pairs in 13 finished games, the 14
