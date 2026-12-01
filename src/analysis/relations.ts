@@ -468,6 +468,17 @@ function fedByHitSource(
   });
 }
 
+/**
+ * #726: whether my orders this turn moved armies out of `c` and left it at most 1 (its armies before, less what moved
+ * out, plus what I deployed or moved in): a withdrawal that leaves it to be taken. Pure.
+ */
+function handedOver(c: number, was: ReadonlyMap<number, TerritoryState>, orders: MyOrders, mine: ReadonlySet<number>): boolean {
+  if (!orders.moves.some((m) => m.from === c)) return false;
+  const before = visibleState(was.get(c))?.armies;
+  if (before == null) return false;
+  return expectedArmies(c, before, orders, mine) <= 1;
+}
+
 export type WatchFlagKind = 'broken' | 'cap-exceeded' | 'massing' | 'outgrowing' | 'kept';
 
 export interface WatchFlag {
@@ -480,6 +491,8 @@ export interface WatchFlag {
   evidence: string;
   /** A `massing` flag raised for an event the fog left ambiguous. */
   ambiguous?: boolean;
+  /** #726: the ambiguous event is a capture shaped like an agreed handover (see {@link breachWatch}). */
+  handover?: true;
   /** `cap-exceeded` from {@link capSelfCheck}: my own stack above a territory cap I promised (never read by `trust`). */
   by?: 'me';
   /** `cap-exceeded`: the largest stack over the cap and the cap. */
@@ -619,7 +632,22 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
       (onlyPartner ? attacked : ambiguous).push(c);
     }
     const turn = from.turn;
-    if (taken.length) {
+    // #726: the partner took exactly one covered territory that my own orders this turn thinned to at most 1 by moving
+    // armies out of it — the shape of an agreed handover (a swap made in chat). Open, not a break: the owner records a
+    // `theirs` exception if it was agreed, or the break if not; until then the truce stands.
+    const handover =
+      taken.length === 1 && !attacked.length && from.orders !== undefined && handedOver(taken[0]!, was, from.orders, mine) ? taken[0]! : undefined;
+    if (handover !== undefined) {
+      flags.push({
+        kind: 'massing',
+        turn,
+        territories: [handover],
+        ambiguous: true,
+        handover: true,
+        evidence: `took territory ${handover} on turn ${turn}, which my own orders had thinned to at most 1 by moving armies out: it reads like an agreed handover. If it was agreed, record a \`theirs\` exception with warapp_record_agreement; if not, record the break`,
+      });
+      eventTurns.add(turn);
+    } else if (taken.length) {
       flags.push({ kind: 'broken', turn, territories: taken, evidence: `took territories ${taken.join(', ')} on turn ${turn}` });
       eventTurns.add(turn);
     }
@@ -944,6 +972,7 @@ export function planRelationsFrom(input: PlanRelationsInput): { relations: PlanR
     if (a.status === 'notice-by-them') watch.push('their-notice');
     if (endgame) watch.push('endgame');
     const broke = flags.find((f) => f.kind === 'broken' && !f.ambiguous);
+    const handover = flags.filter((f) => f.handover).at(-1);
     // Partner-approved exceptions on this turn: those territories are no longer covered (normal targets
     // for me, or open to the partner), and the plan lists them.
     const exceptMine = exceptedOn(a, turn, 'mine');
@@ -972,6 +1001,7 @@ export function planRelationsFrom(input: PlanRelationsInput): { relations: PlanR
       ...(broke
         ? { breach: { term: 'took or attacked a covered territory of mine', turn: broke.turn, evidence: broke.evidence, territories: [...broke.territories] } }
         : {}),
+      ...(!broke && handover ? { handover: { turn: handover.turn, evidence: handover.evidence, territories: [...handover.territories] } } : {}),
     });
   }
   // T9: the Diplomacy 2 mod's alliances, a game rule like a card: enforced this turn whatever the ledger says.

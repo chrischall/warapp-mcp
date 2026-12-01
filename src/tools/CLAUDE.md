@@ -385,7 +385,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   count with my moves (`MyCardPlay.armies`, cached since #665), a territory my own Gift or Blockade handed over is no
   capture, and an Airlift cached without its count — or card plays not recorded in a game that may have Airlift — leaves
   the shortfall open; the T8 warning and the price's `no` say a partner-approved move is a `theirs` exception; anything the
-  fog leaves open is `massing`, never `broken`; massing reach is plain graph distance 2, not
+  fog leaves open is `massing`, never `broken`; #726: a capture of a covered territory my own orders that turn thinned to at most 1 by moving armies out — the only one that turn, no attack beside it — is the shape of an agreed handover, an open `massing` flag (`handover`) and the relation's `handover`, never `broken`: the truce stands, the submit is not refused, and the plan warns the owner to record a `theirs` exception or the break; massing reach is plain graph distance 2, not
   `twoStepReaches`, which asks what a stack could take and hold, not where armies stand), `tacitTruces` (3 quiet turns, reported only), the endgame
   (no other opponent ≥ 0.5 × the larger income) and `trust`. Refused: me, an AI, a player out, a
   teammate, a 1v1, two left, and no third player or team outside me, my team and the partner's; an
