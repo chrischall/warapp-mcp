@@ -17,7 +17,7 @@ import { writeJsonAtomic } from '../map-store.js';
 import { calibrationHarness, type HarnessResult } from './calibration-harness.js';
 
 /** A run of the harness over `dir`: `done` settles with its result; `stop` ends it early. */
-export type HarnessRunner = (dir: string, onProgress: (done: number, total: number) => void) => { done: Promise<HarnessResult>; stop: () => void };
+export type HarnessRunner = (dir: string, onProgress: (done: number, total: number, slow?: number) => void) => { done: Promise<HarnessResult>; stop: () => void };
 
 /** A run is stopped after this long (a stuck worker must not hold the job forever). */
 export const HARNESS_LIMIT_MS = 3 * 60 * 60 * 1000;
@@ -31,12 +31,12 @@ interface Saved {
 }
 
 type Job =
-  | { state: 'running'; startedAt: number; done: number; total: number | null; stop: () => void }
+  | { state: 'running'; startedAt: number; done: number; total: number | null; slow: number; stop: () => void }
   | { state: 'failed'; error: string };
 
 export type HarnessJobView =
   | { status: 'started'; startedAt: string; previous?: Saved }
-  | { status: 'running'; done: number; total: number | null; startedAt: string; minutesRunning: number; previous?: Saved }
+  | { status: 'running'; done: number; total: number | null; slow?: number; startedAt: string; minutesRunning: number; previous?: Saved }
   | { status: 'done'; finishedAt: string; result: HarnessResult }
   | { status: 'failed'; error: string }
   | { status: 'none' };
@@ -82,7 +82,7 @@ export async function harnessJob(
       return harnessJob(dir, opts);
     }
     const previous = await readSaved(dir);
-    return { status: 'running', done: job.done, total: job.total, startedAt: iso(job.startedAt), minutesRunning: minutes(ran), ...(previous ? { previous } : {}) };
+    return { status: 'running', done: job.done, total: job.total, ...(job.slow ? { slow: job.slow } : {}), startedAt: iso(job.startedAt), minutesRunning: minutes(ran), ...(previous ? { previous } : {}) };
   }
   if (job?.state === 'failed') {
     // Reported once: the next call starts again.
@@ -93,10 +93,11 @@ export async function harnessJob(
   if (saved && !opts.rerun) return { status: 'done', finishedAt: saved.finishedAt, result: saved.result };
   if (opts.peek) return { status: 'none' };
   const startedAt = now();
-  const running: Extract<Job, { state: 'running' }> = { state: 'running', startedAt, done: 0, total: null, stop: () => undefined };
-  const handle = (opts.run ?? defaultRunner())(dir, (done, total) => {
+  const running: Extract<Job, { state: 'running' }> = { state: 'running', startedAt, done: 0, total: null, slow: 0, stop: () => undefined };
+  const handle = (opts.run ?? defaultRunner())(dir, (done, total, slow) => {
     running.done = done;
     running.total = total;
+    running.slow = slow ?? 0;
   });
   running.stop = handle.stop;
   jobs.set(dir, running);
@@ -138,8 +139,8 @@ export function workerRunner(file: string): HarnessRunner {
   return (dir, onProgress) => {
     const worker = new Worker(file, { workerData: { dir } });
     const done = new Promise<HarnessResult>((resolve, reject) => {
-      worker.on('message', (m: { type: string; done?: number; total?: number; result?: HarnessResult; message?: string }) => {
-        if (m.type === 'progress') onProgress(m.done!, m.total!);
+      worker.on('message', (m: { type: string; done?: number; total?: number; slow?: number; result?: HarnessResult; message?: string }) => {
+        if (m.type === 'progress') onProgress(m.done!, m.total!, m.slow);
         else if (m.type === 'done') resolve(m.result!);
         else if (m.type === 'error') reject(new Error(m.message));
       });

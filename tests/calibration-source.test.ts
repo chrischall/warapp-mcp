@@ -124,6 +124,24 @@ describe('calibrationSources (#318)', () => {
     for (const id of ['511', '512', String(ANN), String(BOB), 'Ann', 'Bob', 'Secret']) expect(text).not.toContain(id);
   });
 
+  it('a game past its time budget is set aside by its place in the run, and the run goes on', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-calsrc-'));
+    const salt = (await playerSaltForWrite(dir))!;
+    await writeStoredMap(dir, MAP);
+    for (const id of [511, 512]) {
+      await writeGameRecord(dir, game(id));
+      await keep(dir, salt, id);
+    }
+    const progress: number[][] = [];
+    // A budget already spent: every game stops at its first turn's checkpoint.
+    const r = await calibrationHarness(dir, { turns: 1, gameBudgetMs: -1, progress: (d, t, slow) => progress.push([d, t, slow ?? 0]) });
+    expect(r.counts.slow).toEqual([1, 2]);
+    expect(r.counts.benchmarked).toBe(0);
+    expect(progress).toEqual([[1, 2, 1], [2, 2, 2]]);
+    // With the default budget nothing is set aside.
+    expect((await calibrationHarness(dir, { turns: 1 })).counts.slow).toEqual([]);
+  });
+
   it('the harness reports progress after each game and stops when the call is cancelled (300 s idle timeout)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-calsrc-'));
     const salt = (await playerSaltForWrite(dir))!;

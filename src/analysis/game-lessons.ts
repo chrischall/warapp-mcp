@@ -257,6 +257,8 @@ export interface CalibrationInput {
   game: TrackGame;
   /** The players scored: my opponents. */
   opponents: readonly number[];
+  /** Called before each turn's work; may throw to stop the game (the calibration harness's per-game time budget). */
+  checkpoint?: () => void;
 }
 
 /**
@@ -270,6 +272,7 @@ export function calibrationSamples(input: CalibrationInput): CalibrationSample[]
   const scored = new Set(input.opponents);
   const out: CalibrationSample[] = [];
   for (const { turn } of cached) {
+    input.checkpoint?.();
     const truth = truthBoard.get(turn - 1);
     if (!truth) continue;
     const upTo = cached.filter((b) => b.turn <= turn);
