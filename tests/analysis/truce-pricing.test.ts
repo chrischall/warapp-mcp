@@ -200,6 +200,24 @@ describe('B3 priceTruce: plan with and without the truce', () => {
     expect(v).toEqual({ verdict: 'no', reasons: [expect.stringMatching(/broke the truce: took or attacked a covered territory of mine on turn 7 \(took territories 1 on turn 7\).*ordinary opponent/)] });
   });
 
+  it('#726: a suspected handover keeps the truce active and warns the owner to record which it was', () => {
+    const rel: PlanRelation = {
+      player: PARTNER,
+      coveredMine: [1],
+      coveredTheirs: [2],
+      state: 'active',
+      trust: 'watch',
+      watch: ['massing'],
+      agreement: 'a1',
+      handover: { turn: 7, evidence: 'took territory 1 on turn 7', territories: [1] },
+    };
+    const plan = planTurn(input({ relations: [rel] }));
+    expect(plan.relations?.[0]).toMatchObject({ state: 'active' });
+    expect(plan.warnings.join('\n')).toMatch(/reads like an agreed handover, so the truce still stands \(#726\).*`theirs` exception/);
+    // The partner is no target: no attack on its covered territory.
+    expect(plan.moves.some((m) => m.to === 2)).toBe(false);
+  });
+
   it("carries a recorded truce's watch flags (massing, their notice) into the price: full holds, and no", () => {
     for (const watch of [['massing'], ['their-notice'], ['cap-exceeded', 'outgrowing']] as const) {
       const rel: PlanRelation = { player: PARTNER, coveredMine: [1], coveredTheirs: [2], state: 'active', trust: 'watch', watch: [...watch] };

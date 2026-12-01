@@ -159,6 +159,23 @@ describe('breachWatch', () => {
     expect(flags).toEqual([expect.objectContaining({ kind: 'broken', turn: 3, territories: [4] })]);
   });
 
+  it('#726: a capture of a territory my own orders thinned to 1 reads as a possible handover, not a break', () => {
+    const left = (armies: number): MyOrders => ({ deploys: [], moves: [{ from: 4, to: 3, armies }] });
+    // The next board: my transfer arrived on 3, the partner holds 4.
+    const after = (moved: number): TurnBoard => ({ turn: 4, board: board([mine(1, 3), mine(2, 3), mine(3, 3 + moved), theirs(4, 1), theirs(5, 4), theirs(6, 2), neutral(7, 2)]) });
+    // Territory 4 held 5; I moved 4 out, leaving 1, and the partner took it: open, the truce stands.
+    const handed = breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: left(4) }), after(4)] });
+    expect(handed).toEqual([expect.objectContaining({ kind: 'massing', ambiguous: true, handover: true, territories: [4], evidence: expect.stringMatching(/handover/) })]);
+    // I left 3 there: a capture, a break as before.
+    expect(breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: left(2) }), after(2)] })).toEqual([
+      expect.objectContaining({ kind: 'broken', territories: [4] }),
+    ]);
+    // My orders unknown: nothing says I withdrew — a break as before.
+    expect(breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3), at(4, { t4: theirs(4, 1) })] })).toEqual([
+      expect.objectContaining({ kind: 'broken', territories: [4] }),
+    ]);
+  });
+
   it('flags broken when my orders cannot explain armies lost where only the partner borders', () => {
     const flags = breachWatch({ agreement: agreed(), graph, me: ME, boards: [at(3, { orders: noOrders }), at(4, { m4: 2 })], cards: [] });
     expect(flags).toEqual([expect.objectContaining({ kind: 'broken', territories: [4], evidence: expect.stringMatching(/attacked/) })]);

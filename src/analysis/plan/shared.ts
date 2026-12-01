@@ -727,6 +727,11 @@ export interface PlanRelation {
   /** T8: what broke it — the term, the turn and the board's evidence. */
   breach?: { term: string; turn: number; evidence: string; territories: readonly number[] };
   /**
+   * #726: a capture shaped like an agreed handover (the partner took a territory my own orders had thinned to 1),
+   * not read as a break: the truce stands until the owner records a `theirs` exception or the break.
+   */
+  handover?: { turn: number; evidence: string; territories: readonly number[] };
+  /**
    * Partner-approved exceptions on this turn (absent when none): `mine` — its covered territories I may
    * attack (left out of `coveredTheirs`); `theirs` — mine it may attack (left out of `coveredMine`).
    */

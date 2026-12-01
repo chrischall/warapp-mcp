@@ -741,6 +741,11 @@ export function reportTruce(
           .sort((a, b) => a.territory - b.territory)
       : [];
     const freed = mineRelaxed.length ? freedOn(mineRelaxed) : 0;
+    // #726: a capture shaped like an agreed handover is no break: the truce stands until the owner says which it was.
+    if (r.handover)
+      warnings.push(
+        `${name}: player ${r.player} took ${r.handover.territories.map(label).join(', ')} on turn ${r.handover.turn}, which my own orders had thinned to at most 1 — it reads like an agreed handover, so the truce still stands (#726). If it was agreed, record a \`theirs\` exception with warapp_record_agreement; if not, record it broken-by-them.`,
+      );
     if (st === 'broken' && r.breach)
       warnings.push(
         `${name} is broken by them: ${r.breach.term} on turn ${r.breach.turn}${r.breach.territories.length ? ` (${r.breach.territories.map(label).join(', ')})` : ''} — ${r.breach.evidence}. Player ${r.player} is planned as an ordinary opponent from this turn (T8). ${RECORD_BROKEN(r)}`,
