@@ -23,7 +23,5 @@ jobs:
     with:
       node-version: "26"
       build-command: npm run build
-      # A release-please PR only bumps the version and the changelog (every change in it was covered when it
-      # merged), so it runs the tests without the coverage pass; every other PR keeps the coverage thresholds.
-      test-command: ${{ startsWith(github.head_ref, 'release-please--') && 'npm test' || 'npm run test:coverage' }}
+      test-command: npm run test:coverage
       gate-mode: status
