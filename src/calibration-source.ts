@@ -48,6 +48,29 @@ export interface CalibrationInput {
   loggedTurns: number;
   /** #503: what the opening benchmark's era and flags read. */
   opening: OpeningFacts;
+  /**
+   * #722: my card plays as this server sent them (the board cache's orders, else the decision log's), by the turn
+   * played, and the turns whose plays were recorded at all (empty: none known). The history keeps no card play.
+   */
+  myCards: MyCardPlays;
+}
+
+/** #722: my card plays by the turn played, and the turns whose card plays were recorded. */
+export interface MyCardPlays {
+  plays: { turn: number; card: string }[];
+  turns: number[];
+}
+
+/** #722: my card plays from the board cache's orders, and from the decision log's sent orders on a turn the cache lacks. Pure. */
+export function myCardPlaysOf(
+  cached: ReadonlyMap<number, { cards?: readonly { card: string }[] }>,
+  logged: ReadonlyMap<number, { sent?: { cards?: readonly { card: string }[] } }>,
+): MyCardPlays {
+  const byTurn = new Map<number, string[]>();
+  for (const [turn, o] of cached) if (o.cards) byTurn.set(turn, o.cards.map((c) => c.card));
+  for (const [turn, l] of logged) if (!byTurn.has(turn) && l.sent?.cards) byTurn.set(turn, l.sent.cards.map((c) => c.card));
+  const turns = [...byTurn.keys()].sort((a, b) => a - b);
+  return { plays: turns.flatMap((turn) => byTurn.get(turn)!.map((card) => ({ turn, card }))), turns };
 }
 
 /** #568: where a game's boards came from. */
@@ -302,7 +325,8 @@ export async function* calibrationSourceStream(dir: string, counts: Pick<Calibra
       failedAttackTurns: [...new Set((rec.failedAttacks ?? []).map((f) => f.turn))].sort((a, b) => a - b),
       sentTurns: [...new Set(sentTurns)].sort((a, b) => a - b),
     };
-    yield { source: fromReplay ? 'settings-record' : 'record-only', history, settings, map, cached, boards, capturedTurns, loggedTurns, opening };
+    const myCards = mine ? myCardPlaysOf(replay!.orders, logged) : { plays: [], turns: [] };
+    yield { source: fromReplay ? 'settings-record' : 'record-only', history, settings, map, cached, boards, capturedTurns, loggedTurns, opening, myCards };
   }
   // A settings record whose game has no record: its pass has not run (or the record was pruned).
   for (const path of byPath.keys()) if (!seen.has(path)) count(counts.statuses, 'missing');

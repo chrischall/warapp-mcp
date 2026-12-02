@@ -1184,6 +1184,16 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and mods not modelled). The harness (`boardsFor`, `src/calibration-source.ts`) fills the turns the board cache lacks from
   the captured view and rebuilds only a game with neither; `counts.boards` says which, and the rebuilt games' figures are
   kept apart (`calibrationRebuilt`) so the approximation never moves the figures read from boards this server saw.
+  **#722: `fogViewCheck` (report only, `src/analysis/fog-view-check.ts`)** compares, on every scored seen game, each
+  seen board with `fogView` of the history territory by territory (`shownButHidden`, `hiddenButShown`, `owner`,
+  `armies`, and `armiesUnread`: a count read on one side only, no fog question — older records read no count where a
+  commander stands; a territory's level is by its fog level and owner: whole, owner only, or nothing), in buckets:
+  `byFog` (GameFeed's setting, `Foggy` when absent, `unknown` with no settings read), `byVision` (`off`, `played`,
+  `notPlayed`, `unrecorded`, `unknown`: my Reconnaissance, Spy or Surveillance plays from the board cache's orders, else
+  the decision log's `sent` — the finished record keeps no card play, so a teammate's or a hand-submitted play is not
+  seen), `visionEffect` (a played game's boards the card shows on — the `Duration` boards after the turn played, 1 when
+  none — against the rest), `visionPlays`, `byTeam` and `byMods`; each with games, turns, territories, visible and at
+  most 3 examples (the game's place in the run, turn, territory id, kind). Only figures are kept, one game at a time.
   Both carry my own orders from the history (#568, collector 2: the finished record's `myOrders`, `historyOrdersOf` in
   `src/analysis/history-orders.ts`, attached by `boardsFor` as the cache keeps them): without them the tracker read
   every opponent low (1v1 0.71× the seen boards); with them the rebuilt boards of a seen game read exactly as seen.
