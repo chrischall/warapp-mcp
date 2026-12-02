@@ -14,6 +14,7 @@ import {
   HIDDEN_POOL_INCOMES,
   MAX_NAMED_REVEALS,
   coverageText,
+  FFA_LEAD_INCOME_RATIO,
   LOW_COVERAGE,
   MIN_ENEMY_DEPLOY,
   openingArmies,
@@ -1209,6 +1210,13 @@ export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src:
           const c = e.trackCalibration;
           warnings.push(
             `Player ${p}'s tracked income ~${c.raw} is raised to ~${c.figure} (#568, draft): past games' tracker read ${c.geoMean.toFixed(2)}× the true income at this frontier coverage (${c.band}, ${c.n} samples), divided by ${c.damping === 0.5 ? 'its square root' : `it to the ${c.damping} power`} (${c.factor.toFixed(2)}).`,
+          );
+        }
+        // #775: the lift held back on a well-seen opponent I out-earn.
+        if (e.trackCalibrationHeld) {
+          const h = e.trackCalibrationHeld;
+          warnings.push(
+            `Player ${p}'s tracked income ~${h.raw} is not raised to ~${h.figure} (#775): I earn ${h.myIncome}, at least ${FFA_LEAD_INCOME_RATIO}× it, and ${Math.round(h.share * 100)}% of its frontier is read, where past free-for-alls' tracker read such an opponent about right.`,
           );
         }
         // #427: a card play the tracker read as income, taken out of its figure.

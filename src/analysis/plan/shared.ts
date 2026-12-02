@@ -485,6 +485,8 @@ export interface PlanGameContext {
   trackCalibration?: OutlookCalibration;
   /** #568: the power {@link trackCalibration}'s factor is damped to (`trackCalibrationDampingFor`); absent: 0.5. */
   trackCalibrationDamping?: number;
+  /** #775: hold {@link trackCalibration}'s lift back on a well-seen opponent I out-earn (`trackCalibrationLeadGateFor`: free-for-alls). */
+  trackCalibrationLeadGate?: boolean;
 }
 
 /**
@@ -1374,6 +1376,12 @@ export interface EnemyDeployEstimate {
    * `tracked` and the estimate use (never above what it could earn). Absent when no band applied.
    */
   trackCalibration?: { raw: number; band: string; geoMean: number; n: number; factor: number; damping: number; figure: number } | null;
+  /**
+   * #775: the lift a free-for-all held back on an opponent I out-earn `FFA_LEAD_INCOME_RATIO` times over (`myIncome`,
+   * my board income) with `share` ≥ `FFA_LEAD_MIN_COVERAGE` of its frontier read: `raw` the tracker's figure, which
+   * stands, and `figure` what the lift would have read. Absent when no lift was held back.
+   */
+  trackCalibrationHeld?: { raw: number; band: string; factor: number; figure: number; myIncome: number; share: number } | null;
   /**
    * G2 (PLAN-TEAMS D3): the Sanctions in effect on it that the decoder is sure of. `before`: the
    * estimate's income (card left out) before the cut; `after`: what it is now (`estimate` less its card).

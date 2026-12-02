@@ -62,7 +62,7 @@ import {
   type PlanInput,
 } from '../analysis/index.js';
 import { statedShifts, statedShiftWarning } from '../analysis/plan/estimates.js';
-import { trackCalibrationDampingFor } from '../analysis/plan/deploy-estimates.js';
+import { trackCalibrationDampingFor, trackCalibrationLeadGateFor } from '../analysis/plan/deploy-estimates.js';
 import { parseGameId } from '../client.js';
 import { COMMANDER_STRENGTH, type CombatSettings, luckFraction, straightKills } from '../analysis/combat.js';
 import { guardOffExposure } from '../analysis/guard-off.js';
@@ -2160,7 +2160,7 @@ export async function livePlanSetup(
     ...(mapPace ? { mapPace } : {}),
     // #568: this format's own calibration raises each tracked figure by its coverage band's damped factor
     // (none in a 1v1, where the fog prior already lifts the tracker: trackCalibrationFor).
-    ...(trackCalibration ? { trackCalibration, trackCalibrationDamping: trackCalibrationDampingFor(profileFormatOf(game.players)) } : {}),
+    ...(trackCalibration ? { trackCalibration, trackCalibrationDamping: trackCalibrationDampingFor(profileFormatOf(game.players)), ...(trackCalibrationLeadGateFor(profileFormatOf(game.players)) ? { trackCalibrationLeadGate: true } : {}) } : {}),
     // #164: an opponent's Reinforcement card, from the turn the card clock says one can be in hand.
     ...(opponentReinforcement(game.settings, hand) ? { reinforcement: opponentReinforcement(game.settings, hand)! } : {}),
     // #427: the Reinforcement plays seen in the turns' orders (card plays not fogged): a play restarts the clock.
@@ -2729,7 +2729,7 @@ async function commanderCheck(
     info: a.info,
     ...(opening ? { opening } : {}),
     ...(mapPace ? { mapPace } : {}),
-    ...(trackCalibration ? { trackCalibration, trackCalibrationDamping: trackCalibrationDampingFor(profileFormatOf(a.game.players)) } : {}),
+    ...(trackCalibration ? { trackCalibration, trackCalibrationDamping: trackCalibrationDampingFor(profileFormatOf(a.game.players)), ...(trackCalibrationLeadGateFor(profileFormatOf(a.game.players)) ? { trackCalibrationLeadGate: true } : {}) } : {}),
   });
   // #275: an untrusted opponent's reply is sized at least at the figure its tripwire gave it, as
   // warapp_check_plan's stress test tries it (read only: warapp_plan_turn keeps the marks).

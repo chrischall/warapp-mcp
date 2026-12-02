@@ -50,7 +50,7 @@ import { plannerSettings } from '../analysis/planner-settings.js';
 import { stressOpponents } from './stress-opponents.js';
 import { observedLowWarning } from '../analysis/opponents.js';
 import { statedShiftWarning } from '../analysis/plan/estimates.js';
-import { trackCalibrationDampingFor } from '../analysis/plan/deploy-estimates.js';
+import { trackCalibrationDampingFor, trackCalibrationLeadGateFor } from '../analysis/plan/deploy-estimates.js';
 import { sanctionPercentage } from '../analysis/cards-in-effect.js';
 import { CARD_SANCTIONS, sanctionsPlayed } from './sanctions-played.js';
 import type { CommanderAirlift, CommanderSafety } from '../analysis/commander-safety.js';
@@ -410,7 +410,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         info,
         ...(opening ? { opening } : {}),
         ...(mapPace ? { mapPace } : {}),
-        ...(trackCalibration ? { trackCalibration, trackCalibrationDamping: trackCalibrationDampingFor(profileFormatOf(game.players)) } : {}),
+        ...(trackCalibration ? { trackCalibration, trackCalibrationDamping: trackCalibrationDampingFor(profileFormatOf(game.players)), ...(trackCalibrationLeadGateFor(profileFormatOf(game.players)) ? { trackCalibrationLeadGate: true } : {}) } : {}),
         ...(enemy_deploy !== undefined ? { enemyDeploy: enemy_deploy } : {}),
         assumeCards,
         // #444: the stated incomes scale the other opponents' prior, as warapp_plan_turn has them.
