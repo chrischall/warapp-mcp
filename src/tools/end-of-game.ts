@@ -79,7 +79,7 @@ import { mapOf } from './map.js';
 import { keptFacts, kindsOf } from './game-kind.js';
 import { cardsInPlay, EXCLUDED_FOLD_NOTE, foldFinished, observeSettings, profiledOpponents, type FinishedFold } from './profile-hook.js';
 import { keptTeams } from './team-source.js';
-import { plannerSettings } from './turn.js';
+import { plannerSettings } from '../analysis/planner-settings.js';
 
 /** Finished games the warapp_my_games sweep processes per call (each one GameFeed history read). */
 export const END_OF_GAME_PER_CALL = 2;
@@ -174,6 +174,20 @@ export interface EndOfGameDeps {
    * opponent's list reads once the game is over, error 187 while it is played). Given by callers with a live context.
    */
   picks?: (gameId: number, inGameId: number) => Promise<number[]>;
+}
+
+/**
+ * The pass's one history request. P2: GetMap=false, so the client never re-reads the game for a map it lacks (no
+ * `lacksTerritory` refresh, which would repeat the history read); a cached map is attached by its id. `noRetry`: a
+ * 429 or 5xx is not re-sent by the client's transport retry either, so the POST goes out once. Never throws.
+ */
+async function requestHistory(client: WarappClient, gameId: number): Promise<{ game?: Game; failure?: FinishedFailure }> {
+  try {
+    return { game: await client.getGame(gameId, { history: true, settings: true, map: false, noRetry: true }) };
+  } catch (e) {
+    const kind = (e as { kind?: unknown }).kind;
+    return { failure: { reason: 'request-failed', ...(typeof kind === 'string' && SAFE.test(kind) ? { kind } : {}) } };
+  }
 }
 
 /** Seats whose pick lists a pass reads at most (one request each). */
@@ -299,57 +313,71 @@ export async function endOfGame(
     const salt = await playerSaltForWrite(dataDir);
     if (!salt) return { status: 'unavailable' };
     const path = finishedPath(dataDir, salt, me, gameId);
-    const result = await withPathLock(path, async (): Promise<EndOfGameResult> => {
-      const state = await readFinishedState(path);
+    const reread = opts.reread === true;
+    /**
+     * Where the pass stops on the record as it stands (read under its lock): unreadable, or kept and not to be
+     * redone (a captured record shown or backfilled; any other unless a re-read, or a retry with the caller's read).
+     */
+    const stopsAt = async (state: 'missing' | 'unreadable' | { status: FinishedStatus }): Promise<EndOfGameResult | undefined> => {
       if (state === 'unreadable') {
         await closeOnly();
         return { status: 'record-unreadable' };
       }
-      const reread = opts.reread === true;
       if (state !== 'missing' && state.status === 'captured' && !reread) return await keptOrBackfilled(dataDir, path, salt, me, opts.history ?? seen, opts.history);
       if (state !== 'missing' && !reread && (!opts.retry || !opts.history)) return { status: 'already-processed' };
-      // The one history read: the caller's, else one request, sent once (no transport retry) and never retried.
-      let game: Game | undefined = opts.history;
-      let failure: FinishedFailure | undefined;
-      if (!game) {
-        if (state === 'missing' && !reread && (await isMarked(dataDir, salt, me, gameId))) return { status: 'already-processed' };
-        // The request is spent from here on, whatever follows: never again in this process (a re-read once).
-        const key = `${attemptKey(dataDir, me, gameId)}${reread ? '|reread' : ''}`;
-        if (attempted.has(key)) return { status: 'attempted' };
-        remember(attempted, key);
-        try {
-          // P2: GetMap=false, so the client never re-reads the game for a map it lacks (no `lacksTerritory`
-          // refresh, which would repeat the history read); a cached map is attached by its id. `noRetry`:
-          // a 429 or 5xx is not re-sent by the client's transport retry either, so the POST goes out once.
-          game = await deps.client.getGame(gameId, { history: true, settings: true, map: false, noRetry: true });
-        } catch (e) {
-          const kind = (e as { kind?: unknown }).kind;
-          failure = { reason: 'request-failed', ...(typeof kind === 'string' && SAFE.test(kind) ? { kind } : {}) };
-        }
-        // Still in play: no lasting mark (it may end later); this process remembers the attempt.
-        if (game && game.state !== 'Finished') return { status: 'not-finished' };
-        // The lasting mark, before anything else can fail: it outlives the record bound (P2).
-        await markProcessed(dataDir, finishedGameKey(salt, me, gameId));
-        // No map cached: one map-only read (no history), never a second history read.
-        if (game && !game.map && game.players.some((p) => p.id === me && holdsSeat(p.state))) {
-          const withMap = await deps.client.getGame(gameId).catch(() => undefined);
-          if (withMap?.map) game.map = withMap.map;
-        }
-      }
+      return undefined;
+    };
+    // The record's lock covers only its reads and writes: every war.app request of the pass (the history, the map,
+    // the seats' pick lists) runs between the two locked sections, so a slow reply never holds up another writer.
+    // Section 1: whether the pass runs, and the claim on its one request (the in-process `attempted` memory).
+    const opened = await withPathLock(path, async (): Promise<EndOfGameResult | 'request' | 'given'> => {
+      const state = await readFinishedState(path);
+      const stop = await stopsAt(state);
+      if (stop) return stop;
+      if (opts.history) return 'given';
+      if (state === 'missing' && !reread && (await isMarked(dataDir, salt, me, gameId))) return { status: 'already-processed' };
+      // The request is spent from here on, whatever follows: never again in this process (a re-read once).
+      const key = `${attemptKey(dataDir, me, gameId)}${reread ? '|reread' : ''}`;
+      if (attempted.has(key)) return { status: 'attempted' };
+      remember(attempted, key);
+      return 'request';
+    });
+    if (typeof opened !== 'string') return opened;
+    // The one history read: the caller's, else one request, sent once (no transport retry) and never retried.
+    let game: Game | undefined = opts.history;
+    let failure: FinishedFailure | undefined;
+    if (opened === 'request') {
+      ({ game, failure } = await requestHistory(deps.client, gameId));
+      // Still in play: no lasting mark (it may end later); this process remembers the attempt.
       if (game && game.state !== 'Finished') return { status: 'not-finished' };
-      if (game && !game.players.some((p) => p.id === me && holdsSeat(p.state))) return { status: 'not-a-player' };
-      // The caller's history read is consumed here too: the lasting mark, so a pruned record is never re-read (P2).
-      if (opts.history) await markProcessed(dataDir, finishedGameKey(salt, me, gameId));
-      read = game;
-      const shown = game ?? seen;
-      const { record, history } = await buildRecord(dataDir, salt, me, gameId, game, shown, failure);
-      // #506 (data audit 2026-12-01): every other seat's pick list, in a game picked by hand (my list kept).
-      if (record.status === 'captured' && record.picks && game) {
-        const others = await seatPicks(deps, game, me);
-        if (others.size) record.seatPicks = Object.fromEntries([...others].map(([id, list]) => [playerKey(salt, id), list]));
+      // The lasting mark, before anything else can fail: it outlives the record bound (P2).
+      await markProcessed(dataDir, finishedGameKey(salt, me, gameId));
+      // No map cached: one map-only read (no history), never a second history read.
+      if (game && !game.map && game.players.some((p) => p.id === me && holdsSeat(p.state))) {
+        const withMap = await deps.client.getGame(gameId).catch(() => undefined);
+        if (withMap?.map) game.map = withMap.map;
       }
+    }
+    if (game && game.state !== 'Finished') return { status: 'not-finished' };
+    if (game && !game.players.some((p) => p.id === me && holdsSeat(p.state))) return { status: 'not-a-player' };
+    // The caller's history read is consumed here too: the lasting mark, so a pruned record is never re-read (P2).
+    if (opts.history) await markProcessed(dataDir, finishedGameKey(salt, me, gameId));
+    read = game;
+    const shown = game ?? seen;
+    const { record, history } = await buildRecord(dataDir, salt, me, gameId, game, shown, failure);
+    // #506 (data audit 2026-12-01): every other seat's pick list, in a game picked by hand (my list kept).
+    if (record.status === 'captured' && record.picks && game) {
+      const others = await seatPicks(deps, game, me);
+      if (others.size) record.seatPicks = Object.fromEntries([...others].map(([id, list]) => [playerKey(salt, id), list]));
+    }
+    // Section 2: the record as it stands now (another caller may have written it while the requests were out),
+    // judged by section 1's rules again, then written and processed under the lock.
+    const result = await withPathLock(path, async (): Promise<EndOfGameResult> => {
+      const state = await readFinishedState(path);
+      const stop = await stopsAt(state);
+      if (stop) return stop;
       // A re-read that failed never replaces a capture kept before it.
-      if (reread && state !== 'missing' && state.status === 'captured' && record.status !== 'captured')
+      if (reread && typeof state === 'object' && state.status === 'captured' && record.status !== 'captured')
         return { status: record.status, keptPrevious: true, ...(record.failure ? { failure: record.failure } : {}) };
       kept = excludedKind(record.kinds ?? []);
       try {

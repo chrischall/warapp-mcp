@@ -486,7 +486,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   on top: one card counted twice, every turn. `enemyDeployEstimates` now reads the figure again with each counted
   play's card armies out when only card plays set it (`EnemyDeployEstimate.cardInTrack`, a "… counts the
   Reinforcement card it played on turn N: M without it (#427)" warning; `hiddenPool` uses the same figure). Golden: 0
-  of 4653 plans changed. (2) Rule: `opponentReinforcement` runs the opponents' clock at the expected weighted rate
+  of 4653 plans changed. (2) Rule: `opponentReinforcement` (`src/analysis/planner-settings.ts`, beside `plannerSettings`) runs the opponents' clock at the expected weighted rate
   (minimum plus the weighted share of the random pieces), not the fastest; identical wherever no piece is drawn at
   random. (3) Seen plays: in a game with `CardPlayingsFogged` false (`reinforcementPlaysShown`), the LatestGameInfo's
   last `GameTurn` (the turn just resolved) shows every Reinforcement play, whoever made it — **VERIFIED live
@@ -531,7 +531,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   border, not next to it), which can walk up this turn, and their pools. In the observed deploy
   (`ObserveContext.localFree`, planner and tracker alike: `localFreeOn`, base plus a Reinforcement card the
   clock lets it hold on the turn read — the planner's game clock, else `PlannerSettings.opponentReinforcement`,
-  a fixed card from `plannerSettings`), growth beside the fog on a territory in no bonus it could hold on the
+  a fixed card from `plannerSettings`, `src/analysis/planner-settings.ts`), growth beside the fog on a territory in no bonus it could hold on the
   earlier board is a walk only as far as a neighbour in view's shrink is left once the captures and the other
   grown stacks have claimed theirs (one claim pass: a shrink never offsets a capture and a walk both), and
   deploy only up to its free income (shared), the rest a move out of the fog (`localCut`, named in the

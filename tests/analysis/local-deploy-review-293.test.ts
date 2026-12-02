@@ -16,7 +16,7 @@ import { enemyDeployEstimates, observeDeploy, planTurn, type PlanInput, type Pla
 import { stressPlan } from '../../src/analysis/stress.js';
 import type { GameMap } from '../../src/normalize.js';
 import { normalizeSettings } from '../../src/normalize.js';
-import { plannerSettings } from '../../src/tools/turn.js';
+import { plannerSettings } from '../../src/analysis/planner-settings.js';
 import { board, fogged, mine, neutral } from './helpers.js';
 
 const ME = 10;

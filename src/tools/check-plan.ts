@@ -40,13 +40,13 @@ import {
   friendsOf,
   guardOffWarnings,
   modsWarning,
-  plannerSettings,
   requirePlayingSeat,
   requireTurnPhase,
   turnOrdersArg,
 } from './turn.js';
 import { resolveTeamsFor } from './team-source.js';
 import { pactPairs } from '../analysis/pacts.js';
+import { plannerSettings } from '../analysis/planner-settings.js';
 import { stressOpponents } from './stress-opponents.js';
 import { observedLowWarning } from '../analysis/opponents.js';
 import { statedShiftWarning } from '../analysis/plan/estimates.js';

@@ -74,7 +74,8 @@ import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
 import { mapOf } from './map.js';
 import { cardsInPlay, recordProfile } from './profile-hook.js';
 import { resolveBonus, resolvePlayer, resolveTerritory } from './resolve.js';
-import { boardHistory, plannerSettings } from './turn.js';
+import { plannerSettings } from '../analysis/planner-settings.js';
+import { boardHistory } from './turn.js';
 import { captureObservation } from './decision-capture.js';
 import { scrubNames } from '../decision-log.js';
 import { coordinationDue, MAX_COORDINATION_NOTE, nextCoordinationId, type Coordination } from '../analysis/coordination.js';
@@ -668,8 +669,13 @@ export async function recordCommitments(o: {
 }
 
 export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource } = {}): void {
-  const env = opts.env;
+  registerGetRelationsTool(server, ctx, opts.env);
+  registerRecordAgreementTool(server, ctx, opts.env);
+  registerRecordIntelTool(server, ctx);
+}
 
+/** `warapp_get_relations` (read-only): the agreements, pacts, watch flags and the player record. */
+function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvSource | undefined): void {
   server.registerTool(
     'warapp_get_relations',
     {
@@ -893,7 +899,10 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
       }));
     },
   );
+}
 
+/** `warapp_record_agreement`: this server's agreement ledger and player record (nothing reaches war.app). */
+function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: EnvSource | undefined): void {
   server.registerTool(
     'warapp_record_agreement',
     {
@@ -1411,7 +1420,10 @@ export function registerRelationsTools(server: McpServer, ctx: LiveContext, opts
       }));
     },
   );
+}
 
+/** `warapp_record_intel`: the avoid lists and stated incomes the planner applies by default (#386). */
+function registerRecordIntelTool(server: McpServer, ctx: LiveContext): void {
   server.registerTool(
     'warapp_record_intel',
     {

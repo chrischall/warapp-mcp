@@ -12,7 +12,7 @@ import { applySanctions } from '../../src/analysis/plan/estimates.js';
 import type { EnemyDeployEstimate } from '../../src/analysis/plan/shared.js';
 import { normalizeSettings } from '../../src/normalize.js';
 import type { GameMap } from '../../src/normalize.js';
-import { opponentReinforcement } from '../../src/tools/card-advice.js';
+import { opponentReinforcement } from '../../src/analysis/planner-settings.js';
 import { opponentDeploy } from '../../src/tools/stress-opponents.js';
 import { board, mine } from './helpers.js';
 

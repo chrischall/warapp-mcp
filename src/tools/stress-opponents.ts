@@ -12,7 +12,7 @@ import type { BoardState } from '../board.js';
 import type { Card } from '../cards.js';
 import type { Game, GameMap, Player } from '../normalize.js';
 import { carriesTeam } from '../teams.js';
-import { opponentReinforcement } from './card-advice.js';
+import { opponentReinforcement } from '../analysis/planner-settings.js';
 import { boardCardsInEffect } from './card-effects.js';
 import { commerceDeployOf } from './commerce-deploy.js';
 

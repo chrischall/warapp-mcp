@@ -66,6 +66,7 @@ import { trackCalibrationDampingFor } from '../analysis/plan/deploy-estimates.js
 import { parseGameId } from '../client.js';
 import { COMMANDER_STRENGTH, type CombatSettings, luckFraction, straightKills } from '../analysis/combat.js';
 import { guardOffExposure } from '../analysis/guard-off.js';
+import { opponentReinforcement, plannerSettings } from '../analysis/planner-settings.js';
 import { bonusDelay, bonusDelayWarning, type BonusDelay } from '../analysis/bonus-delay.js';
 import { BELOW_PLAN_MIN_SHORT, holdsBelowPlan, type HoldOrders, type HoldShortfall } from '../analysis/hold-diff.js';
 import { guardCase } from '../analysis/profile.js';
@@ -104,12 +105,12 @@ import { planBomb } from '../analysis/bomb-plan.js';
 import { planBlockade, planWall } from '../analysis/blockade-plan.js';
 import type { KnownIncome, TurnPlan } from '../analysis/plan/shared.js';
 import { alternativePlans, STRATEGY_NOTE, stressSummary, turnOptions } from '../analysis/options.js';
-import { FACT_PARTS, FACTS_AVAILABLE, MORE_ON_REQUEST, OWN_PLAN_STEPS, pickFacts, situation } from '../analysis/situation.js';
+import { FACT_PARTS, FACTS_AVAILABLE, type FactPart, MORE_ON_REQUEST, OWN_PLAN_STEPS, pickFacts, type Situation, situation } from '../analysis/situation.js';
 import { stressPlan } from '../analysis/stress.js';
 import { baitAttackWarning } from './bait.js';
 import { breaksInOrders } from '../mod-alliances.js';
 import { allyAttackLine, attacksOnAllies, MOD_ALLIANCES_NOTE, modAllianceWarnings, modPacts, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
-import { adviseCards, cardGame, cardPieceOption, giftInOrders, intelOrders, handOwners, lastTurnPlays, opponentCanHold, opponentReinforcement, reinforcementPlaysShown, seenReinforcementPlays, TEAM_HAND } from './card-advice.js';
+import { adviseCards, cardGame, cardPieceOption, giftInOrders, intelOrders, handOwners, lastTurnPlays, opponentCanHold, reinforcementPlaysShown, seenReinforcementPlays, TEAM_HAND } from './card-advice.js';
 import {
   currentTurn,
   turnsCompleted,
@@ -173,7 +174,7 @@ import { farSummary, opponentScope } from '../analysis/scale.js';
 import { atWarWith, coalitionAdvice, leaderBonuses, surrenderStreak } from '../analysis/coalition.js';
 import { holdsSeat } from '../player-states.js';
 import { neutralizeSeats, seatEndRules, staticSeats } from '../analysis/static-seats.js';
-import { cardArmyCeiling, cardClock } from '../strategy/card-clock.js';
+import { cardArmyCeiling } from '../strategy/card-clock.js';
 import { hasCostlyBonus, noteContext, notesFor } from '../strategy/notes.js';
 import { sinceLastTurn, type SinceLast } from '../analysis/since-last.js';
 import { readOutlookLog, recordOutlook } from '../outlook-log.js';
@@ -383,45 +384,10 @@ const turnOrderArg = z.discriminatedUnion('kind', [
 /** Orders for a turn; empty commits a turn with no orders (valid only when the income to deploy is 0). */
 export const turnOrdersArg = z.array(turnOrderArg).max(MAX_ORDERS);
 
-/** The planner's view of the game settings. */
-export function plannerSettings(s: GameSettings | undefined): PlannerSettings {
-  if (!s) return {};
-  const out: PlannerSettings = {};
-  if (s.offensiveKillRate !== undefined) out.offensiveKillRate = s.offensiveKillRate;
-  if (s.defensiveKillRate !== undefined) out.defensiveKillRate = s.defensiveKillRate;
-  if (s.luckModifier !== undefined) out.luckModifier = s.luckModifier;
-  if (s.roundingMode !== undefined) out.roundingMode = s.roundingMode;
-  if (s.oneArmyStandsGuard !== undefined) out.oneArmyStandsGuard = s.oneArmyStandsGuard;
-  if (s.multiAttack !== undefined) out.multiAttack = s.multiAttack;
-  if (s.bonusArmyPer !== undefined && s.bonusArmyPer > 0) out.bonusArmyPer = s.bonusArmyPer;
-  if (s.minimumArmyBonus !== undefined) out.baseIncome = s.minimumArmyBonus;
-  if (s.localDeployments) out.localDeployments = true;
-  if (s.noSplit) out.noSplit = true;
-  if (s.armyCap !== undefined && s.armyCap !== null && s.armyCap > 0) out.armyCap = s.armyCap;
-  // #332: a commerce game's rising army price (0, one gold per army, changes nothing and is left out).
-  const m = commerceRules(s)?.armyCostMultiplier ?? 0;
-  if (m > 0) out.armyCostMultiplier = m;
-  if (s.wastelands && s.wastelands.count > 0) out.wastelands = { ...s.wastelands };
-  // #428: the game's neutral size (a fogged bonus member no board showed is costed as one): the larger
-  // of the two the settings give, since such a member may have been in the distribution or outside it.
-  const sizes = [s.initialNonDistributionArmies, s.initialNeutralsInDistribution].filter((n): n is number => n !== undefined && n >= 0);
-  if (sizes.length) out.neutralArmies = Math.max(...sizes);
-  // #271 review: the first turn an opponent may play a Bomb (a bomb reads as a failed attack on my hold).
-  const bombFrom = cardClock(s)?.cards.find((c) => c.card === 'Bomb')?.firstPlayableTurn.fastest;
-  if (bombFrom !== undefined && bombFrom !== null) out.bombFrom = bombFrom;
-  // #293 review: an opponent's fixed Reinforcement card on the clock (no hand here: a progressive one
-  // is unknown), which the observed deploy counts in its free income under Local Deployment.
-  // A progressive card is valued per opponent by the game clock (`PlanGameContext.reinforcement`), not here.
-  const reinforcement = opponentReinforcement(s, []);
-  if (reinforcement && !reinforcement.progressive) out.opponentReinforcement = reinforcement;
-  // AllowTransferOnly is deliberately not mapped: it toggles the per-order
-  // "transfer only" mode, while every planned move is sent as AttackTransfer
-  // (mode 3), which transfers between my own territories in any game. The
-  // per-order options (#165) are the caller's to set on warapp_submit_turn.
-  return out;
-}
-
 export { currentTurn, turnsCompleted } from './common.js';
+// The planner's view of the settings lives in the analysis layer (src/analysis/planner-settings.ts); re-exported for
+// src/tools/calibration-harness.ts, which imports it from here.
+export { plannerSettings } from '../analysis/planner-settings.js';
 
 /** My teammates' GameFeed ids (empty outside a team game; GameFeed's team field is unverified). */
 export function friendsOf(players: readonly Player[], me: Player): Set<number> {
@@ -2791,6 +2757,151 @@ async function commanderCheck(
 }
 
 /**
+ * #445: warapp_plan_turn's coalition against the leader, once the surrender line is crossed in a free-for-all of
+ * three or more still playing (the caller checks that): the partners from this board, the ledger, the cross-game
+ * record and the outlook log's streak. Advice only; reads this machine's stores, never war.app.
+ */
+async function coalitionFor(
+  ctx: LiveContext,
+  env: EnvSource | undefined,
+  a: {
+    game: Game;
+    me: Player;
+    turn: number;
+    line: NonNullable<ReturnType<typeof gameOutlook>['surrenderLine']>;
+    playing: readonly Player[];
+    graph: MapGraph;
+    board: BoardState;
+    pacts: Parameters<typeof atPeaceWith>[0];
+  },
+) {
+  const { game, me, turn, line, playing, graph, board } = a;
+  const leader = line.playerId;
+  const trailing = line.opponents!.filter((o) => o.playerId !== leader).map((o) => o.playerId);
+  // A player that broke a truce with me in any game is never a partner (owner, 2026-11-22): the record says who.
+  const breakers = new Set<number>();
+  if (ctx.dataDir)
+    for (const p of trailing) {
+      const rec = await readPlayerRecord(ctx.dataDir, p, env);
+      if (rec && rec !== 'off' && rec !== 'unreadable' && rec.tallies.brokenByThem > 0) breakers.add(p);
+    }
+  const ledger = ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me.id) : undefined;
+  // #680: a pact I am in counts per partner, as the same truces recorded apart would.
+  const atWar = atWarWith(ledger ? { ...ledger, agreements: ledgerTruces(ledger) } : undefined, trailing);
+  // #680: a player at peace with the leader (a pact I am not in) is no partner against it.
+  const atPeace = new Set(atPeaceWith(a.pacts, leader));
+  const leaderLand = new Set<number>();
+  for (const t of board.territories) if (t.owner.kind === 'player' && t.owner.playerId === leader) leaderLand.add(t.territoryId);
+  const beside = new Set<number>();
+  for (const t of board.territories)
+    if (t.owner.kind === 'player' && t.owner.playerId !== leader && neighborsOf(graph, t.territoryId).some((n) => leaderLand.has(n))) beside.add(t.owner.playerId);
+  const log = ctx.dataDir ? await readOutlookLog(ctx.dataDir, game.id, me.id) : undefined;
+  const streak = log ? surrenderStreak(log.turns, turn) : undefined;
+  return coalitionAdvice({
+    me: me.id,
+    myIncome: line.myIncome,
+    leader: { playerId: leader, estimate: line.theirIncome },
+    opponents: line.opponents!,
+    playersLeft: playing.length,
+    bordersLeader: beside,
+    out: new Set(game.players.filter((p) => !holdsSeat(p.state)).map((p) => Number(p.id))),
+    atWar,
+    ...(atPeace.size ? { atPeace } : {}),
+    breakers,
+    bonuses: leaderBonuses(graph, board, leader, new Set([me.id, ...trailing])),
+    turnsBelow: Math.max(line.turnsBelow, streak?.turns ?? 0),
+    ...(streak ? { leads: streak.leads } : {}),
+    turn,
+    gameId: game.id,
+    automation: ctx.chatAutomation ?? chatAutomationMode(env ?? process.env),
+  });
+}
+
+/** My teammates by the plan's team map (`undefined` outside a team game): the `friends` the situation and options read. */
+function setupFriends(setup: Awaited<ReturnType<typeof livePlanSetup>>, me: Player): Set<number> | undefined {
+  const teams = setup.teams;
+  return teams ? new Set([...teams].filter(([id, t]) => id !== me.id && t === teams.get(me.id)).map(([id]) => id)) : undefined;
+}
+
+/** #606: the raw game state behind warapp_plan_turn's plan, only the parts asked for (report only). */
+function planFactsView(setup: Awaited<ReturnType<typeof livePlanSetup>>, me: Player, facts: readonly FactPart[]): Partial<Situation> {
+  const { graph, board, settings, income, estimates, tracks } = setup;
+  const friends = setupFriends(setup, me);
+  return pickFacts(
+    situation({
+      graph,
+      board,
+      ...(setup.input.previousBoard ? { previousBoard: setup.input.previousBoard } : {}),
+      me: me.id,
+      ...(friends ? { friends } : {}),
+      rates: { offensiveKillRate: settings.offensiveKillRate, defensiveKillRate: settings.defensiveKillRate },
+      guard: settings.oneArmyStandsGuard !== false,
+      myIncome: income,
+      ...(setup.input.incomeHistory ? { incomeHistory: setup.input.incomeHistory } : {}),
+      pastBoards: setup.pastBoards,
+      opponents: estimates.map((e) => {
+        const t = tracks?.find((x) => x.playerId === e.playerId);
+        return {
+          playerId: e.playerId,
+          estimate: e.estimate,
+          source: e.source,
+          visibleIncome: e.base + e.bonusIncome,
+          tracked: t?.income ?? null,
+          range: e.thinEvidence ? { low: e.thinEvidence.lower, high: e.thinEvidence.upper } : null,
+          coverage: t?.coverage?.share ?? null,
+          ...(t ? { history: t.turns.map((x) => ({ turn: x.to, observed: x.observed })) } : {}),
+        };
+      }),
+    }),
+    facts,
+  );
+}
+
+/** #606: warapp_plan_turn's ranked options and alternative plans, each stress-tested (opt-in; never changes the plan). */
+function planStrategyView(setup: Awaited<ReturnType<typeof livePlanSetup>>, plan: TurnPlan, me: Player) {
+  const { graph, board, settings, estimates } = setup;
+  const friends = setupFriends(setup, me);
+  const deployOf = (p: number) => estimates.find((e) => e.playerId === p)?.estimate ?? 0;
+  const stressOpp = estimates.map((e) => ({ id: e.playerId, deploy: e.estimate }));
+  const stress = (p: TurnPlan) => {
+    if (!stressOpp.length) return undefined;
+    try {
+      return stressSummary(
+        stressPlan({
+          graph,
+          board,
+          me: me.id,
+          deploys: p.deploys,
+          moves: p.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies })),
+          opponents: stressOpp,
+          settings,
+          ...(setup.teams ? { teams: setup.teams } : {}),
+          lookAhead: false,
+          maxReplies: 1,
+        }),
+      );
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    options: turnOptions({
+      graph,
+      board,
+      me: me.id,
+      deployOf,
+      rates: { offensiveKillRate: settings.offensiveKillRate, defensiveKillRate: settings.defensiveKillRate },
+      guard: settings.oneArmyStandsGuard !== false,
+      ...(friends ? { friends } : {}),
+    }),
+    alternatives: alternativePlans(setup.input, plan, stress),
+    available: FACTS_AVAILABLE,
+    steps: OWN_PLAN_STEPS,
+    note: STRATEGY_NOTE,
+  };
+}
+
+/**
  * warapp_plan_turn's border guess for `plan` (src/analysis/guess.ts), on the inputs `livePlanSetup` gave it:
  * one call shared with the comparison below (#275 pattern 3), so both draw the same split.
  */
@@ -2943,47 +3054,12 @@ export function belowPlanWarning(below: BelowPlan | undefined): string | undefin
 }
 
 export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource } = {}): void {
-  /**
-   * B2: after `warapp_submit_turn` with `break_agreement`, mark the agreements its orders broke
-   * broken-by-me — only once the orders are confirmed committed (`committed`); otherwise say how to
-   * record it by hand. Never throws.
-   */
-  const recordBreaks = async (st: TurnState, committed: boolean) => {
-    const ids = st.breaks ?? [];
-    const notRecorded = (why: string) => ids.map((agreement) => ({ agreement, ledger: 'not-recorded' as const, why }));
-    if (!committed)
-      return notRecorded(
-        'the orders are not confirmed committed: once warapp_get_game shows them in, record it with warapp_record_agreement (status broken-by-me)',
-      );
-    if (!ctx.dataDir) return notRecorded('this server keeps no data directory');
-    try {
-      const { game } = await resolveTeams(ctx, await ctx.client.getGame(st.gameId, { settings: true }));
-      const me = game.players.find((p) => p.id === st.feedPlayerId);
-      if (!me) return notRecorded('you are no longer listed in the game');
-      return await recordBrokenByMe({ dir: ctx.dataDir, env: opts.env, game, me, map: mapOf(game), agreements: ids, turn: st.turnNumber });
-    } catch (e) {
-      return notRecorded(`re-reading the game failed (${failureText(e)}): record it with warapp_record_agreement (status broken-by-me)`);
-    }
-  };
-  /**
-   * `warapp_submit_turn` with `partner_approved`: record a one-turn exception on each agreement its orders
-   * hit — only once the orders are confirmed committed; otherwise say how to record it by hand. Never throws.
-   */
-  const recordApproved = async (st: TurnState, committed: boolean) => {
-    const list = st.exceptions ?? [];
-    const notRecorded = (why: string) => list.map((x) => ({ agreement: x.agreement, territories: x.territories, ledger: 'not-recorded' as const, why }));
-    const byHand = `record it with warapp_record_agreement (exceptions: territories, turns ${st.turnNumber})`;
-    if (!committed) return notRecorded(`the orders are not confirmed committed: once warapp_get_game shows them in, ${byHand}`);
-    if (!ctx.dataDir) return notRecorded('this server keeps no data directory');
-    try {
-      const { game } = await resolveTeams(ctx, await ctx.client.getGame(st.gameId, { settings: true }));
-      const me = game.players.find((p) => p.id === st.feedPlayerId);
-      if (!me) return notRecorded('you are no longer listed in the game');
-      return await recordPartnerApproved({ dir: ctx.dataDir, env: opts.env, game, me, map: mapOf(game), exceptions: list, turn: st.turnNumber });
-    } catch (e) {
-      return notRecorded(`re-reading the game failed (${failureText(e)}): ${byHand}`);
-    }
-  };
+  registerPlanTurnTool(server, ctx, opts);
+  registerSubmitTurnTool(server, ctx, opts);
+}
+
+/** `warapp_plan_turn` (read-only): the plan, its report and what it keeps (board cache, decision log, award). */
+function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource }): void {
   server.registerTool(
     'warapp_plan_turn',
     {
@@ -3679,79 +3755,9 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
         }
       }
       // #606: the raw game state behind the plan, only the parts asked for (report only).
-      const factsView = facts
-        ? pickFacts(
-            situation({
-                graph,
-                board,
-                ...(setup.input.previousBoard ? { previousBoard: setup.input.previousBoard } : {}),
-                me: me.id,
-                ...(setup.teams ? { friends: new Set([...setup.teams].filter(([id, t]) => id !== me.id && t === setup.teams!.get(me.id)).map(([id]) => id)) } : {}),
-                rates: { offensiveKillRate: settings.offensiveKillRate, defensiveKillRate: settings.defensiveKillRate },
-                guard: settings.oneArmyStandsGuard !== false,
-                myIncome: income,
-                ...(setup.input.incomeHistory ? { incomeHistory: setup.input.incomeHistory } : {}),
-                pastBoards: setup.pastBoards,
-                opponents: estimates.map((e) => {
-                  const t = tracks?.find((x) => x.playerId === e.playerId);
-                  return {
-                    playerId: e.playerId,
-                    estimate: e.estimate,
-                    source: e.source,
-                    visibleIncome: e.base + e.bonusIncome,
-                    tracked: t?.income ?? null,
-                    range: e.thinEvidence ? { low: e.thinEvidence.lower, high: e.thinEvidence.upper } : null,
-                    coverage: t?.coverage?.share ?? null,
-                    ...(t ? { history: t.turns.map((x) => ({ turn: x.to, observed: x.observed })) } : {}),
-                  };
-                }),
-              }),
-            facts,
-          )
-        : undefined;
+      const factsView = facts ? planFactsView(setup, me, facts) : undefined;
       // #606: ranked options and alternative plans, each stress-tested (opt-in; never changes the plan above).
-      const strategyView = strategy
-        ? (() => {
-            const deployOf = (p: number) => estimates.find((e) => e.playerId === p)?.estimate ?? 0;
-            const stressOpp = estimates.map((e) => ({ id: e.playerId, deploy: e.estimate }));
-            const stress = (p: TurnPlan) => {
-              if (!stressOpp.length) return undefined;
-              try {
-                return stressSummary(
-                  stressPlan({
-                    graph,
-                    board,
-                    me: me.id,
-                    deploys: p.deploys,
-                    moves: p.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies })),
-                    opponents: stressOpp,
-                    settings,
-                    ...(setup.teams ? { teams: setup.teams } : {}),
-                    lookAhead: false,
-                    maxReplies: 1,
-                  }),
-                );
-              } catch {
-                return undefined;
-              }
-            };
-            return {
-              options: turnOptions({
-                graph,
-                board,
-                me: me.id,
-                deployOf,
-                rates: { offensiveKillRate: settings.offensiveKillRate, defensiveKillRate: settings.defensiveKillRate },
-                guard: settings.oneArmyStandsGuard !== false,
-                ...(setup.teams ? { friends: new Set([...setup.teams].filter(([id, t]) => id !== me.id && t === setup.teams!.get(me.id)).map(([id]) => id)) } : {}),
-              }),
-              alternatives: alternativePlans(setup.input, plan, stress),
-              available: FACTS_AVAILABLE,
-              steps: OWN_PLAN_STEPS,
-              note: STRATEGY_NOTE,
-            };
-          })()
-        : undefined;
+      const strategyView = strategy ? planStrategyView(setup, plan, me) : undefined;
       // #275 (a): the smallest single deploy that takes each border of mine after the plan's orders.
       const headroom = safeHeadroom({
         graph,
@@ -3840,47 +3846,7 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
       const playing = game.players.filter((p) => holdsSeat(p.state));
       const coalition =
         line?.crossed && plan.profile.format === 'ffa' && line.team === undefined && line.opponents && playing.length >= 3 && turn !== null && line.playerId !== me.id
-          ? await (async () => {
-              const leader = line.playerId;
-              const trailing = line.opponents!.filter((o) => o.playerId !== leader).map((o) => o.playerId);
-              // A player that broke a truce with me in any game is never a partner (owner, 2026-11-22): the record says who.
-              const breakers = new Set<number>();
-              if (ctx.dataDir)
-                for (const p of trailing) {
-                  const rec = await readPlayerRecord(ctx.dataDir, p, opts.env);
-                  if (rec && rec !== 'off' && rec !== 'unreadable' && rec.tallies.brokenByThem > 0) breakers.add(p);
-                }
-              const ledger = ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me.id) : undefined;
-              // #680: a pact I am in counts per partner, as the same truces recorded apart would.
-              const atWar = atWarWith(ledger ? { ...ledger, agreements: ledgerTruces(ledger) } : undefined, trailing);
-              // #680: a player at peace with the leader (a pact I am not in) is no partner against it.
-              const atPeace = new Set(atPeaceWith(truces?.pacts ?? [], leader));
-              const leaderLand = new Set<number>();
-              for (const t of board.territories) if (t.owner.kind === 'player' && t.owner.playerId === leader) leaderLand.add(t.territoryId);
-              const beside = new Set<number>();
-              for (const t of board.territories)
-                if (t.owner.kind === 'player' && t.owner.playerId !== leader && neighborsOf(graph, t.territoryId).some((n) => leaderLand.has(n))) beside.add(t.owner.playerId);
-              const log = ctx.dataDir ? await readOutlookLog(ctx.dataDir, game.id, me.id) : undefined;
-              const streak = log ? surrenderStreak(log.turns, turn) : undefined;
-              return coalitionAdvice({
-                me: me.id,
-                myIncome: line.myIncome,
-                leader: { playerId: leader, estimate: line.theirIncome },
-                opponents: line.opponents!,
-                playersLeft: playing.length,
-                bordersLeader: beside,
-                out: new Set(game.players.filter((p) => !holdsSeat(p.state)).map((p) => Number(p.id))),
-                atWar,
-                ...(atPeace.size ? { atPeace } : {}),
-                breakers,
-                bonuses: leaderBonuses(graph, board, leader, new Set([me.id, ...trailing])),
-                turnsBelow: Math.max(line.turnsBelow, streak?.turns ?? 0),
-                ...(streak ? { leads: streak.leads } : {}),
-                turn,
-                gameId: game.id,
-                automation: ctx.chatAutomation ?? chatAutomationMode(opts.env ?? process.env),
-              });
-            })()
+          ? await coalitionFor(ctx, opts.env, { game, me, turn, line, playing, graph, board, pacts: truces?.pacts ?? [] })
           : null;
       // The coalition, while in force, replaces the surrender advice; otherwise the surrender advice leads.
       if (coalition?.inForce) warnings.unshift(coalition.advice);
@@ -4407,6 +4373,51 @@ export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { e
       }));
     },
   );
+}
+
+/** `warapp_submit_turn` (confirm-gated): validate the orders on the live board, send them and read the outcome back. */
+function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource }): void {
+  /**
+   * B2: after `warapp_submit_turn` with `break_agreement`, mark the agreements its orders broke
+   * broken-by-me — only once the orders are confirmed committed (`committed`); otherwise say how to
+   * record it by hand. Never throws.
+   */
+  const recordBreaks = async (st: TurnState, committed: boolean) => {
+    const ids = st.breaks ?? [];
+    const notRecorded = (why: string) => ids.map((agreement) => ({ agreement, ledger: 'not-recorded' as const, why }));
+    if (!committed)
+      return notRecorded(
+        'the orders are not confirmed committed: once warapp_get_game shows them in, record it with warapp_record_agreement (status broken-by-me)',
+      );
+    if (!ctx.dataDir) return notRecorded('this server keeps no data directory');
+    try {
+      const { game } = await resolveTeams(ctx, await ctx.client.getGame(st.gameId, { settings: true }));
+      const me = game.players.find((p) => p.id === st.feedPlayerId);
+      if (!me) return notRecorded('you are no longer listed in the game');
+      return await recordBrokenByMe({ dir: ctx.dataDir, env: opts.env, game, me, map: mapOf(game), agreements: ids, turn: st.turnNumber });
+    } catch (e) {
+      return notRecorded(`re-reading the game failed (${failureText(e)}): record it with warapp_record_agreement (status broken-by-me)`);
+    }
+  };
+  /**
+   * `warapp_submit_turn` with `partner_approved`: record a one-turn exception on each agreement its orders
+   * hit — only once the orders are confirmed committed; otherwise say how to record it by hand. Never throws.
+   */
+  const recordApproved = async (st: TurnState, committed: boolean) => {
+    const list = st.exceptions ?? [];
+    const notRecorded = (why: string) => list.map((x) => ({ agreement: x.agreement, territories: x.territories, ledger: 'not-recorded' as const, why }));
+    const byHand = `record it with warapp_record_agreement (exceptions: territories, turns ${st.turnNumber})`;
+    if (!committed) return notRecorded(`the orders are not confirmed committed: once warapp_get_game shows them in, ${byHand}`);
+    if (!ctx.dataDir) return notRecorded('this server keeps no data directory');
+    try {
+      const { game } = await resolveTeams(ctx, await ctx.client.getGame(st.gameId, { settings: true }));
+      const me = game.players.find((p) => p.id === st.feedPlayerId);
+      if (!me) return notRecorded('you are no longer listed in the game');
+      return await recordPartnerApproved({ dir: ctx.dataDir, env: opts.env, game, me, map: mapOf(game), exceptions: list, turn: st.turnNumber });
+    } catch (e) {
+      return notRecorded(`re-reading the game failed (${failureText(e)}): ${byHand}`);
+    }
+  };
   /** The longest `override_reason` warapp_submit_turn keeps (#412). */
   const MAX_OVERRIDE_REASON = 500;
   const submitSchema = z.object({
