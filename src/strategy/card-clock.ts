@@ -15,7 +15,7 @@
 
 import { cardTypeByName, cardTypeName } from '../cards.js';
 import type { GameSettings } from '../normalize.js';
-import { asInt } from '../scalars.js';
+import { asInt, boolOrNull, isRecord } from '../scalars.js';
 
 interface CardClockEntry {
   card: string;
@@ -58,8 +58,6 @@ interface CardClock {
 }
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const bool = (v: unknown): boolean | null => (v === true || v === 'true' || v === 'True' ? true : v === false || v === 'false' || v === 'False' ? false : null);
 const perTurn = (need: number, rate: number): number | null => (need <= 0 ? 0 : rate > 0 ? Math.ceil(need / rate) : null);
 /** Capturing turns for the first three cards at `rate` pieces a turn. */
 const firstThree = (pieces: number, initial: number, rate: number): number[] | null =>
@@ -75,7 +73,7 @@ export function cardClock(settings: GameSettings | undefined): CardClock | undef
   const raw = settings.raw;
   const read = settings.cards.flatMap((key) => {
     const r = raw[`${key}Card`];
-    if (!isRec(r)) return [];
+    if (!isRecord(r)) return [];
     const type = cardTypeByName(key);
     return [
       {
@@ -117,8 +115,8 @@ export function cardClock(settings: GameSettings | undefined): CardClock | undef
     fixed: stated !== undefined && (randomPerTurn === 0 || drawable.length === 1),
     perPlayer: CARD_CLOCK_PER_PLAYER,
     maxCardsHold: asInt(raw.MaxCardsHold) ?? null,
-    handsHidden: bool(raw.CardsHoldingAndReceivingFogged ?? raw.CardHoldingsAndReceivesFogged),
-    playsHidden: bool(raw.CardPlayingsFogged),
+    handsHidden: boolOrNull(raw.CardsHoldingAndReceivingFogged ?? raw.CardHoldingsAndReceivesFogged),
+    playsHidden: boolOrNull(raw.CardPlayingsFogged),
     cards,
   };
 }
@@ -152,7 +150,7 @@ export function capturePieceValue(settings: GameSettings | undefined, handArmies
   const pieces = r.minimumPerTurn + (r.weight > 0 && drawWeight > 0 ? (clock.randomPerTurn * r.weight) / drawWeight : 0);
   const reinforcementPieces = round2(pieces);
   const raw = settings!.raw.ReinforcementCard;
-  const fixed = isRec(raw) ? asInt(raw.FixedArmies) : undefined;
+  const fixed = isRecord(raw) ? asInt(raw.FixedArmies) : undefined;
   const per = fixed !== undefined && fixed > 0 ? fixed : handArmies !== undefined && handArmies > 0 ? handArmies : undefined;
   if (per === undefined)
     return {

@@ -9,7 +9,7 @@
 // touching the analysis.
 
 import type { TeammateOrders } from './team-orders.js';
-import { asInt } from './scalars.js';
+import { asInt, isRecord } from './scalars.js';
 
 /** Who holds a territory, as far as the viewer can see. */
 export type TerritoryOwner =
@@ -57,7 +57,6 @@ export interface BoardState {
 
 type Rec = Record<string, unknown>;
 
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const pick = (r: Rec, keys: readonly string[]): unknown => {
   for (const k of keys) if (r[k] !== undefined) return r[k];
@@ -88,7 +87,7 @@ function ownerOf(v: unknown): TerritoryOwner {
 }
 
 function armiesOf(v: unknown): number | null {
-  if (isRec(v)) return armiesOf(pick(v, ['numArmies', 'NumArmies', 'armies']));
+  if (isRecord(v)) return armiesOf(pick(v, ['numArmies', 'NumArmies', 'armies']));
   return asInt(v) ?? null;
 }
 
@@ -119,7 +118,7 @@ function unitArmiesOf(v: unknown): { armies: number | null; units: BoardSpecialU
 }
 
 function entryOf(raw: unknown, fallbackId?: number): TerritoryState | undefined {
-  if (!isRec(raw)) return undefined;
+  if (!isRecord(raw)) return undefined;
   const territoryId = asInt(pick(raw, ID_KEYS)) ?? fallbackId;
   if (territoryId === undefined) return undefined;
   const rawArmies = pick(raw, ARMY_KEYS);
@@ -152,7 +151,7 @@ function entryOf(raw: unknown, fallbackId?: number): TerritoryState | undefined 
 
 function entriesOf(raw: unknown): TerritoryState[] {
   if (Array.isArray(raw)) return raw.map((e) => entryOf(e)).filter((e): e is TerritoryState => e !== undefined);
-  if (!isRec(raw)) return [];
+  if (!isRecord(raw)) return [];
   const wrapped = pick(raw, ['territories', 'Territories']);
   if (wrapped !== undefined) return entriesOf(wrapped);
   // An object keyed by territory id.

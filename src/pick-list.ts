@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import type { AwardReading } from './analysis/award.js';
 import { OWNER_NEUTRAL, type LiveTerritory } from './live.js';
 import { updateJson } from './map-store.js';
+import { isRecord } from './scalars.js';
 
 interface PickRecord {
   gameId: number;
@@ -44,8 +45,6 @@ const PICK_FILE = /^\d+\.json$/;
 /** Pick directories pruned by this process: once is enough. */
 const pruned = new Set<string>();
 
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
 const isIds = (v: unknown): v is number[] => Array.isArray(v) && v.every(isId);
 const isArmies = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
@@ -60,7 +59,7 @@ function neutralsOf(v: unknown): [number, number][] | undefined {
 /** A stored award, loosely: anything that does not look like one is dropped. */
 function awardOf(v: unknown): AwardReading | null | undefined {
   if (v === null) return null;
-  if (!isRec(v) || !isIds(v.granted) || !isIds(v.unlisted) || !isIds(v.opponentStarts)) return undefined;
+  if (!isRecord(v) || !isIds(v.granted) || !isIds(v.unlisted) || !isIds(v.opponentStarts)) return undefined;
   if (typeof v.allStartsKnown !== 'boolean') return undefined;
   if (v.role !== null && v.role !== 'first' && v.role !== 'second') return undefined;
   if (v.opponentFirstAward !== null && !isId(v.opponentFirstAward)) return undefined;
@@ -91,7 +90,7 @@ export async function readPickRecord(dir: string, gameId: number, playerId: numb
 
 /** {@link readPickRecord} on a file already parsed (`undefined`: absent or unreadable). */
 function pickRecordOf(c: unknown, gameId: number, playerId: number): PickRecord | undefined {
-  if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId) return undefined;
+  if (!isRecord(c) || c.gameId !== gameId || c.playerId !== playerId) return undefined;
   const list = isIds(c.list) && c.list.length ? c.list : undefined;
   const pickable = isIds(c.pickable) && c.pickable.length ? c.pickable : undefined;
   const neutrals = neutralsOf(c.neutrals);

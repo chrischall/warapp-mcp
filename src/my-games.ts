@@ -15,6 +15,7 @@ import { playerStateName } from './player-states.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
 import { carriesTeam } from './teams.js';
 import type { ChatChannel } from './chat.js';
+import { isInt, isNum, isStrOrNull } from './scalars.js';
 
 export const MY_GAMES_RETURN = 'warlight.shared.MyGamesReturn';
 export const GAME_INFO = 'warlight.shared.GameInfo';
@@ -168,8 +169,6 @@ export class MyGamesFormatError extends McpToolError {
   }
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isStr = (v: unknown): v is string | null => v === null || typeof v === 'string';
 
 function playerOf(p: unknown): RawMyGame['players'][number] {
   if (!isObj(p) || p.$type !== GAME_INFO_PLAYER) throw new MyGamesFormatError('a player is not a GameInfoPlayer');
@@ -181,7 +180,7 @@ function playerOf(p: unknown): RawMyGame['players'][number] {
   const name = f[GP.name];
   const id = f[GP.id];
   const state = f[GP.state];
-  if (typeof committed !== 'boolean' || !isStr(name) || !isInt(id) || !isInt(state)) {
+  if (typeof committed !== 'boolean' || !isStrOrNull(name) || !isInt(id) || !isInt(state)) {
     throw new MyGamesFormatError('a GameInfoPlayer lacks its fields');
   }
   // The team is read loosely: it is a fallback for GameFeed's (C1), so a value that is not a number is left out
@@ -211,7 +210,7 @@ export function gameOf(g: unknown): RawMyGame {
   const state = f[GI.state];
   if (
     !isInt(id) ||
-    !isStr(name) ||
+    !isStrOrNull(name) ||
     !isInt(lastTurn) ||
     !(players === null || Array.isArray(players)) ||
     !isInt(state)
@@ -238,8 +237,7 @@ function bootClockOf(f: readonly unknown[]): BootClock | undefined {
   const realTime = f[GI_BOOT.realTime];
   const banked = f[GI_BOOT.banked];
   const turnFor = f[GI_BOOT.turnFor];
-  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-  if (!num(boot) || !num(banked) || !num(turnFor) || typeof realTime !== 'boolean') return undefined;
+  if (!isNum(boot) || !isNum(banked) || !isNum(turnFor) || typeof realTime !== 'boolean') return undefined;
   return { bootMs: boot, bankedMs: banked, turnForMs: turnFor, realTime };
 }
 

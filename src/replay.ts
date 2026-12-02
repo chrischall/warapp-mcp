@@ -23,6 +23,7 @@ import type { BoardState } from './board.js';
 import { readStoredMap, writeJsonAtomic } from './map-store.js';
 import { normalizeSettings, parseEndRules, type Game, type GameMap, type GameSettings, type Player } from './normalize.js';
 import { BOARD_CACHE_MAX_AGE_MS, readBoardHistory, readCachedOrders, readCachedPlayer } from './trend.js';
+import { isInt, isRecord } from './scalars.js';
 
 /** Games whose settings are kept; the least recently written goes first. */
 export const MAX_GAME_RECORDS = 200;
@@ -31,8 +32,6 @@ const VERSION = 1;
 const GAME_FILE = /^\d+\.json$/;
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
 export const gamesDir = (dir: string) => join(dir, 'games');
 export const gameRecordPath = (dir: string, gameId: number) => join(gamesDir(dir), `${gameId}.json`);
@@ -59,7 +58,7 @@ function cleanValue(v: unknown, depth: number, enumOk: boolean, names: ReadonlyS
   }
   if (depth > MAX_DEPTH) return undefined;
   if (Array.isArray(v)) return v.map((x) => cleanValue(x, depth + 1, false, names)).filter((x) => x !== undefined);
-  if (isRec(v)) {
+  if (isRecord(v)) {
     const out: Rec = {};
     for (const [k, x] of Object.entries(v)) {
       if (!ENUM.test(k) && !NUMERIC.test(k)) continue;
@@ -169,7 +168,7 @@ export async function writeGameRecord(dir: string, game: Game): Promise<boolean>
 }
 
 function playerOf(p: unknown): Player | undefined {
-  if (!isRec(p) || !isInt(p.id)) return undefined;
+  if (!isRecord(p) || !isInt(p.id)) return undefined;
   const out: Player = {
     id: p.id,
     // Name-free by design: the id stands in for the name.
@@ -188,9 +187,9 @@ function playerOf(p: unknown): Player | undefined {
 export async function readGameRecord(dir: string, gameId: number): Promise<Game | undefined> {
   try {
     const r: unknown = JSON.parse(await readFile(gameRecordPath(dir, gameId), 'utf8'));
-    if (!isRec(r) || r.version !== VERSION || r.gameId !== gameId || typeof r.state !== 'string' || !isRec(r.settings)) return undefined;
+    if (!isRecord(r) || r.version !== VERSION || r.gameId !== gameId || typeof r.state !== 'string' || !isRecord(r.settings)) return undefined;
     const settings: GameSettings = normalizeSettings(r.settings);
-    const d = isRec(r.derived) ? r.derived : {};
+    const d = isRecord(r.derived) ? r.derived : {};
     if (isInt(d.mods)) settings.mods = d.mods;
     if (typeof d.commerce === 'boolean') settings.commerce = d.commerce;
     if (d.overriddenBonusesUnparsed === true) settings.overriddenBonusesUnparsed = true;

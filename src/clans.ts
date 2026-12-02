@@ -15,6 +15,7 @@ import { McpToolError } from '@chrischall/mcp-utils';
 import type { ClassReader } from './live.js';
 import type { Reader } from './protocol/codec.js';
 import { type DecodedRecord, fields, isObj } from './protocol/decoded.js';
+import { intOrNull, isInt, isNum } from './scalars.js';
 
 export const CLAN = 'warlight.shared.Clan';
 export const CLAN_DATA = 'warlight.shared.ClanData';
@@ -68,11 +69,8 @@ export class ClanFormatError extends McpToolError {
   }
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const strOf = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const dateOf = (v: unknown): string | null => (v instanceof Date && Number.isFinite(v.getTime()) ? v.toISOString() : null);
-const intOrNull = (v: unknown): number | null => (isInt(v) ? v : null);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const ints = (v: unknown): number[] => (Array.isArray(v) ? v.filter(isInt) : []);
 const shortType = (type: string) => type.split('.').pop();

@@ -2,10 +2,13 @@
 // bundle are minified and change between releases, so readers find a record by its registered
 // type name (`$type`) and its fields by read order.
 
+import { isRecord } from '../scalars.js';
+
 /** A decoded record: its fields in read order, plus the interpreter's `$type`. */
 export type DecodedRecord = Record<string, unknown> & { $type?: unknown };
 
-export const isObj = (v: unknown): v is DecodedRecord => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** A decoded record: {@link isRecord} under the decoded record's type. */
+export const isObj = (v: unknown): v is DecodedRecord => isRecord(v);
 
 // The interpreter adds `$type` (and `$ctorError` when a constructor threw); every other key is a
 // field in read order. Minified field names can start with `$` too (`$c`, `$a` live), so drop

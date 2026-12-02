@@ -33,6 +33,7 @@ import type { Game, Player } from '../normalize.js';
 import { carriesTeam, isTeamGame } from '../teams.js';
 import type { LiveContext } from './live-context.js';
 import { fetchMyGames } from './my-games.js';
+import { isInt, isRecord } from '../scalars.js';
 
 /** Where the game's teams were read from: GameFeed, the GetMyGames list, or nowhere (not a team game, or unknown). */
 export type TeamSource = 'gamefeed' | 'my-games' | 'none';
@@ -48,8 +49,6 @@ export const teamsDir = (dir: string) => join(dir, 'teams');
 export const teamRecordPath = (dir: string, gameId: number) => join(teamsDir(dir), `${gameId}.json`);
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
 /** A kept record: the game's teams (in-game id → team; empty: none), or the turn a list left a seat out. */
 export type TeamRecord = { teams: Map<number, number> } | { incompleteTurn: number };
@@ -58,7 +57,7 @@ export type TeamRecord = { teams: Map<number, number> } | { incompleteTurn: numb
 export async function readTeamFile(dir: string, gameId: number): Promise<TeamRecord | undefined> {
   try {
     const r: unknown = JSON.parse(await readFile(teamRecordPath(dir, gameId), 'utf8'));
-    if (!isRec(r) || r.version !== TEAM_RECORD_VERSION || r.gameId !== gameId) return undefined;
+    if (!isRecord(r) || r.version !== TEAM_RECORD_VERSION || r.gameId !== gameId) return undefined;
     if (!('teams' in r)) return isInt(r.incompleteTurn) ? { incompleteTurn: r.incompleteTurn } : undefined;
     if (!Array.isArray(r.teams)) return undefined;
     const out = new Map<number, number>();

@@ -7,6 +7,7 @@ import { bonusTerritories } from './bonuses.js';
 import { armiesToTake, DEFAULT_DEFENSIVE_KILL_RATE, DEFAULT_OFFENSIVE_KILL_RATE } from './combat.js';
 import { neighborsOf, type MapGraph } from './graph.js';
 import { OVERRIDES_UNPARSED, overrideUncertainties } from './overrides.js';
+import { isRecord } from '../scalars.js';
 
 /** Warzone's default base income when the settings do not say. */
 export const DEFAULT_BASE_INCOME = 5;
@@ -241,10 +242,6 @@ export function deployCheckUncertainties(
   opts: { sanctionsUnmodelled?: boolean; armyCap?: ArmyCapIncome } = {},
 ): string[] {
   return [...new Set([...incomeUncertainties(settings, opts), ...overrideUncertainties(settings)])];
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 interface MissingTerritory {

@@ -1,3 +1,4 @@
+import { isInt, isRecord } from '../scalars.js';
 // Coordination notes (report only): a joint attack agreed with a partner — who hits what, and which
 // territories I follow on, on a turn or while open — kept per game in the agreement ledger
 // (warapp_record_agreement `coordination`), listed by warapp_get_relations and told by
@@ -30,15 +31,12 @@ export interface Coordination {
   note?: string;
 }
 
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const ints = (v: unknown): number[] | undefined => (Array.isArray(v) && v.every(isInt) ? [...v] : undefined);
 const ID = /^k(\d{1,9})$/;
 
 /** A coordination read back, or `undefined` when it is unusable. */
 export function coordinationOf(v: unknown): Coordination | undefined {
-  if (!isRec(v) || typeof v.id !== 'string' || !ID.test(v.id) || !isInt(v.with) || !isInt(v.target) || !isInt(v.recordedTurn)) return undefined;
+  if (!isRecord(v) || typeof v.id !== 'string' || !ID.test(v.id) || !isInt(v.with) || !isInt(v.target) || !isInt(v.recordedTurn)) return undefined;
   const mine = ints(v.mine);
   const theirs = ints(v.theirs);
   if (!mine || !theirs) return undefined;

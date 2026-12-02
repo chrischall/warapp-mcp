@@ -16,7 +16,7 @@ import type { ClassReader } from './live.js';
 import type { Reader } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
 import { parseFeedTime } from './normalize.js';
-import { asInt } from './scalars.js';
+import { asInt, isInt, isIntOrNull, isRecord } from './scalars.js';
 
 export const GAME_DETAILS_AND_CHAT = 'warlight.shared.GameDetailsAndChat';
 export const GAME_MESSAGE = 'warlight.shared.GameMessage';
@@ -107,8 +107,6 @@ export interface ChatLine {
   reactionsUnread?: true;
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const optInt = (v: unknown): v is number | null => v === null || isInt(v);
 
 /** One decoded MessageReaction; `undefined` when it is not one. */
 function reactionOf(r: unknown): ChatReaction | undefined {
@@ -158,7 +156,7 @@ function webLine(m: unknown): ChatLine | undefined {
   const turn = f[GM.turn];
   const images = f[GM.images];
   const reactions = f[GM.reactions];
-  if (!(date === null || date instanceof Date) || !optInt(sender) || !optInt(group) || !optInt(to) || !optInt(turn)) return undefined;
+  if (!(date === null || date instanceof Date) || !isIntOrNull(sender) || !isIntOrNull(group) || !isIntOrNull(to) || !isIntOrNull(turn)) return undefined;
   // A field of another type here means the layout is not 243's.
   if (!(images === null || Array.isArray(images)) || !(reactions === null || Array.isArray(reactions))) return undefined;
   if (!(id === null || typeof id === 'string' || isInt(id)) || typeof text !== 'string' || !isInt(channel)) return undefined;
@@ -416,7 +414,6 @@ export function chatViewMarks(lines: readonly ChatLine[], meInGame: number, chan
 // ---------- GameFeed ----------
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const pick = (r: Rec, keys: readonly string[]): unknown => {
   for (const k of keys) if (r[k] !== undefined && r[k] !== null) return r[k];
   return undefined;
@@ -438,11 +435,11 @@ const RECIPIENT_KEYS = ['recipientID', 'recipientId', 'recipient', 'toPlayerID',
  */
 export function feedChatLines(raw: unknown): ChatLine[] | undefined {
   let list: unknown = raw;
-  if (isRec(list)) list = pick(list, LIST_KEYS);
+  if (isRecord(list)) list = pick(list, LIST_KEYS);
   if (!Array.isArray(list)) return undefined;
   const out: ChatLine[] = [];
   for (const item of list) {
-    if (!isRec(item)) return undefined;
+    if (!isRecord(item)) return undefined;
     const text = pick(item, TEXT_KEYS);
     if (typeof text !== 'string') return undefined;
     const from = pick(item, SENDER_KEYS);

@@ -20,6 +20,7 @@ import { cardTypeByName, cardTypeName, normalizeGuid } from './cards.js';
 import { playersByInGameId } from './live.js';
 import type { Player } from './normalize.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
+import { isInt } from './scalars.js';
 
 const TEAMMATE_ORDERS = 'warlight.shared.TeammateOrders';
 const ORDER_PREFIX = 'warlight.shared.GameOrder';
@@ -88,7 +89,6 @@ export interface TeammateOrders {
 }
 
 type Obj = DecodedRecord;
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const shortName = (type: unknown) => (typeof type === 'string' ? type.replace(/^warlight\.shared\./, '') : 'unknown');
 
 /** The teammate-orders dict of a decoded LatestGameInfo: the field whose values are TeammateOrders. */

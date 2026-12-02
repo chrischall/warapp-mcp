@@ -28,6 +28,7 @@ import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
 import type { ReadBudget } from './protocol/interp.js';
 import { holdsSeat, playerStateName } from './player-states.js';
 import { carriesTeam } from './teams.js';
+import { isInt, isIntArray, isNum } from './scalars.js';
 
 export const OPEN_GAMES_URL = 'https://war.app/MultiPlayer/OpenGames';
 export { GAME_INFO };
@@ -200,10 +201,7 @@ function fieldsOf(o: DecodedRecord, type: string, count: number): unknown[] {
   if (f.length !== count) throw new OpenGamesFormatError(`a ${type.replace('warlight.shared.', '')} has ${f.length} fields, not ${count}`);
   return f;
 }
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
-const isIntList = (v: unknown): v is number[] => Array.isArray(v) && v.every(isInt);
 
 /** A TimeSpan in ms as war.app shows it: `3d`, `1d12h`, `6h`, `2h30m`, `5m`, `45s`. */
 export function formatDuration(ms: number): string {
@@ -244,7 +242,7 @@ export function readSettings(v: unknown): SettingsRead | undefined {
   const rules: string[] = [];
   const gaps: string[] = [];
   let cards: string[] | undefined;
-  const bool = (k: keyof typeof GS) => f[GS[k]] === true;
+  const boolField = (k: keyof typeof GS) => f[GS[k]] === true;
 
   const dist = f[GS.distribution];
   const scenario = isInt(dist) && dist === DIST_CUSTOM_SCENARIO;
@@ -254,7 +252,7 @@ export function readSettings(v: unknown): SettingsRead | undefined {
   } else if (isBool(f[GS.autoDist])) {
     rules.push(f[GS.autoDist] ? 'Automatic distribution' : 'Manual distribution');
   }
-  if (bool('commanders')) {
+  if (boolField('commanders')) {
     rules.push('Commanders');
     gaps.push('Commanders');
   }
@@ -272,7 +270,7 @@ export function readSettings(v: unknown): SettingsRead | undefined {
   if (isNum(banking) && banking > 0 && banking < NEVER_MS) rules.push(`Start with ${formatDuration(banking)} banked`);
   const waste = f[GS.wastelands];
   if (isInt(waste) && waste > 0 && !scenario) rules.push('Wastelands');
-  if (bool('oneArmyStandsGuard')) rules.push('One army must stand guard');
+  if (boolField('oneArmyStandsGuard')) rules.push('One army must stand guard');
   else if (f[GS.oneArmyStandsGuard] === false) {
     // #276: a rule, no longer a planner gap — the planner keeps a second line inside a held bonus,
     // raids one step deeper and retakes for free with the guard off (plan/guard-off.ts).
@@ -295,12 +293,12 @@ export function readSettings(v: unknown): SettingsRead | undefined {
     // Modelled since #38 (docs/WARAPP-API.md "Income"): a rule, not a gap.
     rules.push(`Extra army for every ${per} ${per === 1 ? 'territory' : 'territories'}`);
   }
-  if (bool('overriddenBonuses')) rules.push(RULE_OVERRIDDEN_BONUSES);
-  if (bool('attackOnly') || bool('transferOnly')) {
+  if (boolField('overriddenBonuses')) rules.push(RULE_OVERRIDDEN_BONUSES);
+  if (boolField('attackOnly') || boolField('transferOnly')) {
     rules.push(
-      bool('attackOnly') && bool('transferOnly')
+      boolField('attackOnly') && boolField('transferOnly')
         ? 'Can attack-only and transfer-only'
-        : bool('attackOnly')
+        : boolField('attackOnly')
           ? 'Can attack-only'
           : 'Can transfer-only',
     );
@@ -310,8 +308,8 @@ export function readSettings(v: unknown): SettingsRead | undefined {
     gaps.push('Mods');
   }
   // Modelled since #29 (the planner's Local Deployment pools): a rule, not a gap.
-  if (bool('localDeployments')) rules.push('Local deployments');
-  if (bool('noSplit')) rules.push('No-split mode');
+  if (boolField('localDeployments')) rules.push('Local deployments');
+  if (boolField('noSplit')) rules.push('No-split mode');
   const cap = f[GS.armyCap];
   if (isNum(cap)) {
     rules.push(`Army cap: ${cap}× income`);
@@ -323,7 +321,7 @@ export function readSettings(v: unknown): SettingsRead | undefined {
     // Modelled since #28 (every capture is sized at the game's rates): a rule, not a gap.
     rules.push(`Kill rates: offensive ${pct(off)}%, defensive ${pct(def)}%`);
   }
-  if (bool('multiAttack')) rules.push('Multi-attack');
+  if (boolField('multiAttack')) rules.push('Multi-attack');
   if (f[GS.moveOrder] === MOVE_ORDER_NO_LUCK_CYCLE) {
     rules.push('Speed first turn (No-luck cycle move order)');
     gaps.push('Speed first turn — the board stays hidden until Begin (warapp_begin_turn), and whoever orders fastest moves first');
@@ -370,7 +368,7 @@ function readOpenGame(record: unknown): { game: OpenGame; lobby: OpenLobby } | u
   const seats = f[GI.openSeats];
   const players = f[GI.players];
   if (!isInt(id) || !(name === null || typeof name === 'string') || !isInt(mapId) || !isBool(realTime)) return undefined;
-  if (!(seats === null || isIntList(seats)) || !(players === null || Array.isArray(players))) return undefined;
+  if (!(seats === null || isIntArray(seats)) || !(players === null || Array.isArray(players))) return undefined;
 
   const openSeatTeams = seats ?? [];
   const all = (players ?? []).map(lobbyPlayer).filter((p): p is LobbyPlayer => p !== undefined);

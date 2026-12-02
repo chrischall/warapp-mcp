@@ -13,6 +13,7 @@ import type { ClassReader } from './live.js';
 import type { Reader } from './protocol/codec.js';
 import { type DecodedRecord, fields, isObj } from './protocol/decoded.js';
 import { QUICKMATCH_TEMPLATE_SETTINGS, type QuickmatchTemplateSetting } from './protocol/methods.js';
+import { isInt, isNum } from './scalars.js';
 
 const NS = 'warlight.shared.quickmatch.';
 export const GET_SETTINGS_RETURN = `${NS}GetQuickmatchSettingsReturn`;
@@ -80,8 +81,6 @@ export class QuickmatchFormatError extends McpToolError {
   }
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const short = (type: string) => type.split('.').pop();
 
 function record(v: unknown, type: string, count: number): unknown[] {
@@ -91,7 +90,7 @@ function record(v: unknown, type: string, count: number): unknown[] {
   return f;
 }
 
-function int(f: unknown[], i: number, what: string): number {
+function intField(f: unknown[], i: number, what: string): number {
   const v = f[i];
   if (!isInt(v)) throw new QuickmatchFormatError(`no ${what}`);
   return v;
@@ -117,7 +116,7 @@ function templateInfoOf(v: unknown): TemplateInfo {
   const f = record(v, GAME_TEMPLATE_INFO, COUNTS.templateInfo);
   const name = f[TI.name];
   const mapId = f[TI.mapId];
-  return { id: int(f, TI.id, 'template id'), name: typeof name === 'string' ? name : null, mapId: isInt(mapId) ? mapId : null };
+  return { id: intField(f, TI.id, 'template id'), name: typeof name === 'string' ? name : null, mapId: isInt(mapId) ? mapId : null };
 }
 
 const SETTING_NAMES = new Map<number, QuickmatchTemplateSetting>(
@@ -195,14 +194,14 @@ function settingsOf(v: unknown): QuickmatchSettings {
   const f = record(v, PLAYER_SETTINGS, COUNTS.settings);
   const flag = f[PS.newTemplatesOnByDefault];
   return {
-    playerId: int(f, PS.playerId, 'player id'),
-    wins: int(f, PS.wins, 'win count'),
-    templateRank: int(f, PS.templateRank, 'template rank'),
-    votesUnlocked: int(f, PS.votesUnlocked, 'vote count'),
-    multiDayGames: int(f, PS.multiDayGames, 'multi-day game count'),
-    coins: { min: int(f, PS.minCoins, 'coin minimum'), max: int(f, PS.maxCoins, 'coin maximum') },
+    playerId: intField(f, PS.playerId, 'player id'),
+    wins: intField(f, PS.wins, 'win count'),
+    templateRank: intField(f, PS.templateRank, 'template rank'),
+    votesUnlocked: intField(f, PS.votesUnlocked, 'vote count'),
+    multiDayGames: intField(f, PS.multiDayGames, 'multi-day game count'),
+    coins: { min: intField(f, PS.minCoins, 'coin minimum'), max: intField(f, PS.maxCoins, 'coin maximum') },
     newTemplatesOnByDefault: flag === true,
-    speed: int(f, PS.speed, 'speed'),
+    speed: intField(f, PS.speed, 'speed'),
     templates: parseTemplateSettings(f[PS.templates]),
     ratings: parseRatings(f[PS.ratings]),
   };
@@ -242,7 +241,7 @@ export interface TemplateVote {
 
 function voteOf(v: unknown): TemplateVote {
   const f = record(v, TEMPLATE_VOTE, COUNTS.vote);
-  return { votes: int(f, 0, 'vote count'), playerId: int(f, 1, 'voter id'), templateId: int(f, 2, 'template id') };
+  return { votes: intField(f, 0, 'vote count'), playerId: intField(f, 1, 'voter id'), templateId: intField(f, 2, 'template id') };
 }
 
 function votingTemplateOf(v: unknown): VotingTemplate {
@@ -250,8 +249,8 @@ function votingTemplateOf(v: unknown): VotingTemplate {
   const rank = f[QT.rank];
   const created = f[QT.created];
   return {
-    templateId: int(f, QT.templateId, 'template id'),
-    votes: int(f, QT.votes, 'vote count'),
+    templateId: intField(f, QT.templateId, 'template id'),
+    votes: intField(f, QT.votes, 'vote count'),
     rank: isInt(rank) ? rank : null,
     fixedRank: f[QT.fixedRank] === true,
     created: created instanceof Date && Number.isFinite(created.getTime()) ? created.toISOString() : null,
@@ -321,14 +320,14 @@ export interface LeaderboardPage {
 export function readLeaderboard(bundle: ClassReader, body: Reader): LeaderboardPage {
   if (!body.bool()) throw new QuickmatchFormatError('no result');
   const f = record(bundle.readClass(LEADERBOARD, body), LEADERBOARD, COUNTS.leaderboard);
-  const first = int(f, 0, 'start rank') + 1;
+  const first = intField(f, 0, 'start rank') + 1;
   const rows = listOf(f[1]).map((p, i) => {
     const g = record(p, LEADERBOARD_PLAYER, COUNTS.leaderboardPlayer);
     const rating = g[2];
     if (!isNum(rating)) throw new QuickmatchFormatError('a leaderboard row has no rating');
-    return { rank: first + i, playerId: int(g, 1, 'player id'), name: nameOf(g[0]), rating };
+    return { rank: first + i, playerId: intField(g, 1, 'player id'), name: nameOf(g[0]), rating };
   });
-  return { rows, total: int(f, 2, 'player count') };
+  return { rows, total: intField(f, 2, 'player count') };
 }
 
 /**

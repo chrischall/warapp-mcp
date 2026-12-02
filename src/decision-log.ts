@@ -66,6 +66,7 @@ import { withPathLock } from './path-lock.js';
 import { serverBuild } from './build-id.js';
 import type { SeenOrder, SeenTurn } from './turn-orders.js';
 import { VERSION } from './version.js';
+import { isRecord, isSafeInt } from './scalars.js';
 
 export const DECISION_LOG_VERSION = 1;
 /** Games whose decision logs are kept at most. */
@@ -78,8 +79,6 @@ export const FULL_BOARD_EVERY = 10;
 export const DECISION_PRUNE_INTERVAL_MS = 10 * 60_000;
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 
 export const decisionsDir = (dir: string) => join(dir, 'decisions');
 export const decisionLogPath = (dir: string, gameId: number) => join(decisionsDir(dir), `${gameId}.json`);
@@ -728,7 +727,7 @@ export function encodeValue(v: unknown): unknown {
   if (v instanceof Map) return { $map: [...v].map(([k, x]) => [encodeValue(k), encodeValue(x)]) };
   if (v instanceof Set) return { $set: [...v].map(encodeValue) };
   if (Array.isArray(v)) return v.map((x) => (x === undefined ? null : encodeValue(x)));
-  if (isRec(v)) {
+  if (isRecord(v)) {
     const out: Rec = {};
     for (const [k, x] of Object.entries(v)) {
       if (x === undefined || typeof x === 'function') continue;
@@ -742,7 +741,7 @@ export function encodeValue(v: unknown): unknown {
 /** The reverse of {@link encodeValue}. */
 export function decodeValue(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(decodeValue);
-  if (isRec(v)) {
+  if (isRecord(v)) {
     const keys = Object.keys(v);
     if (keys.length === 1 && Array.isArray(v.$map)) {
       return new Map((v.$map as unknown[]).filter(Array.isArray).map((p) => [decodeValue((p as unknown[])[0]), decodeValue((p as unknown[])[1])]));
@@ -857,12 +856,12 @@ export function encodeInput(input: PlanInput): LoggedInput {
 export function decodeInput(logged: LoggedInput, board: BoardState, graph: PlanInput['graph']): PlanInput {
   const { previousBoard, teammateOrders, plannedBoard, ...rest } = logged;
   const out = decodeValue(rest) as Rec;
-  const planned = isRec(plannedBoard) && Array.isArray(plannedBoard.changed) ? patch(board, plannedBoard) : board;
+  const planned = isRecord(plannedBoard) && Array.isArray(plannedBoard.changed) ? patch(board, plannedBoard) : board;
   return {
     ...(out as unknown as PlanInput),
     graph,
     board: Array.isArray(teammateOrders) ? { ...planned, teammateOrders: decodeValue(teammateOrders) as BoardState['teammateOrders'] } : planned,
-    ...(isRec(previousBoard) && Array.isArray(previousBoard.changed) ? { previousBoard: patch(board, previousBoard) } : {}),
+    ...(isRecord(previousBoard) && Array.isArray(previousBoard.changed) ? { previousBoard: patch(board, previousBoard) } : {}),
   };
 }
 
@@ -977,7 +976,7 @@ export function scrubNames<T>(v: T, players: readonly { id: number; name?: strin
   const walk = (x: unknown): unknown => {
     if (typeof x === 'string') return res.reduce((s, r) => s.replace(r.re, r.to), x);
     if (Array.isArray(x)) return x.map(walk);
-    if (isRec(x)) {
+    if (isRecord(x)) {
       const out: Rec = {};
       for (const [k, y] of Object.entries(x)) {
         if (k === 'name' && typeof y === 'string' && byName.has(y.trim().toLowerCase())) continue;
@@ -996,7 +995,7 @@ export function scrubNames<T>(v: T, players: readonly { id: number; name?: strin
 type Read = { kind: 'absent' } | { kind: 'unreadable' } | { kind: 'log'; log: DecisionLog };
 
 function logOf(c: unknown, gameId: number): DecisionLog | undefined {
-  if (!isRec(c) || c.version !== DECISION_LOG_VERSION || c.gameId !== gameId || !isInt(c.playerId) || !isRec(c.turns)) return undefined;
+  if (!isRecord(c) || c.version !== DECISION_LOG_VERSION || c.gameId !== gameId || !isSafeInt(c.playerId) || !isRecord(c.turns)) return undefined;
   const status: DecisionLogStatus = c.status === 'finished' || c.status === 'compacted' ? c.status : 'active';
   return {
     version: DECISION_LOG_VERSION,
@@ -1004,16 +1003,16 @@ function logOf(c: unknown, gameId: number): DecisionLog | undefined {
     playerId: c.playerId,
     status,
     turns: c.turns as Record<string, DecisionEntry>,
-    ...(isRec(c.accuracySummary) ? { accuracySummary: c.accuracySummary as unknown as AccuracySummary } : {}),
-    ...(Array.isArray(c.truthMissing) ? { truthMissing: c.truthMissing.filter(isInt) } : {}),
-    ...(Array.isArray(c.events) ? { events: c.events.filter(isRec) as unknown as GameEvent[] } : {}),
-    ...(isInt(c.eventsDropped) ? { eventsDropped: c.eventsDropped } : {}),
-    ...(isRec(c.seats) ? { seats: c.seats as Record<string, SeatSeen> } : {}),
-    ...(isRec(c.join) ? { join: c.join as unknown as JoinContext } : {}),
-    ...(isRec(c.opponents) ? { opponents: c.opponents as Record<string, OpponentSeen> } : {}),
-    ...(isRec(c.picks) ? { picks: c.picks as unknown as PicksLog } : {}),
-    ...(isInt(c.mapId) ? { mapId: c.mapId } : {}),
-    ...(isRec(c.commits) ? { commits: c.commits as Record<string, Record<string, number>> } : {}),
+    ...(isRecord(c.accuracySummary) ? { accuracySummary: c.accuracySummary as unknown as AccuracySummary } : {}),
+    ...(Array.isArray(c.truthMissing) ? { truthMissing: c.truthMissing.filter(isSafeInt) } : {}),
+    ...(Array.isArray(c.events) ? { events: c.events.filter(isRecord) as unknown as GameEvent[] } : {}),
+    ...(isSafeInt(c.eventsDropped) ? { eventsDropped: c.eventsDropped } : {}),
+    ...(isRecord(c.seats) ? { seats: c.seats as Record<string, SeatSeen> } : {}),
+    ...(isRecord(c.join) ? { join: c.join as unknown as JoinContext } : {}),
+    ...(isRecord(c.opponents) ? { opponents: c.opponents as Record<string, OpponentSeen> } : {}),
+    ...(isRecord(c.picks) ? { picks: c.picks as unknown as PicksLog } : {}),
+    ...(isSafeInt(c.mapId) ? { mapId: c.mapId } : {}),
+    ...(isRecord(c.commits) ? { commits: c.commits as Record<string, Record<string, number>> } : {}),
   };
 }
 
@@ -1255,13 +1254,13 @@ const CONFIDENCES = new Set(['high', 'medium', 'low']);
 
 /** A chat entry as kept: only its known fields, each checked (no text, no name). */
 function keptChat(m: LoggedChatMessage): LoggedChatMessage | undefined {
-  if (!isRec(m)) return undefined;
+  if (!isRecord(m)) return undefined;
   const channel = CHAT_CHANNELS_LOGGED.has(m.channel) ? m.channel : 'unknown';
   return {
     ...(typeof m.id === 'string' && m.id.length <= 40 ? { id: m.id } : {}),
     ...(typeof m.time === 'string' && m.time.length <= 40 ? { time: m.time } : {}),
-    ...(isInt(m.turn) ? { turn: m.turn } : {}),
-    from: isInt(m.from) ? m.from : null,
+    ...(isSafeInt(m.turn) ? { turn: m.turn } : {}),
+    from: isSafeInt(m.from) ? m.from : null,
     channel,
     toMe: m.toMe === true,
     intents: Array.isArray(m.intents) ? m.intents.filter((i): i is string => typeof i === 'string' && /^[a-z-]{1,30}$/.test(i)) : [],

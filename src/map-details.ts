@@ -14,6 +14,7 @@ import type { ClassReader } from './live.js';
 import type { GameMap } from './normalize.js';
 import type { Reader } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
+import { isInt, isIntArray } from './scalars.js';
 
 export const MAP_DETAILS = 'warlight.shared.MapDetails';
 export const NORMAL_DISTRIBUTION = 'warlight.shared.NormalDistribution';
@@ -40,8 +41,6 @@ export class MapDetailsFormatError extends McpToolError {
   }
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isIntList = (v: unknown): v is number[] => Array.isArray(v) && v.every(isInt);
 /** A decoded dict: `[key, value]` pairs. */
 const isPairs = (v: unknown): v is Array<[unknown, unknown]> =>
   Array.isArray(v) && v.every((e) => Array.isArray(e) && e.length === 2);
@@ -56,7 +55,7 @@ function territoriesOf(key: number, mode: unknown): number[] | null {
   if (mode.$type === NORMAL_DISTRIBUTION) {
     if (f.length !== NORMAL_DISTRIBUTION_FIELDS) throw new MapDetailsFormatError(`a NormalDistribution has ${f.length} fields`);
     const list = f[ND.territories];
-    if (list !== null && !isIntList(list)) throw new MapDetailsFormatError(`mode ${key}'s territories are not ids`);
+    if (list !== null && !isIntArray(list)) throw new MapDetailsFormatError(`mode ${key}'s territories are not ids`);
     id = f[ND.id];
     ids = list;
   } else if (mode.$type === SCENARIO_DISTRIBUTION) {

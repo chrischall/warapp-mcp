@@ -27,9 +27,9 @@
 //
 // `usage` (part B2): per planned turn, what each honoured truce freed and what a break would have
 // cost (rule T6: the armies and the income); warapp_plan_turn calls `recordTruceUsage`.
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeJsonAtomic } from './map-store.js';
 import { withPathLock } from './path-lock.js';
 import {
   AGREEMENT_STATUSES,
@@ -51,10 +51,9 @@ import { trucesWithMe } from './analysis/pacts.js';
 import { COMMITMENT_KINDS, type RecordedCommitment } from './analysis/commitments.js';
 import { coordinationOf, MAX_COORDINATION, type Coordination } from './analysis/coordination.js';
 import { AVOID_REASONS, intelIsEmpty, type AvoidReason, type StoredIntel } from './analysis/intel.js';
+import { finiteOrNull, isInt, isRecord } from './scalars.js';
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const ints = (v: unknown): number[] | undefined => (Array.isArray(v) && v.every(isInt) ? [...v] : undefined);
 
 /** Agreements kept per game (the oldest over ones dropped first). */
@@ -106,7 +105,7 @@ const idNumber = (id: string) => Number((AGREEMENT_ID.exec(id) ?? PACT_ID.exec(i
 
 function scopeOf(v: unknown): AgreementScope | undefined {
   if (v === 'all') return 'all';
-  if (!isRec(v)) return undefined;
+  if (!isRecord(v)) return undefined;
   const t = ints(v.territories);
   if (t) return { territories: t };
   const b = ints(v.bonuses);
@@ -116,7 +115,7 @@ function scopeOf(v: unknown): AgreementScope | undefined {
 const isStatus = (v: unknown): v is AgreementStatus => typeof v === 'string' && (AGREEMENT_STATUSES as readonly string[]).includes(v);
 
 function termsOf(v: unknown): AgreementTerms | undefined {
-  if (!isRec(v)) return undefined;
+  if (!isRecord(v)) return undefined;
   const scope = scopeOf(v.scope);
   if (!scope || !isInt(v.noticeTurns) || v.noticeTurns < 0 || v.noticeTurns > MAX_NOTICE_TURNS) return undefined;
   const t: AgreementTerms = { scope, noticeTurns: v.noticeTurns };
@@ -138,14 +137,14 @@ export function agreementOf(v: unknown): Agreement | undefined {
 /** #680: a pact read back (`p<n>`, 2–{@link MAX_PARTIES} distinct parties), or `undefined` when it is unusable. */
 export function pactOf(v: unknown): Agreement | undefined {
   const a = agreementLike(v, PACT_ID);
-  if (!a || !isRec(v)) return undefined;
+  if (!a || !isRecord(v)) return undefined;
   const parties = ints(v.parties);
   if (!parties || parties.length < 2 || parties.length > MAX_PARTIES || new Set(parties).size !== parties.length) return undefined;
   a.parties = [...parties].sort((x, y) => x - y);
   if (v.source === 'reported') a.source = 'reported';
   else if (v.source === 'ledger') a.source = 'ledger';
   const notices = Array.isArray(v.notices)
-    ? v.notices.filter((n): n is PartyNotice => isRec(n) && isInt(n.player) && isInt(n.turn) && a.parties!.includes(n.player))
+    ? v.notices.filter((n): n is PartyNotice => isRecord(n) && isInt(n.player) && isInt(n.turn) && a.parties!.includes(n.player))
     : [];
   const restOf = (r: unknown): Pick<PartyNotice, 'rest'> => (r === 'continue' || r === 'end' ? { rest: r } : {});
   if (notices.length) a.notices = [...new Map(notices.map((n) => [n.player, { player: n.player, turn: n.turn, ...restOf(n.rest) }])).values()];
@@ -153,13 +152,13 @@ export function pactOf(v: unknown): Agreement | undefined {
 }
 
 function agreementLike(v: unknown, idPattern: RegExp): Agreement | undefined {
-  if (!isRec(v) || typeof v.id !== 'string' || !idPattern.test(v.id) || !isInt(v.with) || v.kind !== 'truce' || !isStatus(v.status) || !isInt(v.createdTurn))
+  if (!isRecord(v) || typeof v.id !== 'string' || !idPattern.test(v.id) || !isInt(v.with) || v.kind !== 'truce' || !isStatus(v.status) || !isInt(v.createdTurn))
     return undefined;
   const terms = termsOf(v.terms);
   if (!terms || !Array.isArray(v.history)) return undefined;
   const pact = idPattern === PACT_ID;
   const history = v.history
-    .filter((h): h is { turn: number; status: AgreementStatus; by?: unknown } => isRec(h) && isInt(h.turn) && isStatus(h.status))
+    .filter((h): h is { turn: number; status: AgreementStatus; by?: unknown } => isRecord(h) && isInt(h.turn) && isStatus(h.status))
     .map((h) => (pact && isInt(h.by) ? { turn: h.turn, status: h.status, by: h.by } : { turn: h.turn, status: h.status }));
   const a: Agreement = { id: v.id, with: v.with, kind: 'truce', status: v.status, createdTurn: v.createdTurn, terms, history };
   if (isInt(v.agreedTurn)) a.agreedTurn = v.agreedTurn;
@@ -176,7 +175,7 @@ function agreementLike(v: unknown, idPattern: RegExp): Agreement | undefined {
 
 /** A territory cap read back, or `undefined` when it is unusable (files before it have none). */
 function capOf(v: unknown): AgreementCap | undefined {
-  if (!isRec(v) || !isInt(v.territory) || !isInt(v.max) || v.max < 0 || !isInt(v.addedTurn)) return undefined;
+  if (!isRecord(v) || !isInt(v.territory) || !isInt(v.max) || v.max < 0 || !isInt(v.addedTurn)) return undefined;
   const c: AgreementCap = { territory: v.territory, max: v.max, addedTurn: v.addedTurn };
   if (typeof v.note === 'string' && v.note.length) c.note = v.note.slice(0, MAX_EXCEPTION_NOTE);
   return c;
@@ -184,7 +183,7 @@ function capOf(v: unknown): AgreementCap | undefined {
 
 /** A partner-approved exception read back, or `undefined` when it is unusable (files before it have none). */
 function exceptionOf(v: unknown): AgreementException | undefined {
-  if (!isRec(v) || typeof v.id !== 'string' || !/^e\d{1,9}$/.test(v.id)) return undefined;
+  if (!isRecord(v) || typeof v.id !== 'string' || !/^e\d{1,9}$/.test(v.id)) return undefined;
   if (typeof v.direction !== 'string' || !(EXCEPTION_DIRECTIONS as readonly string[]).includes(v.direction)) return undefined;
   const territories = ints(v.territories);
   if (!territories?.length || !isInt(v.fromTurn) || !isInt(v.toTurn) || v.fromTurn > v.toTurn || !isInt(v.recordedTurn)) return undefined;
@@ -210,7 +209,7 @@ function partiesOf(v: unknown): { parties?: number[] } {
 
 /** A commitment read back, or `undefined` when it is unusable. */
 export function commitmentOf(v: unknown): RecordedCommitment | undefined {
-  if (!isRec(v) || typeof v.id !== 'string' || !COMMITMENT_ID.test(v.id) || !isInt(v.sentTurn)) return undefined;
+  if (!isRecord(v) || typeof v.id !== 'string' || !COMMITMENT_ID.test(v.id) || !isInt(v.sentTurn)) return undefined;
   if (typeof v.kind !== 'string' || !(COMMITMENT_KINDS as readonly string[]).includes(v.kind)) return undefined;
   const base = { id: v.id, sentTurn: v.sentTurn };
   switch (v.kind) {
@@ -260,8 +259,8 @@ function coordinationsOf(v: unknown): { coordination?: Coordination[] } {
 
 /** #386: the intel of a ledger file, the unusable entries dropped; absent when none. */
 export function intelOf(v: unknown): { intel?: StoredIntel } {
-  if (!isRec(v)) return {};
-  const list = (x: unknown): Rec[] => (Array.isArray(x) ? x.filter(isRec) : []);
+  if (!isRecord(v)) return {};
+  const list = (x: unknown): Rec[] => (Array.isArray(x) ? x.filter(isRecord) : []);
   const intel: StoredIntel = {
     avoidTerritories: list(v.avoidTerritories)
       .filter((a) => isInt(a.territory) && isInt(a.turn))
@@ -277,18 +276,17 @@ export function intelOf(v: unknown): { intel?: StoredIntel } {
 }
 
 function usageOf(v: unknown): Record<string, TruceUsage[]> {
-  if (!isRec(v)) return {};
+  if (!isRecord(v)) return {};
   const out: Record<string, TruceUsage[]> = {};
   for (const [k, list] of Object.entries(v)) {
     if (!/^\d+$/.test(k) || !Array.isArray(list)) continue;
-    const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
     out[k] = list
-      .filter((u): u is Rec => isRec(u) && typeof u.agreementId === 'string')
+      .filter((u): u is Rec => isRecord(u) && typeof u.agreementId === 'string')
       .map((u) => ({
         agreementId: u.agreementId as string,
-        armiesFreed: num(u.armiesFreed),
-        lossIfBroken: num(u.lossIfBroken),
-        ...('incomeLostIfBroken' in u ? { incomeLostIfBroken: num(u.incomeLostIfBroken) } : {}),
+        armiesFreed: finiteOrNull(u.armiesFreed),
+        lossIfBroken: finiteOrNull(u.lossIfBroken),
+        ...('incomeLostIfBroken' in u ? { incomeLostIfBroken: finiteOrNull(u.incomeLostIfBroken) } : {}),
       }));
   }
   return out;
@@ -304,7 +302,7 @@ export const emptyLedger = (gameId: number, playerId: number): RelationsLedger =
 export async function readLedger(dir: string, gameId: number, playerId: number): Promise<RelationsLedger | undefined> {
   try {
     const c: unknown = JSON.parse(await readFile(relationsPath(dir, gameId, playerId), 'utf8'));
-    if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !Array.isArray(c.agreements)) return undefined;
+    if (!isRecord(c) || c.gameId !== gameId || c.playerId !== playerId || !Array.isArray(c.agreements)) return undefined;
     const agreements = c.agreements.map(agreementOf).filter((a): a is Agreement => a !== undefined);
     return { gameId, playerId, agreements, ...pactsOf(c.pacts), usage: usageOf(c.usage), ...commitmentsOf(c.commitments), ...intelOf(c.intel), ...coordinationsOf(c.coordination) };
   } catch {
@@ -330,7 +328,7 @@ export async function readLedgerForWrite(
   }
   try {
     const c: unknown = JSON.parse(text);
-    if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !Array.isArray(c.agreements)) return 'unreadable';
+    if (!isRecord(c) || c.gameId !== gameId || c.playerId !== playerId || !Array.isArray(c.agreements)) return 'unreadable';
     const agreements = c.agreements.map(agreementOf).filter((a): a is Agreement => a !== undefined);
     return { gameId, playerId, agreements, ...pactsOf(c.pacts), usage: usageOf(c.usage), ...commitmentsOf(c.commitments), ...intelOf(c.intel), ...coordinationsOf(c.coordination) };
   } catch {
@@ -377,11 +375,8 @@ export function boundLedger(ledger: RelationsLedger): RelationsLedger {
 /** Write the ledger (bounded), atomically, 0600. `true` when written; never throws. */
 export async function writeLedger(dir: string, ledger: RelationsLedger): Promise<boolean> {
   try {
-    const path = relationsPath(dir, ledger.gameId, ledger.playerId);
-    await mkdir(relationsDir(dir), { recursive: true, mode: 0o700 });
-    const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-    await writeFile(tmp, JSON.stringify(boundLedger(ledger)), { mode: 0o600 });
-    await rename(tmp, path);
+    // No path lock here: the tools that read-modify-write a ledger hold it around this call (src/tools/relations.ts).
+    await writeJsonAtomic(relationsPath(dir, ledger.gameId, ledger.playerId), relationsDir(dir), boundLedger(ledger));
     return true;
   } catch {
     return false;

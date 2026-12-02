@@ -29,12 +29,11 @@ import { playersByInGameId } from './live.js';
 import type { MyOrders } from './analysis/opponents.js';
 import type { TripKind, Tripwire } from './analysis/tripwire.js';
 import type { Game, Player } from './normalize.js';
-import { asInt } from './scalars.js';
+import { asInt, isNum, isRecord } from './scalars.js';
 
 export type TrendSource = 'history' | 'cache';
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const STANDING_KEYS = ['standing', 'standings', 'latestStanding', 'Standing'] as const;
 const NUMBER_KEYS = ['turnNumber', 'turn', 'number', 'TurnNumber'] as const;
@@ -54,7 +53,7 @@ export interface HistoryOptions {
 }
 
 function standingOf(entry: unknown): unknown {
-  if (!isRec(entry)) return entry;
+  if (!isRecord(entry)) return entry;
   for (const k of STANDING_KEYS) if (entry[k] !== undefined) return entry[k];
   return entry;
 }
@@ -80,8 +79,8 @@ const ORDER_TYPE_KEYS = ['type', 'Type', 'orderType', 'OrderType'] as const;
  * list and no standing key, or a list whose records name an order type (`type` / `orderType`).
  */
 function carriesOrders(entry: unknown): boolean {
-  if (Array.isArray(entry)) return entry.some((e) => isRec(e) && ORDER_TYPE_KEYS.some((k) => typeof e[k] === 'string'));
-  if (!isRec(entry)) return false;
+  if (Array.isArray(entry)) return entry.some((e) => isRecord(e) && ORDER_TYPE_KEYS.some((k) => typeof e[k] === 'string'));
+  if (!isRecord(entry)) return false;
   return ORDER_LIST_KEYS.some((k) => entry[k] !== undefined) && !STANDING_KEYS.some((k) => entry[k] !== undefined);
 }
 
@@ -100,12 +99,12 @@ function parseHistory(history: unknown, opts: HistoryOptions = {}): Parsed {
   if (Array.isArray(history)) {
     const entries: Array<[number, unknown]> = history.map((e, i) => {
       let n: number | undefined;
-      if (isRec(e)) for (const k of NUMBER_KEYS) n ??= asInt(e[k]);
+      if (isRecord(e)) for (const k of NUMBER_KEYS) n ??= asInt(e[k]);
       return [n ?? i, standingOf(e)];
     });
     return { entries, layout: 'array', shape: 'array' };
   }
-  if (!isRec(history)) return { entries: [], layout: 'none', shape: history === null ? 'null' : typeof history };
+  if (!isRecord(history)) return { entries: [], layout: 'none', shape: history === null ? 'null' : typeof history };
   for (const k of WRAPPER_KEYS) {
     const v = history[k];
     if (v === undefined) continue;
@@ -303,12 +302,12 @@ export function historyReport(
     opts.read?.() ?? readHistoryBoards(game.history, game.players, game.numberOfTurns !== undefined ? { numberOfTurns: game.numberOfTurns } : {});
   if (shape === 'string') return { unreadable: { reason: 'not-json', keys, shape } };
   if (!entries.length) {
-    const own = isRec(game.history) ? { historyKeys: safeKeys(Object.keys(game.history)) } : {};
+    const own = isRecord(game.history) ? { historyKeys: safeKeys(Object.keys(game.history)) } : {};
     return { unreadable: { reason: 'no-turns', keys, shape, ...own } };
   }
   if (!boards.length) {
     const first = entries[0]![1];
-    const entryKeys = isRec(first) ? { entryKeys: safeKeys(Object.keys(first)) } : {};
+    const entryKeys = isRecord(first) ? { entryKeys: safeKeys(Object.keys(first)) } : {};
     return { unreadable: { reason: 'no-standing', keys, shape, turns: entries.length, ...entryKeys } };
   }
   if (opts.needPlayerLand) {
@@ -401,15 +400,15 @@ async function readCache(dir: string, gameId: number, playerId: number): Promise
 
 /** {@link readCache} on a file already parsed (`undefined`: absent or unreadable). */
 function cacheOf(c: unknown, gameId: number, playerId: number): RawCache {
-  if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId) return EMPTY();
+  if (!isRecord(c) || c.gameId !== gameId || c.playerId !== playerId) return EMPTY();
   const rest = {
-    orders: isRec(c.orders) ? c.orders : {},
-    expected: isRec(c.expected) ? c.expected : {},
-    estimates: isRec(c.estimates) ? c.estimates : {},
+    orders: isRecord(c.orders) ? c.orders : {},
+    expected: isRecord(c.expected) ? c.expected : {},
+    estimates: isRecord(c.estimates) ? c.estimates : {},
     tripwires: Array.isArray(c.tripwires) ? (c.tripwires as unknown[]) : [],
-    seenPlays: isRec(c.seenPlays) ? c.seenPlays : {},
+    seenPlays: isRecord(c.seenPlays) ? c.seenPlays : {},
   };
-  if (isRec(c.turns)) return { turns: c.turns, ...rest };
+  if (isRecord(c.turns)) return { turns: c.turns, ...rest };
   // A single-board cache written before turns were kept.
   if (typeof c.turn === 'number') return { turns: { [String(c.turn)]: c.board }, ...rest };
   return { turns: {}, ...rest };
@@ -461,22 +460,21 @@ async function updateCache(
   await pruneBoardCaches(dir);
 }
 
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** Cached orders, loosely: unusable entries are dropped, never thrown on. */
 function ordersOf(o: unknown): MyOrders | undefined {
-  if (!isRec(o) || !Array.isArray(o.deploys) || !Array.isArray(o.moves)) return undefined;
+  if (!isRecord(o) || !Array.isArray(o.deploys) || !Array.isArray(o.moves)) return undefined;
   return {
     deploys: (o.deploys as unknown[])
-      .filter((d): d is Rec => isRec(d) && isNum(d.territoryId) && isNum(d.armies))
+      .filter((d): d is Rec => isRecord(d) && isNum(d.territoryId) && isNum(d.armies))
       .map((d) => ({ territoryId: d.territoryId as number, armies: d.armies as number })),
     moves: (o.moves as unknown[])
-      .filter((m): m is Rec => isRec(m) && isNum(m.from) && isNum(m.to) && isNum(m.armies))
+      .filter((m): m is Rec => isRecord(m) && isNum(m.from) && isNum(m.to) && isNum(m.armies))
       .map((m) => ({ from: m.from as number, to: m.to as number, armies: m.armies as number, ...(m.commander === true ? { commander: true as const } : {}) })),
     ...(Array.isArray(o.sent)
       ? {
           sent: (o.sent as unknown[])
-            .filter((m): m is Rec => isRec(m) && isNum(m.from) && isNum(m.to))
+            .filter((m): m is Rec => isRecord(m) && isNum(m.from) && isNum(m.to))
             .map((m) => ({
               from: m.from as number,
               to: m.to as number,
@@ -488,7 +486,7 @@ function ordersOf(o: unknown): MyOrders | undefined {
     ...(Array.isArray(o.cards)
       ? {
           cards: (o.cards as unknown[])
-            .filter((c): c is Rec => isRec(c) && typeof c.card === 'string')
+            .filter((c): c is Rec => isRecord(c) && typeof c.card === 'string')
             .map((c) => ({
               card: c.card as string,
               ...(isNum(c.from) ? { from: c.from } : {}),
@@ -571,12 +569,12 @@ export async function readBoardCache(
 
 /** A cached board, loosely: unusable entries are dropped, never thrown on. */
 function boardOf(b: unknown): BoardState | undefined {
-  if (!isRec(b) || !Array.isArray(b.territories)) return undefined;
+  if (!isRecord(b) || !Array.isArray(b.territories)) return undefined;
   const territories = (b.territories as unknown[]).filter(
     (t): t is TerritoryState =>
-      isRec(t) &&
+      isRecord(t) &&
       typeof t.territoryId === 'number' &&
-      isRec(t.owner) &&
+      isRecord(t.owner) &&
       (typeof t.armies === 'number' || t.armies === null),
   );
   return { source: b.source === 'gamefeed' ? 'gamefeed' : 'browser', verified: b.verified === true, territories };
@@ -658,7 +656,7 @@ export async function writeBoardCache(
 export async function readCachedPlayer(dir: string, gameId: number): Promise<number | undefined> {
   try {
     const c: unknown = JSON.parse(await readFile(boardCachePath(dir, gameId), 'utf8'));
-    return isRec(c) && c.gameId === gameId && typeof c.playerId === 'number' ? c.playerId : undefined;
+    return isRecord(c) && c.gameId === gameId && typeof c.playerId === 'number' ? c.playerId : undefined;
   } catch {
     return undefined;
   }
@@ -668,7 +666,7 @@ const TRIP_KINDS: ReadonlySet<string> = new Set<TripKind>(['fog-stack', 'capture
 
 /** A kept tripwire, loosely: `undefined` when unusable. */
 function tripwireOf(w: unknown): Tripwire | undefined {
-  if (!isRec(w) || typeof w.kind !== 'string' || !TRIP_KINDS.has(w.kind)) return undefined;
+  if (!isRecord(w) || typeof w.kind !== 'string' || !TRIP_KINDS.has(w.kind)) return undefined;
   const nums = ['player', 'since', 'until', 'territory', 'observed', 'allowed', 'implied'] as const;
   if (!nums.every((k) => isNum(w[k]))) return undefined;
   return {
@@ -697,7 +695,7 @@ export async function readSurvival(dir: string, gameId: number, playerId: number
   const estimates = new Map<number, Map<number, number>>();
   for (const turn of newestTurns(cache.estimates, Infinity, SURVIVAL_TURNS)) {
     const rec = cache.estimates[String(turn)];
-    if (!isRec(rec)) continue;
+    if (!isRecord(rec)) continue;
     const row = new Map<number, number>();
     for (const [k, v] of Object.entries(rec)) if (/^\d+$/.test(k) && isNum(v) && v >= 0) row.set(Number(k), v);
     if (row.size) estimates.set(turn, row);

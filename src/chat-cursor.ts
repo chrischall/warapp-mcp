@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CHAT_CHANNELS, type ChatChannel } from './chat.js';
 import { updateJson } from './map-store.js';
+import { isCount, isRecord } from './scalars.js';
 
 export interface ChannelCursor {
   /** Messages on the channel when it was marked seen. */
@@ -123,16 +124,12 @@ export function unreadCounts(lines: readonly CursorLine[], fresh: readonly boole
   return { public: n('public'), team: n('team'), private: n('private'), ...(unknown ? { unknown } : {}) };
 }
 
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
-
 function channelOf(v: unknown): ChannelCursor | undefined {
-  if (!isRec(v) || !count(v.seen)) return undefined;
+  if (!isRecord(v) || !isCount(v.seen)) return undefined;
   const c: ChannelCursor = { seen: v.seen };
   if (typeof v.lastTimeMs === 'number' && Number.isFinite(v.lastTimeMs)) {
     c.lastTimeMs = v.lastTimeMs;
-    if (count(v.atLast)) c.atLast = v.atLast;
+    if (isCount(v.atLast)) c.atLast = v.atLast;
   }
   return c;
 }
@@ -148,7 +145,7 @@ export async function readChatCursor(dir: string, gameId: number, playerId: numb
 
 /** {@link readChatCursor} on a file already parsed (`undefined`: absent or unreadable). */
 function cursorOf(c: unknown, gameId: number, playerId: number | null): ChatCursor | undefined {
-  if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !isRec(c.channels)) return undefined;
+  if (!isRecord(c) || c.gameId !== gameId || c.playerId !== playerId || !isRecord(c.channels)) return undefined;
   const channels: ChatCursor['channels'] = {};
   for (const ch of CHAT_CHANNELS) {
     const v = channelOf(c.channels[ch]);

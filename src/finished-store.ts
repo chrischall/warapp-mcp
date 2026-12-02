@@ -45,6 +45,7 @@ import type { BoardState, TerritoryOwner, TerritoryState } from './board.js';
 import type { HistoryUnreadable } from './trend.js';
 import { contractFinalOutlook, type FinalOutlook } from './outlook-log.js';
 import { withPathLock } from './path-lock.js';
+import { isRecord } from './scalars.js';
 
 export const MAX_FINISHED_RECORDS = 500;
 /** The processed marks kept: ten times the record bound. */
@@ -195,8 +196,6 @@ export const OWNER_AVAILABLE = -2;
 export const OWNER_UNKNOWN = -3;
 const FOG_WORD = /^[A-Za-z0-9]{1,20}$/;
 
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 const STATUSES: ReadonlySet<string> = new Set<FinishedStatus>(['captured', 'history-unreadable', 'read-failed']);
 
 /**
@@ -212,7 +211,7 @@ export async function readFinishedState(path: string): Promise<'missing' | 'unre
   }
   try {
     const v: unknown = JSON.parse(text);
-    if (!isRec(v) || v.version !== VERSION || typeof v.status !== 'string' || !STATUSES.has(v.status)) return 'unreadable';
+    if (!isRecord(v) || v.version !== VERSION || typeof v.status !== 'string' || !STATUSES.has(v.status)) return 'unreadable';
     return { status: v.status as FinishedStatus };
   } catch {
     return 'unreadable';
@@ -245,10 +244,10 @@ export async function readFinishedSummary(path: string): Promise<'missing' | 'un
   }
   try {
     const v: unknown = JSON.parse(text);
-    if (!isRec(v) || v.version !== VERSION || typeof v.status !== 'string' || !STATUSES.has(v.status)) return 'unreadable';
+    if (!isRecord(v) || v.version !== VERSION || typeof v.status !== 'string' || !STATUSES.has(v.status)) return 'unreadable';
     const r = v as unknown as FinishedRecord;
-    const f = isRec(r.failure) ? r.failure : undefined;
-    const stats = isRec(r.stats) ? r.stats : undefined;
+    const f = isRecord(r.failure) ? r.failure : undefined;
+    const stats = isRecord(r.stats) ? r.stats : undefined;
     return {
       status: r.status,
       collector: typeof r.collector === 'number' && Number.isInteger(r.collector) && r.collector >= 0 ? r.collector : 0,
@@ -259,7 +258,7 @@ export async function readFinishedSummary(path: string): Promise<'missing' | 'un
       ...(Array.isArray(r.boards) ? { boards: r.boards.length } : {}),
       ...(stats && typeof stats.version === 'number' ? { statsVersion: stats.version } : {}),
       ...(Array.isArray(r.kinds) ? { kinds: r.kinds.filter((k): k is GameKind => typeof k === 'string') } : {}),
-      ...(isRec(r.outcome) && typeof r.outcome.result === 'string' ? { result: r.outcome.result as FinishedOutcome } : {}),
+      ...(isRecord(r.outcome) && typeof r.outcome.result === 'string' ? { result: r.outcome.result as FinishedOutcome } : {}),
     };
   } catch {
     return 'unreadable';
@@ -305,7 +304,7 @@ async function readProcessedKeys(dir: string): Promise<string[] | 'unreadable'> 
   }
   try {
     const v: unknown = JSON.parse(text);
-    if (!isRec(v) || v.version !== VERSION || !Array.isArray(v.keys) || !v.keys.every((k) => typeof k === 'string' && KEY.test(k))) return 'unreadable';
+    if (!isRecord(v) || v.version !== VERSION || !Array.isArray(v.keys) || !v.keys.every((k) => typeof k === 'string' && KEY.test(k))) return 'unreadable';
     return v.keys as string[];
   } catch {
     return 'unreadable';

@@ -49,9 +49,9 @@
 // fold at the finish replaces the earlier entry with that shorter one, so the turns before the
 // eviction leave the totals (the history fold then replaces that shorter entry with the whole game's).
 // Both are rare today (30 games with one opponent, 200 games in play).
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { readdir, readFile, stat, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { writeJsonAtomic } from './map-store.js';
 import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
 import type { MapGraph } from './analysis/graph.js';
 import {
@@ -76,6 +76,7 @@ import { playerKey, playerRecordSalt, playerRecordSaltPath, playerSaltForWrite, 
 import { holdsSeat } from './player-states.js';
 import { isTeamGame, teammatesOf } from './teams.js';
 import { BOARD_CACHE_MAX_AGE_MS } from './trend.js';
+import { isInt, isNum, isRecord } from './scalars.js';
 
 export const PROFILE_ENV = 'WARAPP_PLAYER_PROFILE';
 /** Game files kept: the newest by last write. */
@@ -125,18 +126,16 @@ interface ProfileGameFile {
 }
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const ids = (v: unknown): number[] | undefined => (Array.isArray(v) && v.every(isInt) ? [...v] : undefined);
 
 /** One stored record, loosely: `undefined` when unusable. */
 function primitivesOf(v: unknown): TurnPrimitives | undefined {
-  if (!isRec(v) || typeof v.contact !== 'boolean' || typeof v.iAttacked !== 'boolean') return undefined;
+  if (!isRecord(v) || typeof v.contact !== 'boolean' || typeof v.iAttacked !== 'boolean') return undefined;
   if (v.attackedMe !== null && typeof v.attackedMe !== 'boolean') return undefined;
   const r = v.reinforce;
-  if (!isRec(r) || !isInt(r.n) || !isInt(r.e) || !isInt(r.extra)) return undefined;
+  if (!isRecord(r) || !isInt(r.n) || !isInt(r.e) || !isInt(r.extra)) return undefined;
   const s = v.stack;
-  if (s !== null && !(isRec(s) && isInt(s.top) && isInt(s.total))) return undefined;
+  if (s !== null && !(isRecord(s) && isInt(s.top) && isInt(s.total))) return undefined;
   const took = v.tookFromMe === null ? null : ids(v.tookFromMe);
   const lost = ids(v.lostToMe);
   if (took === undefined || !lost) return undefined;
@@ -158,7 +157,7 @@ function primitivesOf(v: unknown): TurnPrimitives | undefined {
 }
 
 const seatsOf = (v: unknown): ProfileSeats | undefined =>
-  isRec(v) && PROFILE_FORMATS.includes(v.format as ProfileFormat) && isInt(v.players) && ids(v.ai) && ids(v.turnedAI)
+  isRecord(v) && PROFILE_FORMATS.includes(v.format as ProfileFormat) && isInt(v.players) && ids(v.ai) && ids(v.turnedAI)
     ? { format: v.format as ProfileFormat, players: v.players, ai: ids(v.ai)!, turnedAI: ids(v.turnedAI)! }
     : undefined;
 
@@ -166,10 +165,10 @@ const seatsOf = (v: unknown): ProfileSeats | undefined =>
 async function readGameFile(dir: string, gameId: number, playerId: number): Promise<Omit<ProfileGameFile, 'version' | 'gameId' | 'playerId'>> {
   try {
     const f: unknown = JSON.parse(await readFile(profileGamePath(dir, gameId, playerId), 'utf8'));
-    if (!isRec(f) || f.version !== 1 || f.gameId !== gameId || f.playerId !== playerId || !isRec(f.turns)) return { turns: {} };
+    if (!isRecord(f) || f.version !== 1 || f.gameId !== gameId || f.playerId !== playerId || !isRecord(f.turns)) return { turns: {} };
     const out: Record<string, Record<string, TurnPrimitives>> = {};
     for (const [t, byOpponent] of Object.entries(f.turns)) {
-      if (!/^\d+$/.test(t) || !isRec(byOpponent)) continue;
+      if (!/^\d+$/.test(t) || !isRecord(byOpponent)) continue;
       const kept: Record<string, TurnPrimitives> = {};
       for (const [o, p] of Object.entries(byOpponent)) {
         const v = /^\d+$/.test(o) ? primitivesOf(p) : undefined;
@@ -352,12 +351,7 @@ export async function recordBehaviour(dir: string, input: BehaviourInput, env: E
   }
 }
 
-async function writeGameFile(path: string, body: ProfileGameFile): Promise<void> {
-  await mkdir(join(path, '..'), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(body), { mode: 0o600 });
-  await rename(tmp, path);
-}
+const writeGameFile = (path: string, body: ProfileGameFile): Promise<void> => writeJsonAtomic(path, dirname(path), body);
 
 // ---- across games (B2) ----
 
@@ -449,12 +443,11 @@ interface PopulationFile {
 }
 
 const HASH = /^[0-9a-f]{32}$/;
-const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const rateOf = (v: unknown) => (isRec(v) && num(v.e) && num(v.n) ? { e: v.e, n: v.n } : undefined);
+const rateOf = (v: unknown) => (isRecord(v) && isNum(v.e) && isNum(v.n) ? { e: v.e, n: v.n } : undefined);
 
 /** Stored counts, loosely: `undefined` when any is missing. */
 function habitsFrom(v: unknown): Habits | undefined {
-  if (!isRec(v)) return undefined;
+  if (!isRecord(v)) return undefined;
   const r = rateOf(v.reinforce);
   const a = rateOf(v.attack);
   const f = rateOf(v.firstStrike);
@@ -466,14 +459,14 @@ function habitsFrom(v: unknown): Habits | undefined {
   const tu = v.capacityTopUp === undefined ? { e: 0, n: 0 } : rateOf(v.capacityTopUp);
   const x = v.reinforceExtra;
   const s = v.stacking;
-  if (!r || !a || !f || !rt || !rk || !jb || !tu || !num(v.turns)) return undefined;
-  if (!isRec(x) || !num(x.n) || !num(x.sum) || !isRec(s) || !num(s.n) || !num(s.sum) || !num(s.sq)) return undefined;
+  if (!r || !a || !f || !rt || !rk || !jb || !tu || !isNum(v.turns)) return undefined;
+  if (!isRecord(x) || !isNum(x.n) || !isNum(x.sum) || !isRecord(s) || !isNum(s.n) || !isNum(s.sum) || !isNum(s.sq)) return undefined;
   return { reinforce: r, reinforceExtra: { n: x.n, sum: x.sum }, attack: a, firstStrike: f, stacking: { n: s.n, sum: s.sum, sq: s.sq }, retaliate: rt, retake: rk, jab: jb, capacityTopUp: tu, turns: v.turns };
 }
 
 function totalsFrom(v: unknown): Partial<Record<ProfileFormat, Habits>> {
   const out: Partial<Record<ProfileFormat, Habits>> = {};
-  if (!isRec(v)) return out;
+  if (!isRecord(v)) return out;
   for (const f of PROFILE_FORMATS) {
     const h = habitsFrom(v[f]);
     if (h) out[f] = h;
@@ -484,8 +477,8 @@ function totalsFrom(v: unknown): Partial<Record<ProfileFormat, Habits>> {
 const isFormat = (v: unknown): v is ProfileFormat => PROFILE_FORMATS.includes(v as ProfileFormat);
 
 function entryFrom(v: unknown): ProfileEntry | undefined {
-  if (!isRec(v) || typeof v.key !== 'string' || !HASH.test(v.key) || !isFormat(v.format) || !isInt(v.players) || !isInt(v.turnsSeen)) return undefined;
-  if ((v.source !== 'live' && v.source !== 'history') || !num(v.weight)) return undefined;
+  if (!isRecord(v) || typeof v.key !== 'string' || !HASH.test(v.key) || !isFormat(v.format) || !isInt(v.players) || !isInt(v.turnsSeen)) return undefined;
+  if ((v.source !== 'live' && v.source !== 'history') || !isNum(v.weight)) return undefined;
   const habits = habitsFrom(v.habits);
   if (!habits) return undefined;
   const ending = v.ending === 'unknown' || (ENDINGS as readonly unknown[]).includes(v.ending) ? (v.ending as ProfileEnding) : undefined;
@@ -506,7 +499,7 @@ async function readStore(path: string): Promise<Rec | 'missing' | 'unreadable'> 
   }
   try {
     const v: unknown = JSON.parse(text);
-    return isRec(v) ? v : 'unreadable';
+    return isRecord(v) ? v : 'unreadable';
   } catch {
     return 'unreadable';
   }
@@ -516,10 +509,10 @@ async function readPlayers(dir: string): Promise<PlayersFile | 'unreadable'> {
   const v = await readStore(profilePlayersPath(dir));
   if (v === 'unreadable') return v;
   if (v === 'missing') return { version: 1, seq: 0, players: {} };
-  if (v.version !== 1 || !isRec(v.players)) return 'unreadable';
+  if (v.version !== 1 || !isRecord(v.players)) return 'unreadable';
   const players: Record<string, StoredProfile> = {};
   for (const [k, p] of Object.entries(v.players)) {
-    if (!HASH.test(k) || !isRec(p) || !isInt(p.seq) || !isInt(p.games) || !Array.isArray(p.entries)) continue;
+    if (!HASH.test(k) || !isRecord(p) || !isInt(p.seq) || !isInt(p.games) || !Array.isArray(p.entries)) continue;
     players[k] = { seq: p.seq, games: p.games, totals: totalsFrom(p.totals), entries: p.entries.map(entryFrom).filter((e): e is ProfileEntry => e !== undefined) };
   }
   return { version: 1, seq: isInt(v.seq) ? v.seq : 0, players };
@@ -532,7 +525,7 @@ async function readPopulation(dir: string): Promise<PopulationFile | 'unreadable
   if (v.version !== 1) return 'unreadable';
   const entries: PopulationEntry[] = [];
   for (const e of Array.isArray(v.entries) ? v.entries : []) {
-    if (!isRec(e) || typeof e.key !== 'string' || !HASH.test(e.key) || !isFormat(e.format)) continue;
+    if (!isRecord(e) || typeof e.key !== 'string' || !HASH.test(e.key) || !isFormat(e.format)) continue;
     if (e.source !== 'live' && e.source !== 'history') continue;
     const humans = habitsFrom(e.humans);
     const ai = habitsFrom(e.ai);
@@ -541,12 +534,7 @@ async function readPopulation(dir: string): Promise<PopulationFile | 'unreadable
   return { version: 1, games: isInt(v.games) ? v.games : 0, totals: totalsFrom(v.totals), ai: habitsFrom(v.ai) ?? emptyHabits(), entries };
 }
 
-async function writeStore(path: string, body: unknown): Promise<void> {
-  await mkdir(join(path, '..'), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(body), { mode: 0o600 });
-  await rename(tmp, path);
-}
+const writeStore = (path: string, body: unknown): Promise<void> => writeJsonAtomic(path, dirname(path), body);
 
 const sumOf = (list: readonly Habits[]) => list.reduce((a, h) => addHabits(a, h), emptyHabits());
 const sumTotals = (t: Partial<Record<ProfileFormat, Habits>>) => sumOf(PROFILE_FORMATS.flatMap((f) => (t[f] ? [t[f]] : [])));

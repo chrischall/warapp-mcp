@@ -18,6 +18,7 @@ import type { Player } from './normalize.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
 import { armiesOf, decodeOrder, orderClass } from './team-orders.js';
 import { cardTargetsOf } from './my-orders.js';
+import { isInt } from './scalars.js';
 
 /** Orders kept per turn at most (a mega game can show hundreds); the rest are counted. */
 export const MAX_SEEN_ORDERS = 3000;
@@ -70,7 +71,6 @@ export interface SeenTurn {
   moveOrder?: number[];
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
 const ATTACK_RESULT = /\.GameOrderAttackTransferResult$/;
 

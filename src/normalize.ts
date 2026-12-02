@@ -8,16 +8,15 @@ import { z } from 'zod';
 import { boardFromStanding, type BoardState } from './board.js';
 
 export { asBool, asInt, asNum } from './scalars.js';
-import { asBool, asInt, asNum } from './scalars.js';
+import { asBool, asInt, asNum, isRecord } from './scalars.js';
 
 const asStr = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** The `error` string of a GameFeed error body (`{ termsOfUse, error }`), if it is one. */
 export function feedErrorOf(body: unknown): string | undefined {
-  return isRec(body) && typeof body.error === 'string' ? body.error : undefined;
+  return isRecord(body) && typeof body.error === 'string' ? body.error : undefined;
 }
 
 /** A GameFeed body that does not have the shape a game or map must have. */
@@ -305,7 +304,7 @@ const BOOL_SETTINGS = {
 const STR_SETTINGS = { pace: 'Pace', fog: 'Fog', roundingMode: 'RoundingMode', moveOrder: 'MoveOrder' } as const;
 
 export function normalizeSettings(raw: unknown): GameSettings {
-  const r: Rec = isRec(raw) ? raw : {};
+  const r: Rec = isRecord(raw) ? raw : {};
   const s: GameSettings = { cards: [], raw: r };
   for (const [k, src] of Object.entries(INT_SETTINGS)) {
     const v = asInt(r[src]);
@@ -330,15 +329,15 @@ export function normalizeSettings(raw: unknown): GameSettings {
   // A number, not an integer: a cap of 1.5× income read as an integer would be "no cap" (#131).
   if ('ArmyCap' in r) s.armyCap = asNum(r.ArmyCap) ?? null;
   for (const [k, v] of Object.entries(r)) {
-    if (k.endsWith('Card') && isRec(v)) s.cards.push(k.slice(0, -'Card'.length));
+    if (k.endsWith('Card') && isRecord(v)) s.cards.push(k.slice(0, -'Card'.length));
   }
-  if (isRec(r.Wastelands)) {
+  if (isRecord(r.Wastelands)) {
     const count = asInt(r.Wastelands.NumberOfWastelands);
     const size = asInt(r.Wastelands.WastelandSize);
     if (count !== undefined && size !== undefined) s.wastelands = { count, size };
   }
-  if (r.Commerce !== undefined && r.Commerce !== null) s.commerce = isRec(r.Commerce) ? Object.keys(r.Commerce).length > 0 : true;
-  if (isRec(r.Commerce) && Object.keys(r.Commerce).length > 0) {
+  if (r.Commerce !== undefined && r.Commerce !== null) s.commerce = isRecord(r.Commerce) ? Object.keys(r.Commerce).length > 0 : true;
+  if (isRecord(r.Commerce) && Object.keys(r.Commerce).length > 0) {
     const c = r.Commerce;
     const rules: NonNullable<GameSettings['commerceRules']> = {};
     const pairs = [
@@ -355,10 +354,10 @@ export function normalizeSettings(raw: unknown): GameSettings {
     s.commerceRules = rules;
   }
   if (r.Mods !== undefined && r.Mods !== null) {
-    const empty = r.Mods === '' || (isRec(r.Mods) && Object.keys(r.Mods).length === 0);
+    const empty = r.Mods === '' || (isRecord(r.Mods) && Object.keys(r.Mods).length === 0);
     s.mods = Array.isArray(r.Mods) ? r.Mods.length : empty ? 0 : -1;
     if (Array.isArray(r.Mods)) {
-      const ids = r.Mods.map((m) => (isRec(m) ? asInt(m.ModID) : undefined));
+      const ids = r.Mods.map((m) => (isRecord(m) ? asInt(m.ModID) : undefined));
       if (ids.every((id): id is number => id !== undefined)) s.modIds = [...new Set(ids)].sort((a, b) => a - b);
     } else if (empty) s.modIds = [];
   }
@@ -381,7 +380,7 @@ function overrideEntry(e: unknown): [number, number] | undefined {
     const value = asInt(e[1]);
     return id !== undefined && value !== undefined ? [id, value] : undefined;
   }
-  if (!isRec(e)) return undefined;
+  if (!isRecord(e)) return undefined;
   const idKey = OVERRIDE_ID_KEYS.find((k) => k in e);
   const valueKey = OVERRIDE_VALUE_KEYS.find((k) => k in e);
   if (idKey === undefined || valueKey === undefined) return undefined;
@@ -426,7 +425,7 @@ export function parseOverriddenBonuses(raw: unknown): { values: ReadonlyMap<numb
     }
     return { values, unparsed: bad };
   }
-  if (isRec(v)) {
+  if (isRecord(v)) {
     for (const [k, val] of Object.entries(v)) {
       const id = asInt(k);
       const value = asInt(val);
@@ -494,7 +493,7 @@ export function normalizeGame(raw: unknown): Game {
   if (created !== undefined) game.created = created;
   const last = asStr(g.lastTurnTime);
   if (last !== undefined) game.lastTurnTime = last;
-  if (isRec(g.settings)) {
+  if (isRecord(g.settings)) {
     game.settings = normalizeSettings(g.settings);
     game.endRules = parseEndRules(g.settings);
   }
@@ -503,7 +502,7 @@ export function normalizeGame(raw: unknown): Game {
   const history = historyOf(g);
   if (history !== undefined) game.history = history;
   if (g.chat !== undefined) game.chat = g.chat;
-  const settings = isRec(g.settings) ? g.settings : undefined;
+  const settings = isRecord(g.settings) ? g.settings : undefined;
   const description = [g.description, g.Description, settings?.description, settings?.Description]
     .map(asStr)
     .find((d) => d !== undefined && d.trim() !== '');
@@ -533,7 +532,7 @@ function historyOf(g: Record<string, unknown>): unknown {
   for (const [k, v] of Object.entries(g)) if (HISTORY_KEY.test(k)) out[k] = v;
   if (Object.keys(out).length) return out;
   if (Array.isArray(g.turns)) return { turns: g.turns };
-  if ((Array.isArray(g.standings) || isRec(g.standings)) && !boardFromStanding(g.standings)) return { standings: g.standings };
+  if ((Array.isArray(g.standings) || isRecord(g.standings)) && !boardFromStanding(g.standings)) return { standings: g.standings };
   return undefined;
 }
 
@@ -576,7 +575,7 @@ const NOT_INSTANT_WORDS = new Set(['notinstant', 'noninstant', 'notimmediate', '
 
 /** {@link EndRules} from a raw settings object; never throws. */
 export function parseEndRules(raw: unknown): EndRules {
-  const r: Rec = isRec(raw) ? raw : {};
+  const r: Rec = isRecord(raw) ? raw : {};
   const out: EndRules = {};
   const instant = r.InstantSurrender;
   if (instant !== undefined && instant !== null) {
@@ -603,7 +602,7 @@ export function parseEndRules(raw: unknown): EndRules {
   if (direct !== undefined) out.directBootMinutes = direct;
   const auto = asNum(r.AutoBoot);
   if (auto !== undefined) out.autoBootMinutes = auto;
-  if (isRec(r.BankingBootTimes)) {
+  if (isRecord(r.BankingBootTimes)) {
     const bank = asNum(r.BankingBootTimes.BankAmount);
     const initial = asNum(r.BankingBootTimes.InitialBankInMinutes);
     if (bank !== undefined && initial !== undefined) out.bankingBoot = { bankMinutes: bank, initialBankMinutes: initial };

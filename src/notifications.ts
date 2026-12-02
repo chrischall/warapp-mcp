@@ -14,6 +14,7 @@ import type { Reader } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
 import { NOTIFICATION_ID } from './protocol/methods.js';
 import { discussionIdOfUrl } from './mail.js';
+import { isInt, isStrOrNull } from './scalars.js';
 
 export { NOTIFICATIONS_PAGE_SIZE } from './protocol/methods.js';
 
@@ -66,8 +67,6 @@ export class NotificationsFormatError extends McpToolError {
   }
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isStr = (v: unknown): v is string | null => v === null || typeof v === 'string';
 
 function notificationOf(n: unknown): RawNotification {
   if (!isObj(n) || n.$type !== IN_APP_NOTIFICATION) throw new NotificationsFormatError('a notification is not an InAppNotification');
@@ -82,7 +81,7 @@ function notificationOf(n: unknown): RawNotification {
   const n4 = f[NF.n4];
   const title = f[NF.title];
   const unread = f[NF.unread];
-  if (!(sent === null || sent instanceof Date) || !isStr(data) || !isInt(n3) || !isStr(n4) || !isStr(title) || typeof unread !== 'boolean') {
+  if (!(sent === null || sent instanceof Date) || !isStrOrNull(data) || !isInt(n3) || !isStrOrNull(n4) || !isStrOrNull(title) || typeof unread !== 'boolean') {
     throw new NotificationsFormatError('an InAppNotification lacks its fields');
   }
   // The client parses the id text as a number; the interpreter may hand back either.

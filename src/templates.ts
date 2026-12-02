@@ -25,6 +25,7 @@ import { normalizeSettings, type GameSettings } from './normalize.js';
 import { Reader, Writer } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
 import type { ReadBudget } from './protocol/interp.js';
+import { finiteNum } from './scalars.js';
 
 export const GAME_TEMPLATE = 'warlight.shared.GameTemplate';
 export const GAME_START_SETTINGS = 'warlight.shared.GameStartSettings';
@@ -356,10 +357,9 @@ export const fogName = (n: unknown): string => (typeof n === 'number' && FOG[n] 
 export const categoryName = (n: unknown): string => (typeof n === 'number' && CATEGORY[n] ? CATEGORY[n]! : String(n));
 const nameOf = (names: readonly string[], n: unknown): string => (typeof n === 'number' && names[n] ? names[n]! : String(n));
 
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const len = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
 const minutes = (ms: unknown): number | undefined => {
-  const n = num(ms);
+  const n = finiteNum(ms);
   return n === undefined ? undefined : Math.round(n / 60_000);
 };
 
@@ -367,7 +367,7 @@ const minutes = (ms: unknown): number | undefined => {
 function cardsOf(cards: unknown): string[] {
   if (!Array.isArray(cards)) return [];
   return cards
-    .map((e) => (Array.isArray(e) ? num(e[0]) : undefined))
+    .map((e) => (Array.isArray(e) ? finiteNum(e[0]) : undefined))
     .filter((t): t is number => t !== undefined)
     .sort((a, b) => a - b)
     .map(cardTypeName);
@@ -379,7 +379,7 @@ function cardsOf(cards: unknown): string[] {
  * keys (their own settings are not read), overrides in GameFeed's `{ bonusID, value }` shape, the mods by id.
  */
 export function feedShapedSettings(s: Settings): Record<string, unknown> {
-  const pct = (v: unknown) => (num(v) === undefined ? undefined : Math.round(num(v)! * 1000) / 10);
+  const pct = (v: unknown) => (finiteNum(v) === undefined ? undefined : Math.round(finiteNum(v)! * 1000) / 10);
   const out: Record<string, unknown> = {
     Map: s.MapID,
     MinimumArmyBonus: s.MinimumArmyBonus,
@@ -416,7 +416,7 @@ export function feedShapedSettings(s: Settings): Record<string, unknown> {
         ? {}
         : {
             ArmyCostMultiplier: s.CommerceArmyCostMultiplier,
-            ...(num(s.CommerceCityBaseCost) !== undefined ? { CityBaseCost: s.CommerceCityBaseCost } : {}),
+            ...(finiteNum(s.CommerceCityBaseCost) !== undefined ? { CityBaseCost: s.CommerceCityBaseCost } : {}),
             TerritoryCityCostIncrease: s.TerritoryCityCostIncrease,
             GlobalCityCostIncrease: s.GlobalCityCostIncrease,
             CityIncome: s.CityIncome,
@@ -459,9 +459,9 @@ export function createRefusals(w: WalkedTemplate): string[] {
   const out: string[] = [];
   const s = w.settings;
   const t = w.template;
-  if (t.SinglePlayerLevelData !== null || [2, 4, 5].includes(num(t.TemplateCategory) ?? -1)) out.push('a single-player template or level');
+  if (t.SinglePlayerLevelData !== null || [2, 4, 5].includes(finiteNum(t.TemplateCategory) ?? -1)) out.push('a single-player template or level');
   if (s.CustomScenario !== null) out.push('a custom scenario (its start slots are not sent by this server)');
-  if ((num(s.CoinEntryFee) ?? 0) > 0 || (num(s.ExtraCoins) ?? 0) > 0) out.push('a coin entry fee or prize');
+  if ((finiteNum(s.CoinEntryFee) ?? 0) > 0 || (finiteNum(s.ExtraCoins) ?? 0) > 0) out.push('a coin entry fee or prize');
   return out;
 }
 
@@ -470,20 +470,20 @@ export function templateView(w: WalkedTemplate): TemplateView {
   const t = w.template;
   const { raw: _raw, overriddenBonuses, ...settings } = normalizeSettings(feedShapedSettings(s));
   return {
-    id: num(t.ID),
+    id: finiteNum(t.ID),
     templateName: typeof t.TemplateName === 'string' ? t.TemplateName : null,
     description: typeof t.TemplateDescription === 'string' ? t.TemplateDescription : null,
     gameName: typeof s.Name === 'string' ? s.Name : null,
     category: categoryName(t.TemplateCategory),
-    mapId: num(s.MapID),
+    mapId: finiteNum(s.MapID),
     invitedSeats: len(t.InvitedPlayers),
-    teamsOf: num(t.AtStartDivideIntoTeamsOf),
-    fixedTeams: num(t.NumberOfFixedTeams),
+    teamsOf: finiteNum(t.AtStartDivideIntoTeamsOf),
+    fixedTeams: finiteNum(t.NumberOfFixedTeams),
     settings: { ...settings, overriddenBonuses: overriddenBonuses?.size ?? 0 },
     boot: { directMinutes: minutes(s.DirectBootTime), autoMinutes: minutes(s.AutoBootTime), bankMinutes: minutes(s.InitialBank) },
     realTime: s.RealTimeGame === true,
     ranked: s.RankedGame === true,
-    coinEntryFee: num(s.CoinEntryFee),
+    coinEntryFee: finiteNum(s.CoinEntryFee),
     customScenario: s.CustomScenario !== null,
     openSeatRules: len(s.OpenSeatPrerequisites),
     cannotCreate: createRefusals(w),
@@ -518,14 +518,14 @@ export function readTemplateInfos(bundle: ClassReader, body: Reader): TemplateIn
     if (!isObj(item) || item.$type !== GAME_TEMPLATE_INFO) throw new TemplateFormatError('a listed template is not a GameTemplateInfo');
     const f = fields(item);
     if (f.length !== GAME_TEMPLATE_INFO_FIELDS) throw new TemplateFormatError(`a GameTemplateInfo has ${f.length} fields, not ${GAME_TEMPLATE_INFO_FIELDS}`);
-    const id = num(f[TI.id]);
+    const id = finiteNum(f[TI.id]);
     if (id === undefined) throw new TemplateFormatError('a listed template has no id');
     const str = (v: unknown) => (typeof v === 'string' ? v : null);
     out.push({
       id,
       name: str(f[TI.name]),
       description: str(f[TI.description]),
-      mapId: num(f[TI.mapId]) ?? null,
+      mapId: finiteNum(f[TI.mapId]) ?? null,
       category: categoryName(f[TI.category]),
       fog: fogName(f[TI.fog]),
     });

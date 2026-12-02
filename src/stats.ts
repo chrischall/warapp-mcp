@@ -17,9 +17,9 @@
 // costs no request. A failing game is skipped and counted, never fatal. A finished
 // game whose history does not parse is counted and not cached (#132): cached, it
 // would sit in every denominator forever, and a later parser could read it.
-import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeJsonAtomic } from './map-store.js';
 import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
 import type { GetGameOptions } from './client.js';
 import { isHosted } from './hosted.js';
@@ -98,7 +98,7 @@ const statsDir = (dir: string) => join(dir, 'stats');
 export const recordPath = (dir: string, mapId: number, gameId: number) =>
   join(statsDir(dir), String(mapId), `${gameId}.json`);
 
-const isRecord = (v: unknown): v is GameRecord => {
+const isGameRecord = (v: unknown): v is GameRecord => {
   if (!v || typeof v !== 'object') return false;
   const r = v as Record<string, unknown>;
   return (
@@ -132,7 +132,7 @@ async function parseRecord(path: string): Promise<GameRecord | null | undefined>
   } catch {
     r = undefined;
   }
-  return isRecord(r) && readableRecord(r) ? r : null;
+  return isGameRecord(r) && readableRecord(r) ? r : null;
 }
 
 /**
@@ -194,12 +194,7 @@ async function cacheIndex(dir: string): Promise<Map<number, number>> {
 }
 
 async function writeRecord(dir: string, r: GameRecord): Promise<void> {
-  const path = recordPath(dir, r.mapId, r.gameId);
-  await mkdir(join(statsDir(dir), String(r.mapId)), { recursive: true, mode: 0o700 });
-  // Unique per write, so overlapping writes of one record never share (and lose) a temp file.
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(r), { mode: 0o600 });
-  await rename(tmp, path);
+  await writeJsonAtomic(recordPath(dir, r.mapId, r.gameId), join(statsDir(dir), String(r.mapId)), r);
 }
 
 /** Collects finished games into the cache. One per process, so the throttle spans calls. */

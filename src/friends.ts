@@ -16,6 +16,7 @@ import { fromStartupParameters, signedInPlayerOf } from './join-color.js';
 import type { ClassReader } from './live.js';
 import type { Reader } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
+import { isInt } from './scalars.js';
 
 export const GET_FRIENDS_RETURN = 'warlight.shared.GetFriendsReturn';
 export const PLAYER_INFO = 'warlight.shared.PlayerInfo';
@@ -47,7 +48,6 @@ export class FriendsFormatError extends McpToolError {
   }
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
 function friendOf(p: unknown): Friend {
   if (!isObj(p) || p.$type !== PLAYER_INFO) throw new FriendsFormatError('an entry is not a PlayerInfo');
