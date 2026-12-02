@@ -1009,6 +1009,15 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   unknown), `warapp_advise_diplomacy`'s per-neighbour `habits` (`retaliate` and `attack`, beside `record`; it keeps no
   turn) and `warapp_scout_player`'s `met` (`metRead`: games met and every habit from the cross-game record alone,
   shrunk toward the all-formats pool; only when the record holds the player).
+- **The finished-game outlook grade (`src/analysis/decision-truth.ts`, pure).** Each logged outlook reading is graded
+  against the reading the true figures give that turn (#755: the turn's own state or income lean, on the outlook's bands).
+  Two grades sit side by side (owner decision 2026-12-02: keep the strict one, add the other): `right`, strict — the same
+  reading; and `rightDirection` (`outlookRightDirection`) — the same way: `winning`/`ahead` one side, `losing`/`behind`
+  the other, so `losing` against `behind` is a strict miss but right-direction. `even` with no lean, and `stalemate`, count
+  only as themselves (`even` against `behind` misses both); an `unknown` lean is never right-direction; a strict match
+  always is; no reading or no truth is no verdict (`null`). `AccuracySummary.outlook` and `accuracyReport` count both
+  (`rightDirection`/`wrongDirection` beside `right`/`wrong`); accuracy written before the tally is read with
+  `keptRightDirection` (from `logged` and `truth`). Reporting only: nothing the planner plays reads it.
 - **Locating opponents (`src/analysis/whereabouts.ts`, pure; `warapp_locate_opponents` in
   `src/tools/where.ts`, read-only)** reads the same board history and tracks, plus the starts the
   award proves (`loadAward`), the pickable territories kept in the pick record (`pickable` in

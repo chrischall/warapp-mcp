@@ -60,14 +60,63 @@ export interface EstimateAccuracy {
 /** What a logged turn got right and wrong. */
 export interface TurnAccuracy {
   estimates: EstimateAccuracy[];
-  /** My outlook state as logged against the state the true figures give (`gameOutlook` on the history boards). */
-  outlook: { logged: OutlookReading | null; truth: OutlookReading | null; right: boolean | null };
+  /**
+   * My outlook state as logged against the state the true figures give (`gameOutlook` on the history boards).
+   * `right` is the strict grade (the same reading); `rightDirection` the looser one beside it,
+   * {@link outlookRightDirection}. Both `null` with no verdict. `rightDirection` is absent in accuracy written
+   * before it: read it with {@link outlookRightDirection} from `logged` and `truth`.
+   */
+  outlook: { logged: OutlookReading | null; truth: OutlookReading | null; right: boolean | null; rightDirection?: boolean | null };
   /** The income the "stack ≥ my income" test reads: the one logged, else my true income. */
   myIncome: number;
   /** Territories my logged board hid that held an enemy stack ≥ that income; `null` with no board logged. */
   hiddenStacks: number | null;
   /** #698: my attacks that turn as they ran, beside the plan's win chance (absent without the history's orders). */
   attacks?: AttackOutcome[];
+}
+
+/**
+ * The outlook's hits and misses over many turns: `right`/`wrong` the strict grade, `rightDirection`/`wrongDirection`
+ * the right-direction one ({@link outlookRightDirection}). Both count the same turns (those with a verdict).
+ * A summary written before the tally lacks the direction counts.
+ */
+export interface OutlookTally {
+  right: number;
+  wrong: number;
+  rightDirection?: number;
+  wrongDirection?: number;
+}
+
+/** Which way a reading points: winning or an even state leaning ahead, losing or one leaning behind; else none. */
+function sideOf(r: OutlookReading): 'ahead' | 'behind' | null {
+  if (r === 'winning' || r === 'ahead') return 'ahead';
+  if (r === 'losing' || r === 'behind') return 'behind';
+  return null;
+}
+
+/**
+ * The right-direction grade of a logged outlook (owner decision 2026-12-02, beside #755's strict grade, which is
+ * kept): the logged reading points the same way as the truth.
+ *
+ * - The ahead side is `winning` or `ahead` (an even state leaning ahead); the behind side is `losing` or `behind`
+ *   (an even state leaning behind). So `losing` against `behind`, `behind` against `losing`, `winning` against
+ *   `ahead` and `ahead` against `winning` are strict misses but right-direction.
+ * - `even` with no lean has no side and counts only as `even`: `even` against `behind` (or `ahead`), and either lean
+ *   against `even`, is a strict miss AND a direction miss. `stalemate` likewise counts only as itself.
+ * - An `unknown` lean logged is never right-direction (it says nothing of the way), unless the truth is the same
+ *   reading: a strict match is always right-direction, so the tally never counts fewer hits than the strict grade.
+ * - No reading logged, or no truth: `null`, no verdict, as the strict grade.
+ */
+export function outlookRightDirection(logged: OutlookReading | null, truth: OutlookReading | null): boolean | null {
+  if (logged === null || truth === null) return null;
+  if (logged === truth) return true;
+  const side = sideOf(logged);
+  return side !== null && side === sideOf(truth);
+}
+
+/** A turn's right-direction grade as kept, or, in accuracy written before it, read from its logged and true readings. */
+export function keptRightDirection(o: TurnAccuracy['outlook']): boolean | null {
+  return o.rightDirection !== undefined ? o.rightDirection : outlookRightDirection(o.logged, o.truth);
 }
 
 /** Estimate ÷ truth over many samples. */
@@ -84,7 +133,8 @@ export interface AccuracySummary {
   estimates: RatioView | null;
   byCoverage: Partial<Record<CoverageBucket, RatioView>>;
   bySource: Record<string, RatioView>;
-  outlook: { right: number; wrong: number };
+  /** The strict grade's hits and misses, and beside them the right-direction tally's ({@link outlookRightDirection}). */
+  outlook: OutlookTally;
   /** Turns with a truth block, and how many of them hid an enemy stack ≥ my income. */
   turns: number;
   turnsWithHiddenStacks: number;
@@ -252,7 +302,7 @@ export function decisionTruth(input: TruthInput): TruthResult {
   const accuracy = new Map<number, TurnAccuracy>();
   const missing: number[] = [];
   const samples: (CalibrationSample & { source: string | null })[] = [];
-  const outlook = { right: 0, wrong: 0 };
+  const outlook = { right: 0, wrong: 0, rightDirection: 0, wrongDirection: 0 };
   let withHidden = 0;
   const bands: Partial<Record<ChanceBand, AttackBand>> = {};
   for (const turn of [...turns].sort((a, b) => a - b)) {
@@ -307,10 +357,13 @@ export function decisionTruth(input: TruthInput): TruthResult {
     const right = logged.outlook !== null && trueState !== null ? logged.outlook === trueState : null;
     if (right === true) outlook.right++;
     if (right === false) outlook.wrong++;
+    const rightDirection = outlookRightDirection(logged.outlook, trueState);
+    if (rightDirection === true) outlook.rightDirection++;
+    if (rightDirection === false) outlook.wrongDirection++;
     const ran = input.attacks?.get(turn);
     const attacks = ran ? attackOutcomes(ran, logged.moves) : undefined;
     for (const a of attacks ?? []) addAttack(bands, a);
-    accuracy.set(turn, { estimates, outlook: { logged: logged.outlook, truth: trueState, right }, myIncome, hiddenStacks, ...(attacks ? { attacks } : {}) });
+    accuracy.set(turn, { estimates, outlook: { logged: logged.outlook, truth: trueState, right, rightDirection }, myIncome, hiddenStacks, ...(attacks ? { attacks } : {}) });
   }
   const ratios = (xs: typeof samples) => xs.map((s) => s.estimate / s.truth);
   const byCoverage: AccuracySummary['byCoverage'] = {};

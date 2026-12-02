@@ -115,6 +115,22 @@ describe('warapp_turn_history (#570)', () => {
     expect(JSON.stringify(await readDecisionLog(h.dataDir, GAME))).not.toMatch(/Ann|Bob/);
   });
 
+  it('adds the right-direction grade beside the strict one, filling it in for a log written before it', async () => {
+    h = await liveHarness();
+    await seed(h.dataDir);
+    const path = decisionLogPath(h.dataDir, GAME);
+    const log = JSON.parse(readFileSync(path, 'utf8'));
+    // Written before the tally: the turn and the summary carry the strict grade only. Behind against losing
+    // is a strict miss pointing the right way.
+    log.turns['3'].accuracy.outlook = { logged: 'behind', truth: 'losing', right: false };
+    log.accuracySummary = { estimates: null, byCoverage: {}, bySource: {}, outlook: { right: 0, wrong: 1 }, turns: 2, turnsWithHiddenStacks: 0 };
+    writeFileSync(path, JSON.stringify(log));
+    const r = payload<{ turns: Record<string, any>[]; accuracySummary: any }>(await h.call('warapp_turn_history', { game_id: GAME }));
+    const t3 = r.turns.find((t) => t.turn === 3)!;
+    expect(t3.accuracy.outlook).toEqual({ logged: 'behind', truth: 'losing', right: false, rightDirection: true });
+    expect(r.accuracySummary.outlook).toEqual({ right: 0, wrong: 1, rightDirection: 1, wrongDirection: 0 });
+  });
+
   it("shows a turn's game events, and refuses read_last_turn when the signed-in account cannot be read", async () => {
     h = await liveHarness({ feed: [lobbyFixture()] });
     await seed(h.dataDir);

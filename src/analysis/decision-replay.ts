@@ -11,7 +11,7 @@
 import type { BoardState } from '../board.js';
 import { boardAt, type DecisionEntry, type DecisionLog, type DecisionOutcome, decodeInput, interestingTurns, type LoggedDecision, type LoggedInput } from '../decision-log.js';
 import type { GameMap, GameSettings } from '../normalize.js';
-import { type AccuracySummary, ratioView, type RatioView } from './decision-truth.js';
+import { type AccuracySummary, keptRightDirection, type OutlookTally, ratioView, type RatioView } from './decision-truth.js';
 import { COVERAGE_BUCKETS, coverageBucket } from './game-lessons.js';
 import { buildGraph, type MapGraph } from './graph.js';
 import { applyBonusOverrides } from './overrides.js';
@@ -288,8 +288,8 @@ export interface AccuracyReport {
   /** Games with any truth written. */
   games: number;
   /** What the turns logged, against the truth: overall, and per game (in the order given, no ids). */
-  logged: EstimateView & { outlook: { right: number; wrong: number } };
-  perGame: (EstimateView & { outlook: { right: number; wrong: number } })[];
+  logged: EstimateView & { outlook: Required<OutlookTally> };
+  perGame: (EstimateView & { outlook: Required<OutlookTally> })[];
   /** The replayed (scenario's) estimates against the same truth; absent when no turn was replayed. */
   scenario?: EstimateView;
 }
@@ -309,19 +309,19 @@ function view(samples: readonly Sample[]): EstimateView {
 
 /**
  * The estimate accuracy over `games` (each log beside its replay): the logged turns' `accuracy` blocks
- * by coverage band and estimate source, outlook right/wrong — and the replayed estimates (under the
+ * by coverage band and estimate source, outlook right/wrong (strict, and in the right direction) — and the replayed estimates (under the
  * replay's scenario) against each turn's `truth`. Pure.
  */
 export function accuracyReport(games: readonly { log: DecisionLog; replay?: GameReplay }[]): AccuracyReport {
   const all: Sample[] = [];
   const scen: Sample[] = [];
-  const outlook = { right: 0, wrong: 0 };
+  const outlook = { right: 0, wrong: 0, rightDirection: 0, wrongDirection: 0 };
   const perGame: AccuracyReport['perGame'] = [];
   let withTruth = 0;
   let replayed = false;
   for (const { log, replay } of games) {
     const mine: Sample[] = [];
-    const o = { right: 0, wrong: 0 };
+    const o = { right: 0, wrong: 0, rightDirection: 0, wrongDirection: 0 };
     let truthSeen = false;
     for (const e of Object.values(log.turns)) {
       if (e.truth) truthSeen = true;
@@ -330,6 +330,9 @@ export function accuracyReport(games: readonly { log: DecisionLog; replay?: Game
       for (const x of a.estimates) if (x.ratio !== null) mine.push({ ratio: x.ratio, coverage: x.coverage, source: x.source ?? 'unknown' });
       if (a.outlook.right === true) o.right++;
       if (a.outlook.right === false) o.wrong++;
+      const direction = keptRightDirection(a.outlook);
+      if (direction === true) o.rightDirection++;
+      if (direction === false) o.wrongDirection++;
     }
     for (const t of replay?.turns ?? []) {
       const truth = log.turns[String(t.turn)]?.truth;
@@ -345,6 +348,8 @@ export function accuracyReport(games: readonly { log: DecisionLog; replay?: Game
     all.push(...mine);
     outlook.right += o.right;
     outlook.wrong += o.wrong;
+    outlook.rightDirection += o.rightDirection;
+    outlook.wrongDirection += o.wrongDirection;
     perGame.push({ ...view(mine), outlook: o });
   }
   return { games: withTruth, logged: { ...view(all), outlook }, perGame, ...(replayed ? { scenario: view(scen) } : {}) };

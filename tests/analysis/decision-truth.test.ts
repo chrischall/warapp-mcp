@@ -123,10 +123,10 @@ describe('decisionTruth (#412 task 3)', () => {
       [4, { board: view(3), outlook: 'losing', estimates: [], myIncome: 8 }],
     ]);
     const r = run({ history: longer, numberOfTurns: 4, logged: outlooks });
-    expect(r.accuracy.get(2)!.outlook).toEqual({ logged: 'winning', truth: null, right: null });
-    expect(r.accuracy.get(3)!.outlook).toEqual({ logged: 'even', truth: 'even', right: true });
-    expect(r.accuracy.get(4)!.outlook).toEqual({ logged: 'losing', truth: 'even', right: false });
-    expect(r.summary.outlook).toEqual({ right: 1, wrong: 1 });
+    expect(r.accuracy.get(2)!.outlook).toEqual({ logged: 'winning', truth: null, right: null, rightDirection: null });
+    expect(r.accuracy.get(3)!.outlook).toEqual({ logged: 'even', truth: 'even', right: true, rightDirection: true });
+    expect(r.accuracy.get(4)!.outlook).toEqual({ logged: 'losing', truth: 'even', right: false, rightDirection: false });
+    expect(r.summary.outlook).toEqual({ right: 1, wrong: 1, rightDirection: 1, wrongDirection: 1 });
   });
 
   it('summarises estimate ÷ truth overall, by coverage band and by source', () => {
