@@ -11,6 +11,9 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { BoardState, TerritoryState } from '../board.js';
 import { parseGameId } from '../client.js';
+import type { TurnTruth } from '../analysis/decision-truth.js';
+import { readStoredMap } from '../map-store.js';
+import type { GameMap } from '../normalize.js';
 import { boardAt, ordersDiffer, readDecisionLog, type DecisionEntry, type DecisionLog, type GameEvent } from '../decision-log.js';
 import type { SeenOrder } from '../turn-orders.js';
 import { currentTurn, gameIdArg, readAnnotations, respond, untrustedDescription } from './common.js';
@@ -23,6 +26,66 @@ import { accountUnknown, refuse } from './write-kit.js';
 /** Turns returned per call at most, and by default. */
 export const MAX_HISTORY_TURNS = 20;
 export const DEFAULT_HISTORY_TURNS = 5;
+/**
+ * #757: the compact view's size bound, in characters of the result: past it the turns page on (`next`), at least
+ * one turn shown. View "full" and `board: true` ask for the bulk and are not bounded.
+ */
+export const COMPACT_HISTORY_BUDGET = 40_000;
+/** #757: the hidden territories named per opponent and turn in the compact truth. */
+export const MAX_NOTABLE_HIDDEN = 12;
+
+/** The map read for the compact truth: each territory's neighbours, and the members of each bonus it is in. */
+export interface HiddenGraph {
+  neighbours: ReadonlyMap<number, readonly number[]>;
+  bonusesOf: ReadonlyMap<number, readonly (readonly number[])[]>;
+}
+
+export const hiddenGraphOf = (m: GameMap): HiddenGraph => {
+  const bonusesOf = new Map<number, number[][]>();
+  for (const b of m.bonuses) for (const t of b.territoryIds) (bonusesOf.get(t) ?? bonusesOf.set(t, []).get(t)!).push(b.territoryIds);
+  return { neighbours: new Map(m.territories.map((t) => [t.id, t.connectedTo])), bonusesOf };
+};
+
+type NotableWhy = 'border' | 'bonus' | 'stack';
+const WHY_RANK: Record<NotableWhy, number> = { border: 0, bonus: 1, stack: 2 };
+
+/**
+ * #757: an opponent's `truth.hidden` (every territory my board hid, with its true armies) summarised: how many, their
+ * armies, and the ones that matter, at most {@link MAX_NOTABLE_HIDDEN}: a `border` of mine, a member of a `bonus` with a
+ * member mine or beside mine (both need the map), else a `stack` of at least my income (the `hiddenStacks` test);
+ * in that order, then the larger stack, then the id. Pure.
+ */
+export function summariseHidden(
+  hidden: readonly (readonly [number, number])[],
+  opts: { mine: ReadonlySet<number>; myIncome: number; graph?: HiddenGraph },
+): { territories: number; armies: number; notable: [number, number, NotableWhy][]; notableOmitted?: number } {
+  const { mine, myIncome, graph } = opts;
+  const border = (t: number) => (graph?.neighbours.get(t) ?? []).some((n) => mine.has(n));
+  const nearMine = (t: number) => mine.has(t) || border(t);
+  const why = (t: number, a: number): NotableWhy | undefined =>
+    graph && border(t) ? 'border' : graph && (graph.bonusesOf.get(t) ?? []).some((ms) => ms.some(nearMine)) ? 'bonus' : a >= myIncome && a > 0 ? 'stack' : undefined;
+  const all: [number, number, NotableWhy][] = [];
+  let armies = 0;
+  for (const [t, a] of hidden) {
+    armies += a;
+    const w = why(t, a);
+    if (w) all.push([t, a, w]);
+  }
+  all.sort((x, y) => WHY_RANK[x[2]] - WHY_RANK[y[2]] || y[1] - x[1] || x[0] - y[0]);
+  const notable = all.slice(0, MAX_NOTABLE_HIDDEN);
+  return { territories: hidden.length, armies, notable, ...(all.length > notable.length ? { notableOmitted: all.length - notable.length } : {}) };
+}
+
+/** #757: a turn's truth with each opponent's `hidden` summarised ({@link summariseHidden}); the rest as kept. */
+function compactTruth(truth: TurnTruth, mine: ReadonlySet<number>, myIncome: number, graph: HiddenGraph | undefined): Record<string, unknown> {
+  return {
+    ...truth,
+    opponents: (truth.opponents ?? []).map((o) => ({
+      ...o,
+      hidden: summariseHidden(Array.isArray(o.hidden) ? o.hidden : [], { mine, myIncome, ...(graph ? { graph } : {}) }),
+    })),
+  };
+}
 
 type Owner = number | 'neutral' | null;
 const ownerOf = (t: TerritoryState): Owner => (t.owner.kind === 'player' ? t.owner.playerId : t.owner.kind === 'neutral' ? 'neutral' : null);
@@ -99,7 +162,7 @@ const boardRows = (b: BoardState): [number, Owner, number | null][] =>
 export function historyTurn(
   log: Pick<DecisionLog, 'turns' | 'playerId' | 'events'>,
   turn: number,
-  opts: { board?: boolean; full?: boolean } = {},
+  opts: { board?: boolean; full?: boolean; graph?: HiddenGraph } = {},
 ): Record<string, unknown> {
   const e: DecisionEntry = log.turns[String(turn)] ?? {};
   const me = log.playerId;
@@ -135,7 +198,19 @@ export function historyTurn(
     ...(e.next ? { outcome: e.next } : {}),
     ...(e.cards ? { cards: e.cards } : {}),
     ...(events.length ? { events } : {}),
-    ...(e.truth ? { truth: e.truth } : {}),
+    ...(e.truth
+      ? {
+          truth:
+            opts.board || opts.full
+              ? e.truth
+              : compactTruth(
+                  e.truth,
+                  new Set(board ? board.territories.filter((t) => ownerOf(t) === me).map((t) => t.territoryId) : []),
+                  e.accuracy?.myIncome ?? e.truth.mine?.income ?? 0,
+                  opts.graph,
+                ),
+        }
+      : {}),
     ...(e.accuracy ? { accuracy: e.accuracy } : {}),
     ...(opts.full && e.checks ? { checks: e.checks } : {}),
     ...(opts.full && e.times ? { times: e.times } : {}),
@@ -164,8 +239,11 @@ export function registerTurnHistoryTool(server: McpServer, ctx: LiveContext): vo
           'deploys, moves, expected income and captures, conceded borders, the per-opponent income estimates, the outlook), ' +
           'the orders `sent` and `differsFromPlan`, any `override`, the `outcome` next turn (income, gained, lost, captures ' +
           'made and missed, bonuses held), cards, game events, and once the game is finished each turn\'s `truth` and ' +
-          '`accuracy`. Only turns this server saw are kept (planned, tracked or read). Turns `from_turn`..`to_turn` (default ' +
-          `the newest ${DEFAULT_HISTORY_TURNS}, at most ${MAX_HISTORY_TURNS} per call; \`next\` pages on); view "full" adds ` +
+          '`accuracy` (compact: each opponent\'s hidden territories summarised — count, armies, and the ones that matter: ' +
+          'my borders, members of bonuses beside mine, stacks of my income or more, as [territory, armies, why]; the whole ' +
+          '[territory, armies] list with `board: true` or view "full"). Only turns this server saw are kept (planned, tracked or read). Turns `from_turn`..`to_turn` (default ' +
+          `the newest ${DEFAULT_HISTORY_TURNS}, at most ${MAX_HISTORY_TURNS} per call, and compact pages sooner on a large ` +
+          `map to stay readable (\`pagedBySize\`); \`next\` pages on); view "full" adds ` +
           'the plan\'s rationale and warnings, the checks run, times and the first mover. Ids only: name territories and ' +
           'bonuses with warapp_get_map, players with warapp_get_game. Attack results are not decoded: the next turn\'s board ' +
           'and `outcome` show what an attack achieved. `read_last_turn: true` first reads the live board once to keep the ' +
@@ -213,16 +291,45 @@ export function registerTurnHistoryTool(server: McpServer, ctx: LiveContext): vo
       const hi = to_turn ?? kept.at(-1)!;
       const lo = from_turn ?? Math.max(1, hi - DEFAULT_HISTORY_TURNS + 1);
       const inRange = kept.filter((t) => t >= lo && t <= hi);
-      const shown = inRange.slice(0, MAX_HISTORY_TURNS);
-      const more = inRange.length > shown.length ? inRange[shown.length] : undefined;
-      return respond(undefined, ['compact'], () => ({
+      const bulk = board === true || view === 'full';
+      // #757: the compact truth names the hidden territories near mine from the game's stored map (pinned while the
+      // log is kept, #586; any age: adjacency is all it reads). None stored: stacks of my income or more only.
+      const map = !bulk && log!.mapId !== undefined && inRange.some((t) => log!.turns[String(t)]?.truth)
+        ? await readStoredMap(ctx.dataDir!, log!.mapId, { maxAgeMs: Number.POSITIVE_INFINITY })
+        : undefined;
+      const graph = map ? hiddenGraphOf(map) : undefined;
+      const head = {
         game: { id: gameId, status: log!.status },
         player: log!.playerId,
         keptTurns: { first: kept[0], last: kept.at(-1), count: kept.length },
-        turns: shown.map((t) => historyTurn(log!, t, { board: board === true, full: view === 'full' })),
-        ...(more !== undefined ? { next: { from_turn: more, to_turn: hi } } : {}),
+      };
+      const tail = {
         ...(log!.accuracySummary ? { accuracySummary: log!.accuracySummary } : {}),
         ...(warnings.length ? { warnings } : {}),
+      };
+      const turns: Record<string, unknown>[] = [];
+      let size = JSON.stringify(head).length + JSON.stringify(tail).length + 1_000; // the untrusted envelope, `next` and `pagedBySize`
+      let bySize = false;
+      for (const t of inRange.slice(0, MAX_HISTORY_TURNS)) {
+        const shownTurn = historyTurn(log!, t, { board: board === true, full: view === 'full', ...(graph ? { graph } : {}) });
+        if (!bulk) {
+          // The result is minified JSON: a turn's own length, plus its separator.
+          const len = JSON.stringify(shownTurn).length + 1;
+          if (turns.length && size + len > COMPACT_HISTORY_BUDGET) {
+            bySize = true;
+            break;
+          }
+          size += len;
+        }
+        turns.push(shownTurn);
+      }
+      const more = inRange.length > turns.length ? inRange[turns.length] : undefined;
+      return respond(undefined, ['compact'], () => ({
+        ...head,
+        turns,
+        ...(more !== undefined ? { next: { from_turn: more, to_turn: hi } } : {}),
+        ...(bySize ? { pagedBySize: { budget: COMPACT_HISTORY_BUDGET, note: 'Fewer turns than asked, to keep the result readable: `next` pages on.' } } : {}),
+        ...tail,
       }));
     },
   );
