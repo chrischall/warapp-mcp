@@ -129,22 +129,48 @@ export function workerFile(base: string = import.meta.url): string | undefined {
   return undefined;
 }
 
-function defaultRunner(): HarnessRunner {
-  const file = workerFile();
-  return file ? workerRunner(file) : inProcessRunner;
+/**
+ * The worker's old-generation heap limit (MB). Without one the worker's heap may grow to the process's own V8 limit,
+ * and V8 grows it lazily: on 13 games the harness's live heap stayed under 110 MB while the process reached 790 MB
+ * RSS, and hosted (several times the games) the server was killed with it. Bounded, V8 collects sooner, and running
+ * out stops the worker alone (`ERR_WORKER_OUT_OF_MEMORY`), a failed run. `WARAPP_HARNESS_MAX_HEAP_MB` sets it.
+ */
+export const HARNESS_MAX_HEAP_MB = 256;
+
+/** The least `WARAPP_HARNESS_MAX_HEAP_MB` taken: below it the modules alone would not load. */
+const MIN_HEAP_MB = 32;
+
+/** The worker's heap limit: `WARAPP_HARNESS_MAX_HEAP_MB` when a whole number of at least 32, else {@link HARNESS_MAX_HEAP_MB}. */
+export function harnessHeapMb(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.WARAPP_HARNESS_MAX_HEAP_MB?.trim() ?? '';
+  const mb = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  return mb >= MIN_HEAP_MB ? mb : HARNESS_MAX_HEAP_MB;
 }
 
-/** The harness in a worker thread: it posts `progress`, then `done` or `error`. */
-export function workerRunner(file: string): HarnessRunner {
+function defaultRunner(): HarnessRunner {
+  const file = workerFile();
+  return file ? workerRunner(file, { maxHeapMb: harnessHeapMb() }) : inProcessRunner;
+}
+
+/** The harness in a worker thread with a bounded heap: it posts `progress`, then `done` or `error`. */
+export function workerRunner(file: string, opts: { maxHeapMb?: number } = {}): HarnessRunner {
+  const maxHeapMb = opts.maxHeapMb ?? HARNESS_MAX_HEAP_MB;
   return (dir, onProgress) => {
-    const worker = new Worker(file, { workerData: { dir } });
+    const worker = new Worker(file, { workerData: { dir }, resourceLimits: { maxOldGenerationSizeMb: maxHeapMb } });
+    let last: { done: number; total: number } | undefined;
     const done = new Promise<HarnessResult>((resolve, reject) => {
       worker.on('message', (m: { type: string; done?: number; total?: number; slow?: number; result?: HarnessResult; message?: string }) => {
-        if (m.type === 'progress') onProgress(m.done!, m.total!, m.slow);
-        else if (m.type === 'done') resolve(m.result!);
+        if (m.type === 'progress') {
+          last = { done: m.done!, total: m.total! };
+          onProgress(m.done!, m.total!, m.slow);
+        } else if (m.type === 'done') resolve(m.result!);
         else if (m.type === 'error') reject(new Error(m.message));
       });
-      worker.on('error', reject);
+      worker.on('error', (e: Error & { code?: string }) => {
+        if (e.code !== 'ERR_WORKER_OUT_OF_MEMORY') return reject(e);
+        const games = last ? `${last.done} of ${last.total} games done` : 'no game done';
+        reject(new Error(`The harness ran out of memory (its limit is ${maxHeapMb} MB; ${games}). Set WARAPP_HARNESS_MAX_HEAP_MB higher to give it more.`));
+      });
       worker.on('exit', (code) => reject(new Error(`The harness worker exited (code ${code}) before it finished.`)));
     });
     return { done, stop: () => void worker.terminate() };

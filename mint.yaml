@@ -141,6 +141,13 @@ env:
       in a tool's answer gains a sibling in that zone (time -> localTime, e.g.
       "Tue 24 Nov, 6:14 am EST"); the UTC fields stay. Unset or not a zone:
       UTC only. Hosted, set it on the registration.
+  - name: WARAPP_HARNESS_MAX_HEAP_MB
+    required: false
+    help: >-
+      The heap limit, in MB, of the worker thread warapp_calibration's
+      harness runs in (default 256). Past it the run fails with "the harness
+      ran out of memory" and the server goes on. Raise it only if that
+      happens and the machine has room.
   - name: WARAPP_SESSION_FILE
     required: false
     help: >-

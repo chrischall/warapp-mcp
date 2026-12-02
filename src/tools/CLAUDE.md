@@ -1352,7 +1352,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   thread (`src/tools/calibration-worker.ts`, found beside the module as tsc emits it or as the bundle sits; without it —
   tests from src/ — on the main thread, yielding between games): one game can take a minute of synchronous planner work,
   which on the main thread held every other tool call (measured locally: 45 games, 74 s, one of 67 s; through the worker
-  the main thread's longest pause was 53 ms). #568: each logged estimate also keeps its pipeline `stages` (`EstimateStages`, `estimateStages`: visible, observed,
+  the main thread's longest pause was 53 ms). **The worker's heap is bounded** (`HARNESS_MAX_HEAP_MB`, 256 MB of old
+  generation; `WARAPP_HARNESS_MAX_HEAP_MB` sets it, a whole number of at least 32): unbounded, V8 grew the worker's heap
+  lazily toward the process's own limit (13 games: under 110 MB live, 790 MB RSS in 0.29.1) and a hosted rerun took the
+  server down with it. Running out stops the worker alone (`ERR_WORKER_OUT_OF_MEMORY`): the run is `failed` with "The
+  harness ran out of memory (its limit is N MB; X of Y games done)". **One game is held at a time:** the harness reads
+  the sources twice through `calibrationSourceStream` (`src/calibration-source.ts`; once to count the games and what
+  cannot be scored, once to score them; ~0.25 s a read locally), never every game's history, map and boards at once
+  (58 MB live for 46 games, growing with the data dir). #568: each logged estimate also keeps its pipeline `stages` (`EstimateStages`, `estimateStages`: visible, observed,
   tracked, prior, stated, blend, thin, known, card — figures only), the report scores each (`byStage`) and `trackedWhatIf` says what
   dividing the tracked figure by its coverage band's geomean (other games only, at least `WHAT_IF_MIN_SAMPLES`) would have read at
   each damping in `WHAT_IF_DAMPINGS`, overall and by band. #586: each logged estimate also keeps the tracker's own figures (`LoggedEstimate.track`, `loggedTrack`: its income, each income-window turn's observed/raw/low/high/cap/coverage with any capture floor, `accounted` or fog-capture income, and the carry lowered, rise cap, #567 low, tripwire step, #250 jump verdict and top-up — numbers only, no warning or note text), so a finished game shows which step held an estimate down after a jump; it outlives compaction, which drops the replay input that also holds the track. The report's `heldBy` (`heldByOf`) names, per estimate under ⅔ of the truth, the step that held it (`HELD_BY`: after-tracker, rise-cap, tripwire, window, ceiling, ambiguous, readings, no-track; `unlogged` before #586), and each sample row carries it. Reported only (P1).
