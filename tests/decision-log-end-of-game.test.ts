@@ -121,8 +121,8 @@ describe('the decision log at the end-of-game pass (#412 task 3)', () => {
     expect(log.turns['2']!.truth!.opponents[0]).toMatchObject({ player: FOE, income: 9, bonuses: [200], hidden: [[5, 4], [6, 4]] });
     expect(log.turns['2']!.accuracy!.estimates[0]).toMatchObject({ estimate: 3, truth: 9, ratio: 0.333333 });
     // Two boards are fewer than the outlook's three turns in a row: the true figures give no state, so no verdict.
-    expect(log.turns['2']!.accuracy!.outlook).toEqual({ logged: 'even', truth: null, right: null });
-    expect(log.accuracySummary!.outlook).toEqual({ right: 0, wrong: 0 });
+    expect(log.turns['2']!.accuracy!.outlook).toEqual({ logged: 'even', truth: null, right: null, rightDirection: null });
+    expect(log.accuracySummary!.outlook).toEqual({ right: 0, wrong: 0, rightDirection: 0, wrongDirection: 0 });
     expect(log.accuracySummary!.estimates).toMatchObject({ n: 2, under: 0.5, over: 0 });
     expect(log.accuracySummary!.byCoverage['under-25']).toMatchObject({ n: 2 });
     expect(log.truthMissing).toEqual([]);

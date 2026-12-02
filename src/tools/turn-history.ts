@@ -11,7 +11,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { BoardState, TerritoryState } from '../board.js';
 import { parseGameId } from '../client.js';
-import type { TurnTruth } from '../analysis/decision-truth.js';
+import { keptRightDirection, type AccuracySummary, type TurnAccuracy, type TurnTruth } from '../analysis/decision-truth.js';
 import { readStoredMap } from '../map-store.js';
 import type { GameMap } from '../normalize.js';
 import { boardAt, ordersDiffer, readDecisionLog, type DecisionEntry, type DecisionLog, type GameEvent } from '../decision-log.js';
@@ -194,6 +194,28 @@ const turnKeys = (log: Pick<DecisionLog, 'turns'>) =>
 /** #756: every kept turn without a plan, ascending. Pure. */
 export const unplannedTurns = (log: Pick<DecisionLog, 'turns'>): number[] => turnKeys(log).filter((t) => !log.turns[String(t)]!.decision);
 
+/** A turn's accuracy with the right-direction grade beside the strict one, read from its readings when written before it. */
+function withRightDirection(a: TurnAccuracy): TurnAccuracy {
+  return a.outlook.rightDirection !== undefined ? a : { ...a, outlook: { ...a.outlook, rightDirection: keptRightDirection(a.outlook) } };
+}
+
+/**
+ * The game's accuracy summary with the right-direction tally beside the strict one: a summary written before the
+ * tally counts it from the turns' kept grades (compaction never drops a turn's `accuracy`).
+ */
+function summaryWithRightDirection(log: DecisionLog): AccuracySummary {
+  const s = log.accuracySummary!;
+  if (s.outlook.rightDirection !== undefined) return s;
+  let rightDirection = 0;
+  let wrongDirection = 0;
+  for (const e of Object.values(log.turns)) {
+    const d = e.accuracy ? keptRightDirection(e.accuracy.outlook) : null;
+    if (d === true) rightDirection++;
+    if (d === false) wrongDirection++;
+  }
+  return { ...s, outlook: { ...s.outlook, rightDirection, wrongDirection } };
+}
+
 /** One turn as the tool shows it. Pure. */
 export function historyTurn(
   log: Pick<DecisionLog, 'turns' | 'playerId' | 'events'>,
@@ -253,7 +275,7 @@ export function historyTurn(
                 ),
         }
       : {}),
-    ...(e.accuracy ? { accuracy: e.accuracy } : {}),
+    ...(e.accuracy ? { accuracy: withRightDirection(e.accuracy) } : {}),
     ...(opts.full && e.checks ? { checks: e.checks } : {}),
     ...(opts.full && e.times ? { times: e.times } : {}),
     ...(opts.full && e.firstMover !== undefined ? { firstMover: e.firstMover } : {}),
@@ -345,7 +367,7 @@ export function registerTurnHistoryTool(server: McpServer, ctx: LiveContext): vo
         keptTurns: { first: kept[0], last: kept.at(-1), count: kept.length, unplanned: unplannedTurns(log!) },
       };
       const tail = {
-        ...(log!.accuracySummary ? { accuracySummary: log!.accuracySummary } : {}),
+        ...(log!.accuracySummary ? { accuracySummary: summaryWithRightDirection(log!) } : {}),
         ...(warnings.length ? { warnings } : {}),
       };
       const turns: Record<string, unknown>[] = [];

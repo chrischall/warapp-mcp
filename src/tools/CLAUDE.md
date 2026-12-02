@@ -1281,7 +1281,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `src/analysis/decision-truth.ts`, #318's alignment; #755: a logged outlook is graded against the reading of the turn
   itself on the true figures — `gameOutlook` over the history boards, then that turn's own state or income lean, the
   same bands as the logged outlook — not the outlook's 3-turn held reading, which called a 1v1 slide to half the
-  opponent's income `even`; no verdict before the outlook has its turns), then `compactDecisionLog` — which never drops a board, decision,
+  opponent's income `even`; no verdict before the outlook has its turns; each outlook graded twice — `right` strict and
+  `rightDirection` the same way, `outlookRightDirection`, counted beside each other in the summary), then `compactDecisionLog` — which never drops a board, decision,
   rationale/warnings, sent, override, `next`, `truth` or `accuracy`, only the replay `input` of uninteresting turns
   (interesting: an override, an outlook change, the first `KEEP_FIRST` = 3, the last `KEEP_BEFORE_LOSS` = 5 before an
   elimination or loss, next income ≥ 20% short of expected, an estimate off by > 1.5× or < 0.5×). A pass that captured
@@ -1392,7 +1393,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **The turn history (#570, `warapp_turn_history`, read-only).** Reads the game's decision log: per turn the board seen
   (`boardSummary`, or whole with `board: true`), `ownerChanges` against the turn before (in view both times), every
   player's visible orders (`seen`), plan, sent and `differsFromPlan` (`ordersDiffer`), outcome, cards, events, truth and
-  accuracy; paged (`DEFAULT_HISTORY_TURNS` 5, `MAX_HISTORY_TURNS` 20). #757: the compact view summarises each
+  accuracy (`accuracy.outlook.rightDirection` and the summary's `rightDirection`/`wrongDirection` beside the strict
+  grade, filled in on read for a log written before them); paged (`DEFAULT_HISTORY_TURNS` 5, `MAX_HISTORY_TURNS` 20). #757: the compact view summarises each
   opponent's `truth.hidden` (`summariseHidden`: count, armies, and at most `MAX_NOTABLE_HIDDEN` (12) `notable`
   `[territory, armies, why]` — a `border` of mine, a member of a `bonus` with a member mine or beside mine, both read
   from the log's stored map (`mapId`, any age), else a `stack` of at least my income — with `notableOmitted`); `board:

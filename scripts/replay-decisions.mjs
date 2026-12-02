@@ -118,8 +118,8 @@ function accuracyLines(a) {
     for (const [src, s] of Object.entries(v.bySource)) out.push(`    source ${src.padEnd(11)} ${ratio(s)}`);
   };
   view('logged', a.logged);
-  out.push(`    outlook right=${a.logged.outlook.right} wrong=${a.logged.outlook.wrong}`);
-  a.perGame.forEach((g, i) => out.push(`  game ${i + 1}: ${ratio(g.estimates)}; outlook right=${g.outlook.right} wrong=${g.outlook.wrong}`));
+  out.push(`    outlook right=${a.logged.outlook.right} wrong=${a.logged.outlook.wrong}; right direction=${a.logged.outlook.rightDirection} wrong direction=${a.logged.outlook.wrongDirection}`);
+  a.perGame.forEach((g, i) => out.push(`  game ${i + 1}: ${ratio(g.estimates)}; outlook right=${g.outlook.right} wrong=${g.outlook.wrong}; right direction=${g.outlook.rightDirection} wrong direction=${g.outlook.wrongDirection}`));
   if (a.scenario) view('replayed (this run’s estimates against the same truth)', a.scenario);
   if (!a.games) out.push('  No truth yet: the end-of-game pass writes it once a game is finished and its history read.');
   return out;
