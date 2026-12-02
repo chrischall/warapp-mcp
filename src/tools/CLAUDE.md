@@ -1378,7 +1378,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **The turn history (#570, `warapp_turn_history`, read-only).** Reads the game's decision log: per turn the board seen
   (`boardSummary`, or whole with `board: true`), `ownerChanges` against the turn before (in view both times), every
   player's visible orders (`seen`), plan, sent and `differsFromPlan` (`ordersDiffer`), outcome, cards, events, truth and
-  accuracy; paged (`DEFAULT_HISTORY_TURNS` 5, `MAX_HISTORY_TURNS` 20). The visible orders come from the LatestGameInfo's
+  accuracy; paged (`DEFAULT_HISTORY_TURNS` 5, `MAX_HISTORY_TURNS` 20). #757: the compact view summarises each
+  opponent's `truth.hidden` (`summariseHidden`: count, armies, and at most `MAX_NOTABLE_HIDDEN` (12) `notable`
+  `[territory, armies, why]` — a `border` of mine, a member of a `bonus` with a member mine or beside mine, both read
+  from the log's stored map (`mapId`, any age), else a `stack` of at least my income — with `notableOmitted`); `board:
+  true` and view "full" keep the whole arrays. Compact is also bounded by `COMPACT_HISTORY_BUDGET` (40,000 characters
+  of minified turns): past it fewer turns show (at least one), with `next` and `pagedBySize`. On a 1,200-territory map
+  a 20-turn finished window was ~197,000 characters whole and is ~11,800 compact. Nothing else reads the tool's
+  output: the calibration harness and `recordTruth` read the decision log itself. The visible orders come from the LatestGameInfo's
   last `GameTurn` (`readSeenTurn`, src/turn-orders.ts: `decodeOrder` per order, the player the order's last int — the
   verified position for card plays, the bundle's for deploys and moves, UNVERIFIED live; other kinds by class name;
   at most `MAX_SEEN_ORDERS`), kept by `captureSeenTurn` (src/tools/decision-capture.ts → `recordSeenTurn`) on the
