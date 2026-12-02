@@ -13,7 +13,7 @@
 //   2. a member of a bonus an opponent holds in full in view (wearing down a bonus edge);
 //   3. any other stack of an opponent I out-earn or out-army.
 // On under `goal: 'siege'`, opt-in otherwise (`PlanOptions.jabs`), until measured further (#361).
-// Never a territory another order of this plan attacks, a truce's or the held siege's (`noTarget`), a
+// Never a territory another order of this plan attacks, a truce's (`noTarget`), a
 // #240 repulsed one, a
 // territory with a special unit, or a stack of fewer than 2 (a lone defender and the jab destroy
 // each other and the territory keeps one: nothing traded).
@@ -94,7 +94,6 @@ export function planJabs(
     if (d < 2 || !neighborsOf(g, t).some((n) => mineSet.has(n))) continue;
     const why: Jab['why'] = siegeRank.has(t) && pc.siege?.target === p ? 'siege-break' : edge.has(t) ? 'bonus-edge' : 'attrition';
     if (why !== 'siege-break' && !favours(p)) continue;
-    // Before its trigger a siege attacks nothing of its target but the break members (noTarget says so).
     cands.push({ t, player: p, d, why, rank: why === 'siege-break' ? siegeRank.get(t)! : why === 'bonus-edge' ? 1000 : 2000 });
   }
   cands.sort((a, b) => a.rank - b.rank || a.d - b.d || a.t - b.t);

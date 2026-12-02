@@ -3103,7 +3103,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           'across holds, bonuses and breaking enemy bonuses, at least 30% on expansion; "expand" — neutrals only; ' +
           '"complete-bonus" — also attacks players to finish bonuses; "defend" — threatened borders worth holding ' +
           'first; "siege" — one opponent (`siege_target`): its cheapest bonus breaks first and one strike stack facing it, ' +
-          'the main assault held until it is weakened (`siege` reports the trigger). An opponent next to the fog may be pressured: each of its visible territories attacked, sized for ' +
+          'its territories pressed like any opponent\'s, its lead attacks first on an FFA army lead (`siege` reports the trigger). An opponent next to the fog may be pressured: each of its visible territories attacked, sized for ' +
           `its full deploy plus a margin, at most ${PRESSURE_FACTOR}× a typical neutral capture each — one visible ` +
           'territory too costly blocks the pressure on all of them. Threats assume each enemy deploys `enemy_deploy` (default per opponent: ' +
           'base income plus its visible bonuses, or its observed deploy when larger — its tracked income, carried across turns, once ' +
@@ -3236,8 +3236,8 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
               'balanced (default): best income per army across holds, bonuses and breaking enemy bonuses; expand: take ' +
               'neutrals only; complete-bonus: also attack players to finish bonuses; defend: hold threatened borders first; ' +
               "siege: against one opponent (siege_target), fund its cheapest bonus breaks first and build one strike stack " +
-              "facing it, holding the main assault until its income falls to 0.6× its baseline (tracked, or when the siege began), mine reaches 1.8× " +
-              "its, or a stack of mine can take a member of its held bonus against its whole deploy (reported as `siege`). " +
+              "facing it, and press its territories (on an FFA army lead, its lead attacks first); `siege` reports its trigger: its income at 0.6× " +
+              "its baseline (tracked, or when the siege began), mine at 1.8× its, or a stack of mine able to take a member of its held bonus against its whole deploy. " +
               'A goal given here overrides the profile.',
           ),
         focus: z

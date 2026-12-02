@@ -1,7 +1,7 @@
 // Issue #382: the siege goal. Against one opponent, fund its cheapest bonus breaks every turn, build one
-// strike stack facing it, and hold the main assault until it is weakened (its income at 0.6× its tracked
-// baseline, mine at 1.8× its, or a stack of mine able to take a member of its held bonus against its
-// whole deploy). Every map, id and name here is made up.
+// strike stack facing it, and report the trigger (its income at 0.6× its tracked baseline, mine at 1.8× its,
+// or a stack of mine able to take a member of its held bonus against its whole deploy); since #772 the
+// assault is no longer held before it. Every map, id and name here is made up.
 // Kill rates 60/70, no luck, guard on.
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
@@ -117,7 +117,7 @@ function track(then: number, now: number): OpponentTrack {
 }
 
 describe('#382 siege goal', () => {
-  it('turn 1: funds the cheapest breaks, attacks nothing of the target but its bonus members, and holds the assault', () => {
+  it('turn 1: funds the cheapest breaks first and builds the strike stack before the trigger', () => {
     const p = planTurn(input());
     expect(p.goal).toBe('siege');
     expect(p.siege).toMatchObject({ target: ENEMY, opponentIncome: 15, baseline: 15, ready: false, trigger: null });
@@ -128,7 +128,8 @@ describe('#382 siege goal', () => {
       [3, 10],
     ]);
     const hit = attacks(p).map((m) => m.to);
-    // Only members of its breakable bonuses are attacked: never T17, which breaks nothing.
+    // Only members of its breakable bonuses are attacked: T17 breaks nothing, and in a 1v1 under
+    // `balanced` it is no target; the strike stack cannot take it for sure this turn.
     expect(hit.length).toBeGreaterThan(0);
     expect(hit.every((t) => [11, 12, 13, 14, 15, 16].includes(t))).toBe(true);
     expect(hit).not.toContain(17);
@@ -137,7 +138,7 @@ describe('#382 siege goal', () => {
     expect(p.siege!.brokenThisTurn.map((b) => b.bonusId)).toContain(1);
     expect(p.deploys).toContainEqual({ territoryId: 2, armies: 6 });
     expect(p.rationale[0]).toMatch(/^Siege on player 20 \(#382\)/);
-    expect(p.rationale.join('\n')).toMatch(/Assault held/);
+    expect(p.rationale.join('\n')).toMatch(/Trigger not reached: .* The siege still presses it \(#772\)/);
   });
 
   it('#361: jabs a break member it cannot take this turn with one army from the strike stack\'s spare', () => {
@@ -162,7 +163,7 @@ describe('#382 siege goal', () => {
     const p = planTurn(input({ income: 30 }));
     expect(p.siege).toMatchObject({ ready: true, trigger: 'income-lead', ratio: 2 });
     expect(p.rationale.join('\n')).toMatch(/Assault released: my income is 2× player 20's/);
-    // The strike stack strikes: the target's other territory beside it is no longer held back.
+    // The strike stack strikes the target's other territory beside it.
     expect(attacks(p).map((m) => m.to)).toContain(17);
   });
 
