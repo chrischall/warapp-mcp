@@ -1075,7 +1075,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   range's `low`); when only the calibrated estimate reads behind the lean is `unknown` (`calibratedOnly`). In-sample
   replay (10 lost games, 100 turns): truly-even turns past the crossed line 5/25 → 1/25, truly-behind 42/75 → 29/75,
   games crossed 10 → 9 of 10 (`MIN_CALIBRATION_SAMPLES` stays unmeasured). No lead is claimed at low coverage (any `evidence.thin`): `ahead` reads `unknown`, and a win on
-  the likely high alone is not read (`noLeadClaim`; a win on the bound still is). **#454: the state keeps its four
+  the likely high alone is not read (`noLeadClaim`; a win on the bound still is). **#776 (owner): a large army lead
+  is ahead, thin or not:** my side's armies in view at least `ARMY_LEAD_AHEAD_RATIO` (3) × the opponent side's with the
+  most in view, and my income at least `INCOME_AHEAD_RATIO` × the strongest's estimate (at face value, calibrated or
+  planned as above), read `ahead` on thin evidence too — only while every opponent compared has land in view and a
+  measured frontier read (`armyLead.measured`; a first board, or a seat with nothing in view, claims nothing) and I am
+  first on strength (`armyLead.rankOne`: armies in view + k × income estimate, the profile's FFA ranking test; implied
+  by the two ratios, kept should they move). `income.armyLead` (`mine`, `theirs`, `playerId`/`team`, `ratio`) is on
+  every turn with an opponent side, `byArmyLead` marks the reading, and the basis names the lead and adds "Press for the
+  finish" (the owner's goal: every opponent out, every territory taken). Advice only: the planner reads winning and
+  losing (#201), so no order changes (golden unchanged); downstream the lean reaches the decision log, the outlook log,
+  the chat standing (`ahead`: give no figure), how-lost and the accuracy grade. From game 45788351, read even or unknown
+  on turns 24–42 on a 5.7–6.9× lead while 2× the leader's estimated income, and won. **#454: the state keeps its four
   values** (winning, losing, even, stalemate — the tool contract, as #321 kept the chat source's; the planner reads
   only winning and losing): a lean beside an `even` state is the additive `lean` (`ahead`/`behind`/`unknown`, absent
   when the state already says it), per outlook turn and on `GameOutlook` — plan_turn's compact and full outlook, the

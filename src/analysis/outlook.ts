@@ -96,7 +96,11 @@
 // else `even` — unless each side's income, moved one more turn at its change per turn over the turns judged
 // (`trend`), crosses a threshold the ratio is already heading to (`byTrend`). No lead is claimed at low
 // coverage (any opponent's evidence thin, #304): an `ahead` lean reads `unknown`, and a win on the likely
-// high alone is not read (`noLeadClaim`); a win on the bound still is. #454: the state keeps its four values
+// high alone is not read (`noLeadClaim`); a win on the bound still is. #776: except on a large army lead — my side's
+// armies in view at least ARMY_LEAD_AHEAD_RATIO (3) × the opponent side's with the most in view, my income at least
+// INCOME_AHEAD_RATIO × the strongest's estimate (at face value), every opponent compared in view with a measured
+// frontier read, and me first on strength (armies in view + k × income estimate, the profile's FFA rank-1 test) —
+// which reads `ahead` thin or not (`armyLead`, `byArmyLead`), and the basis says to press for the finish. #454: the state keeps its four values
 // (winning, losing, even, stalemate — the tool contract); a lean (`ahead`, `behind` or `unknown`) beside an
 // `even` state rides in the additive `lean` field, per turn and on the outlook, and every internal reader of the
 // finer reading uses {@link readingOf}; the planner acts on winning and losing only (#201). #753: given the plan's own
@@ -191,6 +195,12 @@ export function splitReading(r: unknown): { state: OutlookState | null; lean?: O
 export const INCOME_BEHIND_RATIO = 2 / 3;
 /** #436: ahead on incomes at this multiple of the strongest opponent's or more (the line's inverse). */
 export const INCOME_AHEAD_RATIO = 1.5;
+/**
+ * #776: an army lead in view of this many times the strongest opponent side's armies in view, with my income at least
+ * {@link INCOME_AHEAD_RATIO} × its estimate, reads `ahead` even on thin evidence (owner, from a game won on turn 42
+ * that read even or unknown from turn 24 on a 5.7–6.9× army lead).
+ */
+export const ARMY_LEAD_AHEAD_RATIO = 3;
 /** #436: consecutive turns under the line before the surrender line is crossed (owner). */
 export const SURRENDER_TURNS = 3;
 /**
@@ -248,6 +258,15 @@ export interface OutlookIncome {
    * tracked figure shows, never creates one).
    */
   calibratedOnly?: true;
+  /**
+   * #776: my side's armies in view against the opponent side with the most armies in view (`ratio` `null` when it
+   * shows none), and whether that lead may stand on thin evidence: every opponent compared has land in view and a
+   * measured frontier read (`measured`), and I am first on strength — armies in view + k × income estimate, the
+   * profile's FFA ranking test (`rankOne`). Absent with no opponent side.
+   */
+  armyLead?: { mine: number; theirs: number; playerId: number; team?: number; ratio: number | null; measured: boolean; rankOne: boolean };
+  /** #776: the lean is `ahead` on the army lead ({@link ARMY_LEAD_AHEAD_RATIO}) with the income lead, thin evidence or not. */
+  byArmyLead?: true;
 }
 
 /** #436: a bonus I could complete next turn (see the header). */
@@ -1135,6 +1154,24 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           lean: 'even',
         }
       : undefined;
+    // #776: the army lead in view, and whether it may stand on thin evidence (see `OutlookIncome.armyLead`).
+    if (income && sides.length) {
+      const most = [...sides].sort((a, b) => b.seen.armies - a.seen.armies || a.playerId - b.playerId)[0]!;
+      const estimateOf = (x: Side) =>
+        (x.players ?? [x.playerId]).reduce((n, id) => {
+          const r = rows.find((y) => y.playerId === id);
+          return n + (r ? incomeOf(r, evidenceRows).estimate : 0);
+        }, 0);
+      income.armyLead = {
+        mine: mineFigures.armies,
+        theirs: most.seen.armies,
+        playerId: most.playerId,
+        ...(most.team !== undefined ? { team: most.team } : {}),
+        ratio: most.seen.armies > 0 ? round2(mineFigures.armies / most.seen.armies) : null,
+        measured: open || (rows.every((r) => held.get(r.playerId)?.size) && evidenceRows.every((r) => r.coverage !== null)),
+        rankOne: sides.every((x) => mine >= x.seen.armies + k * estimateOf(x)),
+      };
+    }
     // #436: the bonuses I could complete next turn (the latest turn only: the surrender line reads them).
     const bonusesInReach: BonusInReach[] = [];
     if (turn === run.at(-1)) {
@@ -1268,7 +1305,22 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
         if (lean !== 'even') inc.byTrend = true;
       }
     }
-    if (lean === 'ahead' && t.evidence?.thin) {
+    // #776: a large army lead in view with the income lead (the estimate at face value) is ahead, thin or not:
+    // the armies in view are the least an opponent has, and a lead this large is what the board shows.
+    const al = inc.armyLead;
+    if (
+      al &&
+      al.ratio !== null &&
+      al.ratio >= ARMY_LEAD_AHEAD_RATIO &&
+      al.measured &&
+      al.rankOne &&
+      (r.estimate === null || r.estimate >= INCOME_AHEAD_RATIO)
+    ) {
+      lean = 'ahead';
+      inc.byArmyLead = true;
+      delete inc.byTrend;
+    }
+    if (lean === 'ahead' && t.evidence?.thin && !inc.byArmyLead) {
       lean = 'unknown';
       inc.noLeadClaim = true;
       delete inc.byTrend;
@@ -1468,9 +1520,15 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
             : inc.calibratedOnly
               ? `unknown: only the ${inc.planned ? "plan's" : 'calibrated'} estimate reads behind (mine under ${round2(INCOME_BEHIND_RATIO)}× of it), not the tracked ${t.low}, so it is not counted against the surrender line`
               : `unknown: the range spans both thresholds (${round2(INCOME_BEHIND_RATIO)}× and ${INCOME_AHEAD_RATIO}×)`
-          : `${inc.lean}${inc.byTrend ? ' on the trend' : ''}`;
+          : inc.byArmyLead && inc.armyLead
+            ? `ahead on a ${inc.armyLead.ratio}× army lead in view (${teamGame ? "my team's" : 'mine'} ${inc.armyLead.mine} against ${inc.armyLead.team !== undefined ? `team ${inc.armyLead.team}` : `player ${inc.armyLead.playerId}`}'s ${inc.armyLead.theirs}; ${ARMY_LEAD_AHEAD_RATIO}× needed) with ${teamGame ? "my team's" : 'my'} income at least ${INCOME_AHEAD_RATIO}× the estimate${last.evidence?.thin ? ': the frontier read is thin, but the armies in view are the least an opponent has' : ''}`
+            : `${inc.lean}${inc.byTrend ? ' on the trend' : ''}`;
       reading += ` On incomes: ${teamGame ? "my team's" : 'mine'} ${inc.mine} against the strongest, ${whose}, at ${range}${inc.planned ? ", the plan's own estimate" : inc.calibrated ? ", calibrated on past games' estimate ÷ truth" : ''}: ${leanText}.`;
       if (inc.noLeadClaim && inc.lean !== 'unknown') reading += ' No lead is claimed on the likely high: the evidence is thin.';
+      // #776 (owner): the goal is every opponent out and every territory taken, so a lead this large is a reason to
+      // press for the finish, never to coast. Advice in the basis only: the planner reads winning and losing (#201).
+      if (inc.byArmyLead)
+        reading += ' Press for the finish: with a lead this large, send the idle armies forward and attack the opponents\' largest stacks and their land to eliminate them, rather than holding still.';
     }
     if (pace) {
       const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
