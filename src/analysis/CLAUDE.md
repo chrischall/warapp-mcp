@@ -1148,9 +1148,19 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   - **`siege` (#382, `src/analysis/plan/siege.ts`; explicit, or picked by the profile when it fits)** plans as
     `balanced` (`pc.goal` reads `balanced`; `pc.siege` carries the rest; the plan reports `goal: 'siege'`)
     against one opponent (`siegeTarget`, else the strongest in contact): its breaks score `SIEGE_BREAK_WEIGHT`
-    (3) × a 1v1 break and never count as a second front; until the trigger its territories outside its
-    breakable bonuses join `truce.noTarget` (`siegeHeld`, the #375 path); rule 0p.3c builds the strike stack
-    facing it in any format. Trigger: its income ≤ `SIEGE_INCOME_DROP` (0.6) × its baseline (the most the
+    (3) × a 1v1 break and never count as a second front; rule 0p.3c builds the strike stack facing it in any
+    format. **#772 (owner's goal: a siege presses its target):** the target's territories are never held back
+    (until #772 those outside its breakable bonuses joined `truce.noTarget` until the trigger, so a siege short
+    of it — live, an FFA at 1.66× — attacked only the other player while the default plan struck the target);
+    the FFA lead lever (`leadLever`, `ffaLeader`: #167's lead strikes, #203's lead steps, #774's shared deploy)
+    runs under an adapting siege as with no goal (`leadGoal` in `plan/estimates.ts`; the other profile rules stay
+    off), and its lead strikes take the target first. The trigger is now reported only ("Trigger not reached …
+    still presses it"). Golden: 0 of 6253 plans changed (siege is explicit-only). Self-play arena (3-player FFA
+    against planner opponents, 20 seeds each, `goal: 'siege'` on the strongest in contact against the default plan):
+    from a ~3× army lead the old siege won 7 (median turn 21, 24 opponents left alive) where the default won 14
+    (10.5); the siege now wins 15 (median 10, 7 alive), faster than the default on 6 seeds and slower on 2; from an
+    even start (~0.9×) it wins 2 against the old 1 (the default 1). Holding back only the strike stack's own strike
+    measured the same as the default (14 of 20) and left the issue's case unattacked, so nothing is held. Trigger: its income ≤ `SIEGE_INCOME_DROP` (0.6) × its baseline (the most the
     tracker saw it deploy over its window, or its income on the siege's first turn when larger; neither, no such
     trigger), mine ≥ `SIEGE_INCOME_LEAD` (1.8) ×
     its, or a stack of mine at the start of the turn takes a member of a bonus it visibly holds against its

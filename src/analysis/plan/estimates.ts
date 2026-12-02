@@ -508,28 +508,19 @@ function opponentsCtx(input: PlanInput): OpponentsCtx {
   };
   const sieged = opts.goal === 'siege' ? siegeOf({ ...siegeArgs, target: opts.siegeTarget }) : undefined;
   const siege: Siege | undefined = sieged && 'siege' in sieged ? sieged.siege : undefined;
-  // Until the trigger fires, no pass attacks the target's territories but its breakable bonuses' members.
-  const held = siege && !siege.ready ? siege : undefined;
-  const heldLand = new Set(
-    held
-      ? board.territories.flatMap((t) =>
-          t.owner.kind === 'player' && t.owner.playerId === held.target && !held.breakMembers.has(t.territoryId) ? [t.territoryId] : [],
-        )
-      : [],
-  );
-  const withSiege: typeof truce = held
-    ? { ...truce, siegeHeld: (t: number) => heldLand.has(t), noTarget: (t: number) => truce.noTarget(t) || heldLand.has(t) }
-    : truce;
+  // #772: a siege presses its target whether or not the trigger fired (`ready` is reported only): until
+  // #772 the target's territories outside its breakable bonuses were no targets before it, so a siege short
+  // of the trigger attacked the other players instead.
   // #441: the neutrals an avoided player is visibly collecting are no targets either; #457: nor a truce partner's.
   const skirted = skirtedNeutrals({ ...input, board }, { foe, deployOf, settings: s, ...(truce.keptWith ? { truce: truce.keptWith } : {}) });
   const truceNow: typeof truce = skirted.size
     ? {
-        ...withSiege,
+        ...truce,
         skirted,
-        avoided: (t: number) => skirted.has(t) || withSiege.avoided(t),
-        noTarget: (t: number) => skirted.has(t) || withSiege.noTarget(t),
+        avoided: (t: number) => skirted.has(t) || truce.avoided(t),
+        noTarget: (t: number) => skirted.has(t) || truce.noTarget(t),
       }
-    : withSiege;
+    : truce;
   /**
    * #201: the planning horizon. Once the outlook (#178) says the game is decided — winning or losing
    * for OUTLOOK_TURNS turns running — every payback test counts the turns the game has left instead
@@ -856,9 +847,11 @@ function standingCtx(o: OpponentsCtx, b: BoardCtx): StandingCtx {
    * strong player showing one small stack would inflate it: the lever also needs me first in the
    * profile's FFA ranking on strength (armies + STRENGTH_INCOME_TURNS × income), when there is one.
    */
+  // #772: an adapting siege keeps the lead lever (its lead strikes take the target first, plan/strike.ts).
+  const leadGoal = opts.goal === undefined || opts.goal === 'siege';
   const leadLever =
     opts.adapt === true &&
-    opts.goal === undefined &&
+    leadGoal &&
     armyLead.rival !== undefined &&
     armyLead.ratio > SECOND_FRONT_LEAD &&
     (profile.ranking === undefined || profile.ranking.myRank === 1);
@@ -876,7 +869,7 @@ function standingCtx(o: OpponentsCtx, b: BoardCtx): StandingCtx {
    * may combine against me, so a border is held against every adjacent opponent together, and a
    * break is sized to land against its owner's one deploy.
    */
-  const ffaLeader = opts.adapt === true && opts.goal === undefined && profile.format === 'ffa' && profile.opponents >= 2 && profile.ranking?.leader === me;
+  const ffaLeader = opts.adapt === true && leadGoal && profile.format === 'ffa' && profile.opponents >= 2 && profile.ranking?.leader === me;
   /**
    * #201: fund holds by the standing (adapting). Ahead: every held bonus is held for the worst case
    * (each border against the whole deploy) before any capture, completions included. Behind: each

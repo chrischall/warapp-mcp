@@ -1003,7 +1003,7 @@ export function leadStrikes(
     const gone = (m: number) => m === n;
     return Math.max(0, avail.get(x)! - Math.max(keepFor(x, gone), twoStepKeep(x, gone)));
   };
-  if (auto && balanced && profile.format === 'ffa' && profile.opponents >= 2) {
+  if ((auto || pc.siege) && balanced && profile.format === 'ffa' && profile.opponents >= 2) {
     if (leadLever)
       rationale.push(
         `FFA army lead: my ${armyLead.my} armies in view are ${Number.isFinite(armyLead.ratio) ? `${leadText()} player ${armyLead.rival}'s ${armyLead.theirs}, the most of any opponent` : `against no opposing army in view`} (more than ${SECOND_FRONT_LEAD}×): no second-front rule — idle stacks beside weak enemy territories attack them, a lever, not a risk.`,
@@ -1040,7 +1040,11 @@ export function leadStrikes(
         .filter((c) => c.cost !== null)
         .sort(
           (a, b) =>
-            Number(!a.breaks) - Number(!b.breaks) || Number(!a.step) - Number(!b.step) || a.cost! - b.cost! || a.n - b.n,
+            Number(a.p !== pc.siege?.target) - Number(b.p !== pc.siege?.target) ||
+            Number(!a.breaks) - Number(!b.breaks) ||
+            Number(!a.step) - Number(!b.step) ||
+            a.cost! - b.cost! ||
+            a.n - b.n,
         );
       for (const c of candidates) {
         if (captured.has(c.n) || gainWith([c.n]) < 0) continue;

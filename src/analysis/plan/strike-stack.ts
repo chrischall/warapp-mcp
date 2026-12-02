@@ -57,8 +57,8 @@ export function chooseStrikeStack(
   };
   /** The stack on `x` a strike could send: what stays, plus a small expansion's armies (No-Split). */
   const stackAt = (x: number) => stays(x) + (smallExpansion(x)?.armies ?? 0);
-  // #382: a siege builds the stack facing its target in any format (its attacks held until the trigger:
-  // the target's other territories are no targets then, so the stack only grows or breaks).
+  // #382: a siege builds the stack facing its target in any format (#772: it strikes as the 1v1 stack does,
+  // trigger or not).
   const siege = pc.siege && facing.has(pc.siege.target) ? pc.siege : undefined;
   // #421: outside a 1v1, a stockpile on a flat income — my armies in view at least STOCKPILE_TURNS
   // turns of income while it has not grown — builds the stack facing the opponent beside me whose

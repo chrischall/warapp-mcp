@@ -375,7 +375,7 @@ export function captureTargets(
    * closest bonus's enemy member lost its deploy to a farther bonus's step.
    */
   const leadSteps = new Map<number, { player: number; defenders: number; extra: number; full: number; fronts: number }>();
-  const leadStepsOn = auto && balanced && profile.format === 'ffa' && profile.opponents >= 2 && leadLever && !noSplit;
+  const leadStepsOn = (auto || pc.siege !== undefined) && balanced && profile.format === 'ffa' && profile.opponents >= 2 && leadLever && !noSplit;
   const leadTry = new Map<number, LeadTry>();
   /**
    * #203: a lead step's capture reason names it, in every bonus pass that takes it. #214: `sure`

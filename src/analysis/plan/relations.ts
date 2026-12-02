@@ -93,8 +93,6 @@ export interface Truce {
   avoided: (t: number) => boolean;
   /** #441 / #457: a neutral skipped because taking it would provoke an avoided player or a truce partner (`skirtedNeutrals`); `noTarget` includes it. */
   skirted?: ReadonlyMap<number, Skirt>;
-  /** #382: a territory of the siege target the siege holds back until its trigger fires; `noTarget` includes it. */
-  siegeHeld?: (t: number) => boolean;
   /** T4 for rule 6: a covered territory of a partner a truce binds the planner to (free-for-all only). */
   noFront: (t: number) => boolean;
   /** The format the truces were read in (for the ignored warning). */

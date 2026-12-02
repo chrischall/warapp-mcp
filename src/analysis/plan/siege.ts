@@ -1,11 +1,12 @@
-// The siege goal (#382): against one opponent, break its cheapest bonuses every turn and hold the main
-// assault until it is weakened. `goal: 'siege'` plans as `balanced` does, with three changes:
+// The siege goal (#382): against one opponent, break its cheapest bonuses every turn and press it.
+// `goal: 'siege'` plans as `balanced` does, with these changes:
 //   1. the target's bonus breaks are scored `SIEGE_BREAK_WEIGHT` × a 1v1 break (never skipped as a
 //      second front), so the cheapest breaks per income lost are funded first (planner rule 4a);
-//   2. until the assault trigger fires, no pass attacks the target's territories other than the
-//      members of its breakable bonuses (they join the truce's no-target set, as #375's avoid does);
-//   3. the spare deploys build one strike stack facing the target (rule 0p.3c, in any format), which
-//      only grows (or breaks) until the trigger fires, and then strikes as the 1v1 stack does.
+//   2. the spare deploys build one strike stack facing the target (rule 0p.3c, in any format), which
+//      strikes as the 1v1 stack does;
+//   3. (#772) the FFA lead lever (#167, #203, #774) runs as with no goal, its lead strikes on the target first.
+// Until #772 the target's territories outside its breakable bonuses were no targets until the trigger
+// fired: a siege short of it attacked the other players instead. The trigger is now reported only.
 // The trigger reads the target's income now against its baseline (the most the tracker saw it
 // deploy over its window, or now), my income against its, and a stack of mine able to take a member
 // of one of its held bonuses against its whole deploy. The siege's memory (`SiegeMemory`, kept per game by
@@ -163,12 +164,11 @@ export interface Siege {
   fallenTo: number | null;
   /** The target's breakable bonuses, cheapest per income lost first (cost: its cheapest member's capture now). */
   breaks: { bonusId: number; value: number; cost: number | null; probable?: true }[];
+  /** The trigger fired. Reported only (#772): the siege presses its target either way. */
   ready: boolean;
   trigger: SiegeTrigger | null;
   /** With `core-strike`: the stack and the member it takes against the target's whole deploy. */
   core?: { from: number; to: number; bonusId: number; send: number; need: number };
-  /** The members of the target's breakable bonuses: the only territories of its a siege attacks before the trigger. */
-  breakMembers: ReadonlySet<number>;
   /** The other opponents in contact with me and their incomes (the profile's siege weighs them). */
   rivals: { player: number; income: number }[];
   /** The turn planned (absent when unknown: no memory then). */
@@ -256,7 +256,6 @@ export function siegeOf(o: {
   const fallenTo = baseline > 0 ? round2(opponentIncome / baseline) : null;
   const ratio = opponentIncome > 0 ? round2(o.myIncome / opponentIncome) : null;
   const breakable = breakableBonuses(g, state, foe, o.tracks).filter((b) => b.player === p);
-  const breakMembers = new Set(breakable.flatMap((b) => bonusTerritories(g, b.bonusId)));
   const armiesAt = (t: number) => state.get(t)?.armies ?? null;
   /** The cheapest capture of a visible member next to mine, at its defenders as they stand (`null`: none in reach). */
   const cheapest = (bonusId: number) => {
@@ -304,7 +303,6 @@ export function siegeOf(o: {
       ready: trigger !== null,
       trigger,
       ...(core ? { core } : {}),
-      breakMembers,
       rivals: [...inContact].filter((x) => x !== p).sort((a, b) => a - b).map((x) => ({ player: x, income: Math.max(0, o.incomeOfPlayer(x)) })),
       ...(o.turn !== undefined ? { turn: o.turn } : {}),
       earlier,
@@ -330,7 +328,7 @@ export function siegeLines(s: Siege, label: (t: number) => string, bonusName: (b
         .join('; ')}. Each break is sized for its defenders plus the deploy player ${s.target} may put there first where the armies allow (#120).`
     : `No bonus of player ${s.target} is breakable in view this turn.`;
   const state = !s.ready
-    ? `Assault held: player ${s.target}'s income has not fallen to ${Math.round(SIEGE_INCOME_DROP * 100)}% of its baseline, mine is not ${SIEGE_INCOME_LEAD}× its, and no stack of mine can take a member of its held bonuses against its whole deploy; only its bonus members are attacked, and the spare deploys build one strike stack facing it.`
+    ? `Trigger not reached: player ${s.target}'s income has not fallen to ${Math.round(SIEGE_INCOME_DROP * 100)}% of its baseline, mine is not ${SIEGE_INCOME_LEAD}× its, and no stack of mine can take a member of its held bonuses against its whole deploy. The siege still presses it (#772): its breaks first, its territories attacked as the plan would attack any opponent's (its first, on an FFA army lead), and the spare deploys build one strike stack facing it.`
     : s.trigger === 'income-fell'
       ? `Assault released: player ${s.target}'s income fell to ${Math.round((s.fallenTo ?? 0) * 100)}% of its baseline (at most ${Math.round(SIEGE_INCOME_DROP * 100)}%); the strike stack strikes.`
       : s.trigger === 'income-lead'
