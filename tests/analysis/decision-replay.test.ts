@@ -185,7 +185,11 @@ describe('decision replay (#412 task 4)', () => {
     expect(plain.logged.estimates).toMatchObject({ n: 1, mean: 0.5 });
     expect(plain.logged.byCoverage['25-50']).toMatchObject({ n: 1 });
     expect(plain.logged.bySource.visible).toMatchObject({ n: 1 });
-    expect(plain.logged.outlook).toEqual({ right: 0, wrong: 1 });
+    // A log written before the right-direction tally: it is read from the logged and true readings.
+    expect(plain.logged.outlook).toEqual({ right: 0, wrong: 1, rightDirection: 0, wrongDirection: 1 });
+    const t2 = log.turns['2']!;
+    const pointing = { ...log, turns: { ...log.turns, '2': { ...t2, accuracy: { ...t2.accuracy!, outlook: { logged: 'behind' as const, truth: 'losing' as const, right: false } } } } };
+    expect(accuracyReport([{ log: pointing }]).perGame[0]!.outlook).toEqual({ right: 0, wrong: 1, rightDirection: 1, wrongDirection: 0 });
     // Under a scenario that sets the foe's income, its estimate is that figure: 16 ÷ 8 = 2.
     const scen = replayDecisions(log, replay, { estimates: [{ player: FOE, income: 16 }] });
     const r = accuracyReport([{ log, replay: scen }]);
