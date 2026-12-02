@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.29.1](https://github.com/chrischall/warapp-mcp/compare/v0.29.0...v0.29.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **protocol:** refuse prototype keys in the bundle's dialect tables and bound the bundle load ([#739](https://github.com/chrischall/warapp-mcp/issues/739)) ([5f9c4ad](https://github.com/chrischall/warapp-mcp/commit/5f9c4adf3df645df7ad3af3b06dc7ae220792619))
+* **security:** strip invisible characters from untrusted text, sanitise war.app error text, and scrub nested error causes ([#734](https://github.com/chrischall/warapp-mcp/issues/734)) ([2389826](https://github.com/chrischall/warapp-mcp/commit/23898260fdd7e36e51a2d254b5916d094db0f82a))
+* **stores:** read-modify-write every JSON store under its path lock with a unique temp file ([#736](https://github.com/chrischall/warapp-mcp/issues/736)) ([5630d12](https://github.com/chrischall/warapp-mcp/commit/5630d12a03e391ea0bb938c35f1731e69d0ae6dd))
+* **writes:** keep clock-derived minutes out of the boot and surrender confirmation previews ([#733](https://github.com/chrischall/warapp-mcp/issues/733)) ([df88236](https://github.com/chrischall/warapp-mcp/commit/df88236af6c481a2db326cb5e7a0d47db7b31bb5))
+
+
+### Performance
+
+* **plan:** compute opensBehind's map search once per plan and read the decision log once per plan ([#741](https://github.com/chrischall/warapp-mcp/issues/741)) ([4d18365](https://github.com/chrischall/warapp-mcp/commit/4d1836523c605a2eb29be1ac94234cd8c93df3cc))
+* **tracker:** compute each turn pair's deploy estimates once and track board series incrementally ([#740](https://github.com/chrischall/warapp-mcp/issues/740)) ([01506ac](https://github.com/chrischall/warapp-mcp/commit/01506ac51fa226ce8b817d263fb88513fa558716))
+
+
+### Refactor
+
+* **history:** read a finished game's history once into one index ([#737](https://github.com/chrischall/warapp-mcp/issues/737)) ([fece1ef](https://github.com/chrischall/warapp-mcp/commit/fece1efd3bec77dcd15abdf645d83bd743f64be0))
+* **scalars:** one definition of each scalar helper and one locked JSON writer for every store ([#742](https://github.com/chrischall/warapp-mcp/issues/742)) ([71fc33b](https://github.com/chrischall/warapp-mcp/commit/71fc33b3ac5d78b34466992d98399891b331e4c3))
+
 ## [0.29.0](https://github.com/chrischall/warapp-mcp/compare/v0.28.1...v0.29.0) (2026-12-01)
 
 
