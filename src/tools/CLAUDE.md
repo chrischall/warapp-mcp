@@ -992,7 +992,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   game still playing once that account's seat is out (`Eliminated`, `Booted`, `SurrenderAccepted`; no
   disk read unless some seat is) — a surrender or boot by its state, with (#283) `turn` (the last turn
   played here: the newest cached board where it held land, or logged outlook) and `outlook`, the newest
-  logged one up to then (its state, `held` when the log's latest state held, and `mine` / `strongest`:
+  logged one up to then (its state, `held` (#754: the turns in a row up to it that the decision log shows that state on —
+  `turns`, `from`, `to` — and what came just before: `before` the run of turns with no state, or the one turn with another
+  reading, else `beforeUnknown`; without a decision log only the outlook log's latest turn counts; never the outlook's
+  own `heldTurns`, which counts the boards judged and so read 3 whenever a state was shown), and `mine` / `strongest`:
   armies and board income, the strongest side's in view, from the log's per-turn `figures` —
   `OutlookTurn.figures`, absent on turns logged before #283), all in its `line`. #522 (owner decision
   2026-11-23): under fog the strongest's board income can sit at the base while it earns several times that,
@@ -1000,7 +1003,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   logged #436 income side is the same side (the log's `income.playerId`/`team`, kept since #522), its calibrated
   range (`estimate`: `low`/`high`/`estimate`/`calibrated`); `incomeLeader` names the strongest on income when it is
   another side — the surrender line's side anywhere in a large game (the log's `surrender`, #530), else the
-  outlook's income side; an elimination from the newest
+  outlook's income side. The line leads with the strongest's estimated income, else its tracked one, and calls its
+  board income what its land in view pays (#754: 3–37 read as its income in games where it earned hundreds); an elimination from the newest
   cached board where it held a territory (the turn, `turnCertain` only when it is the game's newest
   completed turn): my commander there → its territory fell
   (inferred), with what stood there after my cached orders (`low` after my moves out, `high` after my
