@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.32.0](https://github.com/chrischall/warapp-mcp/compare/v0.31.0...v0.32.0) (2026-12-02)
+
+
+### Features
+
+* **outlook:** read ahead on a 3× army lead with a 1.5× income lead ([#778](https://github.com/chrischall/warapp-mcp/issues/778)) ([944f028](https://github.com/chrischall/warapp-mcp/commit/944f02802d60610e2702bf98e753df29b5780e08))
+* **tools:** show every team's players in a team lobby's join preview, and join a player's team with with_player ([#770](https://github.com/chrischall/warapp-mcp/issues/770)) ([3fed41b](https://github.com/chrischall/warapp-mcp/commit/3fed41b28c6fc13b6025f407eb8ba216a505f5a5))
+
+
+### Bug Fixes
+
+* **calibration:** score the tracker's own figure, not the already-lifted one, in the tracked what-if ([#784](https://github.com/chrischall/warapp-mcp/issues/784)) ([1721cd0](https://github.com/chrischall/warapp-mcp/commit/1721cd05070ada52d118d032bbe675dc832b7619))
+* **estimates:** halve the fog prior on a well-read FFA opponent it reads far above the evidence ([#783](https://github.com/chrischall/warapp-mcp/issues/783)) ([82dff6d](https://github.com/chrischall/warapp-mcp/commit/82dff6d79e64ecc2979ee876b9fcaeb547565395))
+* **estimates:** stop lifting a well-seen FFA opponent's income when I out-earn it two to one ([#779](https://github.com/chrischall/warapp-mcp/issues/779)) ([a5cd60d](https://github.com/chrischall/warapp-mcp/commit/a5cd60d5d4e3d06b7536b9b81599bf24a8033ee0))
+* **planner:** a siege short of its trigger attacks its target instead of only the other players ([#786](https://github.com/chrischall/warapp-mcp/issues/786)) ([5016ebe](https://github.com/chrischall/warapp-mcp/commit/5016ebefcdcc8d1518074719e31f6073e75a1f1d))
+* **planner:** in a free-for-all, hold each border against a share of an opponent's deploy instead of its stacks alone ([#785](https://github.com/chrischall/warapp-mcp/issues/785)) ([c9350df](https://github.com/chrischall/warapp-mcp/commit/c9350dfdf5803acbd1e912e6ce795303b25aacf9))
+* **planner:** with a big FFA lead, size attacks for a shared opponent deploy instead of a full deploy on every target ([#780](https://github.com/chrischall/warapp-mcp/issues/780)) ([928758b](https://github.com/chrischall/warapp-mcp/commit/928758b4ab0588c9234358cbbc231122acb49697))
+
+
+### Documentation
+
+* **planner:** put the lead-share comment on leadShareText ([#781](https://github.com/chrischall/warapp-mcp/issues/781)) ([#782](https://github.com/chrischall/warapp-mcp/issues/782)) ([78232f5](https://github.com/chrischall/warapp-mcp/commit/78232f551635ba3eb3ac98b7e4f898f0c3bce45e))
+
 ## [0.31.0](https://github.com/chrischall/warapp-mcp/compare/v0.30.1...v0.31.0) (2026-12-02)
 
 
