@@ -15,6 +15,7 @@ import {
   MAX_NAMED_REVEALS,
   coverageText,
   FFA_LEAD_INCOME_RATIO,
+  FFA_PRIOR_LEAD_RATIO,
   LOW_COVERAGE,
   MIN_ENEMY_DEPLOY,
   openingArmies,
@@ -1241,6 +1242,13 @@ export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src:
           const h = e.trackCalibrationHeld;
           warnings.push(
             `Player ${p}'s tracked income ~${h.raw} is not raised to ~${h.figure} (#775): I earn ${h.myIncome}, at least ${FFA_LEAD_INCOME_RATIO}× it, and ${Math.round(h.share * 100)}% of its frontier is read, where past free-for-alls' tracker read such an opponent about right.`,
+          );
+        }
+        // #731: the fog prior halved on a well-seen opponent it reads far above the evidence.
+        if (e.priorHalved) {
+          const h = e.priorHalved;
+          warnings.push(
+            `Player ${p}'s fog prior ~${h.prior} is halved to ~${h.figure} (#731): it is at least ${FFA_PRIOR_LEAD_RATIO}× what the evidence gives (~${h.evidence}), and ${Math.round(h.share * 100)}% of its frontier is read, where past free-for-alls read the opponents who were not the top earner far above their truth.`,
           );
         }
         // #427: a card play the tracker read as income, taken out of its figure.

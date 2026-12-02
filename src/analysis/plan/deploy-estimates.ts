@@ -46,6 +46,20 @@ export const FFA_LEAD_INCOME_RATIO = 2;
 /** #775: the frontier coverage share from which {@link FFA_LEAD_INCOME_RATIO}'s gate holds the lift back. */
 export const FFA_LEAD_MIN_COVERAGE = 0.4;
 
+/**
+ * #731 (owner request 2026-12-02): in a free-for-all the fog prior (my income, #119/#235) is halved, never below the
+ * evidence, before #235's blend and #368's thin evidence use it, on an opponent whose frontier is read from
+ * {@link FFA_PRIOR_MIN_COVERAGE} or more when that prior is this many times what the evidence gives (the larger of its
+ * visible and tracked income). On 12 finished FFAs (355 estimates that logged their stages) the opponents who were not
+ * the top earner read 1.79× the truth — the fog prior at my income 1.44×, its blend 1.66× — and the top earners 0.98×.
+ * Leaving one game out every fold chose the lowest ratio tried (1.25: trailers 1.70×); at 1.5, which keeps a margin, the
+ * gate changes only trailers' estimates (19): 1.79× → 1.71× (over 1.5× 62% → 58%), the top earners and every share
+ * under ½ unchanged.
+ */
+export const FFA_PRIOR_LEAD_RATIO = 1.5;
+/** #731: the frontier coverage share from which {@link FFA_PRIOR_LEAD_RATIO}'s gate halves the prior. */
+export const FFA_PRIOR_MIN_COVERAGE = 0.4;
+
 /** #775: whether a format's lift is held back on an opponent I lead ({@link FFA_LEAD_INCOME_RATIO}): free-for-alls only. */
 export function trackCalibrationLeadGateFor(format: ProfileFormat): boolean {
   return format === 'ffa';
@@ -390,6 +404,20 @@ export function enemyDeployEstimates(
         tracked = figure;
       }
     }
+    // #731: in a free-for-all, a prior FFA_PRIOR_LEAD_RATIO times the evidence on a well-read frontier is halved (never
+    // below the evidence) before the blend and thin evidence use it; `prior` still reports it whole.
+    const evidence = Math.max(visible, tracked ?? 0);
+    const priorHalved: EnemyDeployEstimate['priorHalved'] =
+      prior?.format === 'ffa' &&
+      priorFigure !== null &&
+      tracked !== null &&
+      coverage !== null &&
+      coverage.share >= FFA_PRIOR_MIN_COVERAGE &&
+      evidence > 0 &&
+      priorFigure >= FFA_PRIOR_LEAD_RATIO * evidence
+        ? { prior: priorFigure, figure: Math.max(evidence, Math.ceil(priorFigure / 2 - 1e-9)), evidence, share: coverage.share }
+        : null;
+    const priorWorked = priorHalved ? priorHalved.figure : priorFigure;
     // A usable track replaces the single-turn observed figure (S3; #235 1c: its newest reading too).
     const seenSource: EnemyDeployEstimate['source'] =
       tracked !== null
@@ -403,9 +431,9 @@ export function enemyDeployEstimates(
     // #235: the prior shrinks toward that evidence: the more consecutive observed turns, and the more
     // of its edge in view, the less of its lead it keeps.
     let priorBlend: EnemyDeployEstimate['priorBlend'] = null;
-    if (priorFigure !== null && usable) {
+    if (priorWorked !== null && usable) {
       const toward = Math.max(tracked!, visible);
-      if (priorFigure > toward) {
+      if (priorWorked > toward) {
         // The consecutive observed turns up to the newest board; a run that stopped earlier is none.
         let turns = trackEndsNow ? 1 : 0;
         const run = usable.turns;
@@ -418,11 +446,11 @@ export function enemyDeployEstimates(
         const evidence = run.slice(run.length - turns).reduce((n, x) => n + (x.coverage?.share ?? edgeShare), 0);
         const share = turns ? evidence / turns : edgeShare;
         const weight = PRIOR_EVIDENCE_TURNS / (PRIOR_EVIDENCE_TURNS + evidence);
-        const figure = toward + Math.ceil(weight * (priorFigure - toward) - 1e-9);
-        priorBlend = { prior: priorFigure, toward, turns, share, weight, figure };
+        const figure = toward + Math.ceil(weight * (priorWorked - toward) - 1e-9);
+        priorBlend = { prior: priorWorked, toward, turns, share, weight, figure };
       }
     }
-    const priorUsed = priorBlend ? priorBlend.figure : priorFigure;
+    const priorUsed = priorBlend ? priorBlend.figure : priorWorked;
     const source: EnemyDeployEstimate['source'] =
       exact !== null ? 'exact' : priorUsed !== null && priorUsed > seen ? 'prior' : seenSource;
     // #444: an untracked opponent whose prior a stated income scaled: #368's midpoint between what is in
@@ -458,7 +486,7 @@ export function enemyDeployEstimates(
         const trend = rising ? Math.min(couldEarn, rising[2]! + Math.ceil((rising[2]! - rising[0]!) / 2 - 1e-9)) : null;
         const lower = Math.min(couldEarn, Math.max(visible, tracked, trend ?? 0));
         // #419: the top of its range is the larger of the prior and the past winners' pace.
-        const upper = Math.max(lower, Math.min(couldEarn, paceTop ?? priorFigure ?? couldEarn));
+        const upper = Math.max(lower, Math.min(couldEarn, paceTop ?? priorWorked ?? couldEarn));
         const midpoint = lower + Math.ceil((upper - lower) / 2 - 1e-9);
         // What the evidence gives without thin evidence (the track, or #235's prior shrunk toward it),
         // never below the lower bound: the figure meets it at LOW_COVERAGE, so it does not jump there.
@@ -471,7 +499,7 @@ export function enemyDeployEstimates(
             coverage: coverage ? coverage.share : null,
             rising,
             tracked,
-            prior: priorFigure,
+            prior: priorWorked,
             trend,
             lower,
             upper,
@@ -559,6 +587,7 @@ export function enemyDeployEstimates(
       ...(cardInTrack ? { cardInTrack } : {}),
       ...(trackCalibration ? { trackCalibration } : {}),
       ...(trackCalibrationHeld ? { trackCalibrationHeld } : {}),
+      ...(priorHalved ? { priorHalved } : {}),
       ...(priorFull !== null && priorFigure! < priorFull ? { stated: { full: priorFull, scaled: priorFigure!, lower: seen, midpoint: statedMid } } : {}),
     };
   });

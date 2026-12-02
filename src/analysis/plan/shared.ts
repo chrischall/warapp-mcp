@@ -1383,6 +1383,12 @@ export interface EnemyDeployEstimate {
    */
   trackCalibrationHeld?: { raw: number; band: string; factor: number; figure: number; myIncome: number; share: number } | null;
   /**
+   * #731: a free-for-all's fog prior halved (`figure`, never below `evidence`, the larger of its visible and tracked
+   * income) before #235's blend and #368's thin evidence used it: `prior` the whole figure (what `prior` reports), at
+   * least `FFA_PRIOR_LEAD_RATIO` × `evidence`, with `share` ≥ `FFA_PRIOR_MIN_COVERAGE` of its frontier read. Absent otherwise.
+   */
+  priorHalved?: { prior: number; figure: number; evidence: number; share: number } | null;
+  /**
    * G2 (PLAN-TEAMS D3): the Sanctions in effect on it that the decoder is sure of. `before`: the
    * estimate's income (card left out) before the cut; `after`: what it is now (`estimate` less its card).
    * `applied`: the figure was cut — any source, the fog prior included. `carried`: the figure was read
