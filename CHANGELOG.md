@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.31.0](https://github.com/chrischall/warapp-mcp/compare/v0.30.1...v0.31.0) (2026-12-02)
+
+
+### Features
+
+* **accuracy:** count outlooks that point the right way beside the strict grade ([#768](https://github.com/chrischall/warapp-mcp/issues/768)) ([95c2aad](https://github.com/chrischall/warapp-mcp/commit/95c2aad76faee6da555cb2ef89ae6ed5bd6fbbe3))
+* **plan:** the 1v1 opening's two-army border guard yields to a bonus completion and names any border left on one army ([#767](https://github.com/chrischall/warapp-mcp/issues/767)) ([1b5c130](https://github.com/chrischall/warapp-mcp/commit/1b5c130598ce51e9cc69f03c385306c7fd806571))
+
+
+### Bug Fixes
+
+* **how-lost:** count the outlook's hold from the turns logged, and label the opponent's in-view income ([#761](https://github.com/chrischall/warapp-mcp/issues/761)) ([bcc4dd9](https://github.com/chrischall/warapp-mcp/commit/bcc4dd9ff8373aaa34ea1ba07a73f93c2e8867ac))
+* **outlook:** read the plan's own income estimates, so a leader at several times my income no longer reads even ([#763](https://github.com/chrischall/warapp-mcp/issues/763)) ([49fe59a](https://github.com/chrischall/warapp-mcp/commit/49fe59aafd8c4a8fbbb148306c40fd0cb2f984e2))
+* **turn-history:** keep compact results readable on large maps by summarising hidden territories and paging by size ([#758](https://github.com/chrischall/warapp-mcp/issues/758)) ([99125ac](https://github.com/chrischall/warapp-mcp/commit/99125ac2e18e148e3c08ed8c8a0a186661dfef23))
+* **turn-history:** say why a turn has no plan instead of leaving a silent gap ([#766](https://github.com/chrischall/warapp-mcp/issues/766)) ([ef2b968](https://github.com/chrischall/warapp-mcp/commit/ef2b96808b846f3c69ca61de87c04ea79ca0fbee))
+
 ## [0.30.1](https://github.com/chrischall/warapp-mcp/compare/v0.30.0...v0.30.1) (2026-12-02)
 
 
