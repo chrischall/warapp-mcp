@@ -98,18 +98,18 @@ const plan = (h: TurnBoard[], over: Partial<PlanInput> = {}): TurnPlan =>
     options: { adapt: true },
     ...over,
   });
-const sentFrom = (p: TurnPlan, from: number) => p.moves.filter((m) => m.from === from).reduce((n, m) => n + m.armies, 0);
-const deployedTo = (p: TurnPlan, id: number) => p.deploys.filter((d) => d.territoryId === id).reduce((n, d) => n + d.armies, 0);
 
 describe('the Italy corner: a stack beside a quiet border spreads its surplus', () => {
   const quiet = history([1, 0, 0]);
   it('sends what stands above the quiet threat into the neighbours, and deploys nothing there', () => {
     const p = plan(quiet);
     expect(p.moves.filter((m) => m.from === 232 && m.kind === 'attack').map((m) => m.to).sort()).toEqual([214, 215, 216]);
-    // Main sends 3 and keeps 38. The floor keeps what holds against its stack plus half the ~39 (2 + 20 attackers).
-    expect(sentFrom(p, 232)).toBe(10);
-    expect(deployedTo(p, 232)).toBe(0);
-    expect(24 - sentFrom(p, 232)).toBe(14);
+    // The floor keeps what holds against its stack plus half the ~39 (2 + 20 attackers): the leftover's line
+    // names that ~21 threat, not the whole deploy.
+    expect(p.rationale.join('\n')).toMatch(/Deploy the leftover \d+ to T232 \(#232\): .*over the ~21 threat/);
+    // #774: on my army lead the stack is taken sure against player 20's ~13 share of its ~39 deploy (it borders
+    // me on 3 territories), where it was sent at its bare 6 because the whole ~39 (68 sure) did not fit.
+    expect(p.moves.find((m) => m.from === 232 && m.to === 214)!.reason).toMatch(/its ~13 share of its ~39 deploy \(split over its 3 territories beside mine\) there first \(2 \+ 13 defenders\)/);
     expect(p.rationale.join('\n')).toContain(
       'Player 20 has put at most 1 army beside my land in each of its last 3 turns (a quiet border, owner request 2026-11-28): T232 (#232), T233 (#233) are sized at its stack beside them plus its largest top-up seen, +1, not its ~39 deploy (T232 (#232), its most valuable, against half of it, 20)',
     );
@@ -118,8 +118,9 @@ describe('the Italy corner: a stack beside a quiet border spreads its surplus', 
   it('an opponent that built up beside me keeps the full deploy on that border, and the stack stays', () => {
     const p = plan(history([1, 3, 0]));
     expect(p.rationale.join('\n')).not.toContain('a quiet border');
-    // What stays on T232 after its orders: held against the whole ~39 deploy.
-    expect(24 + deployedTo(p, 232) - sentFrom(p, 232)).toBeGreaterThanOrEqual(30);
+    // T232 is sized against the whole ~39 deploy (the ~43 threat), not half of it. (#774: on my army lead its
+    // stack is then taken sure against player 20's ~13 share, so what stays on T232 is no longer that size.)
+    expect(p.rationale.join('\n')).toMatch(/Deploy \d+ to T232 \(#232\) so it holds \(protects \+6\.4\): \d+ armies need \d+ to take, above the ~43 threat/);
   });
 
   it('two turns of evidence are not enough, nor an explicit enemy deploy', () => {

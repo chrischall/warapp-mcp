@@ -3566,7 +3566,13 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
         else hi = mid - 1;
       }
       const covered = Math.max(0, hi);
-      const extra = reinforcementAt(m.to);
+      // #774: a lead step or lead strike was sized for its share of its owner's one deploy (below the
+      // whole of it when the owner has several territories beside mine): the line names that share.
+      // The margin itself is not capped there: the armies it adds would otherwise sit idle (measured:
+      // capping it at the share left more opponents alive in the arena).
+      const whole = reinforcementAt(m.to);
+      const sharedAt = leadLever ? (leadSteps.get(m.to)?.extra ?? ps.leadStruck.get(m.to)) : undefined;
+      const extra = sharedAt !== undefined && sharedAt < whole ? sharedAt : whole;
       if (hi >= extra) {
         worstCase.set(m.to, Math.max(worstCase.get(m.to) ?? 0, d + covered));
         const w = warnings.indexOf(assumes(m.to));
@@ -3576,7 +3582,7 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
       rationale.push(
         `Margin on the attack on ${label(m.to)} from ${label(m.from)} (#226): up from ${before} to ${m.armies} with the ${add} armies that would otherwise sit idle there (no hold needs them, even if the attack fails${movedIn.length ? `, or ${movedIn.join(' and ')}` : ''})${
           hi >= 0
-            ? `: ${m.armies} take it even if player ${owner} deploys up to ${covered} there first, against the ~${extra} estimate, which is a floor`
+            ? `: ${m.armies} take it even if player ${owner} deploys up to ${covered} there first, against the ~${extra} ${extra < whole ? `share of its ~${whole} deploy (#774)` : 'estimate'}, which is a floor`
             : ''
         }.`,
       );

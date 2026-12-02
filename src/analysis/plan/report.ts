@@ -339,7 +339,7 @@ export function reportOffence(
   const { gainWith, orderOf, pools, coverOf } = book;
   // As the deploy book reads it (Local Deployment).
   const local = pools !== null && pools.bonuses.length > 0;
-  const { reinforcementAt, forceAt, borders, borderAt } = threats;
+  const { reinforcementAt, leadDeployAt, forceAt, borders, borderAt } = threats;
   const { conceded, stood, keepFor, stayAt, threatWarnings, twoStepKeep } = hd;
   const { offenceSkip, badTrades, leadTry } = tgt;
 
@@ -629,14 +629,17 @@ export function reportOffence(
           : `goal ${goal} attacks no player's territory${goal === 'complete-bonus' ? ' outside the bonus it completes' : ''}`;
       }
       const ffaLead = auto && profile.format === 'ffa' && profile.opponents >= 2;
-      if (ffaLead && leadLever && !noSplit && sure !== null && sure > need) {
-        // The lead strikes ran: this one was not sized for sure (defenders plus its owner's deploy).
+      // #774: a lead strike is sized for its share of the owner's one deploy.
+      const share = tgt.repulsed.has(n) ? { extra, full: extra, fronts: 1 } : leadDeployAt(n);
+      const leadSure = share.extra > 0 ? costAt(n, defenceAt(n) + share.extra) : need;
+      if (ffaLead && leadLever && !noSplit && leadSure !== null && leadSure > need) {
+        // The lead strikes ran: this one was not sized for sure (defenders plus its owner's deploy share).
         const lead = neighborsOf(g, n)
           .filter((x) => mineSet.has(x))
           .map((x) => ({ x, spare: leadSpareFor(x, n) }))
           .sort((a, b) => b.spare - a.spare || a.x - b.x)[0]!;
-        if (lead.spare < sure)
-          return `a lead strike (my army lead is ${leadText()}, over ${SECOND_FRONT_LEAD}×) needs ${sure} — sized for its ${defenceAt(n)} defenders plus player ${p}'s ~${extra} deploy — and the most a neighbour of mine can spare for it is ${lead.spare}${lead.spare > 0 ? ` (${label(lead.x)})` : ''}${deployText}`;
+        if (lead.spare < leadSure)
+          return `a lead strike (my army lead is ${leadText()}, over ${SECOND_FRONT_LEAD}×) needs ${leadSure} — sized for its ${defenceAt(n)} defenders plus player ${p}'s ~${share.extra}${share.extra < share.full ? ` share of its ~${share.full} deploy (split over its ${share.fronts} territories beside mine)` : ' deploy'} — and the most a neighbour of mine can spare for it is ${lead.spare}${lead.spare > 0 ? ` (${label(lead.x)})` : ''}${deployText}`;
       }
       // #593: a member of a bonus probably held behind the fog is a break candidate that was not funded.
       if (tgt.foggedMember.has(n))

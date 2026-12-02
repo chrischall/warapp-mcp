@@ -21,7 +21,7 @@ import type { Captures } from './captures.js';
 import type { Holds } from './holds.js';
 import type { DeployBook } from './orders.js';
 import type { PlanCtx, PlanState } from './state.js';
-import type { Targets } from './targets.js';
+import { leadShareText, unshared, type Targets } from './targets.js';
 import type { Threats } from './threats.js';
 import { commanderStaysLine, commanderTransit } from './commander.js';
 import { byNum, } from './util.js';
@@ -982,7 +982,7 @@ export function leadStrikes(
   } = pc;
   const { rationale, avail, spared, captured, moves, survivorsAt, captureOrder, captureUndo } = ps;
   const { gainWith } = book;
-  const { reinforcementAt } = threats;
+  const { reinforcementAt, leadDeployAt } = threats;
   const { conceded, keepFor, twoStepKeep } = hd;
   const { breakable, targets } = tgt;
   const { worstCase } = cap;
@@ -1029,10 +1029,13 @@ export function leadStrikes(
         .map((n) => {
           const p = (state.get(n)!.owner as { playerId: number }).playerId;
           const d = defenceAt(n);
-          const extra = reinforcementAt(n);
+          // #774: its owner deploys once: sized for its share over its territories beside mine.
+          // Not a territory my attacks failed on (#240) or an all-in member (#298): their sure size stands.
+          const share = tgt.repulsed.has(n) ? unshared(reinforcementAt(n)) : leadDeployAt(n);
+          const extra = share.extra;
           const breaks = breakable.find((b) => b.player === p && bonusTs.get(b.bonusId)!.includes(n));
           const step = g.map.bonuses.find((b) => b.value > 0 && bonusTs.get(b.id)!.includes(n) && !breaks);
-          return { n, p, d, extra, cost: costAt(n, d + extra), breaks, step };
+          return { n, p, d, extra, share, cost: costAt(n, d + extra), breaks, step };
         })
         .filter((c) => c.cost !== null)
         .sort(
@@ -1053,6 +1056,7 @@ export function leadStrikes(
         worstCase.set(c.n, c.d + c.extra);
         survivorsAt.set(c.n, cost - straightKills(c.d + c.extra, rates.defensiveKillRate));
         captureOrder.push(c.n);
+        ps.leadStruck.set(c.n, c.extra);
         captureUndo.set(c.n, () => avail.set(src.x, avail.get(src.x)! + cost));
         if (!targets.has(c.n)) targets.set(c.n, { id: c.n, cost, enemy: true, sources: neighborsOf(g, c.n).filter((x) => mineSet.has(x)) });
         const effect = c.breaks
@@ -1060,7 +1064,7 @@ export function leadStrikes(
           : c.step
             ? `a step into bonus ${bonusName(c.step.id)} (+${c.step.value})`
             : `takes a territory of player ${c.p}`;
-        const reason = `army lead: ${effect}, sure even if player ${c.p} deploys its ~${c.extra} there first (${c.d} + ${c.extra} defenders), with armies ${label(src.x)} does not need to hold`;
+        const reason = `army lead: ${effect}, sure even if player ${c.p} deploys ${leadShareText(c.share)} there first (${c.d} + ${c.extra} defenders), with armies ${label(src.x)} does not need to hold`;
         moves.push({ from: src.x, to: c.n, armies: cost, kind: 'attack', reason, winChance: chanceOf(cost, c.d) });
         rationale.push(`Attack ${label(c.n)} from ${label(src.x)} with ${cost}: ${reason}.`);
       }

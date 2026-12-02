@@ -124,7 +124,8 @@ function valid(p: TurnPlan, i: PlanInput) {
 }
 
 describe('#214 item 1: a lead step the sure cost cannot fund is retried at its bare cost', () => {
-  it('30/75: takes both of the closest bonus\'s steps at their bare cost (1 and 12), not skipped at 52 and 65', () => {
+  it('30/75: takes both of the closest bonus\'s steps at their bare cost (1 and 12), not skipped at 25 and 39', () => {
+    // #774: each step is sized for player 20's ~8 share of its ~16 deploy (T2 and T3 both border mine).
     const i = input(LOW, 4);
     const p = planTurn(i);
     const hits = attacks(p).filter((m) => m.to === 2 || m.to === 3).map((m) => [m.from, m.to, m.armies]);
@@ -134,9 +135,11 @@ describe('#214 item 1: a lead step the sure cost cannot fund is retried at its b
     ]);
     const t2 = attacks(p).find((m) => m.to === 2)!;
     expect(t2.reason).toMatch(/bonus B901 \(#901\).*player 20's member, taken on my army lead/);
-    expect(t2.reason).toMatch(/sized for the 0 defenders there now: 52 would be sure even if player 20 deploys its ~16 there first, more than this turn can fund/);
-    expect(t2.reason).not.toMatch(/sure even if player 20 deploys its ~16 there first \(0 \+ 16 defenders\)/);
-    // #120's warning says what each faces if player 20 deploys there first.
+    expect(t2.reason).toMatch(
+      /sized for the 0 defenders there now: 25 would be sure even if player 20 deploys its ~8 share of its ~16 deploy \(split over its 2 territories beside mine\) there first, more than this turn can fund/,
+    );
+    expect(t2.reason).not.toMatch(/\(0 \+ 8 defenders\)/);
+    // #120's warning says what each faces if player 20 deploys its whole ~16 there first.
     expect(p.warnings.join('\n')).toMatch(/Attack on enemy T2 \(#2\) assumes its owner does not reinforce it first: if player 20 deploys its ~16 there, 1 attack 16 \(win chance 0%\); 52 would be sure/);
     expect(p.warnings.join('\n')).toMatch(/Attack on enemy T3 \(#3\) assumes its owner does not reinforce it first: if player 20 deploys its ~16 there, 12 attack 20/);
     // Neither is in the skip line any more.
@@ -157,16 +160,19 @@ describe('#214 item 1: a lead step the sure cost cannot fund is retried at its b
   });
 
   it('keeps the sure-sized step when the turn can fund it, and retries only the one it cannot', () => {
-    // Base income 5: T3's sure 20 (7 + 5 defenders) fits from T4; T2's sure 8 then does not fit
-    // what is left, so only T2 is retried at its bare cost, and only T2 carries #120's warning.
-    const i = input({ ...MID, baseIncome: 5 }, 7);
+    // Base income 5, income 16: T3's sure 16 (7 defenders + player 20's ~3 share of its ~5 deploy,
+    // #774) fits from T4; T2's sure 5 then does not fit what is left, so only T2 is retried at its
+    // bare cost, and only T2 carries #120's warning.
+    const i = input({ ...MID, baseIncome: 5 }, 7, 16);
     const p = planTurn(i);
     const t3 = attacks(p).find((m) => m.to === 3)!;
-    expect(t3).toMatchObject({ from: 4, armies: 20 });
-    expect(t3.reason).toMatch(/completes bonus B901 \(#901\).*sure even if player 20 deploys its ~5 there first \(7 \+ 5 defenders\)/);
+    expect(t3).toMatchObject({ from: 4, armies: 16 });
+    expect(t3.reason).toMatch(
+      /completes bonus B901 \(#901\).*sure even if player 20 deploys its ~3 share of its ~5 deploy \(split over its 2 territories beside mine\) there first \(7 \+ 3 defenders\)/,
+    );
     const t2 = attacks(p).find((m) => m.to === 2)!;
     expect(t2).toMatchObject({ from: 1, armies: 1 });
-    expect(t2.reason).toMatch(/sized for the 0 defenders there now: 8 would be sure/);
+    expect(t2.reason).toMatch(/sized for the 0 defenders there now: 5 would be sure/);
     expect(p.warnings.join('\n')).not.toMatch(/Attack on enemy T3 \(#3\) assumes/);
     expect(p.warnings.join('\n')).toMatch(/Attack on enemy T2 \(#2\) assumes its owner does not reinforce it first: if player 20 deploys its ~5 there, 1 attack 5/);
     expect(valid(p, i)).toEqual([]);
@@ -182,10 +188,14 @@ describe('#214 item 1: a lead step the sure cost cannot fund is retried at its b
         t.territoryId === 2 ? { ...t, armies: 1 } : t.territoryId === 4 ? { ...t, armies: 12 } : t.territoryId === 8 ? { ...t, armies: 60 } : t.territoryId === 6 || t.territoryId === 7 ? { ...t, armies: 4 } : t,
       ),
     );
-    const i: PlanInput = { ...input({ ...MID, baseIncome: 5 }, 3, 21), graph: buildGraph(m), board: b };
+    // #774: income 19 (21 before): each step is now sized for player 20's ~3 share of its ~5 deploy,
+    // and at 21 both sure steps fit.
+    const i: PlanInput = { ...input({ ...MID, baseIncome: 5 }, 3, 19), graph: buildGraph(m), board: b };
     const p = planTurn(i);
-    expect(attacks(p).find((x) => x.to === 3)).toMatchObject({ from: 4, armies: 13 });
-    expect(attacks(p).find((x) => x.to === 3)!.reason).toMatch(/sure even if player 20 deploys its ~5 there first \(3 \+ 5 defenders\)/);
+    expect(attacks(p).find((x) => x.to === 3)).toMatchObject({ from: 4, armies: 10 });
+    expect(attacks(p).find((x) => x.to === 3)!.reason).toMatch(
+      /sure even if player 20 deploys its ~3 share of its ~5 deploy \(split over its 2 territories beside mine\) there first \(3 \+ 3 defenders\)/,
+    );
     expect(attacks(p).map((x) => x.to)).not.toContain(2);
     expect(valid(p, i)).toEqual([]);
   });

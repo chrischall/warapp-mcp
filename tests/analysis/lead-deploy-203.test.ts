@@ -160,11 +160,16 @@ describe("#203: the closest bonus's enemy member gets the deploy on an army lead
 const sweepBoards = JSON.parse(
   readFileSync(new URL('../fixtures/lead-step-boards.json', import.meta.url), 'utf8'),
 ) as Record<'retire' | 'skip' | 'rollback', { map: GameMap; territories: TerritoryState[]; income: number; settings: PlannerSettings; options: PlanInput['options']; game: PlanInput['game']; turn: number; tracks: PlanInput['tracks'] }>;
-const sweepInput = (k: 'retire' | 'skip' | 'rollback'): PlanInput => {
+/** `armies` overrides a territory's armies on the stored board (#774 re-shaped two of them). */
+const sweepInput = (k: 'retire' | 'skip' | 'rollback', armies: Record<number, number> = {}): PlanInput => {
   const b = sweepBoards[k];
   return {
     graph: buildGraph(b.map),
-    board: { source: 'gamefeed', verified: false, territories: b.territories },
+    board: {
+      source: 'gamefeed',
+      verified: false,
+      territories: b.territories.map((t) => (armies[t.territoryId] === undefined ? t : { ...t, armies: armies[t.territoryId]! })),
+    },
     me: ME,
     income: b.income,
     settings: b.settings,
@@ -193,33 +198,38 @@ describe('#203 review: a lead step its bonus pass does not take', () => {
   });
 
   it("the skip line counts no deploy twice and points to no line that is not there", () => {
-    const i = sweepInput('skip');
+    // #774: T7 at 5 (1 on the stored board): its step is sized for player 20's ~3 share of its ~10
+    // deploy, split over its 4 territories beside mine, and on 1 army it is now taken.
+    const i = sweepInput('skip', { 7: 5 });
     const p = planTurn(i);
     const line = reasonFor(p, 7);
-    expect(line).toMatch(/a lead strike .* needs 18/);
+    expect(line).toMatch(/a lead strike .* needs 13 — sized for its 5 defenders plus player 20's ~3 share of its ~10 deploy \(split over its 4 territories beside mine\)/);
     expect(line).not.toMatch(/it fits|its line says why/);
-    // What one neighbour could put into it when its bonus's step was tried: short of the 18.
+    // What one neighbour could put into it when its bonus's step was tried: short of the 13.
     const m = line.match(/when its bonus's step was tried, T\d+ \(#\d+\) could spare (\d+) for it and this turn's deploy could add at most (\d+) there: (\d+) in all/);
     expect(m).not.toBeNull();
     expect(Number(m![1]) + Number(m![2])).toBe(Number(m![3]));
-    expect(Number(m![3])).toBeLessThan(18);
+    expect(Number(m![3])).toBeLessThan(13);
     expect(valid(p, i)).toEqual([]);
   });
 });
 
 describe('#203 review: a lead step tried and not taken', () => {
   it("leaves no sure sizing behind: player 30's T21 is priced at the armies on it now", () => {
-    // Both are lead steps the bonus passes could not fund (41 and 45 for sure). Left assumed sure,
-    // T21 read as losing ~8 and T2 was taken instead, from T6, as a "sure" attack it is not.
-    const i = sweepInput('rollback');
+    // T21 is a lead step the bonus passes could not fund. Left assumed sure, it read as losing ~8 and
+    // T2 was taken instead, from T6, as a "sure" attack it was not. #774: T21 at 8 (5 on the stored
+    // board), since its step sized for player 30's ~11 share of its ~22 deploy (split over its 2
+    // territories beside mine) now fits at 5; the lead strike on T2 is sure on that share.
+    const i = sweepInput('rollback', { 21: 8 });
     const p = planTurn(i);
     // #431 (owner approval pending): conceded T11's 12 are doomed and have nowhere to withdraw to, so
     // all 11 movable take the neutral T4 (2) rather than strike T21 at its plain size (0% to win if
     // player 30 reinforces it); rule 4e's fallback then expands into T1 from T15.
-    expect(attacks(p).map((m) => [m.from, m.to, m.armies])).toEqual([[11, 4, 11], [15, 1, 15]]);
-    // Neither lead step keeps its sure sizing: both are ranked at the armies on them now.
-    expect(why(p)).toMatch(/T21 \(#21\) \(player 30, 5 armies\): taking it needs 8 \(45 if player 30 deploys its ~22 there first\)/);
-    expect(why(p)).not.toMatch(/T21 \(#21\)[^;]*needs 45 —/);
+    expect(attacks(p).map((m) => [m.from, m.to, m.armies])).toEqual([[11, 4, 11], [6, 2, 23], [15, 1, 15]]);
+    expect(attacks(p).find((m) => m.to === 2)!.reason).toMatch(/sure even if player 30 deploys its ~11 share of its ~22 deploy \(split over its 2 territories beside mine\) there first \(3 \+ 11 defenders\)/);
+    // The lead step does not keep its sure sizing: it is ranked at the armies on it now.
+    expect(why(p)).toMatch(/T21 \(#21\) \(player 30, 8 armies\): taking it needs 13 \(50 if player 30 deploys its ~22 there first\)/);
+    expect(why(p)).not.toMatch(/T21 \(#21\)[^;]*a lead strike/);
     expect(valid(p, i)).toEqual([]);
   });
 });
