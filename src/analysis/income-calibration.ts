@@ -67,6 +67,11 @@ export interface IncomeSample {
   leader: boolean;
   /** #568: each pipeline stage's figure that turn (logged since #568); `null` before. */
   stages: EstimateStages | null;
+  /**
+   * The tracker's own income that turn (the logged track's, #586), before #568's lift: `stages.tracked` is the figure
+   * the estimate read, after the lift wherever it applied. `null` when no track was logged.
+   */
+  tracker: number | null;
   /** #586: the step that held it under {@link CATCH_UP_SHARE} of the truth ({@link heldByOf}); `null` when it was not low. */
   heldBy: HeldBy | null;
 }
@@ -197,6 +202,7 @@ export function incomeSamples(games: readonly CalibrationGame[]): IncomeSample[]
           method: logged.get(a.player)?.method ?? null,
           leader: top !== null && a.truth >= top,
           stages: logged.get(a.player)?.stages ?? null,
+          tracker: logged.get(a.player)?.track?.income ?? null,
           heldBy: heldByOf(a.estimate, a.truth, logged.get(a.player)?.track, logged.get(a.player)?.stages ?? null),
         });
       }
@@ -318,8 +324,12 @@ export function consequences(games: readonly CalibrationGame[]): Consequences {
   return c;
 }
 
-/** #568: the stages scored, in pipeline order (`card` is armies on top of an income, not scored alone). */
-export const STAGES = ['visible', 'observed', 'tracked', 'prior', 'stated', 'blend', 'thin', 'known'] as const;
+/**
+ * #568: the stages scored, in pipeline order (`card` is armies on top of an income, not scored alone). `tracker` is
+ * the tracker's own income (the logged track's), `tracked` the figure the estimate read: after #568's lift by the
+ * coverage band wherever it applied, so the two differ by the lift.
+ */
+export const STAGES = ['visible', 'observed', 'tracker', 'tracked', 'prior', 'stated', 'blend', 'thin', 'known'] as const;
 export type Stage = (typeof STAGES)[number];
 
 /**
@@ -330,7 +340,7 @@ export function stageErrors(samples: readonly IncomeSample[]): Partial<Record<St
   const out: Partial<Record<Stage, ErrorView>> = {};
   for (const stage of STAGES) {
     const rows = samples.flatMap((s) => {
-      const v = s.stages?.[stage];
+      const v = stage === 'tracker' ? s.tracker : s.stages?.[stage];
       return typeof v === 'number' && v > 0 ? [{ ratio: r3(v / s.truth), error: v - s.truth }] : [];
     });
     const view = errorView(rows);
@@ -356,14 +366,21 @@ export interface WhatIfRow {
 }
 
 /**
- * #568: what dividing the tracked figure by its coverage band's geometric mean of tracked ÷ truth, to each
- * damping in {@link WHAT_IF_DAMPINGS}, would have read. Leave one game out: a game's samples are corrected by
+ * #568: what dividing the tracker's own figure ({@link IncomeSample.tracker}, before the live lift; the tracked stage
+ * when no track was logged) by its coverage band's geometric mean of that figure ÷ truth, to each damping in
+ * {@link WHAT_IF_DAMPINGS}, would have read: damping 0 is the tracker as read, not the lifted figure the plan used. Leave one game out: a game's samples are corrected by
  * the bands of the other games only (at least {@link WHAT_IF_MIN_SAMPLES} samples, a band under 1×), so a game
  * never calibrates itself. Only ever raises, as the draft rule does. The tracked stage alone, not the whole
  * pipeline (the prior, its blend and thin evidence would move with it). Pure.
  */
 export function trackedWhatIf(samples: readonly IncomeSample[]): WhatIfRow[] {
-  const rows = samples.flatMap((s) => (typeof s.stages?.tracked === 'number' && s.stages.tracked > 0 ? [{ s, tracked: s.stages.tracked }] : []));
+  // The tracker's own figure where the log kept it: `stages.tracked` is already lifted wherever #568's lift ran, and
+  // correcting it again counted the lift twice. A log with no track kept (none used one then) falls back to it.
+  const rows = samples.flatMap((s) => {
+    if (typeof s.stages?.tracked !== 'number' || s.stages.tracked <= 0) return [];
+    const tracked = s.tracker !== null && s.tracker > 0 ? s.tracker : s.stages.tracked;
+    return [{ s, tracked }];
+  });
   const sums = new Map<string, { n: number; log: number }>();
   const key = (game: number, band: CoverageBucket) => `${game}|${band}`;
   for (const { s, tracked } of rows) {

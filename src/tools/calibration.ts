@@ -100,10 +100,11 @@ export function registerCalibrationTool(server: McpServer, dataDir: () => string
         'thirds of the truth; only jumps on a planned turn, the rest counted as unwatched); a consequences proxy ' +
         '(turns that lost a territory the plan did not concede, with an ' +
         'estimate under half the truth vs without); the largest misses; each pipeline stage\'s figure ÷ the truth ' +
-        '(visible, observed, tracked, prior, stated, blend, thin, known; logged since #568); for each estimate under ' +
+        '(visible, observed, tracker — the tracker\'s own figure —, tracked — the figure read, after the coverage-band ' +
+        'lift where it ran —, prior, stated, blend, thin, known; logged since #568); for each estimate under ' +
         'two thirds of the truth, the tracker step that held it (rise cap, tripwire, window, could-earn ceiling, ' +
         'ambiguous armies, readings, a later stage, or no track; logged since #586); and what correcting the ' +
-        'tracked figure by its coverage band would have read at dampings 0 to 1 (leave one game out). `samples: true` adds the scored rows ' +
+        'tracker\'s own figure by its coverage band would have read at dampings 0 to 1 (leave one game out). `samples: true` adds the scored rows ' +
         `(at most ${MAX_SAMPLES}), name-free, as a fixture set; \`harness: true\` adds the #318 harness over the ` +
         'cached boards (tracker, fog prior and plan estimate by coverage band, and the opening benchmark): it runs in the ' +
         'background, since it can take most of an hour on many games, so the first call starts it and later calls say ' +
