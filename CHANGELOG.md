@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.30.1](https://github.com/chrischall/warapp-mcp/compare/v0.30.0...v0.30.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **protocol:** measure the bundle check's deadlines in CPU time, so a busy host cannot refuse a good bundle ([#749](https://github.com/chrischall/warapp-mcp/issues/749)) ([ff19681](https://github.com/chrischall/warapp-mcp/commit/ff1968134e9a0ac2d3dcf5d280e1df87b71680a2))
+
+
+### Documentation
+
+* **analysis:** income calibration report and a regression fixture for the estimators ([#568](https://github.com/chrischall/warapp-mcp/issues/568)) ([#751](https://github.com/chrischall/warapp-mcp/issues/751)) ([39720bb](https://github.com/chrischall/warapp-mcp/commit/39720bbe97a17b148f50da9d04eb8c05aa31e039))
+
 ## [0.30.0](https://github.com/chrischall/warapp-mcp/compare/v0.29.2...v0.30.0) (2026-12-02)
 
 
