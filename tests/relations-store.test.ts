@@ -283,8 +283,10 @@ describe('the cross-game record on disk', () => {
     expect(await write(dir, undefined, walk(['agreed']))).toBe('updated');
     expect(await write(dir, walk(['agreed']), walk(['agreed', 'ended']), {}, 11)).toBe('updated');
     const text = readFileSync(playerRecordPath(dir), 'utf8');
-    expect(text).not.toContain(String(P));
-    expect(text).not.toContain(String(GAME));
+    // As a value of its own, not a run of digits inside a salted hex key (a random key can hold "4242").
+    const asValue = (n: number) => new RegExp(`(?<![0-9a-f])${n}(?![0-9a-f])`);
+    expect(text).not.toMatch(asValue(P));
+    expect(text).not.toMatch(asValue(GAME));
     const salt = (await playerRecordSalt(dir))!;
     const file = JSON.parse(text) as { version: number; players: Record<string, Record<string, unknown>> };
     expect(file.version).toBe(3);
