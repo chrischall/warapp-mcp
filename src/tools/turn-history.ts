@@ -158,6 +158,42 @@ export function seenByPlayer(orders: readonly SeenOrder[]) {
 const boardRows = (b: BoardState): [number, Owner, number | null][] =>
   [...b.territories].sort((x, y) => x.territoryId - y.territoryId).map((t) => [t.territoryId, ownerOf(t), t.armies]);
 
+/**
+ * #756: why a kept turn has no plan, most specific first. `sent-without-plan`: orders went through
+ * warapp_submit_turn with no plan logged for the turn; `played-outside`: my orders are in view on the resolved
+ * turn but none were sent here (entered by hand on war.app, or through another client); `seen-only`: the server
+ * tracked, read or checked the turn but neither planned nor sent it; `not-seen`: it never saw the turn while it was
+ * played (only the end-of-game history knows it). A turn with no plan is never a silent gap.
+ */
+export type UnplannedReason = 'sent-without-plan' | 'played-outside' | 'seen-only' | 'not-seen';
+
+const UNPLANNED_WHY: Readonly<Record<UnplannedReason, string>> = {
+  'sent-without-plan': 'Orders were sent through warapp_submit_turn with no plan logged for this turn (`override.by` says who chose them, when said).',
+  'played-outside':
+    'My orders are in view on the resolved turn, but none were planned or sent through this server: they were entered outside it (by hand on war.app, or through another client).',
+  'seen-only': 'This server tracked, read or checked the turn but neither planned nor sent it: any orders of mine were entered outside it.',
+  'not-seen':
+    'This server neither saw, planned nor sent this turn while it was played (only the end-of-game history knows it): any orders of mine were entered outside it (by hand on war.app, or through another client).',
+};
+
+/** Why a kept turn has no plan (`undefined` when it has one). Pure. */
+export function unplannedReason(e: DecisionEntry, me: number): UnplannedReason | undefined {
+  if (e.decision) return undefined;
+  if (e.sent) return 'sent-without-plan';
+  if (e.seen?.orders.some((o) => o.player === me && o.kind !== 'other')) return 'played-outside';
+  if (e.kind || e.board || e.seen || e.checks || e.chat || e.cards || e.times) return 'seen-only';
+  return 'not-seen';
+}
+
+const turnKeys = (log: Pick<DecisionLog, 'turns'>) =>
+  Object.keys(log.turns)
+    .filter((k) => /^\d+$/.test(k))
+    .map(Number)
+    .sort((a, b) => a - b);
+
+/** #756: every kept turn without a plan, ascending. Pure. */
+export const unplannedTurns = (log: Pick<DecisionLog, 'turns'>): number[] => turnKeys(log).filter((t) => !log.turns[String(t)]!.decision);
+
 /** A turn's accuracy with the right-direction grade beside the strict one, read from its readings when written before it. */
 function withRightDirection(a: TurnAccuracy): TurnAccuracy {
   return a.outlook.rightDirection !== undefined ? a : { ...a, outlook: { ...a.outlook, rightDirection: keptRightDirection(a.outlook) } };
@@ -192,8 +228,14 @@ export function historyTurn(
   const prevBoard = log.turns[String(turn - 1)]?.board ? boardAt(log, turn - 1) : undefined;
   const d = e.decision;
   const events = (log.events ?? []).filter((x: GameEvent) => x.turn === turn);
+  const unplanned = unplannedReason(e, me);
+  // #756: a plan's outcome is measured when the next turn is planned; say so when that turn was kept unplanned.
+  const nextEntry = log.turns[String(turn + 1)];
+  const outcomeMissing = d && !e.next && nextEntry && !nextEntry.decision ? ('next-turn-not-planned' as const) : undefined;
   return {
     turn,
+    planned: !unplanned,
+    ...(unplanned ? { unplanned: { reason: unplanned, why: UNPLANNED_WHY[unplanned] } } : {}),
     ...(e.kind ? { kind: e.kind } : {}),
     ...(board ? { seen: boardSummary(board, me) } : e.board ? { seen: null, boardUnreadable: true } : {}),
     ...(board && opts.board ? { board: boardRows(board) } : {}),
@@ -217,7 +259,7 @@ export function historyTurn(
       : {}),
     ...(e.sent ? { sent: e.sent, ...(d ? { differsFromPlan: ordersDiffer(d, e.sent) } : {}) } : {}),
     ...(e.override ? { override: e.override } : {}),
-    ...(e.next ? { outcome: e.next } : {}),
+    ...(e.next ? { outcome: e.next } : outcomeMissing ? { outcomeMissing } : {}),
     ...(e.cards ? { cards: e.cards } : {}),
     ...(events.length ? { events } : {}),
     ...(e.truth
@@ -240,11 +282,7 @@ export function historyTurn(
   };
 }
 
-const turnsOf = (log: Pick<DecisionLog, 'turns'>) =>
-  Object.keys(log.turns)
-    .filter((k) => /^\d+$/.test(k))
-    .map(Number)
-    .sort((a, b) => a - b);
+const turnsOf = turnKeys;
 
 export function registerTurnHistoryTool(server: McpServer, ctx: LiveContext): void {
   server.registerTool(
@@ -263,7 +301,10 @@ export function registerTurnHistoryTool(server: McpServer, ctx: LiveContext): vo
           'made and missed, bonuses held), cards, game events, and once the game is finished each turn\'s `truth` and ' +
           '`accuracy` (compact: each opponent\'s hidden territories summarised — count, armies, and the ones that matter: ' +
           'my borders, members of bonuses beside mine, stacks of my income or more, as [territory, armies, why]; the whole ' +
-          '[territory, armies] list with `board: true` or view "full"). Only turns this server saw are kept (planned, tracked or read). Turns `from_turn`..`to_turn` (default ' +
+          '[territory, armies] list with `board: true` or view "full"). Every turn says whether this server `planned` it; one it did not carries `unplanned` (`reason`: ' +
+          '`sent-without-plan`, `played-outside` — my orders in view, none sent here —, `seen-only` or `not-seen` — known ' +
+          'only from the end-of-game history —, and `why`), `keptTurns.unplanned` lists them, and a planned turn whose next ' +
+          'turn was not planned has `outcomeMissing`. Only turns this server saw, or the end-of-game history filled, are kept. Turns `from_turn`..`to_turn` (default ' +
           `the newest ${DEFAULT_HISTORY_TURNS}, at most ${MAX_HISTORY_TURNS} per call, and compact pages sooner on a large ` +
           `map to stay readable (\`pagedBySize\`); \`next\` pages on); view "full" adds ` +
           'the plan\'s rationale and warnings, the checks run, times and the first mover. Ids only: name territories and ' +
@@ -323,7 +364,7 @@ export function registerTurnHistoryTool(server: McpServer, ctx: LiveContext): vo
       const head = {
         game: { id: gameId, status: log!.status },
         player: log!.playerId,
-        keptTurns: { first: kept[0], last: kept.at(-1), count: kept.length },
+        keptTurns: { first: kept[0], last: kept.at(-1), count: kept.length, unplanned: unplannedTurns(log!) },
       };
       const tail = {
         ...(log!.accuracySummary ? { accuracySummary: summaryWithRightDirection(log!) } : {}),

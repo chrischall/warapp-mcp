@@ -96,7 +96,7 @@ describe('warapp_turn_history (#570)', () => {
     expect(res.isError, textOf(res)).toBeFalsy();
     const r = payload<{ turns: Record<string, unknown>[]; keptTurns: unknown; player: number }>(res);
     expect(r.player).toBe(ANN);
-    expect(r.keptTurns).toEqual({ first: 3, last: 4, count: 2 });
+    expect(r.keptTurns).toEqual({ first: 3, last: 4, count: 2, unplanned: [4] });
     const [t3, t4] = r.turns as Array<Record<string, any>>;
     expect(t3!.turn).toBe(3);
     expect(t3!.seen).toEqual({ mine: { territories: 2, armies: 7 }, others: [{ player: BOB, territories: 1, armies: 4 }], neutral: 0, hidden: 1 });
@@ -111,6 +111,9 @@ describe('warapp_turn_history (#570)', () => {
     expect(t3!.board).toEqual([[1, ANN, 5], [2, ANN, 2], [3, BOB, 4], [4, null, null]]);
     expect(t4!.changedHands).toEqual([[2, ANN, BOB]]);
     expect(t4!.orders).toBeUndefined();
+    // #756: the observed turn says it was not planned here, and why.
+    expect(t3!.planned).toBe(true);
+    expect(t4!).toMatchObject({ planned: false, unplanned: { reason: 'seen-only' } });
     // The log keeps ids only.
     expect(JSON.stringify(await readDecisionLog(h.dataDir, GAME))).not.toMatch(/Ann|Bob/);
   });
