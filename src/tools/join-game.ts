@@ -32,7 +32,7 @@ import { mapRecordFor } from './past-games.js';
 import { mapOf } from './map.js';
 import { markLotteries, openGamesPage } from './open-games.js';
 import { holdsSeat, playerStateName } from '../player-states.js';
-import { NO_TEAM } from '../teams.js';
+import { carriesTeam, NO_TEAM } from '../teams.js';
 import { accountUnknown, defineGatedWrite, refuse, sendAndVerify } from './write-kit.js';
 
 /** war.app's "already in the game" code: the client treats it as a successful join. */
@@ -122,7 +122,45 @@ function joinable(games: readonly OpenGame[], gameId: number, allowTeam: boolean
 
 const TEAM_CHOICE_NOTE =
   "The team is sent as the chosen open seat's team, the int32 AcceptOpenSeat already carries (the client's team " +
-  'picker passes it; read from the client bundle, UNVERIFIED live). Seats are by in-game id; an AI seat plays by rule.';
+  'picker passes it; read from the client bundle, UNVERIFIED live). Seats are by in-game id; an AI seat plays by rule. ' +
+  '`teams` lists every team of the lobby (#769): the players seated on it, its open seats, and `full` when no open ' +
+  'seat is on it (players invited but not yet seated are not listed). Names are war.app\'s, delimited (untrusted).';
+
+/** A seated lobby player as the preview shows it: in-game id, human or AI, and the name (untrusted) when the record has one. */
+function seatView(p: OpenLobby['seated'][number]) {
+  return {
+    inGameId: p.id,
+    kind: p.ai ? ('ai' as const) : ('human' as const),
+    ...(p.name !== undefined ? { name: untrustedText(p.name) } : {}),
+  };
+}
+
+/** The player `with_player` names, and how its id matched: an in-game id, else a GameFeed id less its check digits. */
+interface WithPlayer {
+  player: OpenLobby['seated'][number];
+  matchedAs: 'inGameId' | 'gamefeedId';
+}
+
+/**
+ * #769: the seated lobby player `value` names, by in-game id, else as a GameFeed id (the in-game id wrapped in two
+ * check digits each end). Refused with `team`, outside a team game, with random teams, and for a player not seated.
+ */
+function resolveWithPlayer(game: OpenGame, lobby: OpenLobby | undefined, value: number | string, team: number | undefined): WithPlayer {
+  if (team !== undefined) refuse('with_player and team were both given.', 'Pass either team or with_player, not both.');
+  if (!game.teamGame) refuse(`Game ${game.id} is not a team game, so it has no team to join a player on.`, 'Leave with_player out.');
+  if (game.randomTeamsOf !== undefined)
+    refuse(`Game ${game.id} deals random teams, so a player's team cannot be chosen.`, 'Leave with_player out (allow_team: true) to join it.');
+  const text = String(value);
+  const seated = lobby?.seated ?? [];
+  const exact = seated.find((p) => p.id === Number(text));
+  if (exact) return { player: exact, matchedAs: 'inGameId' };
+  const unwrapped = text.length >= 5 ? seated.find((p) => p.id === Number(text.slice(2, -2))) : undefined;
+  if (unwrapped) return { player: unwrapped, matchedAs: 'gamefeedId' };
+  refuse(
+    `Player ${text} is not seated in game ${game.id}, as an in-game id or a GameFeed id.`,
+    'The preview of a join with team or allow_team lists every team and who sits on it, by in-game id.',
+  );
+}
 
 /**
  * The team to join (C4): `requested` when an open seat carries it — refused when the team is full (its players
@@ -142,16 +180,36 @@ function chooseTeam(game: OpenGame, lobby: OpenLobby | undefined, requested: num
   refuse(`Team ${requested} is not offered in game ${game.id}.`, `Teams with an open seat: ${list}.`);
 }
 
-/** The preview's team section (C4): the team joined, the teams offered, and the seats already on it by id, human or AI. */
-function teamView(game: OpenGame, lobby: OpenLobby | undefined, team: number) {
+/** The seats on `team` (by in-game id, human or AI, name) and its open seats, from the lobby already loaded. */
+function teamSeats(game: OpenGame, lobby: OpenLobby | undefined, team: number) {
+  const openSeats = (game.openSeatTeams ?? []).filter((t) => t === team).length;
+  const seats = (lobby?.seated ?? [])
+    .filter((p) => p.team === team)
+    .sort((a, b) => a.id - b.id)
+    .map(seatView);
+  return { seats, openSeats };
+}
+
+/**
+ * The preview's team section (C4): the team joined, the teams offered, the seats already on it; #769: every team of the
+ * lobby with its seats, open seats and whether it is full, and the player `with_player` named. Stable for one lobby
+ * (sorted, no clock), as the preview is hashed into the confirm.
+ */
+function teamView(game: OpenGame, lobby: OpenLobby | undefined, team: number, withPlayer: WithPlayer | undefined) {
+  const ids = [...new Set([...(lobby?.seated ?? []).map((p) => p.team), ...(game.openSeatTeams ?? [])])]
+    .filter(carriesTeam)
+    .sort((a, b) => a - b);
   return {
     id: team,
     offered: [...new Set(game.openSeatTeams ?? [])].sort((a, b) => a - b),
-    seats: (lobby?.seated ?? [])
-      .filter((p) => p.team === team)
-      .sort((a, b) => a.id - b.id)
-      .map((p) => ({ inGameId: p.id, kind: p.ai ? ('ai' as const) : ('human' as const) })),
-    openSeats: (game.openSeatTeams ?? []).filter((t) => t === team).length,
+    ...teamSeats(game, lobby, team),
+    teams: ids.map((id) => {
+      const { seats, openSeats } = teamSeats(game, lobby, id);
+      return { id, seats, openSeats, full: openSeats === 0 };
+    }),
+    ...(withPlayer
+      ? { withPlayer: { ...seatView(withPlayer.player), team: withPlayer.player.team, matchedAs: withPlayer.matchedAs } }
+      : {}),
     note: TEAM_CHOICE_NOTE,
   };
 }
@@ -253,6 +311,8 @@ export function registerJoinGameTool(server: McpServer, ctx: LiveContext): void 
         'Join an open war.app (Warzone) game: take an open seat in a game from warapp_list_open_games. The game ' +
         'is re-read from war.app\'s open games list first; team games, coin entry fees, custom scenarios and mod ' +
         'games are refused unless allowed (scenario and mod games always), and so is a game you already joined. ' +
+        "In a team game the preview lists every team (who sits on it by in-game id, its open seats, whether it is full); " +
+        "pass team, or with_player to join a seated player's team. " +
         'It joins with your preferred colour, else your secondary, else a free standard colour (or the color you ' +
         'pass); the preview shows which, plus a screen from the lobby\'s GameFeed settings (does the cheapest ' +
         'neutral cost at most one turn of base income; Light Fog) and `policy`: whether the lobby keeps the ' +
@@ -280,6 +340,15 @@ export function registerJoinGameTool(server: McpServer, ctx: LiveContext): void 
               'the seats on the chosen one). Implies allow_team. Refused outside a team game, with random teams, and for a ' +
               'team that is full or not in the game.',
           ),
+        with_player: z
+          .union([z.number().int().positive(), z.string().regex(/^\d{1,15}$/)])
+          .optional()
+          .describe(
+            "In a team game: join the open seat on this seated player's team (#769), by in-game id or GameFeed id (the " +
+              'in-game id with two check digits each end). Implies allow_team. Refused with team, outside a team game, ' +
+              'with random teams, when the player is not seated in the lobby, and when their team is full (the refusal ' +
+              'names the teams with an open seat).',
+          ),
         override_policy: z
           .boolean()
           .optional()
@@ -304,7 +373,7 @@ export function registerJoinGameTool(server: McpServer, ctx: LiveContext): void 
               'standard colour no player in the game has.',
           ),
       }),
-      async plan({ game_id, allow_team, team: askedTeam, accept_entry_fee, override_policy, color: requested }) {
+      async plan({ game_id, allow_team, team: askedTeam, with_player, accept_entry_fee, override_policy, color: requested }) {
         const gameId = parseGameId(game_id);
         // One fresh read gives the account the gate binds and its in-game id (sliced from the
         // token TEXT, #130), so the already-joined check is for that same account. A join always
@@ -316,8 +385,13 @@ export function registerJoinGameTool(server: McpServer, ctx: LiveContext): void 
         const parsed = parseOpenGamesPage(html, bundle);
         const lobby = parsed.lobbies.get(gameId);
         refuseJoined(lobby, gameId, myId);
-        const listed = joinable(parsed.games, gameId, (allow_team ?? false) || askedTeam !== undefined, accept_entry_fee ?? false);
-        const team = chooseTeam(listed, lobby, askedTeam);
+        const allowTeam = (allow_team ?? false) || askedTeam !== undefined || with_player !== undefined;
+        const listed = joinable(parsed.games, gameId, allowTeam, accept_entry_fee ?? false);
+        // #769: a player named resolves to their team, which then must have an open seat (chooseTeam refuses a full one).
+        const withPlayer = with_player !== undefined ? resolveWithPlayer(listed, lobby, with_player, askedTeam) : undefined;
+        if (withPlayer && !carriesTeam(withPlayer.player.team))
+          refuse(`Player ${withPlayer.player.id} sits on no team in game ${gameId}.`, 'Pass team instead.');
+        const team = chooseTeam(listed, lobby, withPlayer ? withPlayer.player.team : askedTeam);
         const { color, source } = joinColor(requested, html, bundle, lobby, gameId);
         // #217: the lobby's screen, then whether it is a lottery (its map read only for that settings shape).
         const screened = await lobbyScreen(ctx, gameId);
@@ -374,7 +448,7 @@ export function registerJoinGameTool(server: McpServer, ctx: LiveContext): void 
               ...(policy.passes === false ? { policyOverridden: true } : {}),
               color: { index: color, source },
               // C4: in a team game, the team joined and who already sits on it.
-              ...(game.teamGame ? { team: teamView(game, lobby, team) } : {}),
+              ...(game.teamGame ? { team: teamView(game, lobby, team, withPlayer) } : {}),
               account: String(token),
               note: 'Joining makes you a player who must take turns until the game ends.',
               untrusted: UNTRUSTED_PREVIEW_NOTE,

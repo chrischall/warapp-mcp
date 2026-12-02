@@ -66,7 +66,8 @@ const GAME_INFO_TOURNAMENT_FIELDS = 3;
 const GT = { tournamentId: 2 } as const;
 /** GameInfoPlayer: the colour (an optional GameColor), the in-game id, the state (GamePlayerState) and the team. */
 // `ai` is the client's IsAI (GameInfoPlayer is built from GamePlayer's get_IsAI in that place; read from the bundle).
-const GP = { color: 0, ai: 4, id: 6, state: 7, team: 8 } as const;
+// `name` is the player's name, the field GetMyGames reads (`src/my-games.ts`, a string or null; #769).
+const GP = { color: 0, ai: 4, name: 5, id: 6, state: 7, team: 8 } as const;
 
 /** GameInfoSettings field positions in read order. */
 const GS = {
@@ -167,8 +168,11 @@ export interface OpenLobby {
   seatedPlayerIds: number[];
   /** The GameColor indices the lobby's players hold (declined and removed players included, as the client counts them). */
   colorsTaken: number[];
-  /** The players holding a seat: in-game id, team (-1: none) and whether the seat is an AI (C4). */
-  seated: { id: number; team: number; ai: boolean }[];
+  /**
+   * The players holding a seat: in-game id, team (-1: none), whether the seat is an AI (C4) and, when the record
+   * carries one, the name (#769) — raw, third-party text: a tool shows it only through `untrustedText`.
+   */
+  seated: { id: number; team: number; ai: boolean; name?: string }[];
 }
 
 interface OpenGamesPage {
@@ -339,6 +343,8 @@ interface LobbyPlayer {
   color: number | null;
   /** An AI seat (read loosely: anything but `true` is human). */
   ai: boolean;
+  /** The player's name (read loosely: absent unless a non-empty string). */
+  name?: string;
 }
 
 /** One GameInfoPlayer record, or `undefined` when it does not fit. */
@@ -350,8 +356,17 @@ function lobbyPlayer(p: unknown): LobbyPlayer | undefined {
   const team = f[GP.team];
   const color = colorIndexOf(f[GP.color]);
   if (!isInt(id) || !isInt(state) || !isInt(team)) return undefined;
-  const name = playerStateName(state);
-  return { id, team, seated: holdsSeat(name), invited: name === 'Invited', color: color ?? null, ai: f[GP.ai] === true };
+  const stateName = playerStateName(state);
+  const name = f[GP.name];
+  return {
+    id,
+    team,
+    seated: holdsSeat(stateName),
+    invited: stateName === 'Invited',
+    color: color ?? null,
+    ai: f[GP.ai] === true,
+    ...(typeof name === 'string' && name !== '' ? { name } : {}),
+  };
 }
 
 /**
@@ -413,7 +428,11 @@ function readOpenGame(record: unknown): { game: OpenGame; lobby: OpenLobby } | u
   const colorsTaken = [...new Set(all.map((p) => p.color).filter((c): c is number => c !== null))];
   return {
     game: orderKeys(game),
-    lobby: { seatedPlayerIds: seated.map((p) => p.id), colorsTaken, seated: seated.map((p) => ({ id: p.id, team: p.team, ai: p.ai })) },
+    lobby: {
+      seatedPlayerIds: seated.map((p) => p.id),
+      colorsTaken,
+      seated: seated.map((p) => ({ id: p.id, team: p.team, ai: p.ai, ...(p.name !== undefined ? { name: p.name } : {}) })),
+    },
   };
 }
 
