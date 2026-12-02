@@ -137,3 +137,38 @@ describe('the tracked what-if', () => {
     expect(r.trackedWhatIf).toHaveLength(WHAT_IF_DAMPINGS.length);
   });
 });
+
+describe("the tracker's own figure beside the lifted one (#568's lift logs `stages.tracked` after it)", () => {
+  /** A game whose opponent 7 logs the tracker's own income `raw` and the tracked stage `liftedFigure` (after the lift). */
+  function lifted(raw: number | null, liftedFigure: number, truth: number): CalibrationGame {
+    const g = game([{ turn: 5, stages: { tracked: liftedFigure }, truth }]);
+    const e = g.turns['5']!.decision!.estimates![0] as { track?: unknown };
+    if (raw !== null) e.track = { income: raw, window: [{ turn: 4, observed: raw, raw, low: raw, high: raw, cap: 99, coverage: 0.3 }] };
+    return g;
+  }
+
+  it("each sample carries the tracker's own income, null when no track was logged", () => {
+    expect(incomeSamples([lifted(10, 20, 40)])[0]).toMatchObject({ tracker: 10, stages: { tracked: 20 } });
+    expect(incomeSamples([lifted(null, 20, 40)])[0]!.tracker).toBeNull();
+  });
+
+  it('the stages score the tracker before the lift apart from the tracked figure after it', () => {
+    const by = stageErrors(incomeSamples([lifted(10, 20, 40)]));
+    expect(by.tracker).toMatchObject({ n: 1, mean: 0.25 });
+    expect(by.tracked).toMatchObject({ n: 1, mean: 0.5 });
+  });
+
+  it("the what-if corrects the tracker's own figure, never the already-lifted one", () => {
+    // Six games (each sees 5 samples of the others): the tracker reads 0.25× the truth, the live lift took it to 0.5×.
+    const games = [1, 2, 3, 4, 5, 6].map(() => lifted(10, 20, 40));
+    const w = trackedWhatIf(incomeSamples(games));
+    expect(w.find((x) => x.damping === 0)).toMatchObject({ raised: 0, error: { n: 6, geoMean: 0.25 } });
+    // Corrected from the lifted 0.5× it read 2× the truth at full damping.
+    expect(w.find((x) => x.damping === 1)).toMatchObject({ raised: 6, error: { geoMean: 1 } });
+  });
+
+  it('a log with no track kept falls back to the tracked stage', () => {
+    const games = [1, 2, 3, 4].map(() => lifted(null, 10, 40));
+    expect(trackedWhatIf(incomeSamples(games))[0]).toMatchObject({ error: { n: 4, geoMean: 0.25 } });
+  });
+});
