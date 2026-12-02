@@ -34,6 +34,23 @@ export const TRACK_CALIBRATION_DAMPING = 0.5;
  */
 export const FFA_TRACK_CALIBRATION_DAMPING = 0.75;
 
+/**
+ * #775 (owner request 2026-12-02): in a free-for-all the lift is held back on an opponent I out-earn this many times
+ * over (my board income against the larger of its visible income and its tracker's own figure) whose frontier is read
+ * from {@link FFA_LEAD_MIN_COVERAGE} or more. On 16 finished FFAs (433 logged estimates) the tracker read such an
+ * opponent about right (its raw tracked figure 1.00× the truth over 74 estimates where I out-earned it at 40%+), the
+ * lift took it to 1.57× and the plan's estimate to 1.95×; the gate (2×, 40%) caught 54 estimates, 52 of them on an
+ * opponent I truly out-earned. Where I trail, or under 40%, the tracker still reads low (0.33–0.63×) and the lift stays.
+ */
+export const FFA_LEAD_INCOME_RATIO = 2;
+/** #775: the frontier coverage share from which {@link FFA_LEAD_INCOME_RATIO}'s gate holds the lift back. */
+export const FFA_LEAD_MIN_COVERAGE = 0.4;
+
+/** #775: whether a format's lift is held back on an opponent I lead ({@link FFA_LEAD_INCOME_RATIO}): free-for-alls only. */
+export function trackCalibrationLeadGateFor(format: ProfileFormat): boolean {
+  return format === 'ffa';
+}
+
 /** #568: the damping a format's tracked figures are calibrated with ({@link FFA_TRACK_CALIBRATION_DAMPING}). */
 export function trackCalibrationDampingFor(format: ProfileFormat): number {
   return format === 'ffa' ? FFA_TRACK_CALIBRATION_DAMPING : TRACK_CALIBRATION_DAMPING;
@@ -163,6 +180,8 @@ export function enemyDeployEstimates(
     calibration?: OutlookCalibration | undefined;
     /** #568: the power the band's factor is damped to ({@link trackCalibrationDampingFor}). */
     damping?: number | undefined;
+    /** #775: hold the lift back on an opponent I lead ({@link trackCalibrationLeadGateFor}). */
+    leadGate?: boolean | undefined;
   } = {},
 ): EnemyDeployEstimate[] {
   const owner = new Map<number, number>();
@@ -354,10 +373,19 @@ export function enemyDeployEstimates(
     // truth in its coverage band raises the tracked figure from here on (never above what it could earn, never
     // lowered). The #123 bound above keeps the tracker's own figure.
     let trackCalibration: EnemyDeployEstimate['trackCalibration'] = null;
+    let trackCalibrationHeld: EnemyDeployEstimate['trackCalibrationHeld'] = null;
     if (usable && tracked !== null && tracked > 0) {
       const c = trackCalibrationFactor(when.calibration, coverage ? coverage.share : null, when.damping);
       const figure = c ? Math.min(Math.max(couldEarn, tracked), Math.round(tracked / c.factor)) : tracked;
-      if (c && figure > tracked) {
+      // #775: a well-seen opponent I out-earn FFA_LEAD_INCOME_RATIO times over keeps the tracker's own figure.
+      const held =
+        when.leadGate === true &&
+        coverage !== null &&
+        coverage.share >= FFA_LEAD_MIN_COVERAGE &&
+        myBoardIncome >= FFA_LEAD_INCOME_RATIO * Math.max(visible, tracked);
+      if (c && figure > tracked && held) {
+        trackCalibrationHeld = { raw: tracked, band: c.band, factor: c.factor, figure, myIncome: myBoardIncome, share: coverage!.share };
+      } else if (c && figure > tracked) {
         trackCalibration = { raw: tracked, band: c.band, geoMean: c.geoMean, n: c.n, factor: c.factor, damping: c.damping, figure };
         tracked = figure;
       }
@@ -530,6 +558,7 @@ export function enemyDeployEstimates(
       ...(cardSeen ? { cardSeen: true as const } : {}),
       ...(cardInTrack ? { cardInTrack } : {}),
       ...(trackCalibration ? { trackCalibration } : {}),
+      ...(trackCalibrationHeld ? { trackCalibrationHeld } : {}),
       ...(priorFull !== null && priorFigure! < priorFull ? { stated: { full: priorFull, scaled: priorFigure!, lower: seen, midpoint: statedMid } } : {}),
     };
   });
