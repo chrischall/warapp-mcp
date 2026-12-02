@@ -103,7 +103,7 @@ const READ_BACK_TARGETED: ReadonlySet<string> = new Set(['Bomb', 'Blockade', 'Em
 import { compareScores, planAirlift, STAGING_DISCOUNT } from '../analysis/airlift-plan.js';
 import { planBomb } from '../analysis/bomb-plan.js';
 import { planBlockade, planWall } from '../analysis/blockade-plan.js';
-import type { KnownIncome, TurnPlan } from '../analysis/plan/shared.js';
+import type { EnemyDeployEstimate, KnownIncome, TurnPlan } from '../analysis/plan/shared.js';
 import { alternativePlans, STRATEGY_NOTE, stressSummary, turnOptions } from '../analysis/options.js';
 import { FACT_PARTS, FACTS_AVAILABLE, type FactPart, MORE_ON_REQUEST, OWN_PLAN_STEPS, pickFacts, type Situation, situation } from '../analysis/situation.js';
 import { stressPlan } from '../analysis/stress.js';
@@ -180,7 +180,7 @@ import { sinceLastTurn, type SinceLast } from '../analysis/since-last.js';
 import { readOutlookLog, recordOutlook } from '../outlook-log.js';
 import { bootTimes, captureChat, capturePlan, captureObservation, captureSeenTurn, captureSent, cardAdviceLog, handLog, submitChecksLog } from './decision-capture.js';
 import { chatTruces } from '../analysis/chat-read.js';
-import { exactBoards, ordersOfSent, readDecisionLog, scrubNames, type DecisionLog, type LoggedChatMessage, type LoggedSent, type SentOrders, type SubmitChecks } from '../decision-log.js';
+import { exactBoards, loggedPlanIncomes, ordersOfSent, readDecisionLog, scrubNames, type DecisionLog, type LoggedChatMessage, type LoggedSent, type SentOrders, type SubmitChecks } from '../decision-log.js';
 import { readPickRecord } from '../pick-list.js';
 import type { BoardState } from '../board.js';
 import { commitmentWarnings } from '../analysis/commitments.js';
@@ -1597,6 +1597,21 @@ export interface BoardHistory {
 export interface PlanLogRead {
   log: Promise<DecisionLog | undefined>;
   exact: () => Promise<Map<number, BoardState>>;
+}
+
+/**
+ * #753: the plan income estimates the outlook reads as a floor (`gameOutlook`'s `planIncomes`): every turn the
+ * decision log kept before `turn`, and this turn's `estimates` (card armies out). Pure.
+ */
+export function planIncomesFor(
+  log: Pick<DecisionLog, 'turns'> | undefined,
+  turn: number,
+  estimates: readonly Pick<EnemyDeployEstimate, 'playerId' | 'estimate' | 'card'>[],
+): Map<number, Map<number, number>> {
+  const out = loggedPlanIncomes(log);
+  for (const t of [...out.keys()]) if (t >= turn) out.delete(t);
+  if (estimates.length) out.set(turn, new Map(estimates.map((e) => [e.playerId, Math.max(0, e.estimate - (e.card?.armies ?? 0))])));
+  return out;
 }
 
 export function planLogRead(dir: string, gameId: number, me: number): PlanLogRead {
@@ -3410,13 +3425,18 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
       // Neither changes whether the turn reads winning or losing (the state the plan acted on): losing
       // on the estimate reads the front on my boards' incomes, never the plan's (#228 review); only a
       // stalemate may follow the plan's front, which the planner ignores.
-      if (turn !== null && (plan.front || plan.profile.standing === 'ahead' || plan.profile.standing === 'behind'))
+      // #753: and the plan's own income estimates (this turn's, and the turns the decision log kept), a floor on the
+      // outlook's: its income lean and surrender line no longer read even on incomes the plan puts several times
+      // mine. After the plan, so no order reads it (the planner acts on winning and losing only, #201).
+      const planIncomes = turn !== null ? planIncomesFor(planLog ? await planLog.log : undefined, turn, estimates) : new Map<number, Map<number, number>>();
+      if (turn !== null && (plan.front || plan.profile.standing === 'ahead' || plan.profile.standing === 'behind' || planIncomes.size))
         outlook = gameOutlook({
           ...outlookInput,
           ...(plan.front
             ? { front: { turn, from: plan.front.from, at: plan.front.at, myIncome: plan.front.myIncome, theirIncome: plan.front.theirIncome } }
             : {}),
           standing: plan.profile.standing,
+          ...(planIncomes.size ? { planIncomes } : {}),
         });
       // #194: since last turn — this turn's income (cards aside) against the next income the previous
       // turn's plan expected, and what was lost since the previous board. Read before this turn's write.

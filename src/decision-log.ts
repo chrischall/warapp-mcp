@@ -1900,6 +1900,22 @@ export function loggedTurns(log: Pick<DecisionLog, 'turns'>): Map<number, Logged
 }
 
 /**
+ * #753: each logged turn's plan income estimates, by turn and opponent (GameFeed id): the estimate with the
+ * Reinforcement card armies it counted taken out (`stages.card`), so an income the outlook can read
+ * (`gameOutlook`'s `planIncomes`). Turns logged without estimates are left out.
+ */
+export function loggedPlanIncomes(log: Pick<DecisionLog, 'turns'> | undefined): Map<number, Map<number, number>> {
+  const out = new Map<number, Map<number, number>>();
+  if (!log) return out;
+  for (const turn of turnKeys(log.turns)) {
+    const estimates = log.turns[String(turn)]?.decision?.estimates;
+    if (!estimates?.length) continue;
+    out.set(turn, new Map(estimates.map((e) => [e.player, Math.max(0, e.estimate - (e.stages?.card ?? 0))])));
+  }
+  return out;
+}
+
+/**
  * Write the end-of-game truth (no-gaps rule (c)): `make` gets what each logged turn offers and returns
  * the truth (src/analysis/decision-truth.ts); every turn it covers gets its `truth` (a turn with no
  * entry, a truth-only entry), every logged turn its `accuracy`, the log its `accuracySummary` and
