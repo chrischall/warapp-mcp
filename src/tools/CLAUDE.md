@@ -1278,7 +1278,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   captured) writes every turn's `truth` from the FULL history, before finished-store's head/tail cut (a turn with no
   entry gets a truth-only entry, a turn the history lacks is listed in `truthMissing`; no log is started for a game
   with none), each logged turn's `accuracy` and the game's `accuracySummary` (`recordTruth`, pure part
-  `src/analysis/decision-truth.ts`, #318's alignment), then `compactDecisionLog` — which never drops a board, decision,
+  `src/analysis/decision-truth.ts`, #318's alignment; #755: a logged outlook is graded against the reading of the turn
+  itself on the true figures — `gameOutlook` over the history boards, then that turn's own state or income lean, the
+  same bands as the logged outlook — not the outlook's 3-turn held reading, which called a 1v1 slide to half the
+  opponent's income `even`; no verdict before the outlook has its turns), then `compactDecisionLog` — which never drops a board, decision,
   rationale/warnings, sent, override, `next`, `truth` or `accuracy`, only the replay `input` of uninteresting turns
   (interesting: an override, an outlook change, the first `KEEP_FIRST` = 3, the last `KEEP_BEFORE_LOSS` = 5 before an
   elimination or loss, next income ≥ 20% short of expected, an estimate off by > 1.5× or < 0.5×). A pass that captured
