@@ -99,7 +99,12 @@
 // high alone is not read (`noLeadClaim`); a win on the bound still is. #454: the state keeps its four values
 // (winning, losing, even, stalemate — the tool contract); a lean (`ahead`, `behind` or `unknown`) beside an
 // `even` state rides in the additive `lean` field, per turn and on the outlook, and every internal reader of the
-// finer reading uses {@link readingOf}; the planner acts on winning and losing only (#201). `pace` is the income line: both incomes and
+// finer reading uses {@link readingOf}; the planner acts on winning and losing only (#201). #753: given the plan's own
+// income estimates (`planIncomes`: the turn being played and every turn the decision log kept), each is a floor on
+// that turn's estimate under fog (capped as the calibrated one is; `income.planned` when it raised it), so the lean
+// and the surrender line never read even on figures the plan puts several times mine; the calibrated-only rule
+// still applies (my income must be under the tracked figure for a behind lean). warapp_plan_turn passes them only
+// to the outlook it reads after planning: no order reads them. `pace` is the income line: both incomes and
 // their change per turn over the turns judged. `surrenderLine` is ADVICE ONLY (the server never acts on it):
 // crossed when my income stayed under INCOME_BEHIND_RATIO × the strongest's estimate for SURRENDER_TURNS
 // consecutive turns and no bonus in reach closes the gap (`bonusesInReach`: a positive bonus I do not hold
@@ -228,6 +233,8 @@ export interface OutlookIncome {
   ratio: { low: number | null; high: number | null; estimate: number | null };
   /** The estimate was divided by past games' estimate ÷ truth in its coverage band. */
   calibrated: boolean;
+  /** #753: the plan's own estimate of that turn raised the estimate (`planIncomes`). */
+  planned?: true;
   /** Each side's income change per turn over the turns judged up to this one; absent on the first. */
   trend?: { mine: number; theirs: number };
   lean: 'ahead' | 'behind' | 'even' | 'unknown';
@@ -280,6 +287,8 @@ export interface SurrenderLine {
   /** INCOME_BEHIND_RATIO × their estimate. */
   line: number;
   calibrated: boolean;
+  /** #753: their estimate is the plan's own, above the outlook's. */
+  planned?: true;
   /** The largest bonus in reach that would bring my income to the line. */
   closer?: BonusInReach;
   advice: string;
@@ -310,7 +319,17 @@ export interface OutlookTurn {
    * A large game only (owner decision 2026-11-23): the strongest opponent by income estimate over EVERY opponent, near or
    * far, which the surrender line judges against (the rest of the outlook compares the nearby ones).
    */
-  surrenderSide?: { playerId: number; team?: number; players?: number[]; low: number; estimate: number; calibrated: boolean; near: boolean };
+  surrenderSide?: {
+    playerId: number;
+    team?: number;
+    players?: number[];
+    low: number;
+    estimate: number;
+    calibrated: boolean;
+    /** #753: the plan's own estimate raised it. */
+    planned?: true;
+    near: boolean;
+  };
   /**
    * #623: my strength against the likely strength (armies + k × income, an estimate) of the side the surrender
    * line judges; absent when that side has no likely figure. A turn on which mine is at least theirs never counts
@@ -454,8 +473,9 @@ export interface GameOutlook {
    */
   state: OutlookState | null;
   /**
-   * #436 / #454: an `even` run's income lean, when every turn judged read the same one (else none: the run reads
-   * plain even). Absent when the state already says it.
+   * #436 / #454: an `even` run's income lean, when every turn judged read the same one; #753: `unknown` when they
+   * differ but none read even and not both ahead and behind; else none (the run reads plain even). Absent when the
+   * state already says it.
    */
   lean?: OutlookLean;
   /** How many of the latest turns read the newest turn's state (#436: or, read even on strength, were even on strength). */
@@ -507,6 +527,13 @@ interface OutlookInput {
   standing?: GameStanding;
   /** #436: past games' estimate ÷ truth per coverage band, to calibrate the opponents' income estimates. */
   calibration?: OutlookCalibration;
+  /**
+   * #753: the plan's own income estimate of each opponent (card armies out), by turn played and GameFeed id — the turn
+   * being played and the turns the decision log kept. A floor on that turn's income estimate under fog (never past what
+   * it could earn), so the outlook never reads `even` on incomes the plan itself puts several times mine. Reporting only:
+   * it moves the income lean and the surrender line, never the state the planner acts on.
+   */
+  planIncomes?: ReadonlyMap<number, ReadonlyMap<number, number>>;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -989,7 +1016,16 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       ...(scope.large ? { far: { count: scope.far.length, note: OUTLOOK_FAR_NOTE } } : {}),
     };
     // #436: each opponent's income range and estimate, summed per side; the strongest side by estimate.
-    type IncomeSide = { playerId: number; team?: number; players?: number[]; low: number; high: number; estimate: number; calibrated: boolean };
+    type IncomeSide = {
+      playerId: number;
+      team?: number;
+      players?: number[];
+      low: number;
+      high: number;
+      estimate: number;
+      calibrated: boolean;
+      planned: boolean;
+    };
     // One opponent's income range and estimate (#445 reads them one by one: `opponentIncomes`).
     const incomeOf = (r: (typeof rows)[number], evRows: readonly OutlookEvidenceRow[]) => {
       const tr = trackedOf(r.playerId);
@@ -999,14 +1035,18 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       // The calibrated estimate and the top of the range never pass what it could earn this turn (`capIncome`, the
       // bound `paceIncome` keeps to): dividing a low-coverage reading by ~0.3 must not read an income it cannot reach.
       const capped = (n: number) => Math.min(Math.max(r.capIncome, low), n);
-      const estimate = open ? low : factor !== undefined ? capped(Math.max(r.seen.income, Math.round(tr!.income! / factor))) : low;
+      const own = open ? low : factor !== undefined ? capped(Math.max(r.seen.income, Math.round(tr!.income! / factor))) : low;
+      // #753: the plan's estimate of this turn is a floor on it (in full view the figures are exact already).
+      const plan = open ? undefined : input.planIncomes?.get(turn)?.get(r.playerId);
+      const estimate = plan !== undefined && plan > own ? capped(Math.round(plan)) : own;
+      const planned = estimate > own;
       const high = open ? low : capped(Math.max(estimate, low, row.thin ? r.paceIncome : low));
-      return { low, high, estimate, factor };
+      return { low, high, estimate, factor, planned };
     };
     const strongestIncome = (from: readonly (typeof rows)[number][], evRows: readonly OutlookEvidenceRow[]): IncomeSide | undefined => {
     const incomeSides = new Map<string, IncomeSide>();
     for (const r of from) {
-      const { low, high, estimate, factor } = incomeOf(r, evRows);
+      const { low, high, estimate, factor, planned } = incomeOf(r, evRows);
       const t = teamOf(r.playerId);
       const key = t === undefined ? `p${r.playerId}` : `t${t}`;
       const side = incomeSides.get(key);
@@ -1018,12 +1058,14 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           high,
           estimate,
           calibrated: factor !== undefined,
+          planned,
         });
       else {
         side.low += Math.min(low, estimate);
         side.high += high;
         side.estimate += estimate;
         side.calibrated ||= factor !== undefined;
+        side.planned ||= planned;
         side.players!.push(r.playerId);
       }
     }
@@ -1056,6 +1098,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           low: all.low,
           estimate: all.estimate,
           calibrated: all.calibrated,
+          ...(all.planned ? { planned: true as const } : {}),
           near: scope.near.includes(all.playerId),
         };
     }
@@ -1088,6 +1131,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
             estimate: theirs.estimate > 0 ? round2(myNow / theirs.estimate) : null,
           },
           calibrated: theirs.calibrated,
+          ...(theirs.planned ? { planned: true as const } : {}),
           lean: 'even',
         }
       : undefined;
@@ -1235,9 +1279,17 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
   }
 
   const last = turns.at(-1);
+  /** #753: the reading of an even-on-strength run from its turns' leans (see below). */
+  const runReading = (leans: readonly OutlookReading[]): OutlookReading => {
+    const kinds = new Set(leans);
+    if (kinds.size === 1) return leans[0]!;
+    if (kinds.has('even') || (kinds.has('ahead') && kinds.has('behind'))) return 'even';
+    return 'unknown';
+  };
   // #436: an income lean moves from turn to turn; the turns that read even on strength are one run, so a
   // lean that changes (even, behind, behind on a slide) does not reset the hold. The run reports its lean
-  // when every turn judged read it, else `even`.
+  // when every turn judged read it; #753: else `unknown` when no turn read even and the run never read both ahead
+  // and behind (a run of behind and unknown is not even: the incomes were never read even), else `even`.
   const evenOnStrength = (t: OutlookTurn) => t.state === 'even';
   /** #454: a turn's finer reading (its lean, else its state). */
   const fine = (t: OutlookTurn): OutlookReading => t.lean ?? t.state;
@@ -1249,9 +1301,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     !last || heldTurns < OUTLOOK_TURNS
       ? null
       : evenOnStrength(last)
-        ? held.every((t) => fine(t) === fine(last))
-          ? fine(last)
-          : 'even'
+        ? runReading(held.map(fine))
         : last.state;
   // #454: the contract's state, and the lean beside it.
   const { state, lean } = splitReading(fineState);
@@ -1295,8 +1345,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
   const lineSide = (t: OutlookTurn) =>
     t.income
       ? t.surrenderSide
-        ? { mine: t.income.mine, theirs: t.surrenderSide, calibrated: t.surrenderSide.calibrated, anywhere: true }
-        : { mine: t.income.mine, theirs: t.income.theirs, calibrated: t.income.calibrated, anywhere: false }
+        ? { mine: t.income.mine, theirs: t.surrenderSide, calibrated: t.surrenderSide.calibrated, planned: !!t.surrenderSide.planned, anywhere: true }
+        : { mine: t.income.mine, theirs: t.income.theirs, calibrated: t.income.calibrated, planned: !!t.income.planned, anywhere: false }
       : undefined;
   // #623: opening turns, and turns on which my strength is at least the judged side's likely strength, never count.
   const openingTurns = surrenderOpeningTurns(input.graph.territoryById.size, players.length);
@@ -1320,7 +1370,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const closer = (last.bonusesInReach ?? []).find((b) => lastIncome.mine + b.value >= line);
     const crossed = turnsBelow >= SURRENDER_TURNS && !closer;
     const who = lastIncome.theirs.team !== undefined ? `team ${lastIncome.theirs.team}` : `player ${lastIncome.theirs.playerId}`;
-    const est = `${who}'s ~${lastIncome.theirs.estimate} (${lastIncome.calibrated ? "calibrated on past games' estimate ÷ truth" : 'the tracked figure, uncalibrated'}${
+    const est = `${who}'s ~${lastIncome.theirs.estimate} (${lastIncome.planned ? "the plan's own estimate, above the outlook's" : lastIncome.calibrated ? "calibrated on past games' estimate ÷ truth" : 'the tracked figure, uncalibrated'}${
       lastIncome.anywhere ? `; the strongest of every opponent, near or not${'near' in lastIncome.theirs && !lastIncome.theirs.near ? ' — this one is not near your land' : ''}` : ''
     })`;
     const mineText = `my ${teamGame ? "team's " : ''}income ${lastIncome.mine}`;
@@ -1339,6 +1389,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       ...(lastIncome.theirs.team !== undefined ? { team: lastIncome.theirs.team } : {}),
       line,
       calibrated: lastIncome.calibrated,
+      ...(lastIncome.planned ? { planned: true as const } : {}),
       ...(closer ? { closer } : {}),
       advice,
       ...(crossed && latestOpponents?.length ? { opponents: latestOpponents } : {}),
@@ -1415,10 +1466,10 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           ? inc.noLeadClaim
             ? 'unknown: the evidence is thin, so no lead is claimed'
             : inc.calibratedOnly
-              ? `unknown: only the calibrated estimate reads behind (mine under ${round2(INCOME_BEHIND_RATIO)}× of it), not the tracked ${t.low}, so it is not counted against the surrender line`
+              ? `unknown: only the ${inc.planned ? "plan's" : 'calibrated'} estimate reads behind (mine under ${round2(INCOME_BEHIND_RATIO)}× of it), not the tracked ${t.low}, so it is not counted against the surrender line`
               : `unknown: the range spans both thresholds (${round2(INCOME_BEHIND_RATIO)}× and ${INCOME_AHEAD_RATIO}×)`
           : `${inc.lean}${inc.byTrend ? ' on the trend' : ''}`;
-      reading += ` On incomes: ${teamGame ? "my team's" : 'mine'} ${inc.mine} against the strongest, ${whose}, at ${range}${inc.calibrated ? ", calibrated on past games' estimate ÷ truth" : ''}: ${leanText}.`;
+      reading += ` On incomes: ${teamGame ? "my team's" : 'mine'} ${inc.mine} against the strongest, ${whose}, at ${range}${inc.planned ? ", the plan's own estimate" : inc.calibrated ? ", calibrated on past games' estimate ÷ truth" : ''}: ${leanText}.`;
       if (inc.noLeadClaim && inc.lean !== 'unknown') reading += ' No lead is claimed on the likely high: the evidence is thin.';
     }
     if (pace) {

@@ -1073,8 +1073,15 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   even state), and the internal readers use the finer `readingOf` (lean, else state): the chat standing, the
   decision log's compaction and truth/accuracy. A log, decision or finished record #453 wrote with the lean as the
   state reads as `even` with that lean (`splitReading`, on read). Turns even on strength are one run for the hold
-  whatever their leans: the run's `lean` is set when every turn judged read it, else plain `even` (a slide reading
-  even, behind, behind holds `even`, and #368's lean behind still reads). `GameOutlook.pace` is the pace line (both incomes
+  whatever their leans: the run's `lean` is set when every turn judged read it; #753: else `unknown` when no turn
+  read even and not both ahead and behind (behind, unknown, behind is not even), else plain `even` (a slide reading
+  even, behind, behind holds `even`, and #368's lean behind still reads). **The plan's own estimates (#753):**
+  warapp_plan_turn passes the outlook it reads after planning `planIncomes` — this turn's estimates and every earlier
+  turn's the decision log kept (`planIncomesFor`, `loggedPlanIncomes`; card armies out) — and each is a floor on that
+  turn's income estimate under fog (capped at what it could earn; `income.planned`, `surrenderLine.planned`, the basis
+  says "the plan's own estimate"): a 6-seat game read `even` for five turns while the plan put the leader at 1632–2001
+  against my 306–367. The calibrated-only rule still holds. The planner reads the outlook before it, so no order
+  changes. `GameOutlook.pace` is the pace line (both incomes
   and their change per turn) and `surrenderLine` — ADVICE ONLY, the server never acts on it — is present while my
   income is under ⅔ of the strongest estimate, `crossed` after `SURRENDER_TURNS` (3) turns running with no bonus in
   reach closing the gap (`bonusesInReach`: every missing member beside my land, its visible defenders below my
