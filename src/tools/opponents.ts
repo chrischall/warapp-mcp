@@ -17,7 +17,8 @@ import { mapOf } from './map.js';
 import { pastGamesFor } from './past-games.js';
 import { profileFormatOf } from '../analysis/opponent-profile.js';
 import { recordProfile } from './profile-hook.js';
-import { boardHistory, currentTurn, plannerSettings, requireTurnPhase } from './turn.js';
+import { plannerSettings } from '../analysis/planner-settings.js';
+import { boardHistory, currentTurn, requireTurnPhase } from './turn.js';
 import { captureObservation } from './decision-capture.js';
 import { resolveTeamsFor } from './team-source.js';
 

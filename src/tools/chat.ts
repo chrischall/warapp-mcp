@@ -684,6 +684,12 @@ export const readingFields = (r: ChatReading | undefined): { intent?: ChatReadin
 const CHANNEL_ARGS = ['all', ...CHAT_CHANNELS, 'group'] as const;
 
 export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource } = {}): void {
+  registerGetChatTool(server, ctx);
+  registerSendChatTool(server, ctx, opts);
+}
+
+/** `warapp_get_chat` (read-only): a game's chat by channel, labelled and advised on. */
+function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
   server.registerTool(
     'warapp_get_chat',
     {
@@ -778,7 +784,10 @@ export function registerChatTools(server: McpServer, ctx: LiveContext, opts: { e
       }));
     },
   );
+}
 
+/** `warapp_send_chat` (confirm-gated, by token only): a message to the game, a team, a player or a game group. */
+function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource }): void {
   interface ChatState {
     gameId: number;
     text: string;

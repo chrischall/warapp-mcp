@@ -13,7 +13,7 @@ import { sanctionsSettings } from '../analysis/cards-in-effect.js';
 import { diplomacyOpponents, supportAdvice, type SupportView } from './card-support-advice.js';
 export { giftInOrders, intelOrders } from './card-support-advice.js';
 import type { TruceCover } from '../analysis/card-support.js';
-import type { ReinforcementClock, ReinforcementPlays, TurnPlan } from '../analysis/planner.js';
+import type { ReinforcementPlays, TurnPlan } from '../analysis/planner.js';
 import { inGameId, playersByInGameId } from '../live.js';
 import type { Game, GameSettings, Player } from '../normalize.js';
 import { capturePieceValue, cardClock } from '../strategy/card-clock.js';
@@ -440,56 +440,3 @@ export function seenReinforcementPlays(settings: GameSettings | undefined, seen:
   return { read, plays: read.flatMap((turn) => seen.get(turn)!.map((player) => ({ player, turn }))) };
 }
 
-/**
- * A progressive Reinforcement card's formula from its settings: `Mode` 1 / `ProgressiveByNumberOfTerritories`
- * (by territories) or 2 / `ProgressiveByTurnNumber` (by turn), with a usable `ProgressivePercentage`. The names
- * are the mod API's `ReinforcementCardMode`; the numbers follow its order — both UNVERIFIED against GameFeed.
- * `undefined` for a flat card (Mode 0 / Fixed, or none) or an unknown one.
- */
-function progressiveCard(rec: Record<string, unknown>): ReinforcementClock['progressive'] {
-  const mode = rec.Mode === undefined ? undefined : String(rec.Mode).toLowerCase();
-  const by = mode === '1' || mode === 'progressivebynumberofterritories' ? 'territories' : mode === '2' || mode === 'progressivebyturnnumber' ? 'turns' : undefined;
-  const pct = Number(rec.ProgressivePercentage);
-  return by && Number.isFinite(pct) && pct > 0 ? { by, percentage: pct } : undefined;
-}
-
-/**
- * #164: an opponent's Reinforcement card for the threat model: the first turn one can be in a hand,
- * the armies it adds (a fixed card's `FixedArmies`; a progressive card's formula in `progressive`, each
- * opponent valued by it, with the Reinforcement card in my hand as `armies`, 0 with none) and the capturing turns each further card takes. `undefined` when no Reinforcement card
- * is in play, none ever comes, or what it adds is unknown.
- *
- * #427 (proposed, owner approval pending): the clock runs at the EXPECTED weighted rate — the card's
- * minimum per capturing turn plus its weighted share of the pieces drawn at random (`capturePieceValue`'s
- * rate) — not the fastest (every random piece a Reinforcement piece), which counted a card every turn or
- * two where one comes every few. Where no piece is drawn at random (most games) the two are the same.
- */
-export function opponentReinforcement(settings: GameSettings | undefined, hand: readonly Card[]): ReinforcementClock | undefined {
-  const clock = cardClock(settings);
-  const entry = clock?.cards.find((c) => c.card === 'Reinforcement');
-  if (!clock || !entry) return undefined;
-  const drawWeight = clock.cards.reduce((n, c) => n + c.weight, 0);
-  const rate = entry.minimumPerTurn + (entry.weight > 0 && drawWeight > 0 ? (clock.randomPerTurn * entry.weight) / drawWeight : 0);
-  // Capturing turns until the k-th card is complete (pieces carried over); null when it never comes.
-  const turnsFor = (k: number): number | null => {
-    const need = k * entry.pieces - entry.initialPieces;
-    return need <= 0 ? 0 : rate > 0 ? Math.ceil(need / rate - 1e-9) : null;
-  };
-  const firstTurns = turnsFor(1);
-  if (firstTurns === null) return undefined;
-  const raw = settings!.raw.ReinforcementCard;
-  const rec = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const fixed = Number(rec.FixedArmies);
-  const inHand = hand.find((c) => c.type === CARD_REINFORCEMENT && c.armies !== undefined && c.armies > 0)?.armies;
-  const progressive = progressiveCard(rec);
-  const armies = !progressive && Number.isFinite(fixed) && fixed > 0 ? Math.floor(fixed) : inHand;
-  if (!progressive && (armies === undefined || armies <= 0)) return undefined;
-  const second = turnsFor(2);
-  // Pieces arrive at the end of a turn, so the first card is playable the turn after its last piece.
-  return {
-    firstTurn: firstTurns + 1,
-    armies: armies ?? 0,
-    turnsPerCard: second === null ? null : Math.max(1, second - firstTurns),
-    ...(progressive ? { progressive } : {}),
-  };
-}

@@ -37,7 +37,8 @@ import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
 import { dealtMode, modeStarts, type MapDetailsContext } from './map-details.js';
 import { mapOf } from './map.js';
 import { recordProfile } from './profile-hook.js';
-import { boardHistory, currentTurn, plannerSettings, requireTurnPhase } from './turn.js';
+import { plannerSettings } from '../analysis/planner-settings.js';
+import { boardHistory, currentTurn, requireTurnPhase } from './turn.js';
 import { captureObservation } from './decision-capture.js';
 import { resolveTeamsFor } from './team-source.js';
 
