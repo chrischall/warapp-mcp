@@ -511,14 +511,17 @@
 //     attack out); a hold that breaks its one threat (rule 4a's hold-and-break) runs first, as a capture,
 //     and counts. The leftover's revival may still hold a capped border after all. Off under a `defend`
 //     goal the caller gave, and with `options.holdCap: false` (tests of earlier hold rules use it).
-//  1o. The 1v1 opening guard (#506, owner decision 2026-12-01; plan/orders.ts). In a 1v1, on turns 1 to
-//     OPENING_GUARD_LAST (4), a territory of mine beside a visible opponent (never my commander's, not under
-//     No-Split) has a guard of OPENING_GUARD (2): every phase moves only what is above it, so no move out leaves it
-//     on one army, and one short of it is topped up from the income before any other deploy (as #165's sentinel),
-//     whether or not triage then concedes it. On 9 current-era 1v1s a one-army border there fell in the opening 7
-//     times of 11 (7 of the 11 left so by my own move out), one with two or more 2 of 23. `options.openingGuard:
-//     false` turns it off (tests of other rules on 1v1 opening boards). Golden: 145 of 6253 plans changed, 65 in
-//     their orders (53 in their moves), attack targets +1/−7.
+//  1o. The 1v1 opening guard (#506, owner decisions 2026-12-01 and 2026-12-02; plan/orders.ts, `planGuarded`). In a
+//     format of OPENING_GUARD_FORMATS (1v1), on turns 1 to OPENING_GUARD_LAST (4) — both in planner-settings.ts, with
+//     the evidence — a territory of mine beside a territory the opponent is seen to hold (its owner shown; never my
+//     commander's, not under No-Split) has a guard of OPENING_GUARD (2): every phase moves only what is above it, so no
+//     move out leaves it on one army, and one short of it is topped up from the deploy budget before any capture (as
+//     #165's sentinel), whether or not triage then concedes it. A budget short of every border tops up the cheapest
+//     first, then those facing the most enemy armies, and a warning names the rest. Precedence: a bonus completion, then
+//     the guard, then every other capture — when the plan without the guard completes bonuses worth more, the guard
+//     yields one border at a time until the plan completes as much, with a warning. On 9 current-era 1v1s a one-army
+//     border there fell in the opening 7 times of 11 (7 of the 11 left so by my own move out), one with two or more 2 of
+//     23. `options.openingGuard: false` turns it off (tests of other rules on 1v1 opening boards).
 //  1a. Triage (every goal). Each threatened border's protected value is the sum
 //     of my complete bonuses containing it, plus (#122) its share of every
 //     incomplete bonus containing it that I am building (#425: one it is my only way into
@@ -1700,6 +1703,8 @@ import {
   straightKills,
 } from './combat.js';
 import { neighborsOf } from './graph.js';
+import { ownerShown } from './plan/observe.js';
+import { OPENING_GUARD } from './planner-settings.js';
 import { forecastBorder, mainFront, type FrontStack } from './exchange.js';
 import { byNum, pct } from './plan/util.js';
 import { SIEGE_BREAK_WEIGHT } from './plan/siege.js';
@@ -1808,7 +1813,7 @@ export function planTurn(input: PlanInput): TurnPlan {
   // territories are planned as neutrals (static armies), and it is no opponent anywhere below.
   const seats = staticSeats(input.game?.players, input.game?.endRules, input.me);
   const held = seatTerritories(input.board, seats);
-  const plan = planAlive(withoutStaticSeats(input, seats));
+  const plan = planGuarded(withoutStaticSeats(input, seats));
   for (const [p, n] of [...held].sort((a, b) => a[0] - b[0]))
     plan.rationale.push(
       `Player ${p} is out (${seats.get(p)}) and no AI plays its seat: it deploys and attacks nothing, so its ${n} territor${n === 1 ? 'y is' : 'ies are'} planned as neutrals — static armies to take, no hold needed beside them (#270).`,
@@ -1846,6 +1851,47 @@ function withoutStaticSeats(input: PlanInput, seats: ReadonlyMap<number, string>
     ...(input.sanctions ? { sanctions: input.sanctions.filter((x) => !seats.has(x.player)) } : {}),
     ...(input.game && opening ? { game: { ...input.game, opening: new Map([...opening].filter(([p]) => !seats.has(p))) } } : {}),
   };
+}
+
+/** #506: per plan, the borders its 1v1 opening guard covered (before any yield). */
+const guardOutcome = new WeakMap<TurnPlan, readonly number[]>();
+
+/** The value of the positive bonuses a plan completes this turn. */
+const completedValue = (g: PlanInput['graph'], plan: TurnPlan) =>
+  plan.expected.bonusesCompleted.reduce((n, id) => n + Math.max(0, g.bonusById.get(id)?.value ?? 0), 0);
+
+/**
+ * #506's precedence (owner decision 2026-12-02): a bonus completion first, then the 1v1 opening guard, then every other
+ * capture. The guard is paid from the deploy budget before any capture (plan/orders.ts), so the spare armies go to it
+ * first; only when that cancels a completion — the plan without the guard completes bonuses worth more — does it yield,
+ * one border at a time (borders the plan without it attacks out of first, then those facing the fewest enemy armies,
+ * then the highest id), until the plan completes as much as the one without the guard. The borders given up and the
+ * bonuses they yield to go in a warning. Without a guard, or with no completion lost, the plan is unchanged.
+ */
+function planGuarded(input: PlanInput): TurnPlan {
+  const plan = planAlive(input);
+  const guarded = guardOutcome.get(plan);
+  if (!guarded?.length || input.openingGuardYield) return plan;
+  const open = planAlive({ ...input, openingGuardYield: new Map(guarded.map((v) => [v, []])) });
+  const want = completedValue(input.graph, open);
+  if (want <= completedValue(input.graph, plan)) return plan;
+  const done = new Set(plan.expected.bonusesCompleted);
+  const lost = open.expected.bonusesCompleted.filter((id) => !done.has(id)).sort(byNum);
+  const sources = new Set(open.moves.filter((m) => m.kind === 'attack').map((m) => m.from));
+  const foeBeside = (v: number) =>
+    neighborsOf(input.graph, v).reduce((n, x) => {
+      const t = ownerShown(input.board.territories.find((y) => y.territoryId === x));
+      return t?.owner.kind === 'player' && t.owner.playerId !== input.me ? n + Math.max(0, t.armies ?? 0) : n;
+    }, 0);
+  const order = [...guarded].sort(
+    (a, b) => Number(sources.has(b)) - Number(sources.has(a)) || foeBeside(a) - foeBeside(b) || b - a,
+  );
+  for (let k = 1; k < order.length; k++) {
+    const yieldTo = new Map(order.slice(0, k).map((v) => [v, lost]));
+    const next = planAlive({ ...input, openingGuardYield: yieldTo });
+    if (completedValue(input.graph, next) >= want) return next;
+  }
+  return planAlive({ ...input, openingGuardYield: new Map(guarded.map((v) => [v, lost])) });
 }
 
 /** #593: per plan, the bonuses an expansion capture it kept advances though it concedes another member of them. */
@@ -2129,7 +2175,7 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
   }
 
   // ---- the deploy book (plan/orders.ts): budget, guard, deploys, pools, protected value ----
-  const book = deployBook(pc, ps, input.previousBoard);
+  const book = deployBook(pc, ps, input.previousBoard, input.openingGuardYield ? new Set(input.openingGuardYield.keys()) : undefined);
   // #274: under No-Split my commander's walk is its territory's one order, entered before any pass plans.
   reserveCommanderMove(pc, ps);
   const {
@@ -3705,6 +3751,31 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
     const pushed = new Set([...(input.bonusPush?.allIn ?? []), ...(input.bonusPush?.dropped ?? [])]);
     const ids = contestedBonuses(g, state, mineSet, foe).filter((id) => !done.has(id) && !pushed.has(id));
     if (ids.length) pileAllInOutcome.set(plan, ids);
+  }
+  // #506: the opening guard's borders, and a warning naming each one the plan leaves below OPENING_GUARD — given up to
+  // a bonus completion (`planGuarded`), or past what the deploy budget could top up.
+  if (book.openingCandidates.length) {
+    guardOutcome.set(plan, book.openingCandidates);
+    const endsOn = (v: number) =>
+      moves.reduce(
+        (n, m) => n - (m.from === v ? m.armies : 0) + (m.kind === 'transfer' && m.to === v ? m.armies : 0),
+        armiesOf(v) + (ps.deployed.get(v) ?? 0),
+      );
+    const short = book.openingCandidates.filter((v) => endsOn(v) < OPENING_GUARD);
+    const yielded = input.openingGuardYield ?? new Map<number, readonly number[]>();
+    const list = (ids: readonly number[]) => ids.map(label).join(', ');
+    const gave = short.filter((v) => yielded.has(v));
+    const unpaid = short.filter((v) => !yielded.has(v));
+    if (gave.length) {
+      const bonuses = [...new Set(gave.flatMap((v) => yielded.get(v)!))].sort(byNum);
+      plan.warnings.push(
+        `Opening guard (#506): ${list(gave)} ${gave.length === 1 ? 'is' : 'are'} left on one army beside the opponent, so this turn's armies complete bonus ${bonuses.map(pc.bonusName).join(', bonus ')}: a completion comes before the guard (one-army 1v1 borders fell 7 times of 11 in past openings, two armies 2 of 23).`,
+      );
+    }
+    if (unpaid.length)
+      plan.warnings.push(
+        `Opening guard (#506): the deploy budget cannot top up every border beside the opponent to ${OPENING_GUARD}, so ${list(unpaid)} ${unpaid.length === 1 ? 'is' : 'are'} left on one army (the cheapest were topped up first, then those facing the most enemy armies).`,
+      );
   }
   // #274: a plan that walks my commander says so first.
   if (pc.commanderAt?.retreat) plan.warnings.unshift(commanderMoveWarning(pc.commanderAt.retreat, label));

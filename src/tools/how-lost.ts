@@ -3,6 +3,8 @@
 // the board cache, and reported with names through `untrustedText`. No request; never throws.
 
 import { howLost, type HowLost } from '../analysis/how-lost.js';
+import { splitReading, type OutlookLean, type OutlookReading, type OutlookState } from '../analysis/outlook.js';
+import { decisionReading, readDecisionLog, type DecisionLog } from '../decision-log.js';
 import type { Game } from '../normalize.js';
 import { readOutlookLog, readOutlookPlayer, recordLoss, type OutlookLog } from '../outlook-log.js';
 import { readBoardHistory, readCachedOrders, readCachedPlayer } from '../trend.js';
@@ -64,16 +66,84 @@ function report(loss: HowLost, game: Game): Record<string, unknown> {
   };
 }
 
+/** The last turn played and what was logged for it (#754: the decision log's per-turn outlooks too). */
+interface LastPlayed {
+  turn: number;
+  log: OutlookLog | undefined;
+  decisions: DecisionLog | undefined;
+}
+
 /** The newest turn this server played `gameId` on: a cached board where I held land, or a logged outlook. */
-async function lastPlayed(dir: string, gameId: number, me: number): Promise<{ turn: number; log: OutlookLog | undefined } | undefined> {
+async function lastPlayed(dir: string, gameId: number, me: number): Promise<LastPlayed | undefined> {
   const log = await readOutlookLog(dir, gameId, me);
+  const decisions = await readDecisionLog(dir, gameId, me);
   const boards = await readBoardHistory(dir, gameId, me);
   const held = boards
     .filter((b) => b.board.territories.some((t) => t.owner.kind === 'player' && t.owner.playerId === me))
     .map((b) => b.turn);
   const logged = Object.keys(log?.turns ?? {}).map(Number).filter(Number.isInteger);
   const all = [...held, ...logged];
-  return all.length ? { turn: Math.max(...all), log } : undefined;
+  return all.length ? { turn: Math.max(...all), log, decisions } : undefined;
+}
+
+/**
+ * #754: how long the outlook as shown held up to `turn`. The outlook's own `heldTurns` counts the boards it judged
+ * (at most OUTLOOK_TURNS, and every state it shows needs that many), so it read "held 3 turns" whenever a state
+ * was shown, even after turns that showed none. This counts the turns the decision log shows that state on, in a
+ * row up to `turn`, and says what came just before: the turns with no state, another reading, or a turn not logged.
+ * Without a decision log only `turn` itself is known, from the outlook log's latest.
+ */
+export interface HeldRun {
+  state: OutlookState;
+  lean?: OutlookLean;
+  turns: number;
+  from: number;
+  to: number;
+  /** The logged turns just before the run: in a row with no state (`reading: null`), else the one turn with another reading. */
+  before?: { from: number; to: number; reading: OutlookReading | null };
+  /** The turn before the run is not in the decision log (or there is none). */
+  beforeUnknown?: true;
+}
+
+function heldRun(log: OutlookLog, turn: number, decisions: DecisionLog | undefined): HeldRun | undefined {
+  const shown = (t: number): OutlookReading | null | undefined => {
+    const e = decisions?.turns[String(t)];
+    return e?.decision ? decisionReading(e.decision) : undefined;
+  };
+  const latest = log.latest;
+  const last = decisions ? shown(turn) : latest && latest.turn === turn ? (latest.lean ?? latest.state) : undefined;
+  if (last === undefined || last === null) return undefined;
+  const { state, lean } = splitReading(last);
+  if (!state) return undefined;
+  let from = turn;
+  while (decisions && shown(from - 1) === last) from--;
+  const run: HeldRun = { state, ...(lean ? { lean } : {}), turns: turn - from + 1, from, to: turn };
+  const prior = decisions ? shown(from - 1) : undefined;
+  if (prior === undefined) return from > 1 ? { ...run, beforeUnknown: true } : run;
+  if (prior !== null) return { ...run, before: { from: from - 1, to: from - 1, reading: prior } };
+  let start = from - 1;
+  while (shown(start - 1) === null) start--;
+  return { ...run, before: { from: start, to: from - 1, reading: null } };
+}
+
+/** #754: a {@link HeldRun} in words. */
+function heldText(h: HeldRun, hasDecisions: boolean): string {
+  const turns = (a: number, b: number) => (a === b ? `turn ${a}` : `turns ${a}–${b}`);
+  const reading = (r: OutlookReading) => {
+    const { state, lean } = splitReading(r);
+    return lean ? `${state}, leaning ${lean}` : String(state);
+  };
+  const run = `logged ${reading(h.lean ?? h.state)} on ${turns(h.from, h.to)}${h.turns === 1 ? ' only' : `, ${h.turns} turns`}`;
+  const before = h.before
+    ? h.before.reading === null
+      ? `no outlook state on ${turns(h.before.from, h.before.to)}`
+      : `${reading(h.before.reading)} on ${turns(h.before.from, h.before.to)}`
+    : !h.beforeUnknown
+      ? ''
+      : hasDecisions
+        ? `turn ${h.from - 1} is not in the decision log`
+        : 'the turns before are not in the decision log';
+  return [run, before].filter(Boolean).join('; ');
 }
 
 /**
@@ -83,20 +153,16 @@ async function lastPlayed(dir: string, gameId: number, me: number): Promise<{ tu
 function seatOut(
   result: string,
   byState: { cause: string; line: string },
-  last: { turn: number; log: OutlookLog | undefined } | undefined,
+  last: LastPlayed | undefined,
   game: Game,
 ): Record<string, unknown> {
   if (!last) return { result, ...byState };
-  const { turn, log } = last;
+  const { turn, log, decisions } = last;
   const loggedTurn = Math.max(...Object.keys(log?.turns ?? {}).map(Number).filter(Number.isInteger).filter((t) => t <= turn));
   const entry = Number.isFinite(loggedTurn) ? log!.turns[String(loggedTurn)] : undefined;
   const head = `${byState.line} The last turn played here was turn ${turn}`;
   if (!entry) return { result, ...byState, turn, line: `${head}; no outlook was logged for it.` };
-  const latest = log!.latest;
-  const held =
-    latest && latest.turn === loggedTurn && latest.state !== null
-      ? { state: latest.state, ...(latest.lean ? { lean: latest.lean } : {}), turns: latest.heldTurns }
-      : undefined;
+  const held = heldRun(log!, loggedTurn, decisions);
   const f = entry.figures;
   const s = f?.strongest;
   const who = s
@@ -167,17 +233,25 @@ function seatOut(
         }
       : {}),
   };
-  const read = `${loggedTurn === turn ? 'its outlook' : `the last outlook logged (turn ${loggedTurn})`} read ${entry.lean ? `${entry.state}, leaning ${entry.lean} on the incomes` : entry.state}${held ? ` (held ${held.turns} turn${held.turns === 1 ? '' : 's'})` : ''}`;
+  const read = `${loggedTurn === turn ? 'its outlook' : `the last outlook logged (turn ${loggedTurn})`} read ${entry.lean ? `${entry.state}, leaning ${entry.lean} on the incomes` : entry.state}${held ? ` (${heldText(held, decisions !== undefined)})` : ''}`;
   const range = (low: number, high: number | undefined) => (high !== undefined && high > low ? `, range ${low}–${high}` : '');
-  const behind = [
-    tracked !== undefined ? `tracked ${tracked}${coverage != null ? `, ${Math.round(coverage * 100)}% of its frontier read` : ''}` : '',
-    estimate ? `estimated ~${estimate.estimate}${range(estimate.low, estimate.high)}, ${calText(estimate.calibrated)}` : '',
-  ].filter(Boolean);
+  const frontierRead = coverage != null ? `${Math.round(coverage * 100)}% of its frontier read` : undefined;
+  // #754: the strongest's income in view is what its land in view pays (a floor under fog), not its income:
+  // lead with the estimate, else the tracked figure, and name the in-view figure for what it is.
   const against = !s
     ? ', no opponent in view'
-    : behind.length
-      ? ` against ${who}'s income ${s.income} in view (${behind.join('; ')}) and ${s.armies} armies in view`
-      : ` against ${who}'s ${s.income} and ${s.armies} in view`;
+    : estimate
+      ? ` against ${who}'s estimated income ~${estimate.estimate} (${[
+          estimate.high > estimate.low ? `range ${estimate.low}–${estimate.high}` : '',
+          calText(estimate.calibrated),
+        ]
+          .filter(Boolean)
+          .join(', ')}; ${[tracked !== undefined ? [`tracked ${tracked}`, frontierRead].filter(Boolean).join(', ') : '', `${s.income} from its land in view`]
+          .filter(Boolean)
+          .join('; ')}) and ${s.armies} armies in view`
+      : tracked !== undefined
+        ? ` against ${who}'s tracked income ${tracked} (${[frontierRead, `${s.income} from its land in view`].filter(Boolean).join('; ')}) and ${s.armies} armies in view`
+        : ` against ${who}'s ${s.armies} armies in view and an income of ${s.income} from its land in view`;
   const figures = !f ? ' (the armies and income behind it were not logged then)' : `: my income ${f.mine.income} and ${f.mine.armies} armies${against}`;
   const leaderText = leader
     ? ` The strongest on income${leader.anywhere ? ', near or not' : ''}: ${nameOf(leader)}'s ~${leader.estimate} (tracked ${leader.low}${range(leader.low, leader.high)}; ${calText(leader.calibrated)}).`

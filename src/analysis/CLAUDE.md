@@ -426,14 +426,26 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   deploys, 35 plans changed, each completing more (next income +2 to +9), none conceding more. #122's garrison of a completed bonus is unchanged.
   Golden: 55 of 6253 plans changed, 4 in their orders (the leftover or a held unit's deploys moved to a hub), captures,
   next income and concessions unchanged on all.
-- **The 1v1 opening guard (#506, owner decision 2026-12-01; `openingGuard` in `plan/orders.ts`).** In a 1v1, on turns
-  1–`OPENING_GUARD_LAST` (4), a territory of mine beside a visible opponent (not my commander's, not under No-Split) has a
-  guard of `OPENING_GUARD` (2) in `guardAt`, so captures, withdrawals and transfers leave it on 2, and one short is paid
-  from the income before any other deploy (#165's sentinel pattern), conceded or not; a rationale line names them. Measured
-  on the current-era 1v1s' full histories: a one-army border beside the opponent fell in turns 1–4 7 times of 11 (7 of
-  the 11 left so by my own move out the turn before), one with 2+ armies 2 of 23; in free-for-alls 7 of 22 against 9 of
-  39, so FFAs are left alone. `PlanOptions.openingGuard: false` turns it off. Golden: 145 of 6253 plans changed, 65 in
-  their orders (53 in their moves), attack targets +1/−7.
+- **The 1v1 opening guard (#506, owner decisions 2026-12-01 and 2026-12-02; `openingGuard` in `plan/orders.ts`,
+  `planGuarded` in `planner.ts`).** In a format of `OPENING_GUARD_FORMATS` (`['1v1']`), on turns 1–`OPENING_GUARD_LAST` (4)
+  — both, with `OPENING_GUARD` (2) and the evidence, in `src/analysis/planner-settings.ts` — a territory of mine beside a
+  territory the opponent is SEEN to hold (`ownerShown`: a neighbour the fog hides never counts; an owner-only one does, as
+  does a start the award of picks proved, which the tool puts on the board) — not my commander's, not under No-Split — has
+  a guard of 2 in `guardAt`, so captures, withdrawals and transfers leave it on 2, and one short is paid from the deploy
+  budget before any capture (#165's sentinel pattern), conceded or not; a rationale line names them. **Shortfall:** when
+  the budget (or a Local Deployment pool) cannot pay every border, the cheapest go first (fewest owed), then those facing
+  the most enemy armies seen, then id; a warning names the borders left on one army. **Precedence (2026-12-02): a bonus
+  completion, then the guard, then every other capture.** The guard spends the spare armies first; `planGuarded` plans
+  again without it only to compare: when that plan completes bonuses worth more, the guard yields one border at a time
+  (the borders that plan attacks out of first, then those facing the fewest enemy armies, then the highest id;
+  `PlanInput.openingGuardYield`) until the plan completes as much, and a warning names the borders left on one army and
+  the bonuses they yield to. Measured on the current-era 1v1s' full histories: a one-army border beside the opponent fell
+  in turns 1–4 7 times of 11 (7 of the 11 left so by my own move out the turn before), one with 2+ armies 2 of 23; in
+  free-for-alls 14 of 30 against 18 of 58, so FFAs are left alone (#760). `PlanOptions.openingGuard: false` turns it off.
+  Golden (#718): 145 of 6253 plans changed, 65 in their orders (53 in their moves), attack targets +1/−7. Golden
+  (2026-12-02, precedence, shortfall order, fog): 2 of 6253 plans changed, both 1v1 openings (turns 2 and 4) with no
+  income, by the shortfall warning only; no order changed, and the opening benchmark (`scripts/calibrate.mjs`, local
+  records) is identical.
 - **Rule 6 behind conceded borders (owner, 2026-11-22).** With no front and no territory not mine reachable without
   crossing a border the plan concedes (the last neutral taken, the enemy past those borders: golden s246, the gap #426
   exposed), rule 6 had no target and its idle stacks stood deep inside. `distBehind` (`plan/transfers.ts`) now walks

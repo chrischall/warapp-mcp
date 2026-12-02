@@ -632,6 +632,11 @@ export interface PlanInput {
    * conceded another member of them I hold, each with those members (plan/dead-advance.ts): none is advanced.
    */
   deadAdvance?: ReadonlyMap<number, readonly number[]>;
+  /**
+   * #506, set by planTurn (callers leave it out): the borders whose 1v1 opening guard yields this turn, each with the
+   * bonuses whose completion it yields to (`planGuarded`: a completion comes before the guard).
+   */
+  openingGuardYield?: ReadonlyMap<number, readonly number[]>;
   settings?: PlannerSettings;
   options?: PlanOptions;
   /** The game around the board, for the profile (rule 0p). */

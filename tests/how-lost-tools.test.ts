@@ -178,15 +178,77 @@ describe('warapp_get_game: how the game was lost (#274)', () => {
       outlook: {
         turn: 3,
         state: 'losing',
-        held: { state: 'losing', turns: 2 },
+        // #754: no decision log, so only the turn the outlook log's latest names counts.
+        held: { state: 'losing', turns: 1, from: 3, to: 3, beforeUnknown: true },
         mine: { armies: 40, income: 8 },
         strongest: { id: OPP, name: '⟦Rival ʺxʺ⟧', armies: 160, income: 25 },
       },
       line:
-        "Surrendered (accepted). The last turn played here was turn 3; its outlook read losing (held 2 turns): my income 8 and 40 armies against ⟦Rival ʺxʺ⟧'s 25 and 160 in view.",
+        "Surrendered (accepted). The last turn played here was turn 3; its outlook read losing (logged losing on turn 3 only; the turns before are not in the decision log): my income 8 and 40 armies against ⟦Rival ʺxʺ⟧'s 160 armies in view and an income of 25 from its land in view.",
     });
     // The log stays name-free.
     expect(readFileSync(outlookLogPath(dir, GAME), 'utf8')).not.toContain('Rival');
+  });
+
+  describe('#754: the outlook held only as long as the decision log shows it', () => {
+    const turn = (n: number) => ({
+      turn: n,
+      mine: 40 + 3 * 8,
+      strongest: { playerId: OPP, low: 160 + 3 * 25, high: null },
+      ratio: { low: 0, high: 0.4 },
+      changed: 2,
+      state: 'losing' as const,
+      figures: { mine: { armies: 40, income: 8 }, strongest: { armies: 160, income: 25 } },
+    });
+    // The outlook's own count is of the boards judged (at most 3), not of the turns it showed a state on.
+    const seedLogs = async (last: number, shown: Record<number, string | null>): Promise<string> => {
+      const dir = await seed();
+      await recordOutlook(dir, GAME, ME, { state: 'losing', heldTurns: 3, k: 3, threshold: 2.4, basis: 'b', turns: [turn(last - 2), turn(last - 1), turn(last)] });
+      const turns = Object.fromEntries(Object.entries(shown).map(([k, v]) => [k, { kind: 'planned', decision: { outlook: v } }]));
+      mkdirSync(join(dir, 'decisions'), { recursive: true });
+      writeFileSync(join(dir, 'decisions', `${GAME}.json`), JSON.stringify({ version: 1, gameId: GAME, playerId: ME, status: 'finished', turns }));
+      return dir;
+    };
+
+    it('counts only the logged turns: losing on 16–17 after no state on 12–15 is 2 turns, not 3', async () => {
+      const dir = await seedLogs(17, { 11: 'even', 12: null, 13: null, 14: null, 15: null, 16: 'losing', 17: 'losing' });
+      h = await liveHarness({ feed: [finished('SurrenderAccepted', '17')], dataDir: dir });
+      const p = payload(await h.call('warapp_get_game', { game_id: GAME })) as Record<string, any>;
+      expect(p.howLost.outlook.held).toEqual({ state: 'losing', turns: 2, from: 16, to: 17, before: { from: 12, to: 15, reading: null } });
+      expect(p.howLost.line).toContain('its outlook read losing (logged losing on turns 16–17, 2 turns; no outlook state on turns 12–15):');
+    });
+
+    it('one logged turn after no state reads "only"', async () => {
+      const dir = await seedLogs(11, { 7: 'even', 8: 'even', 9: null, 10: null, 11: 'losing' });
+      h = await liveHarness({ feed: [finished('SurrenderAccepted', '11')], dataDir: dir });
+      const p = payload(await h.call('warapp_get_game', { game_id: GAME })) as Record<string, any>;
+      expect(p.howLost.outlook.held).toEqual({ state: 'losing', turns: 1, from: 11, to: 11, before: { from: 9, to: 10, reading: null } });
+      expect(p.howLost.line).toContain('(logged losing on turn 11 only; no outlook state on turns 9–10)');
+    });
+
+    it('names another reading just before the run', async () => {
+      const dir = await seedLogs(9, { 5: 'losing', 7: 'even', 8: 'losing', 9: 'losing' });
+      h = await liveHarness({ feed: [finished('SurrenderAccepted', '9')], dataDir: dir });
+      const p = payload(await h.call('warapp_get_game', { game_id: GAME })) as Record<string, any>;
+      expect(p.howLost.outlook.held).toEqual({ state: 'losing', turns: 2, from: 8, to: 9, before: { from: 7, to: 7, reading: 'even' } });
+      expect(p.howLost.line).toContain('(logged losing on turns 8–9, 2 turns; even on turn 7)');
+    });
+
+    it('ends the run at a turn missing from the log', async () => {
+      const dir = await seedLogs(9, { 6: 'losing', 8: 'losing', 9: 'losing' });
+      h = await liveHarness({ feed: [finished('SurrenderAccepted', '9')], dataDir: dir });
+      const p = payload(await h.call('warapp_get_game', { game_id: GAME })) as Record<string, any>;
+      expect(p.howLost.outlook.held).toEqual({ state: 'losing', turns: 2, from: 8, to: 9, beforeUnknown: true });
+      expect(p.howLost.line).toContain('(logged losing on turns 8–9, 2 turns; turn 7 is not in the decision log)');
+    });
+
+    it('gives no hold when the last turn showed no state', async () => {
+      const dir = await seedLogs(9, { 8: 'losing', 9: null });
+      h = await liveHarness({ feed: [finished('SurrenderAccepted', '9')], dataDir: dir });
+      const p = payload(await h.call('warapp_get_game', { game_id: GAME })) as Record<string, any>;
+      expect(p.howLost.outlook.held).toBeUndefined();
+      expect(p.howLost.line).toContain('its outlook read losing:');
+    });
   });
 
   describe('#522: a fogged leader reads at its tracked and calibrated income, not the visible bonus income alone', () => {
@@ -229,7 +291,7 @@ describe('warapp_get_game: how the game was lost (#274)', () => {
         estimate: { low: 103, high: 380, estimate: 343, calibrated: true },
       });
       expect(p.howLost.line).toContain(
-        "against ⟦Rival ʺxʺ⟧'s income 10 in view (tracked 103, 40% of its frontier read; estimated ~343, range 103–380, calibrated on past games' estimate ÷ truth) and 1619 armies in view.",
+        "against ⟦Rival ʺxʺ⟧'s estimated income ~343 (range 103–380, calibrated on past games' estimate ÷ truth; tracked 103, 40% of its frontier read; 10 from its land in view) and 1619 armies in view.",
       );
       expect(p.howLost.outlook.incomeLeader).toBeUndefined();
     });
@@ -250,7 +312,7 @@ describe('warapp_get_game: how the game was lost (#274)', () => {
       await recordOutlook(dir, GAME, ME, { state: 'losing', heldTurns: 3, k: 3, threshold: 2.4, basis: 'b', turns: [fogged(plain)] });
       h = await liveHarness({ feed: [finished('SurrenderAccepted', '29')], dataDir: dir });
       const p = payload(await h.call('warapp_get_game', { game_id: GAME })) as Record<string, any>;
-      expect(p.howLost.line).toContain("against ⟦Rival ʺxʺ⟧'s income 10 in view (tracked 103, 40% of its frontier read; estimated ~103, uncalibrated) and 1619 armies in view.");
+      expect(p.howLost.line).toContain("against ⟦Rival ʺxʺ⟧'s estimated income ~103 (uncalibrated; tracked 103, 40% of its frontier read; 10 from its land in view) and 1619 armies in view.");
     });
   });
 

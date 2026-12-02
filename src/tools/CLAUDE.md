@@ -992,7 +992,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   game still playing once that account's seat is out (`Eliminated`, `Booted`, `SurrenderAccepted`; no
   disk read unless some seat is) — a surrender or boot by its state, with (#283) `turn` (the last turn
   played here: the newest cached board where it held land, or logged outlook) and `outlook`, the newest
-  logged one up to then (its state, `held` when the log's latest state held, and `mine` / `strongest`:
+  logged one up to then (its state, `held` (#754: the turns in a row up to it that the decision log shows that state on —
+  `turns`, `from`, `to` — and what came just before: `before` the run of turns with no state, or the one turn with another
+  reading, else `beforeUnknown`; without a decision log only the outlook log's latest turn counts; never the outlook's
+  own `heldTurns`, which counts the boards judged and so read 3 whenever a state was shown), and `mine` / `strongest`:
   armies and board income, the strongest side's in view, from the log's per-turn `figures` —
   `OutlookTurn.figures`, absent on turns logged before #283), all in its `line`. #522 (owner decision
   2026-11-23): under fog the strongest's board income can sit at the base while it earns several times that,
@@ -1000,7 +1003,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   logged #436 income side is the same side (the log's `income.playerId`/`team`, kept since #522), its calibrated
   range (`estimate`: `low`/`high`/`estimate`/`calibrated`); `incomeLeader` names the strongest on income when it is
   another side — the surrender line's side anywhere in a large game (the log's `surrender`, #530), else the
-  outlook's income side; an elimination from the newest
+  outlook's income side. The line leads with the strongest's estimated income, else its tracked one, and calls its
+  board income what its land in view pays (#754: 3–37 read as its income in games where it earned hundreds); an elimination from the newest
   cached board where it held a territory (the turn, `turnCertain` only when it is the game's newest
   completed turn): my commander there → its territory fell
   (inferred), with what stood there after my cached orders (`low` after my moves out, `high` after my
@@ -1073,8 +1077,15 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   even state), and the internal readers use the finer `readingOf` (lean, else state): the chat standing, the
   decision log's compaction and truth/accuracy. A log, decision or finished record #453 wrote with the lean as the
   state reads as `even` with that lean (`splitReading`, on read). Turns even on strength are one run for the hold
-  whatever their leans: the run's `lean` is set when every turn judged read it, else plain `even` (a slide reading
-  even, behind, behind holds `even`, and #368's lean behind still reads). `GameOutlook.pace` is the pace line (both incomes
+  whatever their leans: the run's `lean` is set when every turn judged read it; #753: else `unknown` when no turn
+  read even and not both ahead and behind (behind, unknown, behind is not even), else plain `even` (a slide reading
+  even, behind, behind holds `even`, and #368's lean behind still reads). **The plan's own estimates (#753):**
+  warapp_plan_turn passes the outlook it reads after planning `planIncomes` — this turn's estimates and every earlier
+  turn's the decision log kept (`planIncomesFor`, `loggedPlanIncomes`; card armies out) — and each is a floor on that
+  turn's income estimate under fog (capped at what it could earn; `income.planned`, `surrenderLine.planned`, the basis
+  says "the plan's own estimate"): a 6-seat game read `even` for five turns while the plan put the leader at 1632–2001
+  against my 306–367. The calibrated-only rule still holds. The planner reads the outlook before it, so no order
+  changes. `GameOutlook.pace` is the pace line (both incomes
   and their change per turn) and `surrenderLine` — ADVICE ONLY, the server never acts on it — is present while my
   income is under ⅔ of the strongest estimate, `crossed` after `SURRENDER_TURNS` (3) turns running with no bonus in
   reach closing the gap (`bonusesInReach`: every missing member beside my land, its visible defenders below my
@@ -1381,7 +1392,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **The turn history (#570, `warapp_turn_history`, read-only).** Reads the game's decision log: per turn the board seen
   (`boardSummary`, or whole with `board: true`), `ownerChanges` against the turn before (in view both times), every
   player's visible orders (`seen`), plan, sent and `differsFromPlan` (`ordersDiffer`), outcome, cards, events, truth and
-  accuracy; paged (`DEFAULT_HISTORY_TURNS` 5, `MAX_HISTORY_TURNS` 20). The visible orders come from the LatestGameInfo's
+  accuracy; paged (`DEFAULT_HISTORY_TURNS` 5, `MAX_HISTORY_TURNS` 20). #757: the compact view summarises each
+  opponent's `truth.hidden` (`summariseHidden`: count, armies, and at most `MAX_NOTABLE_HIDDEN` (12) `notable`
+  `[territory, armies, why]` — a `border` of mine, a member of a `bonus` with a member mine or beside mine, both read
+  from the log's stored map (`mapId`, any age), else a `stack` of at least my income — with `notableOmitted`); `board:
+  true` and view "full" keep the whole arrays. Compact is also bounded by `COMPACT_HISTORY_BUDGET` (40,000 characters
+  of minified turns): past it fewer turns show (at least one), with `next` and `pagedBySize`. On a 1,200-territory map
+  a 20-turn finished window was ~197,000 characters whole and is ~11,800 compact. Nothing else reads the tool's
+  output: the calibration harness and `recordTruth` read the decision log itself. The visible orders come from the LatestGameInfo's
   last `GameTurn` (`readSeenTurn`, src/turn-orders.ts: `decodeOrder` per order, the player the order's last int — the
   verified position for card plays, the bundle's for deploys and moves, UNVERIFIED live; other kinds by class name;
   at most `MAX_SEEN_ORDERS`), kept by `captureSeenTurn` (src/tools/decision-capture.ts → `recordSeenTurn`) on the
