@@ -693,6 +693,27 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   border alone (every conceded border, as before, when some border is short). Golden: 20 of 6253 plans
   changed, 19 in their orders: captures +1/−0, next income unchanged on all, concessions 14 fewer and 1 more
   (a border held by transfers after the leftover lost them to the revived full-deploy border).
+  **In a free-for-all the other borders hold against a share of the deploy (#773, owner-approved 2026-12-02;
+  `shareOf` in `plan/threats.ts`).** With two or more opponents (`profile.format === 'ffa'`), each border other
+  than an opponent's most valuable one is sized at the stacks beside it plus that opponent's deploy ÷ its
+  territories beside mine (rounded up; `frontsOf`, the count #774's `leadDeployAt` also uses, so attack and
+  defence read one model: a deploy lands once, possibly spread). Before, those borders read the stacks alone, so a
+  guard-only stack's border read no threat, and two opponents spreading small deploys ("nibbling") took a thin
+  bonus border of mine every turn (9–15 territories lost a turn in the issue's game). A 1v1 and a team game keep
+  #603's stacks alone; a quiet neighbour, `legacy-topup`, the commander's territory and an untrusted estimate
+  are unchanged. The #420 line says "plus its ~S share of its ~D deploy (if it spreads it over its N territories
+  beside mine, #773)". `PlanOptions.experiments: ['legacy-alone']` restores the stacks alone (research). Arena
+  (3-player FFA, 30 seeds each, paired against the stacks alone): against two nibblers that attack only me and
+  spread their deploy over their fronts (a 1-vs-2), even start: wins 16 = 16, mean turns to win −0.60 (8 faster,
+  3 slower), territories lost a turn 2.90 → 2.50; leading start: wins 26 → 28, opponents left alive 7 → 4, −0.87
+  turns (10 faster, 5 slower), 2.40 → 1.68 lost a turn, mean income 117 → 123; against the spreader bot and the
+  planner itself (which dump their deploy in one place): wins 12 → 13, 27 = 27, 11 → 10 and 5 = 5, turns to win
+  +0.00 to +0.20, opponents alive 147 = 147 over all six settings; the forecast gap (expected − actual next
+  income) fell in every setting (nibblers 4.3 → 3.1). An evidence gate (only opponents that took 2+ of mine or
+  grew 2+ border stacks last turn) measured better against the spreader but lost 5 games against the nibblers
+  where the ungated rule lost 2, so it was dropped. Golden: 61 of 6253 plans changed, 19 in their orders, attack
+  targets unchanged, next income unchanged on all, concessions more in 6 (a border now sized for the share is
+  conceded and the full-deploy border revived instead).
   With a previous board (`previousBoard`), an adjacent enemy stack that grew raises that
   border's threat to movable + max(that opponent's deploy, growth). `warapp_plan_turn` gets it from
   `<dataDir>/boards/<gameId>.json` first — the verified live boards written after each plan or
@@ -1699,5 +1720,6 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   warapp_plan_turn does (adapting, its tracks and income history; an `onPlan` hook sees every plan), `spreaderBot`
   is a plain greedy expander. A game ends by elimination or at `maxTurns` on points (income, armies, territories).
   Pure and deterministic. `PlanOptions.experiments` names research-only rule switches (off by default, every plan
-  byte-identical without them): `legacy-topup` (the #420 top-up on every non-primary border) and `legacy-frontier`
+  byte-identical without them): `legacy-topup` (the #420 top-up on every non-primary border), `legacy-alone` (#773:
+  an FFA's non-primary borders at the stacks alone, without the deploy share) and `legacy-frontier`
   (rule 4d's total sums every border's full need). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
