@@ -1402,6 +1402,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   at most `MAX_SEEN_ORDERS`), kept by `captureSeenTurn` (src/tools/decision-capture.ts → `recordSeenTurn`) on the
   resolved turn's entry from warapp_plan_turn (what-ifs too: a fact) and from the tool's `read_last_turn`, only when
   the GameTurn is the turn just before the one played. Attack results are not decoded. No planner reads it.
+  **#756: no silent gap.** Every turn carries `planned` (a logged `decision`); one without carries `unplanned` (`reason`,
+  `why`; `unplannedReason`, most specific first): `sent-without-plan` (sent through warapp_submit_turn with no plan
+  logged), `played-outside` (my orders, not a received card, in the resolved turn's `seen` and none sent here),
+  `seen-only` (an observation, a check or chat, nothing planned or sent) or `not-seen` (a truth-only entry: the server
+  never saw the turn while it was played). `keptTurns.unplanned` lists them (`unplannedTurns`). A planned turn with no
+  `outcome` whose next turn is kept without a plan says `outcomeMissing: 'next-turn-not-planned'` (`fillOutcome` runs
+  only from the next turn's plan). Found on two finished games (2026-11-22/23): a turn played, between two autoplay
+  cycles, with no hosted plan, submit or read in any game, so outside this server; the log was right to hold nothing.
 - **Calibration harness (#318, `scripts/calibrate.mjs`, LOCAL dev script, never in CI; its body is
   `src/tools/calibration-harness.ts` since #569, which `warapp_calibration`'s `harness: true` also runs).** Runs on
   the built `dist/**` over the data dir and prints aggregates only (no id, no name). Pure parts in
