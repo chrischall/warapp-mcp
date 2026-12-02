@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.30.0](https://github.com/chrischall/warapp-mcp/compare/v0.29.2...v0.30.0) (2026-12-02)
+
+
+### Features
+
+* **calibration:** check the rebuilt fogged view against the boards seen, by fog setting, vision card and team ([#722](https://github.com/chrischall/warapp-mcp/issues/722)) ([#747](https://github.com/chrischall/warapp-mcp/issues/747)) ([162a58d](https://github.com/chrischall/warapp-mcp/commit/162a58d35a567f8146ffbfc9306fa6a6a8e5d640))
+
+
+### Refactor
+
+* **plan:** keep the end-of-game pass's requests outside its store lock, move plannerSettings to the analysis layer, and split the largest tool registrations ([#746](https://github.com/chrischall/warapp-mcp/issues/746)) ([9b000f1](https://github.com/chrischall/warapp-mcp/commit/9b000f1b88a43683f630d2101a8338f2a1f15afe))
+
 ## [0.29.2](https://github.com/chrischall/warapp-mcp/compare/v0.29.1...v0.29.2) (2026-12-02)
 
 
