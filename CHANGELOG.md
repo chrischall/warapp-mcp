@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.2](https://github.com/chrischall/warapp-mcp/compare/v0.29.1...v0.29.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **calibration:** bound the harness worker's memory and hold one game's sources at a time ([#743](https://github.com/chrischall/warapp-mcp/issues/743)) ([d64cd1d](https://github.com/chrischall/warapp-mcp/commit/d64cd1d4a8a034007d70172fc939cadce17a843b))
+
 ## [0.29.1](https://github.com/chrischall/warapp-mcp/compare/v0.29.0...v0.29.1) (2026-12-02)
 
 
