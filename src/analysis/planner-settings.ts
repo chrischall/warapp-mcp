@@ -6,6 +6,22 @@ import { commerceRules } from '../commerce.js';
 import type { GameSettings } from '../normalize.js';
 import { cardClock } from '../strategy/card-clock.js';
 import type { PlannerSettings, ReinforcementClock } from './plan/shared.js';
+import type { GameFormat } from './profile.js';
+
+// ---- #506: the 1v1 opening guard (plan/orders.ts, planner.ts's `planGuarded`) ----
+// Owner decisions of 2026-12-01 (build it) and 2026-12-02 (its precedence, the shortfall, the fog). Measured on the
+// current-era games' full histories, turns 1–4: a territory of mine beside a territory of the opponent (a player not my
+// teammate) "fell" when another player held it after that turn.
+//   1v1:  one army 7 of 11 fell (64%), two or more 2 of 23 (9%); 7 of the 11 were left on one army by my own move out.
+//   FFA:  one army 14 of 30 (47%), two or more 18 of 58 (31%) — a small gap, and most FFA losses had 2+ armies, so a
+//         one-army rule would not fix FFA openings (#760 takes those over). Team games: 3 of 5 against 9 of 15.
+// So only a 1v1 gets the guard. The sample is small (11 one-army borders); the figures are in #506's comments.
+/** The last turn the opening guard runs (turns 1 to this). */
+export const OPENING_GUARD_LAST = 4;
+/** The armies a guarded border keeps: topped up to it from the deploy budget, never moved below it. */
+export const OPENING_GUARD = 2;
+/** The formats the opening guard runs in. */
+export const OPENING_GUARD_FORMATS: readonly GameFormat[] = ['1v1'];
 
 /** The planner's view of the game settings. */
 export function plannerSettings(s: GameSettings | undefined): PlannerSettings {

@@ -14,6 +14,8 @@ import { BREACH_WEIGHT, HUB_DEGREE, HUB_MIN_MEMBERS, HUB_WEIGHT, OPENS_WEIGHT, W
 import type { PlanCtx, PlanState } from './state.js';
 import { byNum } from './util.js';
 import { secondLineOf } from './guard-off.js';
+import { ownerShown } from './observe.js';
+import { OPENING_GUARD, OPENING_GUARD_FORMATS, OPENING_GUARD_LAST } from '../planner-settings.js';
 
 
 /** #235: what losing a territory of mine cuts off from the rest of my holdings ({@link deployBook}'s `cutOff`). */
@@ -38,15 +40,14 @@ export interface Hub {
   worth: number;
 }
 
-/** #506: the turns a 1v1 border beside the opponent keeps {@link OPENING_GUARD} armies, and how many. */
-export const OPENING_GUARD_LAST = 4;
-export const OPENING_GUARD = 2;
-
 /** The deploy book: the helpers every phase deploys, moves and values territories through. */
 export type DeployBook = ReturnType<typeof deployBook>;
 
-/** Open the deploy book of one pass: sets `ps.budget`, `ps.holdings` and the starting `avail`. */
-export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardState) {
+/**
+ * Open the deploy book of one pass: sets `ps.budget`, `ps.holdings` and the starting `avail`. `guardYield` (#506, set by
+ * planTurn's `planGuarded`): the borders whose opening guard yields to a bonus completion this pass.
+ */
+export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardState, guardYield?: ReadonlySet<number>) {
   const {
     g, territories: state, s, mine, mineSet, myCommanders, foe, guard, noSplit, armiesOf, incomeGain, label, income,
     reserve, econCostAt, paybackTurns, baseIncome, unitsAt, deployOf, untrustedAt,
@@ -74,23 +75,33 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
   // `fillSecondLine` deploys the rest before the leftover.
   const secondLine = secondLineOf(ctx);
   const secondLineKept = new Map([...secondLine].map(([id, e]) => [id, Math.min(e.size, Math.max(0, armiesOf(id)))]));
-  // #506 (owner decision 2026-12-01): in a 1v1, on turns 1 to OPENING_GUARD_LAST, a territory of mine beside a
-  // visible opponent keeps OPENING_GUARD armies whatever its orders. On 9 current-era 1v1s a one-army border beside the
-  // opponent fell in the opening 7 times of 11, one with two or more 2 of 23; 7 of the 11 were left on one army by my own
-  // move out the turn before. Never my commander's territory (rule 1k holds it), not under No-Split (an order sends the
-  // whole stack).
-  const openingGuard = new Set(
-    noSplit || ctx.opts.openingGuard === false || ctx.profile.format !== '1v1' || ctx.turnNow === null || ctx.turnNow < 1 || ctx.turnNow > OPENING_GUARD_LAST
+  // #506 (owner decisions 2026-12-01 and 2026-12-02; the evidence is in planner-settings.ts): in a 1v1, on turns 1 to
+  // OPENING_GUARD_LAST, a territory of mine beside a territory the opponent is SEEN to hold (its owner shown: a neighbour
+  // the fog hides never counts) keeps OPENING_GUARD armies whatever its orders. Never my commander's territory (rule 1k
+  // holds it), not under No-Split (an order sends the whole stack). `openingCandidates` are every such border; the guard
+  // is theirs less the ones `guardYield` gives up to a bonus completion (planTurn's precedence, `planGuarded`).
+  const foeArmiesBeside = (id: number) =>
+    neighborsOf(g, id).reduce((n, x) => {
+      const t = ownerShown(state.get(x));
+      return t?.owner.kind === 'player' && foe(t.owner.playerId) ? n + Math.max(0, t.armies ?? 0) : n;
+    }, 0);
+  const openingCandidates =
+    noSplit ||
+    ctx.opts.openingGuard === false ||
+    !OPENING_GUARD_FORMATS.includes(ctx.profile.format) ||
+    ctx.turnNow === null ||
+    ctx.turnNow < 1 ||
+    ctx.turnNow > OPENING_GUARD_LAST
       ? []
       : mine.filter(
           (id) =>
             !myCommanders.has(id) &&
             neighborsOf(g, id).some((n) => {
-              const o = state.get(n)?.owner;
+              const o = ownerShown(state.get(n))?.owner;
               return o?.kind === 'player' && foe(o.playerId);
             }),
-        ),
-  );
+        );
+  const openingGuard = new Set(openingCandidates.filter((id) => !guardYield?.has(id)));
   /**
    * Armies that stay on my `id` whatever its orders: the guard, or (#165) the army kept next to an
    * enemy, or (#276) a second-line garrison, or (#506) the opening guard of a 1v1 border.
@@ -163,9 +174,14 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
     const owed = -avail.get(id)!;
     if (owed > 0) deploy(id, Math.min(owed, roomAt(id)));
   }
-  // #506: the opening guard is owed the same way: a border beside the opponent short of it is paid first.
-  for (const id of [...openingGuard].sort(byNum)) {
-    const owed = -avail.get(id)!;
+  // #506: the opening guard is owed the same way: a border beside the opponent short of it is paid from the deploy
+  // budget before any capture. When the budget (or a Local Deployment pool) cannot pay every border, the cheapest go
+  // first (the fewest armies owed: the most borders guarded), then those facing the most enemy armies seen, then id;
+  // the rest stay short, and planTurn's warning names them. A bonus completion comes before all of it (`planGuarded`).
+  const owedOf = (id: number) => Math.max(0, -avail.get(id)!);
+  const guardOrder = [...openingGuard].sort((a, b) => owedOf(a) - owedOf(b) || foeArmiesBeside(b) - foeArmiesBeside(a) || a - b);
+  for (const id of guardOrder) {
+    const owed = owedOf(id);
     if (owed > 0) deploy(id, Math.min(owed, roomAt(id)));
   }
   const guarded = [...openingGuard].filter((id) => avail.get(id)! >= 0).sort(byNum);
@@ -481,6 +497,8 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
   };
   return {
     sentinel,
+    /** #506: every border the opening guard covers this turn, before any yields to a bonus completion. */
+    openingCandidates,
     secondLine,
     secondLineKept,
     guardAt,
