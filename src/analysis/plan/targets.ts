@@ -183,14 +183,14 @@ export function breakTargets(pc: PlanCtx, input: PlanInput) {
   return { breakable, breakMember, counterAt, foggedBreaks, foggedMember };
 }
 
+/** #774: a deploy figure not shared (the whole of it on one target). */
+export const unshared = (full: number) => ({ extra: full, full, fronts: 1 });
+
 /**
  * #774: the deploy a lead step or lead strike is sized for, in words: "its ~E deploy", or with the
  * owner's deploy shared over its territories beside mine, "its ~E share of its ~F deploy (split over its
  * K territories beside mine)".
  */
-/** #774: a deploy figure not shared (the whole of it on one target). */
-export const unshared = (full: number) => ({ extra: full, full, fronts: 1 });
-
 export const leadShareText = (d: { extra: number; full: number; fronts: number }) =>
   d.extra < d.full
     ? `its ~${d.extra} share of its ~${d.full} deploy (split over its ${d.fronts} territories beside mine)`
