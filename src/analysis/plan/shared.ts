@@ -1370,6 +1370,13 @@ export interface EnemyDeployEstimate {
    */
   trackCalibration?: { raw: number; band: string; geoMean: number; n: number; factor: number; damping: number; figure: number } | null;
   /**
+   * #568 step 2 (DRAFT): the final income raised by its `LATE_COVERAGE_CORRECTIONS` cell (a free-for-all,
+   * turns 11+, 25–50% coverage, on the fog prior's side): `was` the income before (card left out), `figure` after
+   * (never above what it could earn), `geoMean` the cell's past estimate ÷ truth over `n` samples in `games` games.
+   * Absent outside every cell.
+   */
+  lateCoverage?: { was: number; figure: number; factor: number; band: string; geoMean: number; n: number; games: number };
+  /**
    * G2 (PLAN-TEAMS D3): the Sanctions in effect on it that the decoder is sure of. `before`: the
    * estimate's income (card left out) before the cut; `after`: what it is now (`estimate` less its card).
    * `applied`: the figure was cut — any source, the fog prior included. `carried`: the figure was read

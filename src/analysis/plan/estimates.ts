@@ -9,6 +9,8 @@ import { pileOf } from './stockpile.js';
 import type { BoardState } from '../../board.js';
 import { armiesForGold } from '../../commerce.js';
 import { holdsSeat } from '../../player-states.js';
+import { profileFormatOf } from '../opponent-profile.js';
+import { LATE_COVERAGE_CORRECTIONS, lateCoverageCell } from '../planner-settings.js';
 import { isTeamGame, teammatesOf } from '../../teams.js';
 import { bonusTerritories } from '../bonuses.js';
 import { CHAIN_MAX_STEPS } from '../chains.js';
@@ -162,8 +164,11 @@ export function planEnemyEstimates(input: {
     ...(ctx.trackCalibration ? { calibration: ctx.trackCalibration } : {}),
     ...(ctx.trackCalibrationDamping !== undefined ? { damping: ctx.trackCalibrationDamping } : {}),
   });
+  // #568 step 2: the late-game partial-coverage correction, on the figure before Sanctions, the army price and a
+  // known income (which replaces it whole). The format needs the player list: without it, nothing changes.
+  const late = applyLateCoverage(estimates, { format: ctx.players ? profileFormatOf(ctx.players) : null, turn });
   const priced = applyKnown(
-    applyArmyPrice(applySanctions(estimates, input.sanctions ?? [], turn), input.settings?.armyCostMultiplier ?? 0),
+    applyArmyPrice(applySanctions(late, input.sanctions ?? [], turn), input.settings?.armyCostMultiplier ?? 0),
     input.known ?? [],
   );
   return { estimates: priced, prior, ...(skipped ? { priorSkipped: skipped } : {}) };
@@ -199,6 +204,32 @@ function statedScale(
   if (players.length < MIN_STATED_PLAYERS) return prior;
   const raw = players.reduce((n, x) => n + x.income, 0) / players.length / prior.myIncome;
   return raw < 1 ? { ...prior, stated: { players, mine: prior.myIncome, ratio: raw, scale: raw ** STATED_DAMPING } } : prior;
+}
+
+/**
+ * #568 step 2 (DRAFT, owner approval pending): each estimate in a {@link LATE_COVERAGE_CORRECTIONS} cell (by the
+ * game's `format`, the `turn` played, its coverage share and final source) has its income (card left out) multiplied
+ * by the cell's factor, rounded, never above what it could earn and never lowered; the card stays on top and
+ * `lateCoverage` keeps both figures. The array itself when no cell can apply (no format, or a 1v1). Pure.
+ */
+export function applyLateCoverage(
+  estimates: EnemyDeployEstimate[],
+  ctx: { format: string | null; turn: number | null | undefined },
+): EnemyDeployEstimate[] {
+  if (!LATE_COVERAGE_CORRECTIONS.some((x) => x.format === ctx.format && ctx.turn != null && ctx.turn >= x.fromTurn)) return estimates;
+  return estimates.map((e) => {
+    const cell = lateCoverageCell({ format: ctx.format, turn: ctx.turn, coverage: e.coverage?.share ?? null, source: e.source });
+    if (!cell) return e;
+    const card = e.card?.armies ?? 0;
+    const was = e.estimate - card;
+    const figure = Math.min(Math.max(e.couldEarn, was), Math.round(was * cell.factor));
+    if (!(figure > was)) return e;
+    return {
+      ...e,
+      estimate: figure + card,
+      lateCoverage: { was, figure, factor: cell.factor, band: cell.band, geoMean: cell.geoMean, n: cell.n, games: cell.games },
+    };
+  });
 }
 
 /**

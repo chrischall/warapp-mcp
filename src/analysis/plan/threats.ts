@@ -1211,6 +1211,13 @@ export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src:
             `Player ${p}'s tracked income ~${c.raw} is raised to ~${c.figure} (#568, draft): past games' tracker read ${c.geoMean.toFixed(2)}× the true income at this frontier coverage (${c.band}, ${c.n} samples), divided by ${c.damping === 0.5 ? 'its square root' : `it to the ${c.damping} power`} (${c.factor.toFixed(2)}).`,
           );
         }
+        // #568 step 2: the final income raised by the late-game partial-coverage correction.
+        if (e.lateCoverage) {
+          const c = e.lateCoverage;
+          warnings.push(
+            `Player ${p}'s income estimate ~${c.was} is raised to ~${c.figure} (#568, draft): past free-for-alls read ${c.geoMean.toFixed(2)}× the true income on turns 11+ at ${c.band} frontier coverage when the estimate stood on the fog prior (${c.n} samples, ${c.games} games), so it is multiplied by ${c.factor}.`,
+          );
+        }
         // #427: a card play the tracker read as income, taken out of its figure.
         if (e.cardInTrack) {
           const c = e.cardInTrack;

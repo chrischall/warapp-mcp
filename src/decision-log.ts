@@ -238,6 +238,8 @@ export interface EstimateStages {
   known: number | null;
   /** The Reinforcement card the clock added (0: none). */
   card: number;
+  /** #568 step 2: the income after the late-game partial-coverage correction; absent when it did not apply (and before it). */
+  late?: number;
 }
 
 /** #568: the stages of an estimate as the decision log keeps them. */
@@ -252,6 +254,7 @@ export function estimateStages(e: EnemyDeployEstimate): EstimateStages {
     thin: e.thinEvidence ? e.thinEvidence.figure : null,
     known: e.known ? e.known.income : null,
     card: e.card ? e.card.armies : 0,
+    ...(e.lateCoverage ? { late: e.lateCoverage.figure } : {}),
   };
 }
 

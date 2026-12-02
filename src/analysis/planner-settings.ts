@@ -1,10 +1,12 @@
 // The planner's view of a game's settings (`plannerSettings`), and the opponents' Reinforcement card clock it
 // carries (`opponentReinforcement`, #164). Pure: GameFeed's normalized settings in, the planner's settings out.
 // Every tool and analysis that runs the planner, the tracker or the estimates reads the rates through here.
+// #568 step 2: the table of corrections to the final income estimate (`LATE_COVERAGE_CORRECTIONS`) lives here too.
 import { CARD_REINFORCEMENT, type Card } from '../cards.js';
 import { commerceRules } from '../commerce.js';
 import type { GameSettings } from '../normalize.js';
 import { cardClock } from '../strategy/card-clock.js';
+import { coverageBucket } from './game-lessons.js';
 import type { PlannerSettings, ReinforcementClock } from './plan/shared.js';
 
 /** The planner's view of the game settings. */
@@ -97,4 +99,45 @@ export function opponentReinforcement(settings: GameSettings | undefined, hand: 
     turnsPerCard: second === null ? null : Math.max(1, second - firstTurns),
     ...(progressive ? { progressive } : {}),
   };
+}
+
+/**
+ * #568 step 2 (DRAFT, owner approval pending): a correction to the FINAL income estimate where the calibration
+ * against finished games found it read low and nowhere else. One cell per entry; `factor` multiplies the estimate's
+ * income (its Reinforcement card stays on top, uncorrected), never above what the opponent could earn, never down.
+ *
+ * Fitted on `tests/fixtures/income-calibration-samples.json` (warapp_calibration of 2026-12-02: 21 finished games,
+ * 368 scored estimates; docs/analysis/income-calibration.md). The cell turns 11+ × 25–50% coverage read 0.772× the
+ * truth (136 samples): 1v1 0.899× with none under ½ (left alone), free-for-alls 0.706× with 35% under ½. Within the
+ * free-for-alls the estimates on the fog prior's side (final source `prior`: thin evidence sized above its lower
+ * bound) read 0.545× (23 samples, 7 games, 52% under ½, none over 1.5×), while those on the track read 0.769× with
+ * 10% over 1.5× already, so only the prior's side is raised. Team games have no sample in that cell.
+ *
+ * The factor is the cell's geometric mean of truth ÷ estimate (1.834) shrunk toward 1 by n ÷ (n + 20) in log space,
+ * so a small cell cannot swing it: exp(23/43 × ln 1.834) = 1.38. Leaving one game out (each game corrected by the
+ * other games' factor, 1.16–1.43), the cell's 23 went from 0.545× to 0.685× with 52% → 26% under ½ and 0% → 13%
+ * over 1.5×; all 368: geoMean 0.944 → 0.957, under ½ 13.3% → 11.7%, over 1.5× 18.8% → 19.6%, over 2× unchanged.
+ * Not fitted, and left out: a pull-down for trailers — their over-read is against the TRUE leader, which the planner
+ * cannot know; ranked by the planner's own estimates the non-1v1 trailers read 0.848×, not high.
+ */
+export const LATE_COVERAGE_CORRECTIONS = [
+  { format: 'ffa', fromTurn: 11, band: '25-50', source: 'prior', factor: 1.38, geoMean: 0.545, n: 23, games: 7 },
+] as const;
+
+/** One cell of {@link LATE_COVERAGE_CORRECTIONS}. */
+export type LateCoverageCell = (typeof LATE_COVERAGE_CORRECTIONS)[number];
+
+/**
+ * #568: the {@link LATE_COVERAGE_CORRECTIONS} cell an estimate falls in — its game's format (`1v1`, `ffa`, `team`;
+ * `null` unknown), the turn played, its tracked figure's frontier coverage share and its final source — or `null`.
+ */
+export function lateCoverageCell(c: { format: string | null; turn: number | null | undefined; coverage: number | null; source: string }): LateCoverageCell | null {
+  if (c.turn === null || c.turn === undefined || c.coverage === null) return null;
+  const band = coverageBucket(c.coverage);
+  return LATE_COVERAGE_CORRECTIONS.find((x) => x.format === c.format && c.turn! >= x.fromTurn && x.band === band && x.source === c.source) ?? null;
+}
+
+/** #568: {@link lateCoverageCell}'s factor, or `null` outside every cell. */
+export function lateCoverageFactor(c: Parameters<typeof lateCoverageCell>[0]): number | null {
+  return lateCoverageCell(c)?.factor ?? null;
 }

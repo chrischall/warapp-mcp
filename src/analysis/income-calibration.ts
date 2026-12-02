@@ -319,7 +319,7 @@ export function consequences(games: readonly CalibrationGame[]): Consequences {
 }
 
 /** #568: the stages scored, in pipeline order (`card` is armies on top of an income, not scored alone). */
-export const STAGES = ['visible', 'observed', 'tracked', 'prior', 'stated', 'blend', 'thin', 'known'] as const;
+export const STAGES = ['visible', 'observed', 'tracked', 'prior', 'stated', 'blend', 'thin', 'late', 'known'] as const;
 export type Stage = (typeof STAGES)[number];
 
 /**

@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { coverageBucket } from '../../src/analysis/game-lessons.js';
 import { errorView, phaseOf, type IncomeSample } from '../../src/analysis/income-calibration.js';
+import { lateCoverageFactor } from '../../src/analysis/planner-settings.js';
 
 interface FixtureRow extends Omit<IncomeSample, 'heldBy'> {
   heldBy: string | null;
@@ -24,9 +25,16 @@ const fixture = JSON.parse(readFileSync(new URL('../fixtures/income-calibration-
   samples: FixtureRow[];
 };
 
-/** The estimate the planner would now use for a logged row (identity: no correction on the final figure yet). */
+/**
+ * The estimate the planner would now use for a logged row: #568 step 2's late-game partial-coverage factor on its
+ * income (the card, when its stages kept one, stays on top), as `applyLateCoverage` applies it. What the opponent
+ * could earn is not in the rows, so that cap is not applied here: these figures bound the change from above.
+ */
 function rescore(row: FixtureRow): number {
-  return row.estimate;
+  const factor = lateCoverageFactor({ format: row.format, turn: row.turn, coverage: row.coverage, source: row.source });
+  if (factor === null) return row.estimate;
+  const card = row.stages?.card ?? 0;
+  return Math.max(row.estimate, Math.round((row.estimate - card) * factor) + card);
 }
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
@@ -62,12 +70,15 @@ function headline(rows: readonly FixtureRow[]): Headline {
 const lateCell = (r: FixtureRow) => r.phase === 'turns-11-up' && r.band === '25-50';
 
 /**
- * The figures of 2026-12-02 (21 games, 368 rows; the cell 136 rows): overall geoMean 0.944, the cell 0.772.
- * Update deliberately, never to make a worse figure pass.
+ * The figures of 2026-12-02 (21 games, 368 rows; the cell 136 rows), with #568 step 2's late-game correction.
+ * As logged (step 1): overall distance 0.058, under 0.133, over 0.188, over2x 0.054; the cell 0.259, 0.206, 0.051,
+ * 0.015. Step 2 (DRAFT, owner approval pending) moved the geoMean nearer 1 and the share under ½ down, and raised
+ * the share over 1.5× (overall 0.188 → 0.196, the cell 0.051 → 0.074): a trade-off updated here deliberately; the
+ * share over 2× is unchanged. Update deliberately, never to make a worse figure pass.
  */
 const BASELINE: Record<'overall' | 'late25to50', Headline> = {
-  overall: { n: 368, distance: 0.058, under: 0.133, over: 0.188, over2x: 0.054 },
-  late25to50: { n: 136, distance: 0.259, under: 0.206, over: 0.051, over2x: 0.015 },
+  overall: { n: 368, distance: 0.038, under: 0.111, over: 0.196, over2x: 0.054 },
+  late25to50: { n: 136, distance: 0.205, under: 0.147, over: 0.074, over2x: 0.015 },
 };
 /** Rounding slack: a figure may read this much worse than its baseline before the ratchet fails. */
 const TOLERANCE = 0.005;
