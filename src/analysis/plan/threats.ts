@@ -279,19 +279,22 @@ export function threatSources(pc: PlanCtx, ps: PlanState, input: PlanInput) {
    * whole figure. Off the lead lever, the whole figure (`fronts` 1). Holds, keeps and every other
    * attack keep the whole figure.
    */
-  const frontsOf = new Map<number, number>();
+  const frontsMemo = new Map<number, number>();
+  /** How many of `owner`'s territories border mine (at least 1). */
+  const frontsOf = (owner: number): number => {
+    if (!frontsMemo.has(owner)) {
+      let k = 0;
+      for (const [id, s2] of state)
+        if (s2.owner.kind === 'player' && s2.owner.playerId === owner && neighborsOf(g, id).some((n) => mineSet.has(n))) k++;
+      frontsMemo.set(owner, Math.max(1, k));
+    }
+    return frontsMemo.get(owner)!;
+  };
   const leadDeployAt = (t: number): { extra: number; full: number; fronts: number } => {
     const full = reinforcementAt(t);
     const st = state.get(t);
     if (!pc.leadLever || full <= 0 || st?.owner.kind !== 'player') return { extra: full, full, fronts: 1 };
-    const owner = st.owner.playerId;
-    if (!frontsOf.has(owner)) {
-      let k = 0;
-      for (const [id, s2] of state)
-        if (s2.owner.kind === 'player' && s2.owner.playerId === owner && neighborsOf(g, id).some((n) => mineSet.has(n))) k++;
-      frontsOf.set(owner, Math.max(1, k));
-    }
-    const fronts = frontsOf.get(owner)!;
+    const fronts = frontsOf(st.owner.playerId);
     return { extra: Math.ceil(full / fronts), full, fronts };
   };
   /** Fewest armies on a territory that hold against `threat` attackers. */
@@ -461,6 +464,7 @@ export function threatSources(pc: PlanCtx, ps: PlanState, input: PlanInput) {
     deployReaching,
     reinforcementAt,
     leadDeployAt,
+    frontsOf,
     holdArmies,
     bombSized,
     takesAlone,
@@ -663,7 +667,8 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
    * place, so its full deploy sizes only its single most valuable border of mine (by protected value —
    * `valueOf` —, then its movable armies beside it, then id); each other border of mine its stacks face is
    * sized at those stacks alone (#603: the self-play arena; before it, those stacks plus its largest top-up seen,
-   * which kept every border sized for nearly the whole deploy once the opponent had once dumped it on one). `capAt`:
+   * which kept every border sized for nearly the whole deploy once the opponent had once dumped it on one) —
+   * in a free-for-all, those stacks plus its share of the deploy ({@link shareOf}, #773). `capAt`:
    * by my territory, the players capped there and the figure; `primary`: each such player's full border.
    * Not on my commander's territory (rule 1k's worst case), nor for an untrusted estimate (#275) at that
    * border, a player with no top-up seen, or one facing a single border of mine. A quiet neighbour
@@ -671,6 +676,14 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
    * `primary`. Judged on the board as it stands (no territory gone) and built once.
    */
   let oneBorderMemo: { capAt: Map<number, Map<number, number>>; primary: Map<number, number> } | undefined;
+  /**
+   * #773: in a free-for-all (two or more opponents) the deploy lands once but may be spread: a border other
+   * than the most valuable one holds against its share of it, the deploy ÷ the opponent's territories beside
+   * mine (rounded up; #774's lead attacks size their targets the same way). 0 in a 1v1 or a team game (#603:
+   * the stacks alone), and with `PlanOptions.experiments: ['legacy-alone']` (research).
+   */
+  const sharedDeploy = pc.profile.format === 'ffa' && pc.profile.opponents >= 2 && pc.opts.experiments?.includes('legacy-alone') !== true;
+  const shareOf = (player: number): number => (sharedDeploy ? Math.ceil(pc.deployOf(player) / src.frontsOf(player)) : 0);
   const oneBorder = () => {
     if (oneBorderMemo) return oneBorderMemo;
     oneBorderMemo = { capAt: new Map(), primary: new Map() };
@@ -691,13 +704,14 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
         if (pc.myCommanders.has(t) || untrustedAt(player, t) > 0) continue;
         const m = oneBorderMemo.capAt.get(t) ?? new Map<number, number>();
         // #603: the deploy floats once — a border other than the most valuable one holds against the stacks beside
-        // it alone (a quiet neighbour, #420's P1 amendment, keeps its largest top-up seen on every border).
+        // it alone, in a free-for-all plus its share of the deploy (#773; a quiet neighbour, #420's P1 amendment,
+        // keeps its largest top-up seen on every border).
         const legacy = pc.opts.experiments?.includes('legacy-topup') === true;
         const top = src.topUpOf.get(player)!;
         // A quiet border (owner, 2026-11-28): its most valuable border still holds against a share of the deploy.
         const q = src.quietOf.get(player);
         const floor = q && 'deployTurns' in q && t === ranked[0]!.t ? quietFloor(pc.deployOf(player)) : 0;
-        m.set(player, quiet || legacy ? Math.max(top, floor) : 0);
+        m.set(player, quiet || legacy ? Math.max(top, floor) : shareOf(player));
         oneBorderMemo.capAt.set(t, m);
       }
     }
@@ -1058,8 +1072,15 @@ export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src:
         .sort(byNum);
       if (!rest.length) continue;
       const one = rest.length === 1;
+      const cap = capAt.get(rest[0]!)!.get(player)!;
+      const legacy = pc.opts.experiments?.includes('legacy-topup') === true;
+      const sizedAt = legacy && cap
+        ? `stack beside ${one ? 'it' : 'them'} plus its largest top-up seen, +${cap} (the most one of its stacks beside my land grew in a turn)`
+        : cap
+          ? `stacks beside ${one ? 'it' : 'them'} plus its ~${cap} share of its ~${pc.deployOf(player)} deploy (if it spreads it over its ${src.frontsOf(player)} territories beside mine, #773)`
+          : `stacks beside ${one ? 'it' : 'them'} alone: one deploy cannot land on two borders (#603)`;
       rationale.push(
-        `Player ${player} deploys its ~${full} in one place (#420): its full deploy is sized only on its most valuable border, ${label(top)}; ${rest.map(label).join(', ')} ${one ? 'is' : 'are'} sized at its ${capAt.get(rest[0]!)!.get(player) ? `stack beside ${one ? 'it' : 'them'} plus its largest top-up seen, +${capAt.get(rest[0]!)!.get(player)} (the most one of its stacks beside my land grew in a turn)` : `stacks beside ${one ? 'it' : 'them'} alone: one deploy cannot land on two borders (#603)`}.`,
+        `Player ${player} deploys its ~${full} in one place (#420): its full deploy is sized only on its most valuable border, ${label(top)}; ${rest.map(label).join(', ')} ${one ? 'is' : 'are'} sized at its ${sizedAt}.`,
       );
     }
   }
