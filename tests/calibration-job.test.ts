@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { harnessJob, harnessResultPath, resetHarnessJobs, workerFile, workerRunner, type HarnessRunner } from '../src/tools/calibration-job.js';
+import { HARNESS_MAX_HEAP_MB, harnessHeapMb, harnessJob, harnessResultPath, resetHarnessJobs, workerFile, workerRunner, type HarnessRunner } from '../src/tools/calibration-job.js';
 import type { HarnessResult } from '../src/tools/calibration-harness.js';
 
 const RESULT = { counts: { histories: { captured: 2 }, skipped: {}, scored: 2, recordOnly: 0, benchmarked: 2, samples: 9 }, calibration: {}, benchmark: {}, byEra: {} } as unknown as HarnessResult;
@@ -116,6 +116,30 @@ describe('the worker runner', () => {
   it("rejects with the worker's error, or when it exits before finishing", async () => {
     await expect(workerRunner(script("parentPort.postMessage({ type: 'error', message: 'bad record' });"))('/d', () => undefined).done).rejects.toThrow('bad record');
     await expect(workerRunner(script('process.exit(3);'))('/d', () => undefined).done).rejects.toThrow(/exited \(code 3\)/);
+  });
+
+  it("bounds the worker's heap: running out of memory fails the run with the games done, and this process lives on", async () => {
+    // Progress first, then allocate without end: the worker hits its limit and is stopped, never this process.
+    const f = script("parentPort.postMessage({ type: 'progress', done: 2, total: 5 }); const keep = []; for (;;) keep.push(new Array(1e5).fill(keep.length));");
+    const seen: number[][] = [];
+    const run = workerRunner(f, { maxHeapMb: 16 })('/d', (d, t) => seen.push([d, t]));
+    await expect(run.done).rejects.toThrow(/^The harness ran out of memory \(its limit is 16 MB; 2 of 5 games done\)\. Set WARAPP_HARNESS_MAX_HEAP_MB/);
+    expect(seen).toEqual([[2, 5]]);
+  });
+
+  it('passes any other worker error through as it is', async () => {
+    await expect(workerRunner(script("throw new Error('boom');"))('/d', () => undefined).done).rejects.toThrow('boom');
+  });
+
+  it('says so when it runs out of memory before any game is done', async () => {
+    const f = script('const keep = []; for (;;) keep.push(new Array(1e5).fill(keep.length));');
+    await expect(workerRunner(f, { maxHeapMb: 16 })('/d', () => undefined).done).rejects.toThrow(/its limit is 16 MB; no game done/);
+  });
+
+  it('takes its heap limit from WARAPP_HARNESS_MAX_HEAP_MB, else the default', () => {
+    expect(harnessHeapMb({})).toBe(HARNESS_MAX_HEAP_MB);
+    expect(harnessHeapMb({ WARAPP_HARNESS_MAX_HEAP_MB: '1024' })).toBe(1024);
+    for (const bad of ['', 'lots', '0', '-5', '12.5', '8']) expect(harnessHeapMb({ WARAPP_HARNESS_MAX_HEAP_MB: bad })).toBe(HARNESS_MAX_HEAP_MB);
   });
 
   it('finds the worker beside the module, or none', () => {

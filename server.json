@@ -89,6 +89,12 @@
           "description": "A per-game log of each turn's view, the plan, the orders sent and, once the game ends, the true figures (player ids and numbers, no names or chat), for offline review and replay. On by default; set off to turn it off, or full to keep every turn uncompacted.",
           "isRequired": false,
           "format": "string"
+        },
+        {
+          "name": "WARAPP_HARNESS_MAX_HEAP_MB",
+          "description": "The heap limit, in MB, of the worker thread the calibration harness (warapp_calibration with harness: true) runs in. Default 256; past it the run fails with \"the harness ran out of memory\" and the server goes on.",
+          "isRequired": false,
+          "format": "number"
         }
       ]
     }

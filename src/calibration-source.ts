@@ -217,19 +217,23 @@ async function settingsRecordIds(dir: string): Promise<number[]> {
     .sort((a, b) => a - b);
 }
 
-/** Every finished game the data directory can score, and what it cannot. Never throws. */
-export async function calibrationSources(dir: string): Promise<CalibrationSources> {
-  const out: CalibrationSources = { inputs: [], statuses: {}, skipped: {} };
+/**
+ * Every finished game the data directory can score, one at a time, with what it cannot score counted into `counts`
+ * as it goes (complete once the stream ends). Only the game being yielded is held: a hosted data dir keeps hundreds
+ * of records, and reading them all up front held every history, map and board at once for the whole harness run.
+ * Never throws.
+ */
+export async function* calibrationSourceStream(dir: string, counts: Pick<CalibrationSources, 'statuses' | 'skipped'>): AsyncGenerator<CalibrationInput> {
   const salt = await playerRecordSalt(dir).catch(() => undefined);
-  // The settings records by the record path they would match.
-  const byPath = new Map<string, NonNullable<Awaited<ReturnType<typeof loadReplay>>>>();
+  // The settings records by the record path they would match: the game id only, its replay read again when scored.
+  const byPath = new Map<string, number>();
   for (const id of await settingsRecordIds(dir)) {
     const replay = await loadReplay(dir, id);
     if (!salt || !replay || replay.playerId === undefined) {
-      count(out.statuses, 'missing');
+      count(counts.statuses, 'missing');
       continue;
     }
-    byPath.set(finishedPath(dir, salt, replay.playerId, id), replay);
+    byPath.set(finishedPath(dir, salt, replay.playerId, id), id);
   }
   const paths = salt ? await listFinishedRecords(dir) : [];
   // #503: the game ids local caches still name, by the record path they would match.
@@ -240,28 +244,29 @@ export async function calibrationSources(dir: string): Promise<CalibrationSource
     seen.add(path);
     const rec = await readFinishedRecord(path);
     if (typeof rec === 'string') {
-      count(out.statuses, rec);
+      count(counts.statuses, rec);
       continue;
     }
-    count(out.statuses, rec.status);
+    count(counts.statuses, rec.status);
     if (rec.status !== 'captured') continue;
-    const replay = byPath.get(path);
+    const replayId = byPath.get(path);
+    const replay = replayId !== undefined ? await loadReplay(dir, replayId) : undefined;
     const matched = replay ? historyOfRecord(rec, salt!, [replay.playerId!, ...replay.game.players.map((p) => p.id)]) : undefined;
     const history = matched && typeof matched === 'object' ? matched : anonymousHistoryOfRecord(rec);
     if (typeof history === 'string') {
-      count(out.skipped, 'captured-without-boards');
+      count(counts.skipped, 'captured-without-boards');
       continue;
     }
     const fromReplay = matched !== undefined && typeof matched === 'object';
     const settings = fromReplay ? replay!.settings : rec.settings ? normalizeSettings(rec.settings) : undefined;
     if (!settings) {
-      count(out.skipped, 'no-settings');
+      count(counts.skipped, 'no-settings');
       continue;
     }
     const mapId = rec.mapId ?? settings.mapId;
     const map = (fromReplay ? replay!.map : undefined) ?? (mapId !== undefined ? await readStoredMap(dir, mapId, { maxAgeMs: Number.POSITIVE_INFINITY }) : undefined);
     if (!map) {
-      count(out.skipped, 'no-map');
+      count(counts.skipped, 'no-map');
       continue;
     }
     const mine = fromReplay && replay!.playerId === history.me;
@@ -297,9 +302,15 @@ export async function calibrationSources(dir: string): Promise<CalibrationSource
       failedAttackTurns: [...new Set((rec.failedAttacks ?? []).map((f) => f.turn))].sort((a, b) => a - b),
       sentTurns: [...new Set(sentTurns)].sort((a, b) => a - b),
     };
-    out.inputs.push({ source: fromReplay ? 'settings-record' : 'record-only', history, settings, map, cached, boards, capturedTurns, loggedTurns, opening });
+    yield { source: fromReplay ? 'settings-record' : 'record-only', history, settings, map, cached, boards, capturedTurns, loggedTurns, opening };
   }
   // A settings record whose game has no record: its pass has not run (or the record was pruned).
-  for (const path of byPath.keys()) if (!seen.has(path)) count(out.statuses, 'missing');
+  for (const path of byPath.keys()) if (!seen.has(path)) count(counts.statuses, 'missing');
+}
+
+/** Every finished game the data directory can score, and what it cannot, all at once. Never throws. */
+export async function calibrationSources(dir: string): Promise<CalibrationSources> {
+  const out: CalibrationSources = { inputs: [], statuses: {}, skipped: {} };
+  for await (const input of calibrationSourceStream(dir, out)) out.inputs.push(input);
   return out;
 }

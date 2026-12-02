@@ -25,7 +25,7 @@ import {
   type RatioSummary,
 } from '../analysis/calibrate.js';
 import { addCalibration, type Calibration } from '../analysis/game-lessons.js';
-import { boardsFor, calibrationSources, type BoardsBasis, type SkipReason } from '../calibration-source.js';
+import { boardsFor, calibrationSourceStream, type BoardsBasis, type CalibrationSources, type SkipReason } from '../calibration-source.js';
 import { holdsSeat } from '../player-states.js';
 import { graphOf } from './common.js';
 import { plannerSettings } from './turn.js';
@@ -159,7 +159,12 @@ const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Run the harness over `dir`. Never requests. */
 export async function calibrationHarness(dir: string, opts: HarnessOptions = {}): Promise<HarnessResult> {
-  const src = await calibrationSources(dir);
+  // Two reads of the sources, one game held at a time: the first counts the games (the progress total) and what
+  // cannot be scored, the second scores them. Holding every game's history, map and boards for the whole run grew
+  // with the data dir (58 MB live for 46 games here; hosted keeps several times that).
+  const src: Pick<CalibrationSources, 'statuses' | 'skipped'> = { statuses: {}, skipped: {} };
+  let total = 0;
+  for await (const _ of calibrationSourceStream(dir, src)) total++;
   const counts: HarnessCounts = { histories: src.statuses, skipped: src.skipped, scored: 0, recordOnly: 0, benchmarked: 0, samples: 0, boards: {}, capturedTurns: 0, loggedTurns: 0, slow: [], rebuiltScored: 0, rebuiltSamples: 0 };
   const byFormat: Record<string, Record<string, Calibration>> = {};
   const rebuiltByFormat: Record<string, Record<string, Calibration>> = {};
@@ -169,7 +174,7 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
   const eraEntries: EraEntry[] = [];
   const lossEntries: LossEntry[] = [];
   let done = 0;
-  for (const input of src.inputs) {
+  for await (const input of calibrationSourceStream(dir, { statuses: {}, skipped: {} })) {
     opts.signal?.throwIfAborted();
     const { history: h, settings, map, cached } = input;
     if (input.source === 'record-only') counts.recordOnly++;
@@ -280,7 +285,7 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
       if (!(e instanceof SlowGame)) throw e;
       counts.slow.push(done + 1);
     }
-    opts.progress?.(++done, src.inputs.length, counts.slow.length);
+    opts.progress?.(++done, total, counts.slow.length);
     await yieldToLoop();
   }
   opts.signal?.throwIfAborted();

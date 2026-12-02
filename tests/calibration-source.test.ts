@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardState } from '../src/board.js';
-import { calibrationSources } from '../src/calibration-source.js';
+import { calibrationSourceStream, calibrationSources } from '../src/calibration-source.js';
 import { calibrationHarness } from '../src/tools/calibration-harness.js';
 import { harnessResultPath, resetHarnessJobs } from '../src/tools/calibration-job.js';
 import { harnessView } from '../src/tools/calibration.js';
@@ -221,6 +221,33 @@ describe('calibrationSources (#318)', () => {
     expect(r.inputs).toEqual([]);
     expect(r.skipped).toEqual({ 'no-map': 1, 'no-settings': 1 });
     expect(r.statuses).toEqual({ captured: 2, unreadable: 1 });
+  });
+
+  it('streams the games one at a time: the next record is read only once the last game is taken, the counts complete at the end', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-calsrc-'));
+    const salt = (await playerSaltForWrite(dir))!;
+    await writeStoredMap(dir, MAP);
+    for (const id of [801, 802]) {
+      await writeGameRecord(dir, game(id));
+      await keep(dir, salt, id);
+    }
+    await writeBoardCache(dir, 801, ANN, 1, board(BOB));
+    await writeGameRecord(dir, game(803));
+    await writeBoardCache(dir, 803, ANN, 1, board(BOB));
+    const counts = { statuses: {} as Record<string, number>, skipped: {} };
+    const stream = calibrationSourceStream(dir, counts);
+    const first = await stream.next();
+    expect(first.done).toBe(false);
+    // The settings records are listed first (802 names no player of mine); one record read so far.
+    expect(counts.statuses).toEqual({ missing: 1, captured: 1 });
+    const rest = [];
+    for await (const input of stream) rest.push(input);
+    expect(rest).toHaveLength(1);
+    // 803 has a settings record and no end-of-game record: counted once the records are all read.
+    expect(counts.statuses).toEqual({ missing: 2, captured: 2 });
+    const all = await calibrationSources(dir);
+    expect([first.value, ...rest]).toEqual(all.inputs);
+    expect(all.statuses).toEqual(counts.statuses);
   });
 
   it('reads nothing with no salt (no pass ever ran)', async () => {
