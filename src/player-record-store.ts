@@ -20,8 +20,9 @@
 // writes. Reads are loose (versions 1 and 2 are read too; an unusable player or entry is dropped);
 // every write is atomic and runs under the in-process path lock (src/path-lock.ts). Never throws.
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeJsonAtomic } from './map-store.js';
 import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
 import {
   addCounts,
@@ -37,9 +38,7 @@ import {
 } from './analysis/player-record.js';
 import { withPathLock } from './path-lock.js';
 import { relationsDir } from './relations-store.js';
-
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+import { isCount, isIntOrNull, isRecord } from './scalars.js';
 
 const SALT = /^[0-9a-f]{32}$/;
 const HASH = /^[0-9a-f]{32}$/;
@@ -127,12 +126,10 @@ interface RecordFile {
   players: Record<string, StoredPlayer>;
 }
 
-const count = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
-const intOrNull = (v: unknown) => v === null || (typeof v === 'number' && Number.isInteger(v));
 
 function talliesFrom(v: unknown): RecordCounts | undefined {
   // The exception tallies came later: absent reads as 0, present must be a count.
-  if (!isRec(v) || !CORE_COUNT_KEYS.every((k) => count(v[k])) || !COUNT_KEYS.every((k) => v[k] === undefined || count(v[k]))) return undefined;
+  if (!isRecord(v) || !CORE_COUNT_KEYS.every((k) => isCount(v[k])) || !COUNT_KEYS.every((k) => v[k] === undefined || isCount(v[k]))) return undefined;
   const out: RecordCounts = { ...ZERO_COUNTS };
   for (const k of COUNT_KEYS) if (v[k] !== undefined) out[k] = v[k] as number;
   return out;
@@ -140,15 +137,15 @@ function talliesFrom(v: unknown): RecordCounts | undefined {
 
 function entryOf(v: unknown): RecordEntry | undefined {
   // Entries are this module's own writes: checked for shape, not re-derived.
-  if (!isRec(v) || typeof v.key !== 'string' || !HASH.test(v.key) || !OUTCOMES.has(v.outcome as RecordOutcome) || typeof v.updated !== 'number')
+  if (!isRecord(v) || typeof v.key !== 'string' || !HASH.test(v.key) || !OUTCOMES.has(v.outcome as RecordOutcome) || typeof v.updated !== 'number')
     return undefined;
-  if (!isRec(v.format) || !isRec(v.terms) || !intOrNull(v.agreedTurn) || !intOrNull(v.endedTurn)) return undefined;
+  if (!isRecord(v.format) || !isRecord(v.terms) || !isIntOrNull(v.agreedTurn) || !isIntOrNull(v.endedTurn)) return undefined;
   return v as unknown as RecordEntry;
 }
 
 /** One player as stored, in any version this module wrote; `undefined` when unusable. */
 function playerOf(v: unknown): StoredPlayer | undefined {
-  if (!isRec(v)) return undefined;
+  if (!isRecord(v)) return undefined;
   const entries = Array.isArray(v.entries) ? v.entries.map(entryOf).filter((e): e is RecordEntry => e !== undefined) : [];
   // Version 3 keeps `tallies`, version 2 kept `counts` only, version 1 entries only.
   const tallies = talliesFrom(v.tallies) ?? talliesFrom(v.counts) ?? (entries.length ? talliesOf(entries) : undefined);
@@ -171,7 +168,7 @@ async function readFileRecord(dir: string): Promise<RecordFile | 'unreadable'> {
   } catch {
     return 'unreadable';
   }
-  if (!isRec(c) || !isRec(c.players)) return 'unreadable';
+  if (!isRecord(c) || !isRecord(c.players)) return 'unreadable';
   const players: RecordFile['players'] = {};
   for (const [k, v] of Object.entries(c.players)) {
     const p = HASH.test(k) ? playerOf(v) : undefined;
@@ -186,11 +183,7 @@ async function writeFileRecord(dir: string, file: RecordFile): Promise<void> {
     .slice(0, MAX_RECORD_PLAYERS)
     .sort();
   const bounded: RecordFile = { version: 3, players: Object.fromEntries(keys.map((k) => [k, file.players[k]!])) };
-  const path = playerRecordPath(dir);
-  await mkdir(relationsDir(dir), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(bounded), { mode: 0o600 });
-  await rename(tmp, path);
+  await writeJsonAtomic(playerRecordPath(dir), relationsDir(dir), bounded);
 }
 
 /**

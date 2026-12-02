@@ -4,23 +4,19 @@
 // path lock. Written by warapp_plan_turn under `goal: 'siege'` (not with `enemy_deploy`, a what-if) and
 // read back as `PlanInput.siegeMemory`. Reads are loose: an unusable file is no memory, an unusable turn
 // is dropped; nothing here throws.
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeJsonAtomic } from './map-store.js';
 import { withPathLock } from './path-lock.js';
 import type { SiegeMemory, SiegeTurnRecord } from './analysis/plan/siege.js';
-
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+import { isNum, isRecord, isSafeInt } from './scalars.js';
 
 export const siegeDir = (dir: string) => join(dir, 'siege');
 export const siegePath = (dir: string, gameId: number, playerId: number) => join(siegeDir(dir), `${gameId}-${playerId}.json`);
 
 function turnOf(v: unknown): SiegeTurnRecord | undefined {
-  if (!isRec(v) || !isInt(v.turn) || !isNum(v.opponentIncome) || !isNum(v.myIncome)) return undefined;
-  const breaks = Array.isArray(v.breaks) && v.breaks.every(isInt) ? [...(v.breaks as number[])] : [];
+  if (!isRecord(v) || !isSafeInt(v.turn) || !isNum(v.opponentIncome) || !isNum(v.myIncome)) return undefined;
+  const breaks = Array.isArray(v.breaks) && v.breaks.every(isSafeInt) ? [...(v.breaks as number[])] : [];
   return { turn: v.turn, opponentIncome: v.opponentIncome, myIncome: v.myIncome, breaks };
 }
 
@@ -28,7 +24,7 @@ function turnOf(v: unknown): SiegeTurnRecord | undefined {
 export async function readSiegeMemory(dir: string, gameId: number, playerId: number): Promise<SiegeMemory | undefined> {
   try {
     const c: unknown = JSON.parse(await readFile(siegePath(dir, gameId, playerId), 'utf8'));
-    if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !isInt(c.target) || !Array.isArray(c.turns)) return undefined;
+    if (!isRecord(c) || c.gameId !== gameId || c.playerId !== playerId || !isSafeInt(c.target) || !Array.isArray(c.turns)) return undefined;
     return { target: c.target, turns: c.turns.map(turnOf).filter((t): t is SiegeTurnRecord => t !== undefined) };
   } catch {
     return undefined;
@@ -40,10 +36,7 @@ export async function writeSiegeMemory(dir: string, gameId: number, playerId: nu
   const path = siegePath(dir, gameId, playerId);
   return withPathLock(path, async () => {
     try {
-      await mkdir(siegeDir(dir), { recursive: true, mode: 0o700 });
-      const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-      await writeFile(tmp, JSON.stringify({ gameId, playerId, target: memory.target, turns: memory.turns }), { mode: 0o600 });
-      await rename(tmp, path);
+      await writeJsonAtomic(path, siegeDir(dir), { gameId, playerId, target: memory.target, turns: memory.turns });
       return true;
     } catch {
       return false;

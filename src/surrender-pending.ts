@@ -20,6 +20,7 @@ import type { Reader } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
 import { GAME_DETAILS_AND_CHAT } from './chat.js';
 import { playerStateName } from './player-states.js';
+import { isInt, isIntOrNull } from './scalars.js';
 
 export const GAME_WL = 'warlight.shared.GameWL';
 export const GAME_PLAYER = 'warlight.shared.GamePlayer';
@@ -70,8 +71,6 @@ export interface PendingSurrender {
 /** Whether a details seat is still playing (GamePlayerState `Playing`, src/player-states.ts). */
 export const seatPlaying = (s: Pick<DetailsSeat, 'state'>): boolean => playerStateName(s.state) === 'Playing';
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const optInt = (v: unknown): v is number | null => v === null || isInt(v);
 
 /** The accepted-by dict (pairs of in-game id and time) as ids; `undefined` when it is not one. */
 function acceptedIds(v: unknown): number[] | undefined {
@@ -97,7 +96,7 @@ function seatOf(p: unknown): DetailsSeat | undefined {
   const state = f[GPL.state];
   const surrendered = f[GPL.surrendered];
   const acceptedBy = acceptedIds(f[GPL.accepted]);
-  if (!optInt(aiId) || !optInt(id) || typeof turnedAI !== 'boolean' || !isInt(state) || typeof surrendered !== 'boolean') return undefined;
+  if (!isIntOrNull(aiId) || !isIntOrNull(id) || typeof turnedAI !== 'boolean' || !isInt(state) || typeof surrendered !== 'boolean') return undefined;
   if (acceptedBy === undefined) return undefined;
   const seatId = id ?? aiId;
   if (seatId === null) return undefined;

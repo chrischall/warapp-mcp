@@ -6,9 +6,9 @@
 // The board cache keeps the newest ten turns this server planned; this keeps every turn, so the calibration harness can
 // replay the tracker over the whole game. Ids and counts only, by in-game id as war.app sends them; never a name.
 // 0600 in a 0700 directory, written atomically under the path lock. Never throws.
-import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeJsonAtomic } from './map-store.js';
 import type { BoardState, TerritoryState } from './board.js';
 import { inGameOf } from './live.js';
 import type { Player } from './normalize.js';
@@ -16,6 +16,7 @@ import { withPathLock } from './path-lock.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
 import { decodeOrder } from './team-orders.js';
 import { roundHalfDown } from './analysis/turn-sim.js';
+import { isInt } from './scalars.js';
 
 /** One territory as I saw it: id, fog level (1 mine, 2 visible, 3 owner only, 4 fogged), owner (in-game id; 0 neutral; below 0 hidden or unpicked), armies (`null` hidden). */
 export type FogCell = [territory: number, fog: number, owner: number, armies: number | null];
@@ -54,7 +55,6 @@ export const FOG_CAPTURE_TURNS = 200;
 export const fogHistoryDir = (dir: string) => join(dir, 'fog-history');
 export const fogHistoryPath = (dir: string, gameId: number, playerId: number) => join(fogHistoryDir(dir), `${gameId}-${playerId}.json`);
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const TERRITORY_STANDING = /\.TerritoryStanding$/;
 const ARMIES = /\.Armies$/;
 const GAME_TURN = /\.GameTurn$/;
@@ -261,10 +261,7 @@ export async function mergeFogHistory(dir: string, gameId: number, playerId: num
       const start = got.start ?? was?.start;
       if (!start) return false;
       const next: FogHistory = { version: FOG_HISTORY_VERSION, gameId, playerId, start, turns: { ...(was?.turns ?? {}), ...got.turns } };
-      await mkdir(fogHistoryDir(dir), { recursive: true, mode: 0o700 });
-      const tmp = `${path}.${randomUUID()}.tmp`;
-      await writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
-      await rename(tmp, path);
+      await writeJsonAtomic(path, fogHistoryDir(dir), next);
       await prune(dir);
       return true;
     });

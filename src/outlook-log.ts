@@ -9,9 +9,7 @@ import { join } from 'node:path';
 import { updateJson } from './map-store.js';
 import type { HowLost } from './analysis/how-lost.js';
 import { splitReading, type GameOutlook, type OutlookEvidence, type OutlookLean, type OutlookState } from './analysis/outlook.js';
-
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+import { isRecord } from './scalars.js';
 
 /** Turns kept per game (a long game is still a small file). */
 const OUTLOOK_LOG_TURNS = 500;
@@ -119,7 +117,7 @@ export async function readOutlookLog(dir: string, gameId: number, playerId: numb
 
 /** {@link readOutlookLog} on a file already parsed (`undefined`: absent or unreadable). */
 function outlookLogOf(c: unknown, gameId: number, playerId: number): OutlookLog | undefined {
-  if (!isRec(c) || c.gameId !== gameId || c.playerId !== playerId || !isRec(c.turns)) return undefined;
+  if (!isRecord(c) || c.gameId !== gameId || c.playerId !== playerId || !isRecord(c.turns)) return undefined;
   return contractStates(c as unknown as OutlookLog);
 }
 
@@ -154,8 +152,8 @@ function contractStates(log: OutlookLog): OutlookLog {
     const { state, lean } = splitReading(e.state);
     return lean && e.lean === undefined ? { ...e, state, lean } : e;
   };
-  for (const [k, t] of Object.entries(log.turns)) if (isRec(t)) log.turns[k] = fix(t);
-  if (isRec(log.latest)) log.latest = fix(log.latest);
+  for (const [k, t] of Object.entries(log.turns)) if (isRecord(t)) log.turns[k] = fix(t);
+  if (isRecord(log.latest)) log.latest = fix(log.latest);
   return log;
 }
 
@@ -300,7 +298,7 @@ export async function readOutlookPlayer(dir: string, gameId: number): Promise<nu
 }
 
 const outlookPlayerOf = (c: unknown, gameId: number): number | undefined =>
-  isRec(c) && c.gameId === gameId && typeof c.playerId === 'number' ? c.playerId : undefined;
+  isRecord(c) && c.gameId === gameId && typeof c.playerId === 'number' ? c.playerId : undefined;
 
 /**
  * Keep how `gameId` was lost (#274) in its log, starting one when this server logged no outlook for
@@ -332,7 +330,7 @@ export async function recordFinalResult(
   if (game.state !== 'Finished') return false;
   try {
     const c: unknown = JSON.parse(await readFile(outlookLogPath(dir, game.id), 'utf8'));
-    if (!isRec(c) || typeof c.playerId !== 'number') return false;
+    if (!isRecord(c) || typeof c.playerId !== 'number') return false;
     const playerId = c.playerId;
     const state = game.players.find((p) => p.id === playerId)?.state;
     return state === undefined ? false : await recordResult(dir, game.id, playerId, state);

@@ -12,6 +12,7 @@ import type { ClassReader } from './live.js';
 import { formatDuration, readSettings } from './open-games.js';
 import type { Reader } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
+import { isInt, isIntOrNull, isNum, isStrOrNull } from './scalars.js';
 
 export const TOURNAMENT_INFO = 'warlight.shared.TournamentInfo';
 export const MY_TOURNAMENTS_RETURN = 'warlight.shared.MyTournamentsReturn';
@@ -68,10 +69,6 @@ export type TournamentState = (typeof TOURNAMENT_STATES)[number];
 export const TOURNAMENT_PLAYER_STATES = ['invited', 'joined', 'declined', 'removed'] as const;
 export type TournamentPlayerState = (typeof TOURNAMENT_PLAYER_STATES)[number];
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const optStr = (v: unknown): v is string | null => v === null || typeof v === 'string';
-const optInt = (v: unknown): v is number | null => v === null || isInt(v);
 
 /** A reply in a shape this server does not understand. */
 export class TournamentFormatError extends McpToolError {
@@ -156,7 +153,7 @@ export function readTournamentInfo(v: unknown): TournamentSummary {
   const joined = f[TI.joined];
   const rounds = f[TI.rounds];
   const myState = f[TI.myState];
-  if (!isInt(id) || !optStr(name) || !isInt(teamSize) || !isInt(perGame) || !isInt(joined) || !optInt(rounds) || !optInt(myState)) {
+  if (!isInt(id) || !isStrOrNull(name) || !isInt(teamSize) || !isInt(perGame) || !isInt(joined) || !isIntOrNull(rounds) || !isIntOrNull(myState)) {
     throw new TournamentFormatError('a TournamentInfo lacks its id, name or sizes');
   }
   const type = named(TOURNAMENT_TYPES, f[TI.type]);
@@ -284,31 +281,31 @@ const dictKeys = (v: unknown): number[] =>
 function readTemplate(v: unknown): TournamentTemplate | null {
   if (v === null) return null;
   const f = record(v, TOURNAMENT_SETTINGS, TS_FIELDS);
-  const bool = (k: keyof typeof TS) => (typeof f[TS[k]] === 'boolean' ? (f[TS[k]] as boolean) : null);
-  const str = (k: keyof typeof TS) => (typeof f[TS[k]] === 'string' && (f[TS[k]] as string) !== '' ? (f[TS[k]] as string) : null);
-  const int = (k: keyof typeof TS) => (isInt(f[TS[k]]) ? (f[TS[k]] as number) : null);
-  const banking = int('banking');
+  const boolField = (k: keyof typeof TS) => (typeof f[TS[k]] === 'boolean' ? (f[TS[k]] as boolean) : null);
+  const strField = (k: keyof typeof TS) => (typeof f[TS[k]] === 'string' && (f[TS[k]] as string) !== '' ? (f[TS[k]] as string) : null);
+  const intField = (k: keyof typeof TS) => (isInt(f[TS[k]]) ? (f[TS[k]] as number) : null);
+  const banking = intField('banking');
   return {
-    templateId: int('templateId'),
-    templateName: str('templateName'),
-    host: int('host'),
+    templateId: intField('templateId'),
+    templateName: strField('templateName'),
+    host: intField('host'),
     creator: nameOf(f[TS.creator]),
-    name: str('name'),
-    description: str('description'),
-    realTime: bool('realTime'),
+    name: strField('name'),
+    description: strField('description'),
+    realTime: boolField('realTime'),
     directBoot: bootOf(f[TS.directBoot]),
     autoBoot: bootOf(f[TS.autoBoot]),
     bankingBootTimes: banking,
-    mapId: int('mapId'),
-    entryFeeCoins: int('entryFee') ?? 0,
+    mapId: intField('mapId'),
+    entryFeeCoins: intField('entryFee') ?? 0,
     cards: dictKeys(f[TS.cards]).map(cardTypeName),
     modIds: dictKeys(f[TS.mods]),
-    commanders: bool('commanders'),
-    localDeployments: bool('localDeployments'),
-    multiAttack: bool('multiAttack'),
+    commanders: boolField('commanders'),
+    localDeployments: boolField('localDeployments'),
+    multiAttack: boolField('multiAttack'),
     luck: isNum(f[TS.luck]) ? (f[TS.luck] as number) : null,
-    ranked: bool('ranked'),
-    privateMessaging: bool('privateMessaging'),
+    ranked: boolField('ranked'),
+    privateMessaging: boolField('privateMessaging'),
   };
 }
 
@@ -329,7 +326,7 @@ function readGame(v: unknown): TournamentGame {
   const f = record(v, TOURNAMENT_GAME, TG_FIELDS);
   const id = f[TG.id];
   const gameId = f[TG.gameId];
-  if (!isInt(id) || !optInt(gameId)) throw new TournamentFormatError('a TournamentGame lacks its id');
+  if (!isInt(id) || !isIntOrNull(gameId)) throw new TournamentFormatError('a TournamentGame lacks its id');
   let players: number[] | null = null;
   let stateCode: number | null = null;
   if (f[TG.info] !== null) {
@@ -352,7 +349,7 @@ export function readTournamentDetails(bundle: ClassReader, body: Reader): Tourna
   const perGame = f[TN.perGame];
   const rounds = f[TN.rounds];
   const reason = f[TN.cancelReason];
-  if (!isInt(id) || !isInt(teamSize) || !isInt(perGame) || !optInt(rounds) || !optStr(reason)) {
+  if (!isInt(id) || !isInt(teamSize) || !isInt(perGame) || !isIntOrNull(rounds) || !isStrOrNull(reason)) {
     throw new TournamentFormatError('a Tournament lacks its id or sizes');
   }
   const playersDict = f[TN.players];

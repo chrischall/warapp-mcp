@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -111,6 +111,10 @@ describe('StatsCollector', () => {
     // No map download: the fake (like WarappClient with the map cached) attaches it (#148).
     expect(requests[1]!.opts).toEqual({ history: true, settings: true, map: false });
     const rec = JSON.parse(readFileSync(recordPath(dir, 777, 11), 'utf8'));
+    // #732: written by writeJsonAtomic, 0600 in a 0700 folder, no temp file left.
+    expect(statSync(recordPath(dir, 777, 11)).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, 'stats', '777')).mode & 0o777).toBe(0o700);
+    expect(readdirSync(join(dir, 'stats', '777')).filter((f) => f.endsWith('.tmp'))).toEqual([]);
     expect(rec).toMatchObject({ gameId: 11, mapId: 777 });
     expect(JSON.stringify(rec)).not.toMatch(/p1001|Test Map|North/); // ids only, no names
     expect((await collector.records(777)).map((r) => r.gameId)).toEqual([11, 12]);

@@ -12,6 +12,7 @@ import { McpToolError } from '@chrischall/mcp-utils';
 import type { ClassReader } from './live.js';
 import type { Reader } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
+import { isInt } from './scalars.js';
 
 export const GAME_INVITE_CODE = 'warlight.shared.GameInviteCode';
 const GAME_INVITE_CODE_FIELDS = 5;
@@ -39,7 +40,6 @@ export class InviteCodeFormatError extends McpToolError {
   }
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
 /** A GetGameByInviteCode result (the body at its result-present flag); `undefined` when absent. */
 export function readGameInviteCode(bundle: ClassReader, body: Reader): GameInviteCode | undefined {

@@ -20,6 +20,7 @@ import { playersByInGameId } from './live.js';
 import type { Player } from './normalize.js';
 import { fields, isObj } from './protocol/decoded.js';
 import { armiesOf, decodeOrder, orderClass } from './team-orders.js';
+import { isInt } from './scalars.js';
 
 const ORDER_PREFIX = 'warlight.shared.GameOrder';
 
@@ -61,7 +62,6 @@ export interface MyOrders {
   unread: string[];
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const isOrder = (v: unknown) => isObj(v) && typeof v.$type === 'string' && v.$type.startsWith(ORDER_PREFIX);
 
 /**

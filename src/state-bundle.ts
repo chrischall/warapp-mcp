@@ -33,6 +33,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { decisionLogOwner } from './decision-log.js';
 import { withPathLock } from './path-lock.js';
 import { finishedGameKey } from './player-record-store.js';
+import { isRecord } from './scalars.js';
 
 export const STATE_FORMAT = 'warapp-state';
 export const STATE_VERSION = 1;
@@ -164,7 +165,6 @@ export interface ExportResult {
 
 const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 async function listDir(dir: string): Promise<string[]> {
   return readdir(dir).catch(() => [] as string[]);
@@ -216,7 +216,7 @@ export async function collectExport(
   for (const p of paths) {
     if (!p.startsWith('boards/')) continue;
     const c = await readJson(join(dir, p));
-    if (isRec(c) && typeof c.playerId === 'number') planners.add(c.playerId);
+    if (isRecord(c) && typeof c.playerId === 'number') planners.add(c.playerId);
   }
   let account = opts.account;
   if (account === undefined && planners.size === 1) account = [...planners][0]!;
@@ -234,7 +234,7 @@ export async function collectExport(
 
   // Which games are finished: the end-of-game record or processed mark, else the game record's state.
   const marks = await readJson(join(dir, 'finished', 'processed.json'));
-  const marked = new Set(isRec(marks) && Array.isArray(marks.keys) ? marks.keys.filter((k): k is string => typeof k === 'string') : []);
+  const marked = new Set(isRecord(marks) && Array.isArray(marks.keys) ? marks.keys.filter((k): k is string => typeof k === 'string') : []);
   const status = new Map<number, 'active' | 'finished' | 'unknown'>();
   const statusOf = async (gameId: number) => {
     const known = status.get(gameId);
@@ -245,7 +245,7 @@ export async function collectExport(
     if (marked.has(key) || hasRecord) s = 'finished';
     else {
       const rec = await readJson(join(dir, 'games', `${gameId}.json`));
-      s = isRec(rec) && typeof rec.state === 'string' ? (rec.state === 'Finished' ? 'finished' : 'active') : 'unknown';
+      s = isRecord(rec) && typeof rec.state === 'string' ? (rec.state === 'Finished' ? 'finished' : 'active') : 'unknown';
     }
     status.set(gameId, s);
     return s;
@@ -265,7 +265,7 @@ export async function collectExport(
     }
     if (rule.accountInside) {
       // A decision log names its account in its head: only the logs exported are read whole (below).
-      const owner = rule.store === 'decisions' ? await decisionLogOwner(join(dir, p), gameId!) : (await readJson(join(dir, p)).then((c) => (isRec(c) ? c.playerId : undefined)));
+      const owner = rule.store === 'decisions' ? await decisionLogOwner(join(dir, p), gameId!) : (await readJson(join(dir, p)).then((c) => (isRecord(c) ? c.playerId : undefined)));
       if (owner !== account) {
         otherAccountFiles++;
         continue;
@@ -308,7 +308,7 @@ export async function collectExport(
     } catch {
       whole = undefined;
     }
-    if (!isRec(whole) || whole.playerId !== account) {
+    if (!isRecord(whole) || whole.playerId !== account) {
       otherAccountFiles++;
       continue;
     }
@@ -391,13 +391,13 @@ export function decodeBundle(bytes: Uint8Array): StateBundle {
   } catch {
     throw new StateBundleError('This is not a warapp-mcp state bundle (not gzipped JSON, or too large unpacked).');
   }
-  if (!isRec(parsed) || parsed.format !== STATE_FORMAT) throw new StateBundleError('This is not a warapp-mcp state bundle (wrong format).');
+  if (!isRecord(parsed) || parsed.format !== STATE_FORMAT) throw new StateBundleError('This is not a warapp-mcp state bundle (wrong format).');
   if (parsed.version !== STATE_VERSION) {
     throw new StateBundleError(`The bundle's format version is not supported here (this server reads version ${STATE_VERSION}).`);
   }
   const m = parsed.manifest;
   if (
-    !isRec(m) ||
+    !isRecord(m) ||
     m.format !== STATE_FORMAT ||
     m.version !== STATE_VERSION ||
     typeof m.accountId !== 'number' ||
@@ -405,7 +405,7 @@ export function decodeBundle(bytes: Uint8Array): StateBundle {
     m.accountId <= 0 ||
     !isIsoTime(m.createdAt) ||
     !Array.isArray(m.files) ||
-    !isRec(parsed.files)
+    !isRecord(parsed.files)
   ) {
     throw new StateBundleError('The bundle manifest is malformed.');
   }
@@ -414,7 +414,7 @@ export function decodeBundle(bytes: Uint8Array): StateBundle {
   const files = new Map<string, Buffer>();
   const list: ManifestFile[] = [];
   for (const f of m.files) {
-    if (!isRec(f) || typeof f.path !== 'string' || typeof f.sha256 !== 'string' || typeof f.size !== 'number') {
+    if (!isRecord(f) || typeof f.path !== 'string' || typeof f.sha256 !== 'string' || typeof f.size !== 'number') {
       throw new StateBundleError('The bundle manifest has a malformed file entry.');
     }
     const path = f.path;
@@ -435,7 +435,7 @@ export function decodeBundle(bytes: Uint8Array): StateBundle {
       } catch {
         throw new StateBundleError(`${path} is not valid JSON.`);
       }
-      if (r.rule.accountInside && (!isRec(parsedFile) || parsedFile.playerId !== accountId)) {
+      if (r.rule.accountInside && (!isRecord(parsedFile) || parsedFile.playerId !== accountId)) {
         throw new StateBundleError(`The bundle carries a file of another account (${path}).`);
       }
     }

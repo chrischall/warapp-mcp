@@ -106,7 +106,7 @@ const textOf = (html: string): string => clean(html.replace(/<[^<>]*>/g, ' '));
 // Values are validated by shape: an integer (thousands separators allowed), a percentage.
 const INT = '(\\d{1,3}(?:,\\d{3})+|\\d{1,12})';
 const PCT = '(\\d{1,3}(?:\\.\\d{1,2})?)';
-const int = (s: string): number | null => {
+const groupedInt = (s: string): number | null => {
   const n = Number(s.replace(/,/g, ''));
   return Number.isSafeInteger(n) ? n : null;
 };
@@ -248,7 +248,7 @@ export function parseProfile(html: string): ProfileStats {
   let played: number[] | null = null;
   if (candidates.length === 1) {
     const m = PLAYED.exec(at(candidates[0]!));
-    played = m ? values([int(m[1]!), pct(m[2]!)]) : null;
+    played = m ? values([groupedInt(m[1]!), pct(m[2]!)]) : null;
     if (played) p = candidates[0]!;
   }
 
@@ -257,7 +257,7 @@ export function parseProfile(html: string): ProfileStats {
   if (p >= 0) {
     const j = beforeLabels(p)!;
     const m = j >= 0 && isBlock(nodes[j]) ? LEVEL.exec(at(j)) : null;
-    level = m ? int(m[1]!) : null;
+    level = m ? groupedInt(m[1]!) : null;
   }
 
   // Last seen, then Booted: the whole blocks right after Played.
@@ -270,7 +270,7 @@ export function parseProfile(html: string): ProfileStats {
       k++;
     }
     const m = isBlock(nodes[k]) ? BOOTED.exec(at(k)) : null;
-    booted = m ? values([int(m[1]!), pct(m[2]!)]) : null;
+    booted = m ? values([groupedInt(m[1]!), pct(m[2]!)]) : null;
   }
 
   // Ranked: war.app's `Completed` label and its value, then the per-format label rows.
@@ -279,13 +279,13 @@ export function parseProfile(html: string): ProfileStats {
   for (let i = 0; i < nodes.length - 1 && !ranked; i++) {
     if (!isMuted(nodes[i]) || at(i) !== 'Completed') continue;
     const m = RANKED.exec(at(i + 1));
-    const v = m ? values([int(m[1]!), int(m[2]!), int(m[3]!)]) : null;
+    const v = m ? values([groupedInt(m[1]!), groupedInt(m[2]!), groupedInt(m[3]!)]) : null;
     if (!v) continue;
     ranked = { completed: v[0]!, wins: v[1]!, games: v[2]! };
     for (let r = i + 2; r + 1 < nodes.length && formats.length < MAX_FORMATS; r += 2) {
       const label = isLabel(nodes[r]) ? FORMAT_LABEL.exec(at(r)) : null;
       const row = label ? FORMAT_ROW.exec(at(r + 1)) : null;
-      const rv = row ? values([int(row[1]!), int(row[2]!), pct(row[3]!)]) : null;
+      const rv = row ? values([groupedInt(row[1]!), groupedInt(row[2]!), pct(row[3]!)]) : null;
       if (!rv) break;
       formats.push({ format: label![1]!.trim(), wins: rv[0]!, games: rv[1]!, pct: rv[2]! });
     }
@@ -360,7 +360,7 @@ export function parseCommonGames(html: string): HeadToHead {
     const h1 = /<h1\b[^<>]{0,200}>/gi;
     for (let m = h1.exec(html); m && count === null; m = h1.exec(html)) {
       const head = HEADER.exec(html.slice(h1.lastIndex, h1.lastIndex + 256));
-      if (head) count = int(head[1]!);
+      if (head) count = groupedInt(head[1]!);
     }
     const link = /<a\b[^<>]{0,500}>/gi;
     for (let m = link.exec(html); m && games.length < MAX_GAMES; m = link.exec(html)) {

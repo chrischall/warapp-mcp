@@ -37,6 +37,7 @@ import { stripBearer } from '@chrischall/mcp-utils/fetchproxy';
 import { dataDir } from '../config.js';
 import { isHosted } from '../hosted.js';
 import { scrubSecrets } from '../redact.js';
+import { isRecord } from '../scalars.js';
 
 /** The only host a session is ever stored for. */
 export const SESSION_HOST = 'war.app';
@@ -105,9 +106,6 @@ export function hostedSession(env: EnvSource = process.env): Session | null {
   return { authToken: hostTokenValue(env)!, capturedAt: HOST_CAPTURED_AT, host: SESSION_HOST, origin: 'host' };
 }
 
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /**
  * Where the session is stored: `WARAPP_SESSION_FILE` if set, else
  * `<dataDir>/session.json` (the same `dataDir` the client bundle cache uses).
@@ -120,7 +118,7 @@ export function sessionFilePath(env: EnvSource = process.env): string {
 
 /** Parse a decoded session record, returning `null` for any unusable shape. */
 function parseSession(raw: unknown): Session | null {
-  if (!isRec(raw)) return null;
+  if (!isRecord(raw)) return null;
   const { authToken, capturedAt, host } = raw;
   if (typeof authToken !== 'string' || authToken.length === 0) return null;
   if (typeof capturedAt !== 'string' || capturedAt.length === 0) return null;

@@ -40,6 +40,7 @@ import type { ProfileFormat } from './analysis/opponent-profile.js';
 import { PROFILE_FORMATS } from './analysis/opponent-profile.js';
 import { writeJsonAtomic } from './map-store.js';
 import { withPathLock } from './path-lock.js';
+import { isInt, isIntArray, isIntOrNull, isNum, isRecord } from './scalars.js';
 
 export const MAX_MAP_ENTRIES = 50;
 export const MAX_MAP_RECORDS = 200;
@@ -50,11 +51,6 @@ export const mapRecordPath = (dir: string, mapId: number) => join(mapRecordDir(d
 export const lessonsPath = (dir: string) => join(dir, 'lessons.json');
 
 type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const ints = (v: unknown): v is number[] => Array.isArray(v) && v.every(isInt);
-const intOrNull = (v: unknown): v is number | null => v === null || isInt(v);
 const HASH = /^[0-9a-f]{32}$/;
 const isFormat = (v: unknown): v is ProfileFormat => PROFILE_FORMATS.includes(v as ProfileFormat);
 const RESULTS: readonly FinishedOutcome[] = ['won', 'lost', 'surrendered', 'eliminated', 'booted', 'ended-by-vote', 'unknown'];
@@ -73,14 +69,14 @@ async function readStore(path: string): Promise<Rec | 'missing' | 'unreadable'> 
   }
   try {
     const v: unknown = JSON.parse(text);
-    return isRec(v) ? v : 'unreadable';
+    return isRecord(v) ? v : 'unreadable';
   } catch {
     return 'unreadable';
   }
 }
 
 const countsOf = (v: unknown): Record<string, number> | undefined =>
-  isRec(v) && Object.values(v).every(isInt) ? Object.fromEntries(Object.entries(v) as [string, number][]) : undefined;
+  isRecord(v) && Object.values(v).every(isInt) ? Object.fromEntries(Object.entries(v) as [string, number][]) : undefined;
 const bumpCount = (c: Record<string, number>, k: string, by: number) => {
   const n = (c[k] ?? 0) + by;
   if (n) c[k] = n;
@@ -106,12 +102,12 @@ export interface ExcludedGames {
 }
 
 const isExcludedKey = (k: unknown): k is { key: string; kind: ExcludedKind } =>
-  isRec(k) && typeof k.key === 'string' && HASH.test(k.key) && (k.kind === 'lottery' || k.kind === 'no-show');
+  isRecord(k) && typeof k.key === 'string' && HASH.test(k.key) && (k.kind === 'lottery' || k.kind === 'no-show');
 
 /** The excluded block as stored: absent → `null`; malformed → `undefined`. */
 function excludedOf(v: unknown): ExcludedGames | null | undefined {
   if (v === undefined) return null;
-  if (!isRec(v) || !isInt(v.lottery) || !isInt(v.noShow) || !Array.isArray(v.keys) || !v.keys.every(isExcludedKey)) return undefined;
+  if (!isRecord(v) || !isInt(v.lottery) || !isInt(v.noShow) || !Array.isArray(v.keys) || !v.keys.every(isExcludedKey)) return undefined;
   return { lottery: v.lottery, noShow: v.noShow, keys: v.keys.map((k) => ({ key: k.key, kind: k.kind })) };
 }
 
@@ -178,7 +174,7 @@ const SETTINGS_KEY = /^sha256:[0-9a-f]{16}$/;
 
 /** A map entry's settings as stored; `undefined` when malformed. */
 function entrySettingsOf(v: unknown): MapEntrySettings | undefined {
-  if (!isRec(v) || !(v.key === null || (typeof v.key === 'string' && SETTINGS_KEY.test(v.key)))) return undefined;
+  if (!isRecord(v) || !(v.key === null || (typeof v.key === 'string' && SETTINGS_KEY.test(v.key)))) return undefined;
   if ((v.localDeployments !== undefined && typeof v.localDeployments !== 'boolean') || (v.commanders !== undefined && typeof v.commanders !== 'boolean')) return undefined;
   return {
     key: v.key,
@@ -187,20 +183,20 @@ function entrySettingsOf(v: unknown): MapEntrySettings | undefined {
   };
 }
 
-const regionOf = (v: unknown): StartRegion | undefined => (isRec(v) && ints(v.territories) && ints(v.bonuses) ? { territories: v.territories, bonuses: v.bonuses } : undefined);
+const regionOf = (v: unknown): StartRegion | undefined => (isRecord(v) && isIntArray(v.territories) && isIntArray(v.bonuses) ? { territories: v.territories, bonuses: v.bonuses } : undefined);
 
 function mapEntryOf(v: unknown): MapEntry | undefined {
-  if (!isRec(v) || typeof v.key !== 'string' || !HASH.test(v.key) || !isFormat(v.format) || !isInt(v.seats) || !isResult(v.result) || !intOrNull(v.turns)) return undefined;
+  if (!isRecord(v) || typeof v.key !== 'string' || !HASH.test(v.key) || !isFormat(v.format) || !isInt(v.seats) || !isResult(v.result) || !isIntOrNull(v.turns)) return undefined;
   const m = v.me;
   const mine = regionOf(m);
-  if (!mine || !isRec(m) || !Array.isArray(m.income) || !m.income.every(intOrNull) || !intOrNull(m.income4) || !intOrNull(m.income8)) return undefined;
+  if (!mine || !isRecord(m) || !Array.isArray(m.income) || !m.income.every(isIntOrNull) || !isIntOrNull(m.income4) || !isIntOrNull(m.income8)) return undefined;
   if (!Array.isArray(v.winners)) return undefined;
   const winners: MapEntry['winners'] = [];
   for (const w of v.winners) {
     const r = regionOf(w);
-    if (!r || !isRec(w) || !intOrNull(w.income4) || !intOrNull(w.income8)) return undefined;
+    if (!r || !isRecord(w) || !isIntOrNull(w.income4) || !isIntOrNull(w.income8)) return undefined;
     // #419: the winner's curve, absent on entries kept before it.
-    if (w.income !== undefined && !(Array.isArray(w.income) && w.income.every(intOrNull))) return undefined;
+    if (w.income !== undefined && !(Array.isArray(w.income) && w.income.every(isIntOrNull))) return undefined;
     winners.push({ ...r, ...(w.income !== undefined ? { income: w.income as (number | null)[] } : {}), income4: w.income4, income8: w.income8 });
   }
   const kinds = kindsOf(v.kinds);
@@ -564,12 +560,12 @@ export interface LessonsFile {
 }
 
 function statsOf(v: unknown): RatioStats | undefined {
-  if (!isRec(v) || !isInt(v.n) || !num(v.sum) || !num(v.sq) || !num(v.logSum) || !isInt(v.under) || !isInt(v.over)) return undefined;
+  if (!isRecord(v) || !isInt(v.n) || !isNum(v.sum) || !isNum(v.sq) || !isNum(v.logSum) || !isInt(v.under) || !isInt(v.over)) return undefined;
   return { n: v.n, sum: v.sum, sq: v.sq, logSum: v.logSum, under: v.under, over: v.over };
 }
 
 function calibrationOf(v: unknown): Calibration | undefined {
-  if (!isRec(v)) return undefined;
+  if (!isRecord(v)) return undefined;
   const out: Calibration = {};
   for (const [k, s] of Object.entries(v)) {
     if (!(COVERAGE_BUCKETS as readonly string[]).includes(k)) return undefined;
@@ -582,12 +578,12 @@ function calibrationOf(v: unknown): Calibration | undefined {
 
 function lossOf(v: unknown): LessonLoss | null | undefined {
   if (v === null) return null;
-  if (!isRec(v) || !CAUSES.includes(v.cause as LessonCause) || !intOrNull(v.turn)) return undefined;
+  if (!isRecord(v) || !CAUSES.includes(v.cause as LessonCause) || !isIntOrNull(v.turn)) return undefined;
   return { cause: v.cause as LessonCause, turn: v.turn };
 }
 
 function lessonEntryOf(v: unknown): LessonEntry | undefined {
-  if (!isRec(v) || typeof v.key !== 'string' || !HASH.test(v.key) || !isFormat(v.format) || !isInt(v.seats) || !isResult(v.result) || !intOrNull(v.flatAfterTurn)) return undefined;
+  if (!isRecord(v) || typeof v.key !== 'string' || !HASH.test(v.key) || !isFormat(v.format) || !isInt(v.seats) || !isResult(v.result) || !isIntOrNull(v.flatAfterTurn)) return undefined;
   const loss = lossOf(v.howLost);
   const calibration = calibrationOf(v.calibration);
   const kinds = kindsOf(v.kinds);
@@ -596,12 +592,12 @@ function lessonEntryOf(v: unknown): LessonEntry | undefined {
 }
 
 function totalsOf(v: unknown): LessonTotals | undefined {
-  if (!isRec(v) || !isInt(v.games)) return undefined;
+  if (!isRecord(v) || !isInt(v.games)) return undefined;
   const outcomes = countsOf(v.outcomes);
   const lost = countsOf(v.howLost);
   const calibration = calibrationOf(v.calibration);
   const f = v.flat;
-  if (!outcomes || !lost || !calibration || !isRec(f) || !isInt(f.n) || !num(f.sum)) return undefined;
+  if (!outcomes || !lost || !calibration || !isRecord(f) || !isInt(f.n) || !isNum(f.sum)) return undefined;
   return { games: v.games, outcomes, howLost: lost, flat: { n: f.n, sum: f.sum }, calibration };
 }
 
@@ -612,7 +608,7 @@ export async function readLessons(dir: string): Promise<LessonsFile | 'unreadabl
     if (v === 'unreadable') return v;
     if (v === 'missing') return { version: 1, byFormat: {}, entries: [] };
     const excluded = excludedOf(v.excluded);
-    if (v.version !== 1 || !isRec(v.byFormat) || excluded === undefined) return 'unreadable';
+    if (v.version !== 1 || !isRecord(v.byFormat) || excluded === undefined) return 'unreadable';
     const byFormat: LessonsFile['byFormat'] = {};
     for (const [k, t] of Object.entries(v.byFormat)) {
       const totals = totalsOf(t);

@@ -78,6 +78,7 @@ import type { AwardReading } from '../analysis/award.js';
 import type { PickPlan } from '../analysis/picks.js';
 import type { CommanderCheck } from './commander-check.js';
 import type { LiveContext } from './live-context.js';
+import { finiteNum, isRecord } from '../scalars.js';
 
 type Ctx = Partial<Pick<LiveContext, 'dataDir' | 'decisionLog'>>;
 const modeOf = (ctx: Ctx) => (ctx.decisionLog ? { mode: ctx.decisionLog } : {});
@@ -239,8 +240,7 @@ export function handLog(cards: readonly Pick<Card, 'type' | 'name'>[]): { card: 
 }
 
 type Rec = Record<string, unknown>;
-const rec = (v: unknown): Rec | undefined => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Rec) : undefined);
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const rec = (v: unknown): Rec | undefined => (isRecord(v) ? v : undefined);
 const nums = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : []);
 
 /**
@@ -254,25 +254,25 @@ export function cardAdviceLog(view: object): LoggedCardAdvice[] {
   const add = (kind: string, targets: number[], reason: string | null, player?: number, extra: Partial<LoggedCardAdvice> = {}) =>
     out.push({ kind, targets, ...(player !== undefined ? { player } : {}), reason, ...extra });
   const d = rec(v.orderDelay);
-  if (d) add('orderDelay', [], d.insteadOfDiscard ? 'instead-of-discard' : 'delay-attacks', undefined, num(d.before) !== undefined ? { before: num(d.before)! } : {});
+  if (d) add('orderDelay', [], d.insteadOfDiscard ? 'instead-of-discard' : 'delay-attacks', undefined, finiteNum(d.before) !== undefined ? { before: finiteNum(d.before)! } : {});
   const b = rec(v.bomb);
-  if (b) add('bomb', num(b.target) !== undefined ? [num(b.target)!] : [], typeof b.kind === 'string' ? b.kind : 'none');
+  if (b) add('bomb', finiteNum(b.target) !== undefined ? [finiteNum(b.target)!] : [], typeof b.kind === 'string' ? b.kind : 'none');
   const e = rec(v.emergencyBlockade);
-  if (e) add('emergencyBlockade', nums([e.territory]), 'conceded-wall', num(e.player));
+  if (e) add('emergencyBlockade', nums([e.territory]), 'conceded-wall', finiteNum(e.player));
   const bk = rec(v.blockade);
-  if (bk) add('blockade', nums([bk.territory]), 'gate', num(bk.player));
+  if (bk) add('blockade', nums([bk.territory]), 'gate', finiteNum(bk.player));
   const dip = rec(v.diplomacy);
-  if (dip) add('diplomacy', nums(dip.borders), dip.overTruce !== undefined ? 'over-truce' : 'border-pressure', num(dip.player));
+  if (dip) add('diplomacy', nums(dip.borders), dip.overTruce !== undefined ? 'over-truce' : 'border-pressure', finiteNum(dip.player));
   const s = rec(v.sanctions);
-  if (s) add('sanctions', [], 'strongest', num(s.player));
+  if (s) add('sanctions', [], 'strongest', finiteNum(s.player));
   const a = rec(v.airlift);
   const re = rec(a?.redeploy);
   if (a)
     add('airlift', nums([a.from, a.to]), re ? `${String(re.source)}-to-${String(re.target)}` : a.teammate !== undefined ? 'teammate-border' : 'border');
   const g = rec(v.gift);
-  if (g) add('gift', nums(g.territories), 'teammate-bonus', num(g.player));
+  if (g) add('gift', nums(g.territories), 'teammate-bonus', finiteNum(g.player));
   const spy = rec(v.spy);
-  if (spy) add('spy', [], 'fog', num(spy.player));
+  if (spy) add('spy', [], 'fog', finiteNum(spy.player));
   const r = rec(v.reconnaissance);
   if (r) add('reconnaissance', nums([r.target]), 'fog');
   const sv = rec(v.surveillance);

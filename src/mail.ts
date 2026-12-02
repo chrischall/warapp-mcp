@@ -15,6 +15,7 @@ import { McpToolError } from '@chrischall/mcp-utils';
 import type { ClassReader } from './live.js';
 import type { Reader } from './protocol/codec.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
+import { isInt, isStrOrNull } from './scalars.js';
 
 export const DISCUSSION_FOR_CLIENT = 'warlight.shared.discussions.DiscussionForClient';
 export const DISCUSSION = 'warlight.shared.discussions.Discussion';
@@ -79,8 +80,6 @@ export class MailFormatError extends McpToolError {
   }
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isStr = (v: unknown): v is string | null => v === null || typeof v === 'string';
 const dateOf = (v: unknown): string | null => (v instanceof Date && Number.isFinite(v.getTime()) ? v.toISOString() : null);
 const intsOf = (v: unknown): number[] | null => (Array.isArray(v) ? v.filter(isInt) : null);
 
@@ -161,7 +160,7 @@ function postOf(v: unknown, names: Map<number, string | null>): MailPost {
   const id = f[P.id];
   const author = f[P.author];
   const text = f[P.text];
-  if (!isInt(id) || !isInt(author) || !isStr(text)) throw new MailFormatError('a post lacks its id, author or text');
+  if (!isInt(id) || !isInt(author) || !isStrOrNull(text)) throw new MailFormatError('a post lacks its id, author or text');
   const added = intsOf(f[P.added]);
   const votes = votesOf(f[P.votes]);
   return {
@@ -214,7 +213,7 @@ export function forumOf(v: unknown): { id: number; name: string | null; postRule
   const id = f[FORUM_ID];
   const name = f[FORUM_NAME];
   const rule = f[FORUM_RULE];
-  if (!isInt(id) || !isStr(name)) throw new MailFormatError('a forum lacks its id or name');
+  if (!isInt(id) || !isStrOrNull(name)) throw new MailFormatError('a forum lacks its id or name');
   return { id, name, postRule: isInt(rule) ? rule : null };
 }
 
@@ -234,7 +233,7 @@ export function readDiscussion(bundle: ClassReader, body: Reader): MailThread | 
   const allow = d[D.allowAdditions];
   const forumId = d[D.forumId];
   const forum = dfc[DFC.forum] === null || dfc[DFC.forum] === undefined ? null : forumOf(dfc[DFC.forum]);
-  if (!isInt(id) || !isInt(author) || !isStr(subject) || !isInt(postCount) || typeof locked !== 'boolean') {
+  if (!isInt(id) || !isInt(author) || !isStrOrNull(subject) || !isInt(postCount) || typeof locked !== 'boolean') {
     throw new MailFormatError('a thread lacks its id, author, subject, post count or locked flag');
   }
   const posts = Array.isArray(d[D.posts]) ? (d[D.posts] as unknown[]).filter((p) => p !== null).map((p) => postOf(p, names)) : [];
@@ -284,7 +283,7 @@ export function infoOf(v: unknown): MailThreadInfo {
   const subject = f[I.subject];
   const posts = f[I.posts];
   const locked = f[I.locked];
-  if (!isInt(id) || !isInt(author) || !isInt(last) || !isStr(subject) || !isInt(posts) || typeof locked !== 'boolean') {
+  if (!isInt(id) || !isInt(author) || !isInt(last) || !isStrOrNull(subject) || !isInt(posts) || typeof locked !== 'boolean') {
     throw new MailFormatError('a listed thread lacks its fields');
   }
   return {

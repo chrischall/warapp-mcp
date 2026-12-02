@@ -34,6 +34,7 @@ import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } fro
 import { join } from 'node:path';
 import type { Bonus, DistributionMode, GameMap, Territory } from './normalize.js';
 import { withPathLock } from './path-lock.js';
+import { isInt, isIntArray, isRecord } from './scalars.js';
 
 /** Maps kept on disk; the least recently used goes first. */
 export const MAX_STORED_MAPS = 40;
@@ -46,11 +47,6 @@ export const MAX_PINNED_GAMES = 1000;
 
 const VERSION = 1;
 const MAP_FILE = /^\d+\.json$/;
-
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isIntArray = (v: unknown): v is number[] => Array.isArray(v) && v.every(isInt);
 
 export const mapsDir = (dir: string) => join(dir, 'maps');
 export const mapStorePath = (dir: string, mapId: number) => join(mapsDir(dir), `${mapId}.json`);
@@ -110,14 +106,14 @@ export async function updateJson<T>(
 }
 
 function territoryOf(t: unknown): Territory | undefined {
-  if (!isRec(t) || !isInt(t.id) || typeof t.name !== 'string' || !isIntArray(t.connectedTo)) return undefined;
+  if (!isRecord(t) || !isInt(t.id) || typeof t.name !== 'string' || !isIntArray(t.connectedTo)) return undefined;
   const out: Territory = { id: t.id, name: t.name, connectedTo: t.connectedTo };
-  if (isRec(t.coords) && typeof t.coords.x === 'number' && typeof t.coords.y === 'number') out.coords = { x: t.coords.x, y: t.coords.y };
+  if (isRecord(t.coords) && typeof t.coords.x === 'number' && typeof t.coords.y === 'number') out.coords = { x: t.coords.x, y: t.coords.y };
   return out;
 }
 
 function bonusOf(b: unknown): Bonus | undefined {
-  if (!isRec(b) || !isInt(b.id) || typeof b.name !== 'string' || !isInt(b.value)) return undefined;
+  if (!isRecord(b) || !isInt(b.id) || typeof b.name !== 'string' || !isInt(b.value)) return undefined;
   if (!isIntArray(b.territoryIds) || !isIntArray(b.bonusIds)) return undefined;
   const out: Bonus = { id: b.id, name: b.name, value: b.value, territoryIds: b.territoryIds, bonusIds: b.bonusIds };
   if (isIntArray(b.unknownIds) && b.unknownIds.length) out.unknownIds = b.unknownIds;
@@ -125,7 +121,7 @@ function bonusOf(b: unknown): Bonus | undefined {
 }
 
 function modeOf(d: unknown): DistributionMode | undefined {
-  if (!isRec(d) || !isInt(d.id) || typeof d.name !== 'string') return undefined;
+  if (!isRecord(d) || !isInt(d.id) || typeof d.name !== 'string') return undefined;
   const out: DistributionMode = { id: d.id, name: d.name };
   if (typeof d.type === 'string') out.type = d.type;
   // #328: only a non-empty list of ids is kept knowledge; anything else (absent, null, [], junk) reads as not read yet.
@@ -154,7 +150,7 @@ export interface ReadStoredMapOptions {
 
 /** A stored map, read strictly enough that the planner can trust it; `undefined` when anything is off or it is too old. */
 function storedMapOf(raw: unknown, mapId: number, now: number, maxAgeMs: number): GameMap | undefined {
-  if (!isRec(raw) || raw.version !== VERSION || !isRec(raw.map)) return undefined;
+  if (!isRecord(raw) || raw.version !== VERSION || !isRecord(raw.map)) return undefined;
   if (maxAgeMs !== Number.POSITIVE_INFINITY) {
     const at = raw.storedAt;
     if (typeof at !== 'number' || !Number.isFinite(at) || now - at > maxAgeMs) return undefined;
@@ -191,7 +187,7 @@ export async function readStoredMapEntry(dir: string, mapId: number, opts: ReadS
     if (!map) return undefined;
     const now = new Date();
     await utimes(path, now, now).catch(() => {});
-    const at = isRec(raw) ? raw.storedAt : undefined;
+    const at = isRecord(raw) ? raw.storedAt : undefined;
     return { map, storedAt: typeof at === 'number' && Number.isFinite(at) ? at : undefined };
   } catch {
     return undefined;
@@ -223,7 +219,9 @@ async function evictMaps(dir: string, keep: number): Promise<void> {
 /** Store `map` (its base values) stamped `storedAt`, then evict beyond the cap. `true` when written; never throws. */
 export async function writeStoredMap(dir: string, map: GameMap, storedAt: number = Date.now()): Promise<boolean> {
   try {
-    await writeJsonAtomic(mapStorePath(dir, map.id), mapsDir(dir), { version: VERSION, storedAt, map });
+    const path = mapStorePath(dir, map.id);
+    // Under the path lock `writeStoredModeTerritories` takes, so a fresh copy never lands inside its read-modify-write.
+    await withPathLock(path, () => writeJsonAtomic(path, mapsDir(dir), { version: VERSION, storedAt, map }));
     await evictMaps(dir, map.id).catch(() => {});
     return true;
   } catch {
@@ -242,11 +240,11 @@ export async function writeStoredModeTerritories(dir: string, mapId: number, byM
   try {
     return await withPathLock(path, async () => {
       const raw: unknown = JSON.parse(await readFile(path, 'utf8'));
-      if (!storedMapOf(raw, mapId, Date.now(), MAX_MAP_AGE_MS) || !isRec(raw) || !isRec(raw.map) || !Array.isArray(raw.map.distributionModes)) {
+      if (!storedMapOf(raw, mapId, Date.now(), MAX_MAP_AGE_MS) || !isRecord(raw) || !isRecord(raw.map) || !Array.isArray(raw.map.distributionModes)) {
         return false;
       }
       raw.map.distributionModes = raw.map.distributionModes.map((d: unknown) =>
-        isRec(d) && isInt(d.id) && byMode.get(d.id)?.length ? { ...d, territories: [...byMode.get(d.id)!] } : d,
+        isRecord(d) && isInt(d.id) && byMode.get(d.id)?.length ? { ...d, territories: [...byMode.get(d.id)!] } : d,
       );
       await writeJsonAtomic(path, mapsDir(dir), raw);
       return true;
@@ -274,7 +272,7 @@ export async function touchStoredMap(dir: string, map: GameMap): Promise<void> {
 async function readIndex(dir: string): Promise<[number, number][]> {
   try {
     const raw: unknown = JSON.parse(await readFile(indexPath(dir), 'utf8'));
-    if (!isRec(raw) || raw.version !== VERSION || !Array.isArray(raw.games)) return [];
+    if (!isRecord(raw) || raw.version !== VERSION || !Array.isArray(raw.games)) return [];
     return raw.games.filter((e): e is [number, number] => Array.isArray(e) && e.length === 2 && isInt(e[0]) && isInt(e[1]));
   } catch {
     return [];
@@ -305,7 +303,7 @@ export async function rememberGameMap(dir: string, gameId: number, mapId: number
 async function readPins(dir: string): Promise<[number, number][]> {
   try {
     const raw: unknown = JSON.parse(await readFile(pinsPath(dir), 'utf8'));
-    if (!isRec(raw) || raw.version !== VERSION || !Array.isArray(raw.pins)) return [];
+    if (!isRecord(raw) || raw.version !== VERSION || !Array.isArray(raw.pins)) return [];
     return raw.pins.filter((e): e is [number, number] => Array.isArray(e) && e.length === 2 && isInt(e[0]) && isInt(e[1]));
   } catch {
     return [];

@@ -16,6 +16,7 @@ import { McpToolError } from '@chrischall/mcp-utils';
 import type { ClassReader } from './live.js';
 import type { Reader } from './protocol/codec.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
+import { isInt, isNum } from './scalars.js';
 
 const T = 'warlight.shared.';
 export const LADDER_STAT = `${T}LadderStat`;
@@ -87,8 +88,6 @@ export class LadderFormatError extends McpToolError {
   }
 }
 
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const dateOf = (v: unknown): string | null => (v instanceof Date && Number.isFinite(v.getTime()) ? v.toISOString() : null);
 
 function record(v: unknown, type: string, count: number): unknown[] {

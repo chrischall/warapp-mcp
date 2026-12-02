@@ -14,6 +14,7 @@ import { currentStanding } from './live.js';
 import type { GameSettings } from './normalize.js';
 import { fields, isObj } from './protocol/decoded.js';
 import { cardClock } from './strategy/card-clock.js';
+import { isInt } from './scalars.js';
 
 /** One card type I hold. */
 export interface HeldCards {
@@ -62,7 +63,6 @@ export interface CardSetting {
 }
 
 const MAX_DEPTH = 32;
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const GUID_RE = /^[0-9a-f-]{32,38}$/i;
 
 /** The card type a dict key names: an integer, or a record whose one integer field is it. */
