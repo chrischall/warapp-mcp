@@ -206,7 +206,10 @@ export function ratioView(ratios: readonly number[]): RatioView | null {
   };
 }
 
-/** The outlook the true figures give on turn T: `gameOutlook` over the history boards up to T − 1, each as the turn played on it. */
+/**
+ * The outlook the true figures give on turn T: `gameOutlook` over the history boards up to T − 1, each as the turn
+ * played on it, and of it turn T's own reading (#755: its state, or its income lean beside an even state).
+ */
 function trueOutlook(input: TruthInput, byBoard: ReadonlyMap<number, BoardState>, turn: number): OutlookReading | null {
   const boards: { turn: number; board: BoardState }[] = [];
   // The outlook reads the latest run of consecutive turns; a few more boards than that give the tracker its window.
@@ -217,16 +220,18 @@ function trueOutlook(input: TruthInput, byBoard: ReadonlyMap<number, BoardState>
   }
   if (!boards.length) return null;
   try {
-    // #454: the finer reading, as the decision log keeps it.
-    return readingOf(
-      gameOutlook({
-        graph: input.graph,
-        me: input.me,
-        boards,
-        ...(input.plannerSettings ? { settings: input.plannerSettings } : {}),
-        ...(input.game ? { game: input.game } : {}),
-      }),
-    );
+    const o = gameOutlook({
+      graph: input.graph,
+      me: input.me,
+      boards,
+      ...(input.plannerSettings ? { settings: input.plannerSettings } : {}),
+      ...(input.game ? { game: input.game } : {}),
+    });
+    // #755: the truth is the turn graded, read on the outlook's own bands (#454's finer reading, as the decision
+    // log keeps it), not the outlook's held reading: holding OUTLOOK_TURNS in a row graded a slide even, even,
+    // behind as `even` at half the opponent's income. No verdict before the outlook has its turns, as before.
+    const last = o.turns.at(-1);
+    return o.state === null || !last ? null : readingOf(last);
   } catch {
     return null;
   }
