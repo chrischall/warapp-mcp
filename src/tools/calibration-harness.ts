@@ -24,6 +24,7 @@ import {
   type LossEntry,
   type RatioSummary,
 } from '../analysis/calibrate.js';
+import { FogViewCheck, fogGameInfo, type FogViewCheckResult } from '../analysis/fog-view-check.js';
 import { addCalibration, type Calibration } from '../analysis/game-lessons.js';
 import { boardsFor, calibrationSourceStream, type BoardsBasis, type CalibrationSources, type SkipReason } from '../calibration-source.js';
 import { holdsSeat } from '../player-states.js';
@@ -71,6 +72,12 @@ export interface HarnessResult {
    * format → estimator → the pairs' summary. What `calibrationRebuilt` is worth rests on it.
    */
   rebuiltCheck: Record<string, Partial<Record<'tracker' | 'prior' | 'plan', RebuiltBias>>>;
+  /**
+   * #722: the same scored games' boards seen against the rebuilt view, territory by territory (shown, hidden, owner,
+   * armies), by the game's fog setting, my vision cards (and the boards a played one shows on), team play and mods.
+   * Report only: nothing reads it.
+   */
+  fogViewCheck: FogViewCheckResult;
   benchmark: Record<string, BenchmarkAggregate>;
   byEra: ReturnType<typeof benchmarkByEra>;
   /**
@@ -170,12 +177,16 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
   const rebuiltByFormat: Record<string, Record<string, Calibration>> = {};
   const checkSeen: Record<string, EstimateSample[]> = {};
   const checkRebuilt: Record<string, EstimateSample[]> = {};
+  const fogCheck = new FogViewCheck();
   const benchByFormat: Record<string, Benchmark[]> = {};
   const eraEntries: EraEntry[] = [];
   const lossEntries: LossEntry[] = [];
   let done = 0;
+  // #722: each game's place in the run (1-based). Not `done`, which only counts when a progress callback is given.
+  let place = 0;
   for await (const input of calibrationSourceStream(dir, { statuses: {}, skipped: {} })) {
     opts.signal?.throwIfAborted();
+    place++;
     const { history: h, settings, map, cached } = input;
     if (input.source === 'record-only') counts.recordOnly++;
     counts.boards[input.boards] = (counts.boards[input.boards] ?? 0) + 1;
@@ -221,6 +232,9 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
     // #568: a game this server saw is scored again on boards rebuilt from its history, to measure the rebuilt view.
     if (input.boards !== 'rebuilt' && input.boards !== 'none' && samples.length) {
       const again = boardsFor({ cached: [], captured: [], history: h, map, fog: settings.fog });
+      // #722: the rebuilt view against the boards seen, territory by territory (counts only; no board is kept).
+      const fogInfo = fogGameInfo({ game: place, settings, me, players: h.players, plays: input.myCards.plays, cardTurns: input.myCards.turns, seenTurns: cached.map((b) => b.turn) });
+      fogCheck.add(fogInfo, cached, again.cached);
       const rebuiltSamples = estimateSamples({
         graph,
         me,
@@ -303,5 +317,5 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
   benchmark.all = aggregateBenchmarks(Object.values(benchByFormat).flat());
   const rebuiltCheck: HarnessResult['rebuiltCheck'] = {};
   for (const format of Object.keys(checkSeen)) rebuiltCheck[format] = rebuiltBias(checkSeen[format]!, checkRebuilt[format] ?? []);
-  return { counts, calibration, calibrationRebuilt, rebuiltCheck, benchmark, byEra: benchmarkByEra(eraEntries), earlyLosses: earlyLossesByEra(lossEntries) };
+  return { counts, calibration, calibrationRebuilt, rebuiltCheck, fogViewCheck: fogCheck.result(), benchmark, byEra: benchmarkByEra(eraEntries), earlyLosses: earlyLossesByEra(lossEntries) };
 }
