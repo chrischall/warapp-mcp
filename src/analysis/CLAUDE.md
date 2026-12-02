@@ -1212,6 +1212,22 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     sure try, with #120's warning — only while rule 4f commits to the closest bonus, and never
     with the armies a hold gets: `planTurn` plans again without bare steps and keeps that plan
     (saying so) when the bare one leaves a border it holds without its hold.
+  - **With a big FFA lead, lead attacks are sized for a share of the deploy (#774, owner-approved 2026-12-02;
+    `leadDeployAt` in `plan/threats.ts`).** Under the lead lever (`pc.leadLever`: adapting, a free-for-all with 2+
+    opponents, my army lead above `SECOND_FRONT_LEAD` and me first) a lead step (#203, `plan/targets.ts`) and a lead
+    strike (`plan/strike.ts`) are sized for the target's defenders plus its owner's deploy divided by the number of that
+    owner's territories bordering mine (at least 1, rounded up), not the whole deploy on every target: one deploy cannot
+    land in full on each of them. The reason, the "Not attacking" line and #214's bare-cost note say "its ~N share of its
+    ~M deploy (split over its K territories beside mine)" when the share is smaller. A #240 repulsed target and a #298
+    all-in member keep the whole deploy (their sure size is evidence). Holds, keepFor, defence, #120's warning and every
+    non-lead attack are unchanged. **The #226 margin is not capped at the share** (the brief's first ask; measured and
+    dropped): the armies it adds would otherwise stand idle on the source, and with the cap the arena finished slower and
+    left more opponents alive; its line names the share it sized for (`ps.leadStruck`). Measured in the self-play arena
+    (3-player FFA, the owner's goal first): against spreaders, 25 seeds with a lead of 2.5×+, wins 17 → 24, median
+    turns to win 16 → 11, opponents alive at the end 9 → 0, territories 203 → 224, none lost (slower on 3 seeds: 10 → 13,
+    10 → 11, 13 → 14); against planner opponents (30 seeds, all won either way) median 12 → 8, 25 faster, 2 slower
+    (8 → 13, 5 → 10); on smaller leads (30 seeds, the lever on in few) wins 8 → 11, though 2 seeds main won at turn 26
+    went unwon by the turn limit and 1 finished a turn later (15 → 16). Golden: 5 of 6253 plans changed (s605, s709, u1001 rationale only, u2578, u3376).
   - **A big single-territory bonus two moves away is a two-turn completion (#439, `plan/two-move.ts`).** A bonus of
     one territory worth at least `TWO_MOVE_MIN_VALUE` (5), two moves from mine through a visible neutral target (the
     territory a visible neutral, or fogged and costed at its picking-board size), costs that neutral plus the territory
@@ -1260,7 +1276,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     what holds it — even if the attacks on players beside it fail (#128), the owner's other stacks
     beside each target having moved in first — as a margin over an
     estimate that is only a floor (never from a source rule 5's leftover went to for a comfortable
-    margin, a hold or saving toward a step: those armies are not idle); a "Margin on the attack on …" line says what deploy it covers.
+    margin, a hold or saving toward a step: those armies are not idle); a "Margin on the attack on …" line says what deploy it covers
+    (#774: a lead attack's line names the share of the deploy it was sized for; the margin itself is not capped).
     **Repeated failure is evidence (#240):** `warapp_plan_turn` reads my cached orders over the board
     history (`repulsedAttacks`, `PlanInput.repulsed`): a territory my attacks failed on, on two or more
     of the last three turns, its owner reinforcing it each time (its armies after plus my kills above

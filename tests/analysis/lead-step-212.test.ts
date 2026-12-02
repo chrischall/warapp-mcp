@@ -94,6 +94,9 @@ const input = (settings: PlannerSettings = RATES): PlanInput => ({
   income: 21,
   settings,
   game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 10 },
+  // #774: a lead step is sized for its share of the owner's one deploy, split over its territories
+  // beside mine (T2 and T3): player 20 deploys ~10, so each step is sized for ~5, as these cases were.
+  knownIncome: [{ player: 20, income: 10 }],
   options: { adapt: true },
 });
 const attacks = (p: TurnPlan) => p.moves.filter((m) => m.kind === 'attack');
@@ -154,7 +157,7 @@ describe('#212: a lead step out of a border that must keep its hold', () => {
   });
 
   it("names the hold when the other step still does not fit, not the standing armies alone", () => {
-    // T2 (1 army) costs 10 as a lead step. T1's hold against player 30 takes the deploy that is
+    // T2 (1 army) costs 10 as a lead step (its ~5 share of player 20's ~10). T1's hold against player 30 takes the deploy that is
     // left once T3's step is funded: the line says so, not just what T1 can spare standing.
     const i = input();
     const p = planTurn(i);
@@ -162,7 +165,7 @@ describe('#212: a lead step out of a border that must keep its hold', () => {
     const line = p.rationale.find((l) => l.startsWith('Not attacking')) ?? '';
     const t2 = line.split(/; (?=T\d+ \(#\d+\) \(player)/).find((s) => s.includes('T2 (#2) (player')) ?? '';
     const m = t2.match(
-      /taking it needs 2 \(10 if player 20 deploys its ~5 there first\), and the most a neighbour of mine can spare once it holds its border is 0; when its bonus's step was tried, T1 \(#1\) holds its border, and with the step gone its hold needed (\d+) more than it had; this turn's deploy could add at most (\d+) there: (\d+) left for the attack$/,
+      /taking it needs 2 \(18 if player 20 deploys its ~10 there first\), and the most a neighbour of mine can spare once it holds its border is 0; when its bonus's step was tried, T1 \(#1\) holds its border, and with the step gone its hold needed (\d+) more than it had; this turn's deploy could add at most (\d+) there: (\d+) left for the attack$/,
     );
     expect(m).not.toBeNull();
     expect(Math.max(0, Number(m![2]) - Number(m![1]))).toBe(Number(m![3]));
@@ -204,7 +207,8 @@ describe('#212: a lead step out of a border that must keep its hold', () => {
     // #120's warnings say what each faces if player 20 deploys there first.
     const i = input();
     const map = { ...i.graph.map, bonuses: i.graph.map.bonuses.filter((b) => b.id !== 904) };
-    const c: PlanInput = { ...i, income: 25, graph: buildGraph(map) };
+    // #774: player 20's own ~5 estimate, its steps sized for ~3 each: the sure ones still do not fit.
+    const c: PlanInput = { ...i, income: 25, graph: buildGraph(map), knownIncome: [] };
     const p = planTurn(c);
     expect(attacks(p).find((m) => m.to === 2)).toMatchObject({ from: 1, armies: 2 });
     expect(attacks(p).find((m) => m.to === 3)).toMatchObject({ from: 4 });

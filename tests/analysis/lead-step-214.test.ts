@@ -141,29 +141,36 @@ describe('#214: a lead step toward the closest bonus funded on a conceded source
     // Not the farther bonus's neutral step.
     expect(attacks(p).map((m) => m.to)).not.toContain(6);
     // Pass 1 completes it whole: T2's step from the conceded T1 counts T3, its sibling in the same
-    // completion (#122's exception), and T1's deploys all leave with the attack.
+    // completion (#122's exception), and the step's deploy leaves with the attack. #774: each step is
+    // sized for player 20's ~3 share of its ~5 deploy (T2 and T3 both border mine), so the leftover is
+    // left to garrison T1, a member of the bonus just completed.
     const hit = attacks(p).find((m) => m.to === 2)!;
-    expect(hit.reason).toMatch(/completes bonus B901 \(#901\).*player 20's member, taken on my army lead/);
-    expect(deployedAt(p, 1)).toBe(hit.armies);
-    expect(staysAt(p, i, 1)).toBe(1);
+    expect(hit.reason).toMatch(/completes bonus B901 \(#901\).*player 20's member, taken on my army lead.*its ~3 share of its ~5 deploy \(split over its 2 territories beside mine\)/);
+    expect(why(p)).toMatch(new RegExp(`Attack T2 \\(#2\\) from T1 \\(#1\\) with ${hit.armies} \\(deploy ${hit.armies} there\\)`));
+    expect(why(p)).toMatch(/Deploy \d+ of the leftover to T1 \(#1\): it is a member of bonus B901 \(#901\), completed this turn/);
+    expect(staysAt(p, i, 1)).toBe(deployedAt(p, 1) - hit.armies + 1);
     expect(why(p)).not.toMatch(/T2 \(#2\) \(player 20, 1 armies\)/);
     expect(valid(p, i)).toEqual([]);
   });
 
   it('completes the closest bonus with the sibling at its bare cost when both sure steps do not fit (#214 item 1)', () => {
-    // At 12 both sure steps (10 + 5 deploys) do not fit. Before #214 item 1 the completion was
-    // undone and the advance took T3 alone. Now the completion is tried again with each lead step
-    // retried at its bare cost once its sure try fails: T3 sure from the held T4 (5 deploys), T2
-    // bare from the conceded T1 (2: its 1 defender now), and #120's warning names the risk.
-    const i = input(12);
+    // T3 at 6 (#774: each step is sized for player 20's ~3 share of its ~5 deploy, so at 3 both sure
+    // steps fit). At 12 both sure steps do not fit. Before #214 item 1 the completion was undone and
+    // the advance took T3 alone. Now the completion is tried again with each lead step retried at its
+    // bare cost once its sure try fails: T3 sure from the held T4, T2 bare from the conceded T1 (2:
+    // its 1 defender now), and #120's warning names the risk.
+    const at = input(12);
+    const i: PlanInput = { ...at, board: board(at.board.territories.map((t) => (t.territoryId === 3 ? { ...t, armies: 6 } : t))) };
     const p = planTurn(i);
     expect(attacks(p).map((m) => [m.from, m.to]).sort((a, b) => a[1]! - b[1]!)).toEqual([
       [1, 2],
       [4, 3],
     ]);
-    expect(attacks(p).find((m) => m.to === 3)!.reason).toMatch(/completes bonus B901 \(#901\).*sure even if player 20 deploys its ~5 there first \(3 \+ 5 defenders\)/);
+    expect(attacks(p).find((m) => m.to === 3)!.reason).toMatch(
+      /completes bonus B901 \(#901\).*sure even if player 20 deploys its ~3 share of its ~5 deploy \(split over its 2 territories beside mine\) there first \(6 \+ 3 defenders\)/,
+    );
     expect(attacks(p).find((m) => m.to === 2)!.reason).toMatch(
-      /completes bonus B901 \(#901\).*sized for the 1 defenders there now: 10 would be sure even if player 20 deploys its ~5 there first, more than this turn can fund \(#214\)/,
+      /completes bonus B901 \(#901\).*sized for the 1 defenders there now: 6 would be sure even if player 20 deploys its ~3 share of its ~5 deploy \(split over its 2 territories beside mine\) there first, more than this turn can fund \(#214\)/,
     );
     expect(p.warnings.join('\n')).toMatch(/Attack on enemy T2 \(#2\) assumes its owner does not reinforce it first: if player 20 deploys its ~5 there/);
     expect(attacks(p).map((m) => m.to)).not.toContain(6);
@@ -290,39 +297,41 @@ describe('#214: a lead step toward the closest bonus funded on a conceded source
   });
 
   it('completes the bonus with the conceded sibling at its bare cost rather than leaving it after the sure step (#214 item 1)', () => {
-    // Before #214 item 1 the sure T2 (18) did not fit beside the sure T3, so the advance kept T3
-    // and B902's T6 and left T2. Now the completion retries T2 at its bare cost (10, its 6
-    // defenders now) from the conceded T1: B901 completes, and T6 still fits.
+    // Before #214 item 1 the sure T2 did not fit beside the sure T3, so the advance kept T3 and B902's
+    // T6 and left T2. Now the completion retries T2 at its bare cost (15, its 9 defenders now) from the
+    // conceded T1: B901 completes (B902's T6 no longer fits beside the larger bare step). (#774: T2 at 9 — 6 on the sweep's board — since each step is sized
+    // for player 20's ~3 share of its ~5 deploy, and at 6 the sure T2 fits.)
     const i = swept(
-      [[1, 10, 5], [2, 20, 6], [3, 20, 6], [4, 10, 29], [5, 10, 3], [6, 0, 5], [7, 0, 8], [8, 10, 157], [9, 0, 2],
+      [[1, 10, 5], [2, 20, 9], [3, 20, 6], [4, 10, 29], [5, 10, 3], [6, 0, 5], [7, 0, 8], [8, 10, 157], [9, 0, 2],
         [11, 10, 3], [12, 10, 1], [20, 20, 4], [30, 30, 19], [31, 30, 20]],
       16, 3, 4,
     );
     const p = planTurn(i);
     expect(attacks(p).find((m) => m.to === 3)).toMatchObject({ from: 4 });
-    expect(attacks(p).find((m) => m.to === 2)).toMatchObject({ from: 1, armies: 10 });
-    expect(attacks(p).find((m) => m.to === 2)!.reason).toMatch(/completes bonus B901 \(#901\).*sized for the 6 defenders there now: 18 would be sure/);
-    expect(attacks(p).map((m) => m.to)).toContain(6);
+    expect(attacks(p).find((m) => m.to === 2)).toMatchObject({ from: 1, armies: 15 });
+    expect(attacks(p).find((m) => m.to === 2)!.reason).toMatch(/completes bonus B901 \(#901\).*sized for the 9 defenders there now: 20 would be sure/);
     expect(valid(p, i)).toEqual([]);
   });
 
   it('completes the bonus: the conceded step sure, its sibling at its bare cost (#214 item 1)', () => {
-    // T2 (player 20, 2) beside the conceded T1 (5) needs 7 deploys sure; T3 (player 20, 7) beside
-    // the held T4 (28) needs all 17 sure. Before #214 item 1 one B901 capture fitted (T2, then
-    // B902's T6 from the rest). Now the completion retries T3 at its bare cost (11: its 7 defenders
-    // now, 4 deploys) once its sure try fails: T2 sure, T3 bare, B901 complete.
+    // T2 (player 20, 2) beside the conceded T1 (5) needs 3 deploys sure; T3 (player 20, 7) beside
+    // the held T4 (28) needs more than the rest sure. Before #214 item 1 one B901 capture fitted (T2,
+    // then B902's T6 from the rest). Now the completion retries T3 at its bare cost (11: its 7
+    // defenders now) once its sure try fails: T2 sure, T3 bare, B901 complete. (#774: income 11 — 17
+    // on the sweep's board — since each step is sized for player 20's ~3 share of its ~5 deploy, and
+    // at 17 both sure steps fit.)
     const i = swept(
       [[1, 10, 5], [2, 20, 2], [3, 20, 7], [4, 10, 28], [5, 10, 3], [6, 0, 7], [7, 0, 4], [8, 10, 140], [9, 0, 3],
         [11, 10, 2], [12, 10, 1], [20, 20, 5], [30, 30, 18], [31, 30, 28]],
-      17, 3, 3,
+      11, 3, 3,
     );
     const p = planTurn(i);
     const hit = attacks(p).find((m) => m.to === 2);
-    expect(hit).toMatchObject({ from: 1, armies: 11 });
-    expect(hit!.reason).toMatch(/completes bonus B901 \(#901\).*sure even if player 20 deploys its ~5 there first \(2 \+ 5 defenders\)/);
+    expect(hit).toMatchObject({ from: 1, armies: 8 });
+    expect(hit!.reason).toMatch(/completes bonus B901 \(#901\).*sure even if player 20 deploys its ~3 share of its ~5 deploy \(split over its 2 territories beside mine\) there first \(2 \+ 3 defenders\)/);
     const t3 = attacks(p).find((m) => m.to === 3);
     expect(t3).toMatchObject({ from: 4, armies: 11 });
-    expect(t3!.reason).toMatch(/completes bonus B901 \(#901\).*sized for the 7 defenders there now: 20 would be sure/);
+    expect(t3!.reason).toMatch(/completes bonus B901 \(#901\).*sized for the 7 defenders there now: 16 would be sure/);
     expect(staysAt(p, i, 1)).toBe(1);
     expect(valid(p, i)).toEqual([]);
   });

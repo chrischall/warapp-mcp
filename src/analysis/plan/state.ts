@@ -309,6 +309,11 @@ export interface PlanState {
    */
   repulsedPending: Set<number>;
   /**
+   * #774: the lead strikes' targets (the FFA lead lever), each with the share of its owner's deploy it
+   * is sized for: the #226 margin's line names that share.
+   */
+  leadStruck: Map<number, number>;
+  /**
    * Set only while rule 4e retries a step that failed on its size, to name the border it would
    * have stripped (its hold check then reports it, as before #121).
    */
@@ -384,6 +389,7 @@ export function newPlanState(): PlanState {
     evenTradesOnly: false,
     plainRepulsed: false,
     repulsedPending: new Set(),
+    leadStruck: new Map(),
     spendKeeps: false,
     firstOnlySkip: new Map(),
     soloHeld: new Map(),

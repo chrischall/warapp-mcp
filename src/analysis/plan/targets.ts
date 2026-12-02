@@ -183,6 +183,19 @@ export function breakTargets(pc: PlanCtx, input: PlanInput) {
   return { breakable, breakMember, counterAt, foggedBreaks, foggedMember };
 }
 
+/**
+ * #774: the deploy a lead step or lead strike is sized for, in words: "its ~E deploy", or with the
+ * owner's deploy shared over its territories beside mine, "its ~E share of its ~F deploy (split over its
+ * K territories beside mine)".
+ */
+/** #774: a deploy figure not shared (the whole of it on one target). */
+export const unshared = (full: number) => ({ extra: full, full, fronts: 1 });
+
+export const leadShareText = (d: { extra: number; full: number; fronts: number }) =>
+  d.extra < d.full
+    ? `its ~${d.extra} share of its ~${d.full} deploy (split over its ${d.fronts} territories beside mine)`
+    : `its ~${d.extra}`;
+
 /** Rule 2: the targets next to mine, and the lead steps into a bonus on an army lead (#203). */
 export function captureTargets(
   pc: PlanCtx,
@@ -196,7 +209,7 @@ export function captureTargets(
     defenceAt, bonusTs, costAt, noSplit, leadLever, leadText,
   } = pc;
   const { warnings, rationale } = ps;
-  const { reinforcementAt, hiddenFoe, hiddenMovable, hiddenPool } = threats;
+  const { reinforcementAt, leadDeployAt, hiddenFoe, hiddenMovable, hiddenPool } = threats;
   const { breakMember, counterAt, foggedMember } = prev;
   // ---- 2. targets ----
   const targets = new Map<number, Target>();
@@ -361,7 +374,7 @@ export function captureTargets(
    * Local Deployment pools. Left to the lead strikes, which run once the income is spent, the
    * closest bonus's enemy member lost its deploy to a farther bonus's step.
    */
-  const leadSteps = new Map<number, { player: number; defenders: number; extra: number }>();
+  const leadSteps = new Map<number, { player: number; defenders: number; extra: number; full: number; fronts: number }>();
   const leadStepsOn = auto && balanced && profile.format === 'ffa' && profile.opponents >= 2 && leadLever && !noSplit;
   const leadTry = new Map<number, LeadTry>();
   /**
@@ -374,8 +387,8 @@ export function captureTargets(
     if (!lead) return '';
     const head = ` — player ${lead.player}'s member, taken on my army lead (${leadText()}): `;
     return sure === undefined
-      ? `${head}sure even if player ${lead.player} deploys its ~${lead.extra} there first (${lead.defenders} + ${lead.extra} defenders)`
-      : `${head}sized for the ${lead.defenders} defenders there now: ${sure} would be sure even if player ${lead.player} deploys its ~${lead.extra} there first, more than this turn can fund (#214)`;
+      ? `${head}sure even if player ${lead.player} deploys ${leadShareText(lead)} there first (${lead.defenders} + ${lead.extra} defenders)`
+      : `${head}sized for the ${lead.defenders} defenders there now: ${sure} would be sure even if player ${lead.player} deploys ${leadShareText(lead)} there first, more than this turn can fund (#214)`;
   };
   for (const t of [...g.territoryById.keys()].sort(byNum)) {
     if (mineSet.has(t)) continue;
@@ -432,10 +445,12 @@ export function captureTargets(
     if (enemy && goal !== 'complete-bonus' && !(balanced && (breakMember.has(t) || counterAt.has(t) || foggedMember.has(t))) && !pileMembers.has(t) && !retakeMembers.has(t)) {
       if (!leadStepsOn || unitsAt(t) > 0 || droppedMembers.has(t) || !g.map.bonuses.some((b) => b.value > 0 && bonusTs.get(b.id)!.includes(t))) continue;
       const defenders = defenceAt(t);
-      const extra = reinforcementAt(t);
+      // #774: its owner deploys once, so a lead step is sized for its share over the territories beside mine
+      // — not a territory my attacks failed on (#240) or an all-in member (#298): those keep their sure size.
+      const { extra, full, fronts } = repulsed.has(t) ? unshared(reinforcementAt(t)) : leadDeployAt(t);
       const sure = costAt(t, defenders + extra);
       if (sure === null) continue;
-      leadSteps.set(t, { player: (st.owner as { playerId: number }).playerId, defenders, extra });
+      leadSteps.set(t, { player: (st.owner as { playerId: number }).playerId, defenders, extra, full, fronts });
       targets.set(t, { id: t, cost: sure, enemy, sources });
       continue;
     }

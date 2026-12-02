@@ -104,7 +104,7 @@ export function threatsPhase(pc: PlanCtx, ps: PlanState, input: PlanInput, value
   const forces = threatForces(pc, ps, src, valueOf);
   const { borders, facing, borderAt, visibleBorderAt, safeAtStart } = borderThreats(pc, ps, input, src, forces);
   const {
-    growthOf, deployReaching, reinforcementAt, holdArmies, bombSized, hiddenFoe, hiddenMovable, hiddenPool,
+    growthOf, deployReaching, reinforcementAt, leadDeployAt, holdArmies, bombSized, hiddenFoe, hiddenMovable, hiddenPool,
   } = src;
   const { chainAt, stacksAt, forceAt, threatAt, nextTurnAt, expectedAt, exposure } = forces;
   const seen = visibleOpponents(pc, input);
@@ -129,6 +129,7 @@ export function threatsPhase(pc: PlanCtx, ps: PlanState, input: PlanInput, value
     previousBoard: input.previousBoard,
     deployReaching,
     reinforcementAt,
+    leadDeployAt,
     holdArmies,
     bombSized,
     hiddenFoe,
@@ -269,6 +270,28 @@ export function threatSources(pc: PlanCtx, ps: PlanState, input: PlanInput) {
     const st = state.get(t);
     if (st?.owner.kind !== 'player' || !foe(st.owner.playerId)) return 0;
     return Math.max(deployReaching(st.owner.playerId, [t]), growthOf.get(t)?.growth ?? 0);
+  };
+  /**
+   * #774: what a lead step or lead strike (the FFA lead lever, #167/#203) is sized for on enemy
+   * territory `t`: its owner deploys once, so the deploy {@link reinforcementAt} reads is shared over
+   * its `fronts` territories beside mine (at least 1), rounded up — `extra`, its share; `full`, the
+   * whole figure. Off the lead lever, the whole figure (`fronts` 1). Holds, keeps and every other
+   * attack keep the whole figure.
+   */
+  const frontsOf = new Map<number, number>();
+  const leadDeployAt = (t: number): { extra: number; full: number; fronts: number } => {
+    const full = reinforcementAt(t);
+    const st = state.get(t);
+    if (!pc.leadLever || full <= 0 || st?.owner.kind !== 'player') return { extra: full, full, fronts: 1 };
+    const owner = st.owner.playerId;
+    if (!frontsOf.has(owner)) {
+      let k = 0;
+      for (const [id, s2] of state)
+        if (s2.owner.kind === 'player' && s2.owner.playerId === owner && neighborsOf(g, id).some((n) => mineSet.has(n))) k++;
+      frontsOf.set(owner, Math.max(1, k));
+    }
+    const fronts = frontsOf.get(owner)!;
+    return { extra: Math.ceil(full / fronts), full, fronts };
   };
   /** Fewest armies on a territory that hold against `threat` attackers. */
   const holdArmies = (threat: number) => {
@@ -436,6 +459,7 @@ export function threatSources(pc: PlanCtx, ps: PlanState, input: PlanInput) {
     teamOf,
     deployReaching,
     reinforcementAt,
+    leadDeployAt,
     holdArmies,
     bombSized,
     takesAlone,
