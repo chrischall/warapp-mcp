@@ -88,7 +88,8 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   verified (#148). **The bundle is treated as hostile code:** the interpreter
   reads own properties only, refuses `constructor` / `__proto__` / `prototype`, lets natives call
   only interpreter closures (and the load-time check's own item readers), and bounds every read by a step budget, a call depth, size caps and a
-  wall-clock deadline (`InterpError` kinds `forbidden` and `budget`) — the load-time helper check
+  time deadline in the thread's CPU time, not the wall clock, so a busy or throttled host (a harness in a worker)
+  cannot fail a good bundle (`InterpError` kinds `forbidden` and `budget`) — the load-time helper check
   runs under the same rules. Never commit the bundle or snippets of it; tests use a hand-written
   mini-bundle in the same shape.
 - **No captures in the repo.** No recorded frame, `*.hex` capture, or live reply goes into the

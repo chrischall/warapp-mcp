@@ -41,7 +41,8 @@
 // - statics and reader methods are looked up as own entries of the dialect tables only; those tables
 //   (and the derivation's) have no prototype, and a bundle naming a dialect class or member
 //   `constructor`, `__proto__` or `prototype` is refused at load ('forbidden').
-// - loading a bundle (the dialect's derivation, then `verifyDialect`) has one wall-clock deadline,
+// - loading a bundle (the dialect's derivation, then `verifyDialect`) has one deadline in this thread's
+//   CPU time (`interpreterClock`; the wall clock where Node has none),
 //   `maxLoadMillis`, checked before each piece of work whose count the bundle controls; every parse
 //   reads only the text from its site on (`parseExpressionIn`), never costing the bundle's length.
 // - every `readClass` (or shared `ReadBudget`) is capped in what it allocates, `maxAllocations`: objects,
@@ -70,7 +71,7 @@
 //   built once per throw site, capped at MAX_THROW_MESSAGE and charged; a key longer than ten
 //   characters is never an array index (no pattern test over a long key); a name lookup costs the
 //   scopes it walks, and functions nest at most MAX_NESTING deep.
-// - a wall-clock deadline backs the step count up: each `readClass` (or shared `ReadBudget`) has
+// - a time deadline (CPU time, `interpreterClock`) backs the step count up: each `readClass` (or shared `ReadBudget`) has
 //   `maxMillis` (default DEFAULT_MAX_MILLIS), checked every CLOCK_EVERY steps and raising the same
 //   budget error. It can only end a read between steps, so it bounds uncounted work only because every
 //   single host operation is itself size-bounded: a string is at most MAX_STRING characters when `+`
@@ -499,17 +500,17 @@ export interface InterpOptions {
   maxSteps?: number;
   /** Nesting of interpreted calls allowed per `readClass` (default {@link DEFAULT_MAX_DEPTH}). */
   maxDepth?: number;
-  /** Wall-clock milliseconds allowed per `readClass` (default {@link DEFAULT_MAX_MILLIS}). */
+  /** Milliseconds allowed per `readClass`, on {@link interpreterClock} (default {@link DEFAULT_MAX_MILLIS}). */
   maxMillis?: number;
   /**
-   * Wall-clock milliseconds allowed for loading the bundle: deriving its dialect (in the constructor)
+   * Milliseconds (on {@link interpreterClock}: CPU time) allowed for loading the bundle: deriving its dialect (in the constructor)
    * and {@link BundleInterpreter.verifyDialect}, measured from construction (default
    * {@link DEFAULT_MAX_LOAD_MILLIS}). Past it the load throws an `InterpError` of kind `budget`.
    */
   maxLoadMillis?: number;
   /** Objects, closures, scopes and array elements one `readClass` may create (default {@link DEFAULT_MAX_ALLOCATIONS}). */
   maxAllocations?: number;
-  /** The clock the deadline is measured on (default `performance.now`); tests inject one. */
+  /** The clock the deadlines are measured on, in ms (default {@link interpreterClock}: this thread's CPU time); tests inject one. */
   now?: () => number;
 }
 
@@ -534,18 +535,37 @@ export interface ReadBudget {
 }
 
 /**
- * Wall-clock milliseconds per `readClass` (or per shared {@link ReadBudget}): the backstop for host
+ * Milliseconds (on {@link interpreterClock}) per `readClass` (or per shared {@link ReadBudget}): the backstop for host
  * work the step count does not see. A legitimate read of the large synthetic board takes about 25 ms.
  */
 export const DEFAULT_MAX_MILLIS = 5_000;
 
 /**
- * Wall-clock milliseconds a bundle load may take: the dialect's derivation and its check together
+ * Milliseconds (on {@link interpreterClock}: CPU time) a bundle load may take: the dialect's derivation and its check together
  * (the live 17 MB bundle loads in about half a second). Everything a load does in a count the bundle
  * controls (definition sites, helper definitions, probes) checks it, so a hostile bundle's load ends
  * in a budget error rather than holding the process for minutes.
  */
 export const DEFAULT_MAX_LOAD_MILLIS = 15_000;
+
+/**
+ * The clock the deadlines run on: milliseconds of CPU time this thread has used (`process.threadCpuUsage`),
+ * or the wall clock (`performance.now`) where Node has no per-thread CPU time (`cpu` null). The interpreter
+ * is synchronous work on one thread, so its CPU time is the work it did; the wall clock also counts time
+ * the thread waited for a CPU. On 2026-12-02 a calibration harness in a worker thread kept the hosted
+ * machine's shared CPUs busy (and spent its burst quota), and the 15 s wall-clock load deadline refused
+ * war.app's real bundle on every call (it loads in about half a second of CPU). A hostile bundle's runaway
+ * load or read still burns CPU, so it still ends at the deadline; a busy machine no longer ends a good one.
+ */
+export function interpreterClock(
+  cpu: (() => { user: number; system: number }) | null = typeof process.threadCpuUsage === 'function' ? () => process.threadCpuUsage() : null,
+): () => number {
+  if (!cpu) return () => performance.now();
+  return () => {
+    const u = cpu();
+    return (u.user + u.system) / 1000;
+  };
+}
 
 /**
  * What one `readClass` (or shared {@link ReadBudget}) may allocate: each object `new` makes, each
@@ -803,7 +823,7 @@ export class BundleInterpreter {
     this.maxMillis = opts.maxMillis ?? DEFAULT_MAX_MILLIS;
     this.maxAllocations = opts.maxAllocations ?? DEFAULT_MAX_ALLOCATIONS;
     this.maxLoadMillis = opts.maxLoadMillis ?? DEFAULT_MAX_LOAD_MILLIS;
-    this.now = opts.now ?? (() => performance.now());
+    this.now = opts.now ?? interpreterClock();
     this.loadDeadline = this.now() + this.maxLoadMillis;
     // The bundle's own names, derived from its structure (every build renames them: #340); the
     // built-in v6.07 names when they cannot be, or when the caller gives a dialect (the tests' mini-bundles).

@@ -10,7 +10,7 @@ What is true of the client protocol, the bundle reader and its dialect. The repo
   (`helperClass`, `requiredHelpers` by role). The derivation's tables are keyed by the bundle's names: they
   are null-prototype, and a bundle naming a dialect class or member `constructor`/`__proto__`/`prototype` is refused
   (`DialectError` → `InterpError` 'forbidden' → `dialect-mismatch`). The derivation and `verifyDialect` share one load
-  deadline (`maxLoadMillis`, default 15 s; past it `InterpError` 'budget' → `dialect-unverified`); every definition is
+  deadline (`maxLoadMillis`, default 15 s of this thread's CPU time, `interpreterClock`, so a busy host does not count; past it `InterpError` 'budget' → `dialect-unverified`); every definition is
   parsed with `parseExpressionIn` (its own slice of the source, never acorn at an offset of the whole one-line bundle,
   which scans back to the line start on every parse); each read is also capped in what it allocates
   (`maxAllocations`, `DEFAULT_MAX_ALLOCATIONS`). Every hand-written encoder, the `Method` table (243 and 244 renumbered it) and

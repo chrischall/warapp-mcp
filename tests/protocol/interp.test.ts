@@ -635,7 +635,7 @@ describe('BundleInterpreter containment', () => {
     expect(budget.spent).toBeGreaterThan(1000);
   });
 
-  it('ends a read at a wall-clock deadline, whatever the step count', () => {
+  it('ends a read at a time deadline, whatever the step count', () => {
     expect(DEFAULT_MAX_MILLIS).toBe(5000);
     const bomb = 'for(var i=0;i<999999;i++){for(var j=0;j<999999;j++){}}return 1';
     // A real clock: the step budget is out of reach, the deadline ends the read.
