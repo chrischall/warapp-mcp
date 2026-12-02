@@ -588,7 +588,20 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   visible share of its edge on this board). This applies in a 1v1 too,
   pulling #119's prior back toward the tracked figures #119 found 2–3× low (8 turns with the whole
   frontier read keep a third of the gap): `PRIOR_EVIDENCE_TURNS` is unmeasured, not yet checked
-  against a finished 1v1. #420 (`priorOnlyHold`, `plan/holds.ts`): a single-border hold under `balanced` that
+  against a finished 1v1. **#731 (owner request 2026-12-02): in a free-for-all the prior is halved on a well-read
+  opponent it reads far above the evidence.** With a usable track, `FFA_PRIOR_MIN_COVERAGE` (0.4) or more of its
+  frontier read and the prior at least `FFA_PRIOR_LEAD_RATIO` (1.5) × the larger of its visible and tracked income,
+  the blend and thin evidence's upper bound work from half the prior (rounded up, never below that evidence;
+  `EnemyDeployEstimate.priorHalved`, a "fog prior ~P is halved to ~H (#731)" warning; `prior` and the decision log's
+  `stages.prior` keep the whole figure). On 12 finished FFAs (355 estimates with their stages, `warapp_calibration`)
+  the opponents who were not the top earner read 1.79× the truth (62% over 1.5×) — the prior at my income 1.44×, its
+  blend 1.66× — and the top earners 0.98×. Every gate tried below 40% coverage, or keyed on my income or on an
+  opponent's rank by evidence, lowered the top earners or raised a share under ½; this one (leaving one game out, every
+  fold chose the lowest ratio tried, 1.25: trailers 1.70×; 1.5 keeps a margin) changes only trailers' estimates, 19
+  of them in 5 games: 1.79× → 1.71× (over 1.5× 62% → 58%; the 50–75% band 1.78× → 1.44×), top earners 0.98× and
+  every share under ½ unchanged. Below 40%
+  coverage trailers still read ~1.85×: no observable gate separated them there. Golden: 0 of 6253 changed (no corpus
+  input carries an FFA prior; 0 with the coverage gate off too). #420 (`priorOnlyHold`, `plan/holds.ts`): a single-border hold under `balanced` that
   only the prior makes needed (no usable track; the border holds against its one opponent's stacks plus
   base + visible bonuses / an observed deploy / a clock card; plain borders only) ranks after every capture
   in rule 4a's greedy step, with a "(#420)" line when it passed one; held-bonus units and evidence-sized holds keep their rank. **The total hold cap (#420, owner decision of 2026-11-20, `holdCapOf` in `plan/holds.ts`):** plain holds take at
