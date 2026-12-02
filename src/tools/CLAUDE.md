@@ -372,7 +372,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `bonus` conflict is their attack into a bonus my plan completes, or captures into a direct member of: `completes`).
   `warapp_join_game` takes `team`: refused outside a team game, with random teams, or when full or not offered;
   it is the int32 AcceptOpenSeat already sends (the client's team picker passes the chosen team: bundle, UNVERIFIED
-  live). The preview lists that team's seats by in-game id, human or AI (`GameInfoPlayer` field 4 is IsAI).
+  live). The preview lists that team's seats by in-game id, human or AI (`GameInfoPlayer` field 4 is IsAI), and
+  (#769) `teams`: every team of the lobby with its seated players (in-game id, human/AI, and the name — field 5, the
+  one GetMyGames reads — through `untrustedText`), its open seats and `full` (no open seat on it; invited players not
+  yet seated are not listed), all from the open-games record already loaded, no new request, nothing clock-derived
+  (the preview is hashed into the confirm). `with_player` (an in-game id, else a GameFeed id less its check digits)
+  joins the open seat on that seated player's team (`withPlayer` in the preview says which and how it matched);
+  refused with `team`, outside a team game, with random teams, for a player not seated or on no team, and for a full
+  team (naming the teams with an open seat), all before anything is sent.
 - **The agreement ledger (part A2 of `docs/PLAN-TEAMS.md`).** An agreement (a truce) exists only when
   recorded with `warapp_record_agreement` (structured terms; chat is never parsed into one), at
   `<dataDir>/relations/<gameId>-<playerId>.json` (`src/relations-store.ts`: one file per account, ids,

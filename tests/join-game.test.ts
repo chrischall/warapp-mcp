@@ -461,14 +461,15 @@ describe('warapp_join_game', () => {
     const s = joinServer();
     h = await harness({ warapp: s.warapp, feed: [feedGame(3007, true)], games: [TEAMS_2V2] });
     const preview = payload<{ preview: { team: unknown }; willSend: unknown }>(await h.call('warapp_join_game', { game_id: 3007, team: 1, override_policy: true }));
-    expect(preview.preview.team).toEqual({
+    expect(preview.preview.team).toMatchObject({
       id: 1,
       offered: [0, 1],
-      seats: [{ inGameId: 222222, kind: 'ai' }],
+      seats: [{ inGameId: 222222, kind: 'ai', name: '⟦Bot⟧' }],
       openSeats: 1,
       note: expect.stringMatching(/UNVERIFIED/),
     });
-    expect(JSON.stringify(preview)).not.toContain('Bot');
+    // #769: a name only ever appears delimited (untrustedText).
+    expect(JSON.stringify(preview).replace(/⟦[^⟦⟧]*⟧/g, '')).not.toContain('Bot');
     const p = payload(await confirmed('warapp_join_game', { game_id: 3007, team: 1, override_policy: true }));
     expect(p.status).toBe('joined');
     expect(s.sent[0]).toMatchObject({ gameId: 3007, team: 1 });
@@ -491,6 +492,103 @@ describe('warapp_join_game', () => {
     const plain = await h.call('warapp_join_game', { game_id: 3001, team: 0 });
     expect(plain.isError).toBe(true);
     expect(textOf(plain)).toMatch(/not a team game/i);
+  });
+
+  // #769: a team lobby's preview lists every team — who sits on it, its open seats, whether it is full — so a caller
+  // can pick a friend's team (or see it is full) before joining. All from the open-games record already loaded.
+  const TEAMS_3X2: SyntheticGame = {
+    id: 3010,
+    name: 'Three pairs',
+    lastTurn: -1,
+    state: WAITING,
+    players: [
+      { ...HOST, team: 0 },
+      { id: 444444, name: 'Friend', state: P_PLAYING, committed: false, team: 0 },
+      { id: 222222, name: 'Bot', state: P_PLAYING, committed: false, team: 1, ai: true },
+      { id: 555555, name: 'Pal', state: P_PLAYING, committed: false, team: 2 },
+    ],
+    openSeats: [1, 2],
+    maxPlayers: null,
+  };
+
+  it('a team lobby\'s preview lists every team: its seats by id (human/AI, name wrapped), open seats and whether full (#769)', async () => {
+    h = await harness({ games: [TEAMS_3X2] });
+    const preview = payload<{ preview: { team: { teams: unknown } } }>(
+      await h.call('warapp_join_game', { game_id: 3010, team: 2, override_policy: true }),
+    );
+    expect(preview.preview.team.teams).toEqual([
+      {
+        id: 0,
+        seats: [
+          { inGameId: HOST.id, kind: 'human', name: '⟦Host⟧' },
+          { inGameId: 444444, kind: 'human', name: '⟦Friend⟧' },
+        ],
+        openSeats: 0,
+        full: true,
+      },
+      { id: 1, seats: [{ inGameId: 222222, kind: 'ai', name: '⟦Bot⟧' }], openSeats: 1, full: false },
+      { id: 2, seats: [{ inGameId: 555555, kind: 'human', name: '⟦Pal⟧' }], openSeats: 1, full: false },
+    ]);
+    // Stable: the same lobby previews byte-for-byte the same (the preview is hashed into the confirm).
+    const again = payload<{ preview: unknown }>(await h.call('warapp_join_game', { game_id: 3010, team: 2, override_policy: true }));
+    expect(JSON.stringify(again.preview)).toBe(JSON.stringify(preview.preview));
+  });
+
+  it('with_player: joins the open seat on that player\'s team, by in-game id or GameFeed id (#769)', async () => {
+    const s = joinServer();
+    h = await harness({ warapp: s.warapp, feed: [feedGame(3010, true)], games: [TEAMS_3X2] });
+    const preview = payload<{ preview: { team: { id: number; withPlayer: unknown }; willSend: unknown } }>(
+      await h.call('warapp_join_game', { game_id: 3010, with_player: 555555, override_policy: true }),
+    );
+    expect(preview.preview.team.id).toBe(2);
+    expect(preview.preview.team.withPlayer).toEqual({ inGameId: 555555, kind: 'human', name: '⟦Pal⟧', team: 2, matchedAs: 'inGameId' });
+    expect(preview.preview.willSend).toMatchObject({ team: 2 });
+    // A GameFeed id (the in-game id with two check digits each end) resolves to the same player.
+    const byFeed = payload<{ preview: { team: { id: number; withPlayer: unknown } } }>(
+      await h.call('warapp_join_game', { game_id: 3010, with_player: '1255555577', override_policy: true }),
+    );
+    expect(byFeed.preview.team.id).toBe(2);
+    expect(byFeed.preview.team.withPlayer).toMatchObject({ inGameId: 555555, matchedAs: 'gamefeedId' });
+    const p = payload(await confirmed('warapp_join_game', { game_id: 3010, with_player: 555555, override_policy: true }));
+    expect(p.status).toBe('joined');
+    expect(s.sent).toHaveLength(1);
+    expect(s.sent[0]).toMatchObject({ gameId: 3010, team: 2 });
+  });
+
+  it('with_player: refuses before sending a full team (naming the open teams), an absent player, and with team (#769)', async () => {
+    const s = joinServer();
+    h = await harness({ warapp: s.warapp, games: [TEAMS_3X2, TEAMS_2V2, OPEN.plain!] });
+    const full = await h.call('warapp_join_game', { game_id: 3010, with_player: 444444 });
+    expect(full.isError).toBe(true);
+    expect(textOf(full)).toMatch(/team 0 is full.*1, 2/is);
+    const absent = await h.call('warapp_join_game', { game_id: 3010, with_player: 999999 });
+    expect(absent.isError).toBe(true);
+    expect(textOf(absent)).toMatch(/999999 is not seated in game 3010/i);
+    const both = await h.call('warapp_join_game', { game_id: 3010, with_player: 555555, team: 2 });
+    expect(both.isError).toBe(true);
+    expect(textOf(both)).toMatch(/with_player.*team.*not both|either team or with_player/i);
+    const plain = await h.call('warapp_join_game', { game_id: 3001, with_player: HOST.id });
+    expect(plain.isError).toBe(true);
+    expect(textOf(plain)).toMatch(/not a team game/i);
+    const bad = await h.call('warapp_join_game', { game_id: 3010, with_player: 'Pal' });
+    expect(bad.isError).toBe(true);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('with_player: refused for a seated player on no team (#769)', async () => {
+    const loose: SyntheticGame = { ...TEAMS_3X2, id: 3012, players: [HOST], openSeats: [0, 1] };
+    h = await harness({ games: [loose] });
+    const res = await h.call('warapp_join_game', { game_id: 3012, with_player: HOST.id });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/sits on no team/i);
+  });
+
+  it('with_player: refused with random teams (#769)', async () => {
+    const random: SyntheticGame = { ...TEAMS_3X2, id: 3011, randomTeamsOf: 2, players: [HOST], openSeats: [-1, -1, -1] };
+    h = await harness({ games: [random] });
+    const res = await h.call('warapp_join_game', { game_id: 3011, with_player: HOST.id });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/random teams/i);
   });
 
   it('refuses a coin entry fee unless accept_entry_fee', async () => {
