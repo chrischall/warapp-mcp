@@ -130,10 +130,11 @@ describe('detectDisclosures: words from another private channel (#833)', () => {
     expect(q.kind === 'quote' && q.excerpt).toContain('river crossing');
   });
 
-  it('not when every reader was in that channel, not my own lines, not short overlaps', () => {
+  it('not when every reader was in that channel, not short overlaps', () => {
     const inIt = [{ sender: DAN, text: said, readers: [ME, DAN, ANN, BOB] }];
     expect(detectDisclosures(base({ text: said, lines: inIt }))).toEqual([]);
-    expect(detectDisclosures(base({ text: said, lines: [{ sender: ME, text: said, readers: [ME, DAN] }] }))).toEqual([]);
+    // #837 item 8: my own line counts too, but only for readers who did not see it.
+    expect(detectDisclosures(base({ text: said, lines: [{ sender: ME, text: said, readers: [ME, DAN, ANN, BOB] }] }))).toEqual([]);
     expect(detectDisclosures(base({ text: 'we split the gold', lines: [{ sender: DAN, text: said, readers: [ME, DAN] }] }))).toEqual([]);
   });
 });

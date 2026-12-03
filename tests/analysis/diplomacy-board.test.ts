@@ -81,6 +81,34 @@ describe('timingsIn', () => {
       { kind: 'move', move: 7 },
     ]);
   });
+
+  it('#837 item 6: a move in the past tense is no timing', () => {
+    expect(timingsIn('the last move I made was a mistake')).toEqual([]);
+    expect(timingsIn('my last move was a mistake')).toEqual([]);
+    expect(timingsIn('your 2nd move that you made hurt')).toEqual([]);
+    expect(timingsIn('on move 3 I took your land')).toEqual([]);
+    expect(timingsIn('on move 3 you made a mess')).toEqual([]);
+    // Still a timing when it is ahead.
+    expect(timingsIn('my last move will hit Tyrosh')).toEqual([{ kind: 'move', move: 'last' }]);
+    expect(timingsIn('the last move I make goes there')).toEqual([{ kind: 'move', move: 'last' }]);
+  });
+});
+
+describe('openProposals (#837 item 4: knownTo)', () => {
+  it('carries knownTo when recorded, and nothing when only the parties know', () => {
+    const told = { ...newAgreement('a1', P, 'proposed-by-me', 5, { scope: 'all', noticeTurns: 1 }), knownTo: [Q] };
+    const pub = { ...newAgreement('a2', Q, 'proposed-by-them', 7, { scope: 'all', noticeTurns: 1 }), knownTo: 'public' as const };
+    const [a, b] = openProposals([told, pub], undefined, 8, players, ME);
+    expect(a).toMatchObject({ id: 'a1', knownTo: [Q] });
+    expect(b).toMatchObject({ id: 'a2', knownTo: 'public' });
+    expect(openProposals([newAgreement('a3', P, 'proposed-by-me', 5, { scope: 'all', noticeTurns: 1 })], undefined, 8, players, ME)[0]).not.toHaveProperty('knownTo');
+  });
+  it('a truce due this turn carries its knownTo', () => {
+    const a = { ...agreed('a1', P, 5), knownTo: [Q] };
+    const due = dueThisTurn({ truces: [a, agreed('a2', Q, 5)], commitments: undefined, coordination: undefined, turn: 8, players });
+    expect(due[0]).toMatchObject({ kind: 'truce', agreement: 'a1', knownTo: [Q] });
+    expect(due[1]).not.toHaveProperty('knownTo');
+  });
 });
 
 describe('openProposals', () => {

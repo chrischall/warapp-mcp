@@ -502,6 +502,17 @@ describe('warapp_send_chat disclosure warnings (#833)', () => {
     expect(s.sent).toHaveLength(1);
   });
 
+  it('#837 item 5: a name alone ("gg dee") is a low-weight note, not a WARNING; the gate is unchanged', async () => {
+    const s = await startWithDee({ groups: [] });
+    await seed(truceWithDee());
+    const first = payload<{ preview: Record<string, unknown>; confirmToken: string }>(await call({ to: ['Bob', 'Cat'], message: 'gg dee' }));
+    expect(String(first.preview.action)).toMatch(/^Note, 1 low-weight possible disclosure/);
+    expect(first.preview.disclosures).toMatchObject({ count: 1, lowWeight: 1, items: [{ kind: 'agreement', level: 'low' }] });
+    const p = payload<Record<string, unknown>>(await call({ to: ['Bob', 'Cat'], message: 'gg dee', confirmToken: first.confirmToken }));
+    expect(p).toMatchObject({ status: 'sent' });
+    expect(s.sent).toHaveLength(1);
+  });
+
   it('no warning when the recipients are recorded as knowing it (knownTo), and none for a message that names nothing', async () => {
     await startWithDee({ groups: [] });
     await seed(truceWithDee({ knownTo: bobAndCat }));

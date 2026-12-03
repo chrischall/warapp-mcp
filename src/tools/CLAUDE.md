@@ -90,14 +90,16 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   something open in the ledger, then by id — followed by the ledger's games the list does not name (the ledger files of the
   signed-in account with something open: an agreement or pact not terminal, an open coordination, a no-attack/will-attack
   promise, newest file first; the ledger's alone, with `warnings`, when the list cannot be read), at most `MAX_BOARD_GAMES`
-  (8; `more` counts the rest). A game read with nothing to show is listed in `quiet` (ids only). Per game one GameFeed read
+  (8) per call (`more`/`remaining` count the rest; #837 item 3: `next` is the last game read, passed back as `cursor` to
+  resume after it in the list as then ordered — a cursor no longer in the list reads from the start with a warning). A game read with nothing to show is listed in `quiet` (ids only). Per game one GameFeed read
   with chat and, unless `orders: false` or there is nothing to check (no partner, nothing due, no statement), one
   GetLatestGameInfo (board and my orders, as warapp_get_my_orders); no other request, nothing written (no board cache),
   nothing sent. `openProposals` (agreements and pacts `proposed-by-*` still `proposed`, age from
-  the last history entry in that status); `dueThisTurn` (the `ledgerTruces` active or in notice — a pact as its pairwise truces — with their
+  the last history entry in that status; #837 item 4: `knownTo` as recorded, absent when only the parties know — a truce in
+  `due` carries it too, and its ids get names; `BOARD_NOTE` says a plain warapp_send_chat never updates it, by design); `dueThisTurn` (the `ledgerTruces` active or in notice — a pact as its pairwise truces — with their
   exceptions in force and caps, `no-attack` promises running, `will-attack` for this turn, `coordinationDue`); `partnerStatements`: lines from
   the players those name — then (#829 item 11) every other seat's, `partner: false`, after the partners' — sent this turn or the last
-  (GameFeed's chat turn + 1, as chat-blocks reads it, UNVERIFIED numbering; no turn: the newest), with a timing (`timingsIn`, #829 item 2:
+  (GameFeed's chat turn + 1, as chat-blocks reads it, UNVERIFIED numbering; no turn: the newest), with a timing (`timingsIn`; #837 item 6: a move told in the past tense — "the last move I made", "my last move was" — is none; #829 item 2:
   a move number only in timing phrasing — "by/after/on/before (my) move N", "move N or earlier/later", "move #N" — never "move"/"order"
   as a verb, so a number followed by armies/troops/units is no move number and a bare "move 4" is none; ordinals "my 2nd move", "the
   third order" (one past the first needs an owner or a preposition), first/last move; every timing on the line, each once; this/next
@@ -240,12 +242,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   every other player when public): `agreement` — it names a party (whole-word name of 3+ characters, or GameFeed id) or a
   covered territory/bonus (link token, or name when the map is in hand; scope, caps and exceptions; scope `all` names
   none) of a non-terminal ledger agreement or pact, and a reader is neither a party nor in its `knownTo` (a `reported`
-  pact between others only beside a deal word); `numbers` — a first-person sentence with a number beside an army word;
-  `plans` — a first-person intent + attack verb sentence whose named target is a reader or a reader's recorded partner,
-  or any such sentence posted publicly; `quote` — 6+ consecutive words (or 60% of the trigrams) of another player's
-  private, team or group line a reader did not read (the excerpt through `untrustedText`). The preview's own fields lead
-  with `disclosures` (`count`, `note`, `items` each with a `warning` naming ids only) and the summary with "WARNING, N
-  possible disclosures"; absent when none. Reads: the ledger file; the map only when an agreement is scoped and the game
+  pact between others only beside a deal word); #837 item 5: a party named with no deal word (the parties' own names
+  aside, so a player called "Peace" is no deal word) and no covered territory or bonus is `level: 'low'` ("gg charlie",
+  an everyday-word name such as "Ace"), listed after every other warning, else `level: 'high'`; `numbers` — a
+  first-person sentence with a number beside an army word ("bonus" is none, and a "+N bonus" value is public); `plans` —
+  a first-person intent + attack verb sentence ("break" only before a bonus, a territory, a link token or a player's
+  possessive: not "a short break") whose named target is a reader or a reader's recorded partner, or any such sentence
+  posted publicly; `quote` — 6+ consecutive words (or 60% of the trigrams) of a private, team or group line — another
+  player's or (#837 item 8) my own — that a reader did not read (the excerpt through `untrustedText`). The preview's own
+  fields lead with `disclosures` (`count`, `lowWeight` when any, `note`, `items` each with a `warning` naming ids only)
+  and the summary with "WARNING, N possible disclosures" (`disclosureLead`; "Note, N low-weight possible disclosures"
+  when every item is low weight); absent when none. Reads: the ledger file; the map only when an agreement is scoped and the game
   was read without it (one GameFeed read); the chat from the group send's own GameRefresh (its lines, forked), else one
   chat GameRefresh only for a message of 6+ words; any failure means fewer warnings, never an error. `Agreement.knownTo`
   (`'public'` or player ids; absent = its parties only, so older files read as before) is set by

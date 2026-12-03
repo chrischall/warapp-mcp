@@ -55,7 +55,10 @@ export const BOARD_NOTE =
   '(warapp_check_plan does). `lastTurn`: what each partner did on the turn just played, read from my cached board of that turn ' +
   'against the live board (a failed attack leaves no trace; warapp_get_relations has the watch flags and trust). ' +
   '`partner: false` marks a statement from a player the ledger does not name. `quiet`: games read with nothing to show. ' +
-  'Nothing is sent.';
+  '`knownTo` (on a proposal or truce): who besides its parties is recorded as knowing it (`public`, or ids; absent: its ' +
+  'parties only), set with warapp_record_agreement known_to; a plain warapp_send_chat never updates it, by design (only a ' +
+  'propose, accept or notice sent as commitments widens it), so a mention in chat is not recorded. More games than one ' +
+  'page: pass `next` back as `cursor`. Nothing is sent.';
 
 /** The games with something open in my ledger, newest file first: ids only, no request. */
 async function ledgerGames(dir: string, me: number): Promise<number[]> {
@@ -222,9 +225,13 @@ async function readGame(ctx: LiveContext, id: number, me: number, withOrders: bo
 function namesOf(b: GameBoard): { players: Record<string, string | null>; territories: Record<string, string | null> } {
   const pids = new Set<number>();
   const tids = new Set<number>();
-  for (const p of b.proposals) for (const w of p.with) pids.add(w);
+  for (const p of b.proposals) {
+    for (const w of p.with) pids.add(w);
+    if (Array.isArray(p.knownTo)) for (const k of p.knownTo) pids.add(k);
+  }
   for (const d of b.due) {
     if ('with' in d && d.with !== undefined) pids.add(d.with);
+    if (d.kind === 'truce' && Array.isArray(d.knownTo)) for (const k of d.knownTo) pids.add(k);
     if (d.kind === 'coordination') {
       pids.add(d.target);
       for (const t of [...d.mine, ...d.theirs]) tids.add(t);
@@ -271,7 +278,8 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
           '`orders.checks`: whether your current orders (as warapp_get_my_orders reads them) honour each item, and where your ' +
           "attacks run against a partner's (or another player's) stated move. Games: `game_ids`, else your games in play " +
           '(waiting on you first, then unread chat, then those with something open in this server\'s agreement ledger) and the ' +
-          `ledger's, at most ${MAX_BOARD_GAMES} (\`more\` counts the rest; games with nothing to show are listed in \`quiet\`). ` +
+          `ledger's, at most ${MAX_BOARD_GAMES} per call (\`more\` counts the rest; pass \`next\` back as \`cursor\` for them; games with nothing to show are listed in \`quiet\`). ` +
+          'Each truce and proposal carries `knownTo` when others are recorded as knowing it. ' +
           'One game-list read; each game costs one GameFeed read with chat and, unless `orders: false` or nothing is to be ' +
           'checked, one live-board read. Ids in each entry, names once in `names`. ' +
           `${BRIDGE_NOTE} Read-only: writes nothing and sends nothing.`,
@@ -289,10 +297,15 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
           .boolean()
           .optional()
           .describe("Read each game's live board for my orders and the partners' last moves (default true; false: the ledger and chat only)."),
+        cursor: z
+          .string()
+          .regex(/^\d{1,12}$/)
+          .optional()
+          .describe('The `next` a previous call returned: resume after that game.'),
         view: viewArg(VIEWS, 'compact (default) caps each statement\'s text at 160 characters; "full" gives the whole line.'),
       }),
     },
-    async ({ game_ids, orders, view }) => {
+    async ({ game_ids, orders, view, cursor }) => {
       const me = await ctx.myInviteToken().catch(() => undefined);
       if (me === undefined) throw accountUnknown(ctx, 'the diplomacy board cannot be read');
       // #829 item 15: one bad entry is skipped with its reason, never the whole call.
@@ -312,7 +325,11 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
           ]
         : undefined;
       const found = given ? undefined : await boardGames(ctx, me);
-      const all = given ?? found!.ids;
+      const listed = given ?? found!.ids;
+      // #837 item 3: resume after the game `cursor` names (the last one a previous page read).
+      const at = cursor === undefined ? -1 : listed.indexOf(Number(cursor));
+      const cursorLost = cursor !== undefined && at < 0;
+      const all = listed.slice(at + 1);
       const ids = all.slice(0, MAX_BOARD_GAMES);
       const read: (GameBoard | Skipped)[] = [...bad];
       for (const id of ids) read.push(await readGame(ctx, id, me, orders !== false));
@@ -344,9 +361,16 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
         })),
         ...(quiet.length ? { quiet } : {}),
         ...(skipped.length ? { skipped } : {}),
-        ...(all.length > ids.length ? { more: all.length - ids.length } : {}),
-        ...(!given && !all.length ? { empty: 'No game of mine in play was found, and no game has anything open in the agreement ledger: pass `game_ids` to read others.' } : {}),
-        ...(found?.listWarning ? { warnings: [found.listWarning] } : {}),
+        ...(all.length > ids.length ? { more: all.length - ids.length, remaining: all.length - ids.length, next: String(ids.at(-1)!) } : {}),
+        ...(!given && !listed.length ? { empty: 'No game of mine in play was found, and no game has anything open in the agreement ledger: pass `game_ids` to read others.' } : {}),
+        ...(found?.listWarning || cursorLost
+          ? {
+              warnings: [
+                ...(found?.listWarning ? [found.listWarning] : []),
+                ...(cursorLost ? [`The cursor's game ${cursor} is not in the list now: read from the start.`] : []),
+              ],
+            }
+          : {}),
         note: BOARD_NOTE,
       }));
     },

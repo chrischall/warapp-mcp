@@ -7,11 +7,15 @@
  *   GameFeed id), or a territory or bonus its terms, caps or exceptions cover (a link token, or the name when the caller
  *   gives the map's names), and some reader is neither a party nor in its `knownTo`. A pact between other players
  *   (`reported`) counts only beside deal words (truce, pact, peace, …): naming a player is otherwise everyday talk.
- * - `numbers`: a sentence in the first person with a number beside an army word (income, armies, stack, deploy, …).
- * - `plans`: a sentence announcing my attack (I will / I'm going to … attack, hit, take, …) whose target, a player it
- *   names, is a reader or a reader's partner (an agreement or pact between them), or any such sentence posted publicly.
- * - `quote`: a run of `QUOTE_RUN` (6) or more words, or `QUOTE_SHARE` (60%) of the word trigrams, of another player's
- *   line on a private, team or group channel that some reader of this message did not read.
+ *   #837 item 5: a party named with no deal word (besides the parties' own names) and no covered territory or bonus is
+ *   `level: 'low'` ("gg charlie", a name that is an everyday word), listed after every other warning.
+ * - `numbers`: a sentence in the first person with a number beside an army word (income, armies, stack, deploy, …);
+ *   a bonus value ("+5 bonus") is public and never counts (#837 item 5).
+ * - `plans`: a sentence announcing my attack (I will / I'm going to … attack, hit, take, …; "break" only before a bonus,
+ *   a territory or a player's possessive, #837 item 5) whose target, a player it names, is a reader or a reader's
+ *   partner (an agreement or pact between them), or any such sentence posted publicly.
+ * - `quote`: a run of `QUOTE_RUN` (6) or more words, or `QUOTE_SHARE` (60%) of the word trigrams, of a line on a
+ *   private, team or group channel — another player's or (#837 item 8) my own — that some reader of this message did not read.
  *
  * Players are GameFeed ids throughout; readers are the players reading the message other than me (`public`: every
  * other player). The warnings name players, agreements and territories by id only, never by name.
@@ -67,8 +71,13 @@ export type Disclosure =
       bonuses: number[];
       /** Readers neither party nor in `knownTo`. */
       unaware: number[];
-      /** The message uses a deal word (truce, pact, peace, deal, …). */
+      /** The message uses a deal word (truce, pact, peace, deal, …) besides the parties' names. */
       dealWords: boolean;
+      /**
+       * #837 item 5: `high` when a deal word or a covered territory or bonus is beside the mention; `low` when only a
+       * party is named ("gg charlie", or a name that is an everyday word: "Ace", "Peace"), listed after every other warning.
+       */
+      level: 'high' | 'low';
       warning: string;
     }
   | { kind: 'numbers'; phrases: string[]; warning: string }
@@ -85,14 +94,19 @@ export type Disclosure =
 
 const DEAL = /\b(truces?|pacts?|peace|deals?|treat(?:y|ies)|ceasefire|cease-fire|nap|non-aggression|alliances?|allied|allies|agreements?|agreed|promised?)\b/i;
 const FIRST_PERSON = /(?:^|[^\p{L}\p{N}'])(i|i'm|im|i've|i'll|i'd|my|me|mine|we|we're|we'll|our|ours|us)(?![\p{L}\p{N}'])/iu;
-const ARMY_WORD = '(?:income|incomes|armies|army|troops?|units?|stacks?|deploy(?:s|ing|ed)?|reinforcements?|per turn|a turn|/turn|bonus(?:es)?)';
+// #837 item 5: "bonus" is no army word — a map's bonus values are public ("I will grab that +5 bonus").
+const ARMY_WORD = '(?:income|incomes|armies|army|troops?|units?|stacks?|deploy(?:s|ing|ed)?|reinforcements?|per turn|a turn|/turn)';
+/** A bonus value ("+5 bonus", "5 bonus"): public, blanked before my numbers are looked for. */
+const BONUS_VALUE = /\+?\d+\s*bonus(?:es)?\b/giu;
 const NUMBER_BESIDE = new RegExp(
   `(?:\\+?\\d+(?:\\W+[\\p{L}']+){0,3}?\\W*${ARMY_WORD}(?![\\p{L}])|${ARMY_WORD}(?:\\W+[\\p{L}']+){0,3}?\\W+\\+?\\d+)`,
   'iu',
 );
 const INTENT =
   /\b(?:(?:i|we)\s*(?:'ll|will|shall|am going to|'m going to|are going to|'re going to|plan to|intend to|am about to|'m about to|gonna|want to|mean to)|(?:i'm|i am|we're|we are|im)\s+(?:attacking|hitting|taking|striking|invading|going after|moving on|pushing|hunting|finishing)|(?:my|our) (?:plan|next move|target) is|next turn (?:i|we))\b/i;
-const ATTACK = /\b(attack\w*|hit\w*|take|taking|strike\w*|invad\w*|break\w*|push\w*|kill\w*|eliminat\w*|crush\w*|go(?:ing)? after|move on|move into|hunt\w*|finish\w*|wipe\w*)\b/i;
+const ATTACK = /\b(attack\w*|hit\w*|take|taking|strike\w*|invad\w*|push\w*|kill\w*|eliminat\w*|crush\w*|go(?:ing)? after|move on|move into|hunt\w*|finish\w*|wipe\w*)\b/i;
+/** #837 item 5: "break" is an attack word only before a bonus or territory ("a short break", "breakfast" are not). */
+const BREAK = /\bbreak(?:s|ing)?\s+(?:up\s+)?(?:(?:the|his|her|their|your|that|this|its)\s+)?(.+)$/iu;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A whole-word, case-insensitive matcher for `name` (letters, digits or an apostrophe never touch it). */
@@ -168,9 +182,20 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
   const readers = ascending(input.readers === 'public' ? input.players.map((p) => p.id).filter((id) => id !== me) : input.readers.filter((id) => id !== me));
   if (!readers.length) return [];
   const out: Disclosure[] = [];
+  /** Low-weight agreement warnings, listed after every other (#837 item 5). */
+  const lowWeight: Disclosure[] = [];
   const others = input.players.filter((p) => p.id !== me);
   const named = playersNamed(text, others);
-  const deal = DEAL.test(text);
+  const byId = new Map(input.players.map((p) => [p.id, p.name.trim()]));
+  /** A deal word besides the names of `parties` (a player named "Peace" is not one). */
+  const dealBeside = (parties: readonly number[]) => {
+    let t = text;
+    for (const p of parties) {
+      const n = byId.get(p);
+      if (n && n.length >= MIN_NAME_LENGTH) t = t.replace(new RegExp(wordRe(n).source, 'giu'), ' ');
+    }
+    return DEAL.test(t);
+  };
   const tTokens = tokenIds(text, 't');
   const bTokens = tokenIds(text, 'b');
   const territoryNamed = (id: number) => {
@@ -199,14 +224,16 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
     const ts = ascending([...cov.territories, ...bonusTerritories].filter(territoryNamed));
     const bs = ascending([...cov.bonuses].filter(bonusNamed));
     if (!ps.length && !ts.length && !bs.length) continue;
+    const deal = dealBeside(parties);
     if (!mine && !deal) continue;
+    const level = deal || ts.length || bs.length ? 'high' : 'low';
     const what = [
       ...(ps.length ? [`player${ps.length > 1 ? 's' : ''} ${list(ps)}`] : []),
       ...(ts.length ? [`territor${ts.length > 1 ? 'ies' : 'y'} ${list(ts)}`] : []),
       ...(bs.length ? [`bonus${bs.length > 1 ? 'es' : ''} ${list(bs)}`] : []),
     ].join(', ');
     const kind = mine ? (a.parties ? `your pact ${a.id}` : `your truce ${a.id}`) : `pact ${a.id} between players ${list(parties)}`;
-    out.push({
+    (level === 'low' ? lowWeight : out).push({
       kind: 'agreement',
       agreement: a.id,
       players: ascending(ps),
@@ -214,7 +241,9 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
       bonuses: bs,
       unaware,
       dealWords: deal,
+      level,
       warning:
+        (level === 'low' ? 'Low weight (a name alone, no deal word or covered territory beside it: likely everyday talk): ' : '') +
         `Names ${what}, part of ${kind}${deal ? ', and speaks of a deal' : ''}: reader${unaware.length > 1 ? 's' : ''} ${list(unaware)} ` +
         `${unaware.length > 1 ? 'are' : 'is'} not recorded as knowing it (knownTo), so this may reveal it. If they already know, record it with warapp_record_agreement known_to.`,
     });
@@ -222,7 +251,7 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
 
   const sentences = sentencesOf(text);
   // 2. My numbers.
-  const phrases = sentences.filter((s) => FIRST_PERSON.test(s) && NUMBER_BESIDE.test(s)).map((s) => (s.length > 80 ? `${s.slice(0, 79)}…` : s));
+  const phrases = sentences.filter((s) => FIRST_PERSON.test(s) && NUMBER_BESIDE.test(s.replace(BONUS_VALUE, ' '))).map((s) => (s.length > 80 ? `${s.slice(0, 79)}…` : s));
   if (phrases.length) {
     out.push({
       kind: 'numbers',
@@ -231,6 +260,22 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
     });
   }
 
+  /** "break" followed by a link token, a bonus or territory name, "bonus", or a player's possessive (#837 item 5). */
+  const breaksNamed = (s: string): boolean => {
+    const rest = BREAK.exec(s)?.[1]?.trim();
+    if (!rest) return false;
+    const starts = (name: string | undefined) => {
+      const n = name?.trim();
+      return !!n && n.length >= MIN_NAME_LENGTH && new RegExp(`^${wordRe(n).source}`, 'iu').test(rest);
+    };
+    if (/^<a [tb]=\d+>/.test(rest) || /^bonus(?:es)?\b/i.test(rest)) return true;
+    for (const n of input.territories?.values() ?? []) if (starts(n)) return true;
+    for (const b of input.bonuses?.values() ?? []) if (starts(b.name)) return true;
+    return others.some((p) => {
+      const n = p.name.trim();
+      return n.length >= MIN_NAME_LENGTH && new RegExp(`^${escapeRe(n)}'s?(?![\\p{L}\\p{N}_])`, 'iu').test(rest);
+    });
+  };
   // 3. My plans, against a reader or a reader's partner (or anyone, posted publicly).
   const partnersOf = (r: number) =>
     input.agreements
@@ -240,7 +285,7 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
         return parties.includes(r) ? parties.filter((p) => p !== r && p !== me) : [];
       });
   for (const s of sentences) {
-    if (!INTENT.test(s) || !ATTACK.test(s)) continue;
+    if (!INTENT.test(s) || !(ATTACK.test(s) || breaksNamed(s))) continue;
     const targets = ascending([...playersNamed(s, others)]);
     const atReader = targets.filter((t) => readers.includes(t));
     const atPartner = targets.filter((t) => readers.some((r) => partnersOf(r).includes(t)));
@@ -266,7 +311,8 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
   if (msg.length >= QUOTE_RUN) {
     const seen = new Set<number>();
     for (const l of input.lines ?? []) {
-      if (l.sender === me || seen.has(l.sender)) continue;
+      // #837 item 8: my own earlier private lines count too, for readers who did not see them.
+      if (seen.has(l.sender)) continue;
       const lineReaders = new Set(l.readers);
       const unaware = readers.filter((r) => !lineReaders.has(r));
       if (!unaware.length) continue;
@@ -286,12 +332,12 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
         words: run.length,
         unaware,
         warning:
-          `Repeats ${run.length >= QUOTE_RUN ? `${run.length} words in a row` : 'most'} of a message from player ${l.sender} that reader${unaware.length > 1 ? 's' : ''} ` +
+          `Repeats ${run.length >= QUOTE_RUN ? `${run.length} words in a row` : 'most'} of ${l.sender === me ? 'your own earlier message' : `a message from player ${l.sender}`} that reader${unaware.length > 1 ? 's' : ''} ` +
           `${list(unaware)} did not read (a private, team or group channel).`,
       });
     }
   }
-  return out;
+  return [...out, ...lowWeight];
 }
 
 /**

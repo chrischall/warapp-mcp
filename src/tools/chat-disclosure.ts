@@ -25,6 +25,8 @@ export interface ChatSnapshot {
 /** What the preview carries: each warning (`excerpt` delimited), and what the check could not read. */
 export interface DisclosureView {
   count: number;
+  /** #837 item 5: how many of them are low weight (a name alone), listed last; absent when none. */
+  lowWeight?: number;
   note: string;
   items: Array<Omit<Disclosure, 'excerpt'> & { excerpt?: string }>;
 }
@@ -32,7 +34,20 @@ export interface DisclosureView {
 export const DISCLOSURE_NOTE =
   'Possible disclosures, found by matching words (names, ids, territory names, numbers beside army words, attack ' +
   'plans, repeated lines): check each before confirming. Nothing is refused for them. An agreement counts as known ' +
-  'to its parties and its knownTo (set with warapp_record_agreement known_to).';
+  'to its parties and its knownTo (set with warapp_record_agreement known_to). `level: "low"` marks an agreement ' +
+  'warning that rests on a name alone, with no deal word or covered territory beside it (often everyday talk).';
+
+/**
+ * The send preview's summary lead (#837 item 5): "WARNING, N possible disclosures" when any is full weight, else
+ * "Note, N low-weight possible disclosures" (names alone).
+ */
+export function disclosureLead(v: DisclosureView): string {
+  const s = (n: number) => (n > 1 ? 's' : '');
+  const full = v.count - (v.lowWeight ?? 0);
+  return full > 0
+    ? `WARNING, ${v.count} possible disclosure${s(v.count)} (see disclosures): `
+    : `Note, ${v.count} low-weight possible disclosure${s(v.count)} (see disclosures): `;
+}
 
 /** One chat GameRefresh (chat only): its lines and groups. `undefined` when it cannot be read. Never throws. */
 export async function readChatSnapshot(ctx: LiveContext, game: Game): Promise<ChatSnapshot | undefined> {
@@ -115,8 +130,10 @@ export async function sendDisclosures(
       ...(snap ? { lines: disclosureLines(game, snap) } : {}),
     });
     if (!found.length) return undefined;
+    const low = found.filter((d) => d.kind === 'agreement' && d.level === 'low').length;
     return {
       count: found.length,
+      ...(low ? { lowWeight: low } : {}),
       note: DISCLOSURE_NOTE,
       items: found.map((d) => (d.kind === 'quote' ? { ...d, excerpt: untrustedText(d.excerpt) } : d)),
     };

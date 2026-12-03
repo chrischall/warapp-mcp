@@ -63,7 +63,7 @@ import { checkMessageCommitments, commitmentsArg, COMMITMENTS_NOTE, DEFAULT_PLAN
 import { lookupMeta, mintMeta } from './hints.js';
 import { mapOf } from './map.js';
 import { recordCommitments, type CommitmentRecorded } from './relations.js';
-import { sendDisclosures, type ChatSnapshot } from './chat-disclosure.js';
+import { disclosureLead, sendDisclosures, type ChatSnapshot } from './chat-disclosure.js';
 import { requireApprovedAccount, type LiveContext } from './live-context.js';
 import { resolvePlayer } from './resolve.js';
 import { defineGatedWrite, requireMe, sendAndVerify } from './write-kit.js';
@@ -1146,7 +1146,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
             // two-step preview + confirmToken, never an elicitation (every other confirm setting still applies).
             env: { ...(opts.env ?? process.env), MCP_CONFIRM_ELICITATION: 'off' },
             summary:
-              (disclosures ? `WARNING, ${disclosures.count} possible disclosure${disclosures.count > 1 ? 's' : ''} (see disclosures): ` : '') +
+              (disclosures ? disclosureLead(disclosures) : '') +
               (kind === 'group'
                 ? `Send a group chat message to ${group!.recipients.length === 1 ? 'player' : 'players'} ${groupIds} in game ${gameId}`
                 : kind === 'private'

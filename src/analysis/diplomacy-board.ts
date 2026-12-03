@@ -25,7 +25,12 @@ export interface OpenProposal {
   /** The turn it was last proposed (or countered). */
   sinceTurn: number;
   ageTurns: number;
+  /** #837 item 4: who besides the parties is recorded as knowing it (`warapp_record_agreement` known_to); absent: the parties only. */
+  knownTo?: 'public' | number[];
 }
+
+/** `{ knownTo }` when the agreement records one (#837 item 4), else nothing. */
+const knownToOf = (a: Agreement) => (a.knownTo === undefined ? {} : { knownTo: a.knownTo === 'public' ? ('public' as const) : [...a.knownTo] });
 
 /** The proposals in the ledger still open on `turn`, two-party truces first, then pacts; by id. */
 export function openProposals(
@@ -47,6 +52,7 @@ export function openProposals(
       with: a.parties !== undefined ? partiesOf(a, me).filter((p) => p !== me) : [a.with],
       sinceTurn,
       ageTurns: Math.max(0, turn - sinceTurn),
+      ...knownToOf(a),
     });
   }
   return out;
@@ -54,7 +60,7 @@ export function openProposals(
 
 /** One thing that binds me (or a partner) this turn. Ids only. */
 export type DueItem =
-  | { kind: 'truce'; agreement: string; with: number; state: 'active' | 'notice'; endsTurn?: number; untilTurn?: number; scope: AgreementScope; borderCap?: number }
+  | { kind: 'truce'; agreement: string; with: number; state: 'active' | 'notice'; endsTurn?: number; untilTurn?: number; scope: AgreementScope; borderCap?: number; knownTo?: 'public' | number[] }
   | { kind: 'exception'; agreement: string; id: string; with: number; direction: 'mine' | 'theirs'; territories: number[]; toTurn: number }
   | { kind: 'cap'; agreement: string; with: number; territory: number; max: number }
   | { kind: 'no-attack'; commitment: string; with: number; scope: AgreementScope; toTurn: number }
@@ -87,6 +93,7 @@ export function dueThisTurn(input: {
       ...(a.terms.untilTurn !== undefined ? { untilTurn: a.terms.untilTurn } : {}),
       scope: a.terms.scope,
       ...(a.terms.borderCap !== undefined ? { borderCap: a.terms.borderCap } : {}),
+      ...knownToOf(a),
     });
     for (const e of a.exceptions ?? [])
       if (e.fromTurn <= turn && turn <= e.toTurn)
@@ -118,9 +125,15 @@ const OWNER = '(?:(my|our|your|his|her|their|the)\\s+)?';
 /** A count of armies after the number: "move 10 armies" is a verb with an amount, never a move number (#829 item 2). */
 const AMOUNT = '(?!\\s*(?:armies|army|troops?|units?|men|soldiers|stacks?|guys)\\b)';
 const POST = '(?:\\s*or\\s*(earlier|sooner|before|later|after))?';
-const NUMBERED = new RegExp(`\\b(?:${PREP}\\s+)?${OWNER}(?:move|order)\\s*(#\\s*|no\\.?\\s*|number\\s*)?(\\d{1,3})\\b${AMOUNT}${POST}`, 'g');
+/**
+ * #837 item 6: a move told in the past tense ("the last move I made", "my last move was", "on move 3 you took") is no
+ * timing: the phrase is followed by a subject and a past verb, or by was/were.
+ */
+const PAST =
+  "(?!\\s+(?:(?:that|which)\\s+)?(?:(?:i|you|he|she|they|we|it|u)\\s+(?:just\\s+)?(?:made|did|played|had|sent|took|used|hit|attacked|tried|moved|went)|was|were)\\b)";
+const NUMBERED = new RegExp(`\\b(?:${PREP}\\s+)?${OWNER}(?:move|order)\\s*(#\\s*|no\\.?\\s*|number\\s*)?(\\d{1,3})\\b${AMOUNT}${POST}${PAST}`, 'g');
 const ORDINAL = new RegExp(
-  `\\b(?:${PREP}\\s+)?${OWNER}(first|1st|last|final|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|(\\d{1,2})(?:st|nd|rd|th))\\s+(?:move|order)s?\\b${POST}`,
+  `\\b(?:${PREP}\\s+)?${OWNER}(first|1st|last|final|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|(\\d{1,2})(?:st|nd|rd|th))\\s+(?:move|order)s?\\b${POST}${PAST}`,
   'g',
 );
 
