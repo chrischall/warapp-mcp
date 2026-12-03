@@ -188,7 +188,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   **Unread chat in one place (2026-11-23).** `warapp_my_games` reports the list's flags per game (`unreadChat`, booleans —
   the list carries no count; `toMe` = the private flag: a private conversation in my list is mine, my messages are never
   unread), sorts unread-private games after the ones waiting on me and counts them (`unreadPrivateGames`); brief appends
-  " — unread private" / " — unread <channels>". The inbox's `all: true` walks every page under `INBOX_TIME_BUDGET_MS`
+  " — unread private" / " — unread <channels>". #852: every brief line starts with the game id (`id — name — turn N — …`;
+  two games may share a name), so no line starts with a name and a name needs no `-- ` escape. Every other listing that
+  names games (triage rows, the turn queue, the inbox, notifications, the diplomacy board, the turn wait) already carries ids. The inbox's `all: true` walks every page under `INBOX_TIME_BUDGET_MS`
   (`inboxClock`, injectable; `partial` + `next` when it runs out), `only` filters shown messages (`filtered` lists games
   left out), `summary` totals new and new-private-to-me, and unread is the union of the list's flags and the cursor
   (`readState`; a channel only war.app flags shows its newest message `seenLocally`; with `game_ids` no list is read, so
@@ -1377,7 +1379,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
   (+ `nextIncomeLow`), `opponents` (estimate, source, visible and tracked income, thin evidence's `range`, coverage),
   `borders`, `freeCaptures`, `bonusHolds` (the pure `src/analysis/turn-brief.ts`), `strikes`, `bonusesAtRisk`, `conceded`, `commander`,
-  a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. #808: a border or bonus beside
+  `outlook` (#852: `compactOutlookOf` in `src/tools/my-games.ts` on `outlookLogFrom` of this plan's outlook — exactly what
+  the turn queue reads back from the log: `state`, `lean`, `plan` {turn, myIncome, strongest {estimate, low, high,
+  calibrated}} and, while under it, `surrenderLine` {crossed, turnsBelow, needed, line}; ~120 characters, 2,239 → 2,361 on
+  the plan-brief fixture), a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. #808: a border or bonus beside
   armies the board hides reads `holdable: null` with `unknown` (`reason`, the hidden territories named), and the brief's
   income counts the Reinforcement card armies the plan plays this turn (`cardArmies`; the answer's `income` stays card
   armies out). #815: `strikes` (`strikesView`, the pure `src/analysis/strikes.ts`), structured only: the first
@@ -1441,7 +1446,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   warnings counts, `strikes` (#829 item 9: the #815 strike options, `QUEUE_STRIKES_MAX` (3) — territory, owner, need,
   needIfReinforced, valuePerArmy, eliminates; #837 item 1: an unsure strike adds `sure: false` and `unseen`, the count of
   hidden neighbours, a sure one neither — `strikesMore` counting the rest) and the orders' count (`include_orders`: the orders, outside the size cap). `outlook` is read back from
-  the outlook log the plan just wrote (`latest.state`/`lean` + `storedPlanOf`). Where the list flags private, team or group
+  the outlook log the plan just wrote (`compactOutlookOf`, #852: the same function, so it equals the structured plan's). Where the list flags private, team or group
   chat (`diplomacy` default true) one chat read (`readChat` + the cursor's `chatUnread`, never marked seen; "unread" is THIS
   machine's chat cursor, not war.app's read marks, #829 item 14) gives other
   players' cursor-new messages off the public channel, newest `MAX_DIPLOMACY_MESSAGES` (3), text through `untrustedText`

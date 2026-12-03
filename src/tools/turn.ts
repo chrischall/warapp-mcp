@@ -177,7 +177,8 @@ import { neutralizeSeats, seatEndRules, staticSeats } from '../analysis/static-s
 import { cardArmyCeiling } from '../strategy/card-clock.js';
 import { hasCostlyBonus, noteContext, notesFor } from '../strategy/notes.js';
 import { sinceLastTurn, type SinceLast } from '../analysis/since-last.js';
-import { readOutlookLog, recordOutlook } from '../outlook-log.js';
+import { outlookLogFrom, readOutlookLog, recordOutlook } from '../outlook-log.js';
+import { compactOutlookOf } from './my-games.js';
 import { bootTimes, captureChat, capturePlan, captureObservation, captureSeenTurn, captureSent, cardAdviceLog, handLog, submitChecksLog } from './decision-capture.js';
 import { chatTruces } from '../analysis/chat-read.js';
 import { exactBoards, loggedPlanIncomes, ordersOfSent, readDecisionLog, scrubNames, type DecisionLog, type LoggedChatMessage, type LoggedSent, type SentOrders, type SubmitChecks } from '../decision-log.js';
@@ -3402,8 +3403,9 @@ function planTurnInput() {
               '(`need`) and against all of that (`needIfReinforced`), `sure` (true only when a stack already reaches `needIfReinforced` and nothing beside the target is hidden; `sureWithDeploy`: the deploy at one source that makes it sure, within what can land there this turn — the income with card armies, under Local Deployment the free armies plus the held bonus pools containing that source; `sureBeyondDeploy` when no such deploy fits), per source what a deploy must add, what is `left` and the `counter` ' +
               "(the opponent whose smallest deploy, `headroom`, then takes it, and your bonuses that `falls` with it), `converging`, the bonuses " +
               `it \`breaks\`, \`incomeDenied\`, \`killed\`, \`commander\`, \`eliminates\`, \`risked\` and \`valuePerArmy\`; the first ${STRIKES_MAX}); ` +
-              "`bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) " +
-              `in a Commanders game; and \`orders\` (exactly what warapp_submit_turn takes). Lists past ${BRIEF_LIST_MAX} are counted. ` +
+              "`bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) in a Commanders game; `outlook` (#852: `state`, `lean`, " +
+              '`plan` — your income against the strongest side\'s estimate with its low–high — and `surrenderLine` {crossed, turnsBelow, needed, line} while under it, as warapp_turn_queue gives it) ' +
+              `; and \`orders\` (exactly what warapp_submit_turn takes). Lists past ${BRIEF_LIST_MAX} are counted. ` +
               'Report only: the plan and its orders are the same as without it. Also `weakest` (the players beside your land your ' +
               'armies + income beat 2.4×+ even at their likely high) and `elimination` (see `eliminate`). Default false.',
           ),
@@ -3430,6 +3432,9 @@ export type PlanTurnArgs = z.infer<ReturnType<typeof planTurnInput>>;
  * One warapp_plan_turn call, answered as the tool answers it (every side effect included): the tool itself, and
  * #816's warapp_turn_queue, which asks it for each game waiting on me.
  */
+/** #852: `{ outlook }` when there is one, else nothing. */
+const withOutlook = (o: Record<string, unknown> | undefined): { outlook?: Record<string, unknown> } => (o ? { outlook: o } : {});
+
 export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs): Promise<CallToolResult> {
       // The chat comes in the same GameFeed read: the fallback for the unread counts (part A1).
       const feed = await ctx.client.getGame(game_id, { settings: true, chat: true });
@@ -4081,6 +4086,8 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
           conceded: plan.conceded,
           ...(guard ? { commander: { territory: guard.territory, safe: guard.killers === 0 && !guard.lostUnanswered, needs: guard.needs } } : {}),
           ...eliminationFields(elimination),
+          // #852: the compact outlook, built as warapp_turn_queue builds it (the same function, on this outlook).
+          ...withOutlook(compactOutlookOf(outlookLogFrom(game.id, me.id, outlook))),
           warnings: warnings.length,
           orders,
         }));

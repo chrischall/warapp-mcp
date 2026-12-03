@@ -14,6 +14,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { anyUnreadChat, BOOT_NOTE, briefGameLine, gameStateName, isFinished, readMyGames, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
 import { readOutlookLog, type OutlookLog } from '../outlook-log.js';
+import { SURRENDER_TURNS } from '../analysis/outlook.js';
 import { dropGameNotes, notePreview, readGameNote } from '../game-note-store.js';
 import { Method, MY_GAMES_DEFAULT_SORT, MyGamesFilterType, writeGetMyGamesParams, type MyGamesFilters } from '../protocol/methods.js';
 import { readAnnotations, respond, untrustedDescription, untrustedText, WARAPP_UNTRUSTED_NOTE } from './common.js';
@@ -53,6 +54,24 @@ export function storedPlanOf(log: OutlookLog | undefined): Record<string, unknow
   }
   if (latest.surrenderLine) out.surrenderLine = { crossed: latest.surrenderLine.crossed, turnsBelow: latest.surrenderLine.turnsBelow };
   return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * #852: the compact outlook of a game's newest planned turn — its state and lean, then {@link storedPlanOf}'s my income
+ * against the strongest side's estimate (low–high), and the surrender line (advice only) with the turns it needs and its
+ * level. One function for warapp_turn_queue (from the log on disk) and warapp_plan_turn's `structured` answer (from the
+ * outlook just made, `outlookLogFrom`), so the two never differ. `undefined` without a latest outlook.
+ */
+export function compactOutlookOf(log: OutlookLog | undefined): Record<string, unknown> | undefined {
+  const latest = log?.latest;
+  const stored = storedPlanOf(log);
+  if (!latest && !stored) return undefined;
+  const line = latest?.surrenderLine;
+  return {
+    ...(latest ? { state: latest.state, ...(latest.lean ? { lean: latest.lean } : {}) } : {}),
+    ...(stored ?? {}),
+    ...(line ? { surrenderLine: { crossed: line.crossed, turnsBelow: line.turnsBelow, needed: SURRENDER_TURNS, line: line.line } } : {}),
+  };
 }
 
 /** #791: one short triage row of a game, no names: what a caller choosing which game to open next needs. */
@@ -310,7 +329,7 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
             '"compact" (default): the games as described. "triage": one short row per game, no names (id, turn, waiting, ' +
               'surrenderOwed, bootMinutes/bootSoon, players left, unread channels, and from the last plan this server stored for ' +
               "the game, read from this machine with no war.app request, your income against the strongest opponent's estimate " +
-              'and the surrender line, and the first 80 characters of your strategy note (warapp_set_game_note)), from the same reads as compact. "brief": one line per game — name — "turn N" (or the ' +
+              'and the surrender line, and the first 80 characters of your strategy note (warapp_set_game_note)), from the same reads as compact. "brief": one line per game — game id — name — "turn N" (or the ' +
               'state when not being played) — "waiting on you" or "waiting on others", then " — unread private" and ' +
               '" — unread public, team, group" when war.app shows unread chat there, inside the untrusted-data ' +
               'envelope as data: string[]; "-- none" when there are no games, and a last "-- the list may be ' +

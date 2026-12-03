@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { outlookLogPath } from '../src/outlook-log.js';
-import { storedPlanOf } from '../src/tools/my-games.js';
+import { compactOutlookOf, storedPlanOf } from '../src/tools/my-games.js';
 import { liveHarness, payload, textOf, type Harness } from './helpers.js';
 import { writeMyGamesReturn, type SyntheticGame } from './protocol/my-games-bundle.js';
 import { writeGameDetailsAndChat, type SyntheticSeat } from './protocol/chat-bundle.js';
@@ -185,7 +185,7 @@ describe('warapp_my_games filters (#791)', () => {
   it('brief honours the filters', async () => {
     await harness(GAMES);
     const body = JSON.parse(textOf(await h!.call('warapp_my_games', { view: 'brief', unread_only: true }))) as { data: string[] };
-    expect(body.data).toEqual(['Lobby — WaitingForPlayers — waiting on others — unread private', 'Chatty — turn 4 — waiting on others — unread public']);
+    expect(body.data).toEqual(['3004 — Lobby — WaitingForPlayers — waiting on others — unread private', '3002 — Chatty — turn 4 — waiting on others — unread public']);
   });
 
   it('without filters the default answer carries no filteredOut', async () => {
@@ -230,5 +230,27 @@ describe('storedPlanOf (#791)', () => {
       }),
     ).toEqual({ plan: { turn: 4, myIncome: 7, strongest: { inView: 6 } } });
     expect(storedPlanOf({ gameId: 1, playerId: 2, turns: { '4': turn }, latest })).toBeUndefined();
+  });
+});
+
+describe('compactOutlookOf (#852)', () => {
+  const turn = { mine: 1, low: 1, high: 1, ratio: { low: 1, high: 1 }, state: 'even' as const };
+  const income = { mine: 10, low: 18, high: 30, estimate: 24, lean: 'behind', calibrated: true };
+  it('nothing without a latest outlook', () => {
+    expect(compactOutlookOf(undefined)).toBeUndefined();
+    expect(compactOutlookOf({ gameId: 1, playerId: 2, turns: {} })).toBeUndefined();
+  });
+  it('the state, the lean, my income against the strongest estimate and the surrender line with its need and level', () => {
+    const latest = { turn: 6, state: 'even' as const, lean: 'behind' as const, heldTurns: 3, basis: 'x', surrenderLine: { crossed: false, turnsBelow: 2, line: 16 } };
+    expect(compactOutlookOf({ gameId: 1, playerId: 2, turns: { '6': { ...turn, income } }, latest })).toEqual({
+      state: 'even',
+      lean: 'behind',
+      plan: { turn: 6, myIncome: 10, strongest: { estimate: 24, low: 18, high: 30, calibrated: true } },
+      surrenderLine: { crossed: false, turnsBelow: 2, needed: 3, line: 16 },
+    });
+  });
+  it('a winning state with no income or line keeps the state alone', () => {
+    const latest = { turn: 6, state: 'winning' as const, heldTurns: 3, basis: 'x' };
+    expect(compactOutlookOf({ gameId: 1, playerId: 2, turns: { '6': turn }, latest })).toEqual({ state: 'winning' });
   });
 });

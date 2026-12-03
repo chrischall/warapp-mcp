@@ -445,11 +445,11 @@ export function unflaggedFinished(games: readonly RawMyGame[]): number[] {
 const BRIEF_MAX = 120;
 
 /**
- * One brief line, `name — <turn N | state> — waiting on you | waiting on others`, then ` — unread private`
+ * One brief line, `id — name — <turn N | state> — waiting on you | waiting on others`, then ` — unread private`
  * and ` — unread <channels>` from the game list's unread flags (flags, not counts),
  * at most {@link BRIEF_MAX} characters: the name (another player's text) is
- * flattened to one line and shortened first; a name starting `-- ` or `\` gets
- * one leading `\` so it can never read as a note line.
+ * flattened to one line and shortened first. #852: the game id leads, so two games of one name are told apart,
+ * and a line never starts with a name (so none can read as a `-- ` note line).
  */
 export function briefGameLine(game: MyGame): string {
   const where = game.state === 'Playing' && game.turn !== null ? `turn ${game.turn}` : game.state;
@@ -461,9 +461,9 @@ export function briefGameLine(game: MyGame): string {
       ? ` — ${game.boot.openingSoon ? 'opening turn, ' : ''}boot in ${minutesText(game.boot.leftMinutes)}`
       : '';
   const tail = ` — ${where} — ${game.waitingOnYou ? 'waiting on you' : 'waiting on others'}${soon}${unread}`;
+  const head = `${game.id} — `;
   const flat = game.name.replace(/\s+/g, ' ').trim() || '(untitled)';
-  const escaped = flat.startsWith('-- ') || flat.startsWith('\\') ? `\\${flat}` : flat;
-  const room = BRIEF_MAX - tail.length;
-  const shown = escaped.length > room ? `${escaped.slice(0, room - 1).trimEnd()}…` : escaped;
-  return `${shown}${tail}`;
+  const room = BRIEF_MAX - head.length - tail.length;
+  const shown = flat.length > room ? `${flat.slice(0, room - 1).trimEnd()}…` : flat;
+  return `${head}${shown}${tail}`;
 }
