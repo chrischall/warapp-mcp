@@ -252,6 +252,10 @@
       "description": "Stress-test a list of orders before submitting: the replies one enemy deploy could make, and what each would cost you"
     },
     {
+      "name": "warapp_build_orders",
+      "description": "Build valid orders from intents (take, hold, strike, move, deploy): sized at the game's kill rates, within the income and Local Deployment pools, ordered, with what could not be funded"
+    },
+    {
       "name": "warapp_track_opponents",
       "description": "Track each opponent over your board history: deploys per turn, income, armies hidden in the fog, and bonuses that could explain the gap"
     },

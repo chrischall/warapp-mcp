@@ -237,7 +237,7 @@ import { scoutAtFirstContact } from './scout.js';
 import { cardsSeen } from '../card-state.js';
 import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import type { Tripwire } from '../analysis/tripwire.js';
-import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, freeCapturesView, opponentIncomesView } from './plan-brief.js';
+import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
 
 const VIEWS = ['compact', 'full'] as const;
 
@@ -3374,7 +3374,13 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
               "of yours beside it plus your income takes, with the fewest attackers that win it at this game's kill rates and luck, the bonuses it " +
               'completes or advances and the enemy territories it newly borders); `bonusHolds` (each bonus you hold, or the plan completes, with ' +
               '`holdable: false` when no deploy within the income holds all its borders against one enemy deploy, `null` with `unknown` when ' +
-              "hidden armies border it); `bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) " +
+              "hidden armies border it); `strikes` (#815: each enemy territory in view that a stack of yours beside it, or two together, takes " +
+              'with a deploy within your income, the best value per army first: its `defenders`, what its owner can add first (`gather`, its ' +
+              'stacks beside it moving in; `share`, its deploy split over its territories beside yours), the sure size against what is seen ' +
+              '(`need`) and against all of that (`needIfReinforced`), per source what a deploy must add, what is `left` and the `counter` ' +
+              "(the opponent whose smallest deploy, `headroom`, then takes it, and your bonuses that `falls` with it), `converging`, the bonuses " +
+              `it \`breaks\`, \`incomeDenied\`, \`killed\`, \`commander\`, \`eliminates\`, \`risked\` and \`valuePerArmy\`; the first ${STRIKES_MAX}); ` +
+              "`bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) " +
               `in a Commanders game; and \`orders\` (exactly what warapp_submit_turn takes). Lists past ${BRIEF_LIST_MAX} are counted. ` +
               'Report only: the plan and its orders are the same as without it. Default false.',
           ),
@@ -4005,6 +4011,8 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           ...borderHoldsView(brief.borders, map),
           ...freeCapturesView(brief.captures, map),
           bonusHolds: bonusHoldsView(brief.bonuses, map),
+          // #815: strike options against enemy stacks (report only).
+          ...strikesView(brief.strikes, map),
           bonusesAtRisk: (plan.expected.bonusesAtRisk ?? []).map((b) => ({ id: b.bonusId, value: b.value, conceded: b.conceded })),
           conceded: plan.conceded,
           ...(guard ? { commander: { territory: guard.territory, safe: guard.killers === 0 && !guard.lostUnanswered, needs: guard.needs } } : {}),

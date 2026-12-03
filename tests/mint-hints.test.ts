@@ -31,6 +31,7 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_turn_history: 'lookup',
   warapp_plan_turn: 'lookup',
   warapp_check_plan: 'lookup',
+  warapp_build_orders: 'lookup',
   warapp_plan_picks: 'lookup',
   warapp_track_opponents: 'lookup',
   warapp_locate_opponents: 'lookup',

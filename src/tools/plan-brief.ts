@@ -6,11 +6,15 @@ import type { MapGraph } from '../analysis/graph.js';
 import type { EnemyDeployEstimate } from '../analysis/plan/shared.js';
 import type { SimOrder } from '../analysis/turn-sim.js';
 import { borderHolds, bonusHolds, freeCaptures, type BonusHold, type BorderHold, type BriefSettings, type FreeCapture } from '../analysis/turn-brief.js';
+import { strikeOptions, type StrikeOption } from '../analysis/strikes.js';
 import type { GameMap } from '../normalize.js';
 import { bonusNamer, namer } from './common.js';
 
 /** The most borders and free captures the structured answer lists; the rest are counted (`…More`). */
 export const BRIEF_LIST_MAX = 30;
+/** #815: the most strike options the structured answer lists (the rest counted), and the sources each names. */
+export const STRIKES_MAX = 8;
+export const STRIKE_SOURCES_MAX = 2;
 
 export interface BriefArgs {
   graph: MapGraph;
@@ -34,9 +38,11 @@ export interface Brief {
   borders: BorderHold[];
   captures: FreeCapture[];
   bonuses: BonusHold[];
+  /** #815: strike options against enemy stacks (structured answer only). */
+  strikes: StrikeOption[];
 }
 
-/** The three tables, worked out once per plan. */
+/** The tables, worked out once per plan. */
 export function briefOf(a: BriefArgs): Brief {
   const estimateOf = (p: number) => a.estimates.find((e) => e.playerId === p)?.estimate;
   const input = {
@@ -52,7 +58,7 @@ export function briefOf(a: BriefArgs): Brief {
     moves: a.moves,
     completing: a.completing,
   };
-  return { borders: borderHolds(input), captures: freeCaptures(input), bonuses: bonusHolds(input) };
+  return { borders: borderHolds(input), captures: freeCaptures(input), bonuses: bonusHolds(input), strikes: strikeOptions(input) };
 }
 
 /** The free captures with names, capped (the rest counted). */
@@ -74,6 +80,45 @@ export function freeCapturesView(rows: readonly FreeCapture[], map: GameMap, max
       ...(r.foggedBeside ? { foggedBeside: r.foggedBeside } : {}),
     })),
     ...(rows.length > max ? { freeCapturesMore: rows.length - max } : {}),
+  };
+}
+
+/**
+ * #815: the strike options with names, capped (the rest counted), each naming its most movable sources (the rest
+ * counted). Players by id; a field that says nothing (no gather, no bonus broken, no counter) is left out.
+ */
+export function strikesView(rows: readonly StrikeOption[], map: GameMap, max = STRIKES_MAX) {
+  const name = namer(map);
+  const bonus = bonusNamer(map);
+  return {
+    strikes: rows.slice(0, max).map((r) => ({
+      territory: name(r.territory),
+      owner: r.owner,
+      defenders: r.defenders,
+      ...(r.gather ? { gather: r.gather, gatherFrom: r.gatherFrom } : {}),
+      deploy: r.deploy,
+      share: r.share,
+      need: r.need,
+      needIfReinforced: r.needIfReinforced,
+      sources: r.sources.slice(0, STRIKE_SOURCES_MAX).map((x) => ({
+        from: name(x.from),
+        movable: x.movable,
+        short: x.short,
+        shortIfReinforced: x.shortIfReinforced,
+        left: x.left,
+        ...(x.counter ? { counter: x.counter } : {}),
+      })),
+      ...(r.sources.length > STRIKE_SOURCES_MAX ? { sourcesMore: r.sources.length - STRIKE_SOURCES_MAX } : {}),
+      ...(r.converging ? { converging: r.converging } : {}),
+      ...(r.breaks.length ? { breaks: r.breaks.map((b) => ({ ...bonus(b.bonus), value: b.value })) } : {}),
+      incomeDenied: r.incomeDenied,
+      killed: r.killed,
+      ...(r.commander ? { commander: true } : {}),
+      ...(r.eliminates !== undefined ? { eliminates: r.eliminates } : {}),
+      risked: r.risked,
+      valuePerArmy: r.valuePerArmy,
+    })),
+    ...(rows.length > max ? { strikesMore: rows.length - max } : {}),
   };
 }
 

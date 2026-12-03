@@ -96,6 +96,7 @@ describe('server boot (bundled artifact, no node_modules)', () => {
       'warapp_backfill_history',
       'warapp_begin_turn',
       'warapp_boot_player',
+      'warapp_build_orders',
       'warapp_calibration',
       'warapp_chat_inbox',
       'warapp_check_plan',
