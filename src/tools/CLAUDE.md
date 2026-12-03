@@ -1223,6 +1223,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   written for 60 days deleted, like the boards. `loadReplay(dataDir, gameId)` rebuilds the planner's
   inputs from the data directory alone: `{ game, settings, map, playerId, boards, orders }`
   (`undefined` without a settings record; `map` absent when the store evicted it).
+- **The plan as data (#791 items 2–4; report only).** `warapp_plan_turn` `structured: true`
+  answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
+  (+ `nextIncomeLow`), `opponents` (estimate, source, visible and tracked income, thin evidence's `range`, coverage),
+  `borders`, `freeCaptures`, `bonusHolds` (the pure `src/analysis/turn-brief.ts`), `bonusesAtRisk`, `conceded`, `commander`,
+  a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. Every side effect of a plan runs
+  as for any view; the full view adds `freeCaptures` and `bonusHolds`; the default compact view is unchanged. On the
+  tools' fixture: compact 13.4 KB, full 21.8 KB, structured 1.6 KB.
 - **The income range (#698, `src/analysis/income-range.ts`, report only; owner decision 2026-12-01).** `expected.nextIncome`
   is the best case (every capture lands, nothing falls): against the income received it was never low and too high on
   45% of 110 turns, 46 of the 49 misses losing a territory. `warapp_plan_turn` adds `nextIncomeLow` and

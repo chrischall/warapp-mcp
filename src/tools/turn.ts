@@ -235,6 +235,7 @@ import { scoutAtFirstContact } from './scout.js';
 import { cardsSeen } from '../card-state.js';
 import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import type { Tripwire } from '../analysis/tripwire.js';
+import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, freeCapturesView, opponentIncomesView } from './plan-brief.js';
 
 const VIEWS = ['compact', 'full'] as const;
 
@@ -3353,11 +3354,27 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
         view: viewArg(
           VIEWS,
           'compact (default) gives the plan and orders (the profile as format, phase and standing); "full" adds each ' +
-            'move\'s reason, the whole profile and the settings the plan assumed.',
+            'move\'s reason, the whole profile, the settings the plan assumed, `freeCaptures` and `bonusHolds` (as in `structured`).',
         ),
+        structured: z
+          .boolean()
+          .optional()
+          .describe(
+            'true answers with the plan as data only, no prose (#791), in place of `view`: `income` (this turn, card armies out) and ' +
+              '`nextIncome` (+ `nextIncomeLow`); `opponents` (per opponent its deploy `estimate`, `source`, `visible` income, `tracked` income and, ' +
+              'under thin evidence, its `range`); `borders` (each territory of yours beside an enemy stack in view, weakest first: the armies ' +
+              'there, what holds it against that opponent\'s stacks alone (`vsStacks`) and with its whole deploy (`vsDeploy`), what a deploy must ' +
+              'add for each, and `holdable`: a deploy within your income holds it against the full deploy; one opponent at a time, before your ' +
+              `orders); \`freeCaptures\` (each neutral or enemy territory in view that one stack of yours beside it plus your income takes, with the ` +
+              "fewest attackers that win it at this game's kill rates and luck, the bonuses it completes or advances and the enemy territories it " +
+              'newly borders); `bonusHolds` (each bonus you hold, or the plan completes, with `holdable: false` when no deploy within the income ' +
+              "holds all its borders against one enemy deploy); `bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) " +
+              `in a Commanders game; and \`orders\` (exactly what warapp_submit_turn takes). Lists past ${BRIEF_LIST_MAX} are counted. ` +
+              'Report only: the plan and its orders are the same as without it. Default false.',
+          ),
       }),
     },
-    async ({ game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view }) => {
+    async ({ game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured }) => {
       // The chat comes in the same GameFeed read: the fallback for the unread counts (part A1).
       const feed = await ctx.client.getGame(game_id, { settings: true, chat: true });
       requireTurnPhase(feed);
@@ -3807,6 +3824,24 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
         estimateOf: (p) => estimates.find((e) => e.playerId === p)?.estimate,
       });
       if (incomeLow && ctx.dataDir && turn !== null && !whatIf) await recordIncomeLow(ctx.dataDir, game.id, me.id, turn, incomeLow, ctx.decisionLog ? { mode: ctx.decisionLog } : {});
+      // #791: border holds, free captures and bonus holds, for the structured answer and the full view (report only).
+      const brief =
+        structured || view === 'full'
+          ? briefOf({
+              graph,
+              map,
+              board: neutralizeSeats(board, staticSeats(game.players, game.endRules, me.id)),
+              me: me.id,
+              friends: friendsOf(game.players, me),
+              income: myIncome,
+              nextIncome: plan.expected.nextIncome,
+              estimates,
+              settings,
+              deploys: plan.deploys,
+              moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
+              completing: plan.expected.bonusesCompleted,
+            })
+          : undefined;
       const guessOrders = guess ? guessOrdersOf(orders, guess) : undefined;
       // Owner request 2026-11-24: with Airlift cards in hand, the best plan that plays them, ALONGSIDE the plain
       // plan (whose orders never change): candidates scored by the plain plan's own measure (airlift-plan.ts).
@@ -3943,6 +3978,27 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
       const inScope = (p: number) => !scope.large || scope.near.includes(p);
       await fogCapture;
       await firstContact;
+      // #791 item 2: the plan as data only (every side effect above has run as for any view).
+      if (structured && brief)
+        return respond('compact', VIEWS, () => ({
+          game: { id: game.id, turn: currentTurn(game) },
+          player: { id: me.id },
+          goal: plan.goal,
+          income: myIncome,
+          ...(cards.extraArmies ? { cardArmies: cards.extraArmies } : {}),
+          nextIncome: plan.expected.nextIncome,
+          ...(incomeLow ? { nextIncomeLow: incomeLow.low } : {}),
+          firstMover: mover.firstMover ?? null,
+          opponents: opponentIncomesView(estimates, playerRef, (p) => p !== me.id && !scaleAllies.has(p) && inScope(p)),
+          ...borderHoldsView(brief.borders, map),
+          ...freeCapturesView(brief.captures, map),
+          bonusHolds: bonusHoldsView(brief.bonuses, map),
+          bonusesAtRisk: (plan.expected.bonusesAtRisk ?? []).map((b) => ({ id: b.bonusId, value: b.value, conceded: b.conceded })),
+          conceded: plan.conceded,
+          ...(guard ? { commander: { territory: guard.territory, safe: guard.killers === 0 && !guard.lostUnanswered, needs: guard.needs } } : {}),
+          warnings: warnings.length,
+          orders,
+        }));
       return respond(view, VIEWS, (rung) => ({
         game: { id: game.id, name: game.name ?? null, turn: currentTurn(game) },
         player: { id: me.id, name: me.name },
@@ -4376,6 +4432,8 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           : rung === 'full' && guessSkip
             ? { guessSkipped: guessSkip }
             : {}),
+        // #791: what one stack plus my income takes, and whether each bonus I hold or complete can be held (full only).
+        ...(rung === 'full' && brief ? { ...freeCapturesView(brief.captures, map), bonusHolds: bonusHoldsView(brief.bonuses, map) } : {}),
         ...(rung === 'full'
           ? {
               settings: {
