@@ -7,6 +7,7 @@ import type { EnemyDeployEstimate } from '../analysis/plan/shared.js';
 import type { SimOrder } from '../analysis/turn-sim.js';
 import { eliminationRoute, weakestNeighbours, type EliminationRoute } from '../analysis/elimination-route.js';
 import { borderHolds, bonusHolds, freeCaptures, type BonusHold, type BorderHold, type BriefSettings, type FreeCapture } from '../analysis/turn-brief.js';
+import type { NotTargetWhy, StrikeScope } from '../analysis/strike-scope.js';
 import { strikeOptions, type StrikeOption } from '../analysis/strikes.js';
 import type { GameMap } from '../normalize.js';
 import { bonusNamer, namer } from './common.js';
@@ -33,6 +34,11 @@ export interface BriefArgs {
   deploys: readonly { territoryId: number; armies: number }[];
   moves: readonly SimOrder[];
   completing: readonly number[];
+  /**
+   * #829 item 6: the players and territories the plan itself would not attack (`strikeScope`), left out of `strikes`,
+   * and whether the game is a 1v1 (the strikes sized for the opponent's whole deploy). Absent: teammates only.
+   */
+  scope?: StrikeScope;
 }
 
 export interface Brief {
@@ -59,7 +65,11 @@ export function briefOf(a: BriefArgs): Brief {
     moves: a.moves,
     completing: a.completing,
   };
-  return { borders: borderHolds(input), captures: freeCaptures(input), bonuses: bonusHolds(input), strikes: strikeOptions(input) };
+  const scope = a.scope;
+  const strikes = strikeOptions({ ...input, ...(scope?.oneOpponent ? { oneOpponent: true } : {}) }).filter(
+    (r) => !scope || (!scope.excluded.has(r.owner) && !scope.noTarget(r.territory)),
+  );
+  return { borders: borderHolds(input), captures: freeCaptures(input), bonuses: bonusHolds(input), strikes };
 }
 
 /** The free captures with names, capped (the rest counted). */
@@ -99,8 +109,11 @@ export function strikesView(rows: readonly StrikeOption[], map: GameMap, max = S
       ...(r.gather ? { gather: r.gather, gatherFrom: r.gatherFrom } : {}),
       deploy: r.deploy,
       share: r.share,
+      ...(r.wholeDeploy ? { wholeDeploy: true } : {}),
       need: r.need,
       needIfReinforced: r.needIfReinforced,
+      sure: r.sure,
+      ...(r.unseen ? { unseen: r.unseen } : {}),
       sources: r.sources.slice(0, STRIKE_SOURCES_MAX).map((x) => ({
         from: name(x.from),
         movable: x.movable,
@@ -194,12 +207,19 @@ export function eliminationOf(a: {
   settings: BriefSettings;
   /** The player asked for (GameFeed id); absent: the weakest neighbour. */
   target?: number | undefined;
+  /** #829 item 6: the players and territories the plan itself would not attack (`strikeScope`). */
+  scope?: StrikeScope;
 }) {
   const incomes = new Map(a.estimates.map((e) => [e.playerId, { estimate: e.estimate, ...(e.thinEvidence ? { high: e.thinEvidence.upper } : {}) }]));
-  const weakest = weakestNeighbours({ graph: a.graph, board: a.board, me: a.me, friends: a.friends, income: a.income, incomes });
+  const excluded = a.scope?.excluded;
+  const weakest = weakestNeighbours({ graph: a.graph, board: a.board, me: a.me, friends: a.friends, income: a.income, incomes }).filter(
+    (w) => !excluded?.has(w.player),
+  );
   const target = a.target ?? weakest[0]?.player;
-  // #826: my own id or a teammate's is no target; said so, never "out of view".
-  const notTarget = target === undefined ? undefined : target === a.me ? ('me' as const) : a.friends.has(target) ? ('teammate' as const) : undefined;
+  // #826: my own id or a teammate's is no target; said so, never "out of view". #829 item 6: nor a player at peace,
+  // under a binding truce, or avoided.
+  const notTarget: 'me' | NotTargetWhy | undefined =
+    target === undefined ? undefined : target === a.me ? 'me' : a.friends.has(target) ? 'teammate' : excluded?.get(target);
   const route =
     target === undefined || notTarget
       ? undefined
@@ -216,14 +236,22 @@ export function eliminationOf(a: {
   return {
     weakest: weakest.map((w) => ({ player: w.player, ratio: w.ratio, armies: w.armies, income: w.income })),
     ...(route
-      ? { elimination: eliminationView(route, incomes.has(route.target)) }
+      ? { elimination: eliminationView(route, incomes.has(route.target), blockedOf(a.board, route.target, a.scope?.noTarget)) }
       : notTarget && target !== undefined
-        ? { elimination: { player: target, notTarget, reason: notTarget === 'me' ? 'that is you' : 'a teammate: no elimination route' } }
+        ? { elimination: { player: target, notTarget, reason: NOT_TARGET_REASON[notTarget] } }
         : target !== undefined
         ? { elimination: { player: target, inView: false as const } }
         : {}),
   };
 }
+
+const NOT_TARGET_REASON: Record<'me' | NotTargetWhy, string> = {
+  me: 'that is you',
+  teammate: 'a teammate: no elimination route',
+  'at-peace': 'at peace with you this turn (a Diplomacy card or an enforced truce): no elimination route',
+  truce: 'a truce with you binds this turn: no elimination route',
+  avoided: 'a player you asked to avoid: no elimination route',
+};
 
 /** {@link eliminationOf}'s fields as the answer carries them: `weakest` only when some neighbour is, `elimination` only with a target. */
 export function eliminationFields(e: ReturnType<typeof eliminationOf> | undefined) {
@@ -231,7 +259,19 @@ export function eliminationFields(e: ReturnType<typeof eliminationOf> | undefine
   return { ...(e.weakest.length ? { weakest: e.weakest } : {}), ...('elimination' in e ? { elimination: e.elimination } : {}) };
 }
 
-function eliminationView(r: EliminationRoute, incomeKnown: boolean) {
+/**
+ * #829 item 6: the target's territories the plan must not attack (a truce's covered one, an avoided one): with any, its
+ * elimination is blocked — they are named and no first step is offered.
+ */
+function blockedOf(board: BoardState, target: number, noTarget?: (t: number) => boolean): number[] {
+  if (!noTarget) return [];
+  return board.territories
+    .filter((t) => t.owner.kind === 'player' && t.owner.playerId === target && noTarget(t.territoryId))
+    .map((t) => t.territoryId)
+    .sort((a, b) => a - b);
+}
+
+function eliminationView(r: EliminationRoute, incomeKnown: boolean, blocked: readonly number[]) {
   return {
     player: r.target,
     territories: r.territories,
@@ -239,6 +279,9 @@ function eliminationView(r: EliminationRoute, incomeKnown: boolean) {
     ...(r.fogged.length ? { fogged: r.fogged } : {}),
     ...(r.mayHoldMore ? { mayHoldMore: r.mayHoldMore } : {}),
     wholeInView: r.wholeInView,
+    // #829 item 12: only a route wholly in view is to be trusted (under fog none came true on time in the #818 arena).
+    reliable: r.reliable && blocked.length === 0,
+    ...(blocked.length ? { blocked } : {}),
     income: { mine: r.income.mine, theirs: r.income.theirs, ...(incomeKnown ? {} : { theirsUnknown: true }) },
     eliminatedOn: r.eliminatedOn,
     attackers: r.attackers,
@@ -252,9 +295,11 @@ function eliminationView(r: EliminationRoute, incomeKnown: boolean) {
       ...(t.staged ? { staged: [t.staged.territory, t.staged.armies] } : {}),
       left: t.left,
     })),
-    firstStep: [
-      ...r.firstStep.deploys.map((d) => ({ kind: 'deploy' as const, territory: d.territoryId, armies: d.armies })),
-      ...r.firstStep.moves.map((m) => ({ kind: 'move' as const, from: m.from, to: m.to, armies: m.armies })),
-    ],
+    firstStep: blocked.length
+      ? []
+      : [
+          ...r.firstStep.deploys.map((d) => ({ kind: 'deploy' as const, territory: d.territoryId, armies: d.armies })),
+          ...r.firstStep.moves.map((m) => ({ kind: 'move' as const, from: m.from, to: m.to, armies: m.armies })),
+        ],
   };
 }

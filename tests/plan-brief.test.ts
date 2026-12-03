@@ -5,6 +5,7 @@ import { buildGraph } from '../src/analysis/graph.js';
 import type { GameMap } from '../src/normalize.js';
 import { strikeOptions } from '../src/analysis/strikes.js';
 import { bonusHoldsView, borderHoldsView, briefOf, eliminationOf, freeCapturesView, strikesView, type BriefArgs } from '../src/tools/plan-brief.js';
+import type { StrikeScope } from '../src/analysis/strike-scope.js';
 import { board, fogged, mine, neutral } from './analysis/helpers.js';
 
 const ME = 10;
@@ -70,7 +71,7 @@ describe('the brief views say an unknown hold (#808 item 1)', () => {
 });
 
 describe('eliminationOf (#826)', () => {
-  const base = (target: number, friends = new Set<number>()): { weakest: unknown; elimination?: unknown } =>
+  const base = (target: number | undefined, friends = new Set<number>(), scope?: StrikeScope): { weakest: unknown; elimination?: unknown } =>
     eliminationOf({
       graph: buildGraph(MAP),
       board: board([mine(1, 3), mine(2, 3), mine(3, 12, FOE), neutral(4, 2)]),
@@ -80,6 +81,7 @@ describe('eliminationOf (#826)', () => {
       estimates: [],
       settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
       target,
+      ...(scope ? { scope } : {}),
     });
   it('says my own id or a teammate\'s is no target, not out of view', () => {
     expect(base(ME).elimination).toEqual({ player: ME, notTarget: 'me', reason: expect.any(String) });
@@ -87,7 +89,36 @@ describe('eliminationOf (#826)', () => {
   });
   it('still says a player with nothing in view is out of view, and routes an opponent in view', () => {
     expect(base(99).elimination).toEqual({ player: 99, inView: false });
-    expect(base(FOE).elimination).toMatchObject({ player: FOE, territories: 1 });
+    expect(base(FOE).elimination).toMatchObject({ player: FOE, territories: 1, reliable: true });
+  });
+  it('never routes a truce partner, a player at peace or an avoided one, and names why (#829 item 6)', () => {
+    for (const why of ['truce', 'at-peace', 'avoided'] as const) {
+      const scope: StrikeScope = { excluded: new Map([[FOE, why]]), noTarget: () => false, oneOpponent: false };
+      expect(base(FOE, new Set(), scope).elimination).toEqual({ player: FOE, notTarget: why, reason: expect.stringContaining('no elimination route') });
+    }
+  });
+  it('blocks a route through a territory the plan must not attack: no first step, not reliable (#829 item 6)', () => {
+    const scope: StrikeScope = { excluded: new Map(), noTarget: (t) => t === 3, oneOpponent: false };
+    const e = base(FOE, new Set(), scope).elimination as Record<string, unknown>;
+    expect(e).toMatchObject({ player: FOE, blocked: [3], reliable: false, firstStep: [] });
+  });
+});
+
+describe('briefOf leaves out what the plan would not attack (#829 item 6)', () => {
+  const settings = { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true };
+  // 1 (mine, 30) beside the foe's 3 (12) via 2 (mine): T2 ─ T3.
+  const rich = () => args({ board: board([mine(1, 3), mine(2, 30), mine(3, 12, FOE), neutral(4, 2)]), income: 20, estimates: [], settings });
+  it('lists the strike without a scope, and drops it for an excluded owner or a no-target territory', () => {
+    expect(briefOf(rich()).strikes.map((r) => r.territory)).toEqual([3]);
+    const partner: StrikeScope = { excluded: new Map([[FOE, 'truce']]), noTarget: () => false, oneOpponent: false };
+    expect(briefOf({ ...rich(), scope: partner }).strikes).toEqual([]);
+    const covered: StrikeScope = { excluded: new Map(), noTarget: (t) => t === 3, oneOpponent: false };
+    expect(briefOf({ ...rich(), scope: covered }).strikes).toEqual([]);
+  });
+  it('sizes a 1v1 strike against the whole deploy and says so in the view (#829 item 8)', () => {
+    const oneVsOne: StrikeScope = { excluded: new Map(), noTarget: () => false, oneOpponent: true };
+    const rows = briefOf({ ...rich(), scope: oneVsOne }).strikes;
+    expect(strikesView(rows, MAP).strikes[0]).toMatchObject({ wholeDeploy: true, sure: true });
   });
 });
 

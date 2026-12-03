@@ -1312,7 +1312,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   income counts the Reinforcement card armies the plan plays this turn (`cardArmies`; the answer's `income` stays card
   armies out). #815: `strikes` (`strikesView`, the pure `src/analysis/strikes.ts`), structured only: the first
   `STRIKES_MAX` (8) strike options against enemy stacks, each with its first `STRIKE_SOURCES_MAX` (2) sources
-  (`strikesMore` / `sourcesMore` count the rest), players by id, a field that says nothing left out. Every side effect of a plan runs
+  (`strikesMore` / `sourcesMore` count the rest), players by id, a field that says nothing left out; each says `sure`
+  (false with `unseen`: hidden armies beside it, #829 item 7) and, in a 1v1, `wholeDeploy` (sized for the opponent's whole
+  deploy, #829 item 8). #829 item 6: the strikes, `weakest` and `elimination` leave out what the plan itself would not
+  attack (`strikeScope`, `src/analysis/strike-scope.ts`, read from the plan's own input with `planContext`): a target
+  `truce.noTarget` covers (a truce's covered territory, an avoided territory or player's, a skirted neutral), and a player
+  that is no foe (a teammate, a Diplomacy card or enforced truce: `at-peace`), held by a binding truce (`truce`) or avoided
+  (`avoided`). Every side effect of a plan runs
   as for any view; the full view adds `freeCaptures` and `bonusHolds`; the default compact view is unchanged. On the
   tools' fixture: compact 13.4 KB, full 21.8 KB, structured 1.6 KB.
   **The elimination route (#818; `src/analysis/elimination-route.ts`, `eliminationOf` in `src/tools/plan-brief.ts`;
@@ -1320,9 +1326,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   players beside my land whose armies in view + income my armies + income beat by `OUTLOOK_RATIO` (2.4×) at their likely
   high — thin evidence's upper bound, else the estimate) and `elimination` for `eliminate` (a GameFeed id), else the first
   of `weakest` (absent when neither): the route at my income (card armies out) and its estimate, territories by id only,
-  `wholeInView` (no hidden armies or fog beside its land: the only routes that came true on time in the arena), each turn's captures as `[territory, defenders, attackers, from, deploy]` arrays, `firstStep` as `orders`-shaped deploy
+  `wholeInView` (no hidden armies or fog beside its land: the only routes that came true on time in the arena) and
+  `reliable` (#829 item 12: `wholeInView` and not blocked; under fog some of its assumptions err short), each turn's captures as `[territory, defenders, attackers, from, deploy]` arrays, `firstStep` as `orders`-shaped deploy
   and move intents (not checked, never added to `orders`); a player with nothing in view is `{ player, inView: false }`;
-  my own id or a teammate's is `{ player, notTarget: 'me' | 'teammate', reason }` (#826), never "out of view".
+  my own id or a teammate's is `{ player, notTarget: 'me' | 'teammate', reason }` (#826), never "out of view"; #829 item 6:
+  a player at peace, under a binding truce or avoided is `notTarget: 'at-peace' | 'truce' | 'avoided'` (and never in
+  `weakest`), and a route to a player with a territory the plan must not attack names them in `blocked`, with no
+  `firstStep`.
   The board is the brief's (static seats as neutrals). Not a tool of its own: it reads only what the plan already holds.
   On the tools' fixture, `elimination` for the one opponent is ~0.5 KB.
   tools' fixture: compact 13.4 KB, full 21.8 KB, structured 2.2 KB (one strike, 0.5 KB).

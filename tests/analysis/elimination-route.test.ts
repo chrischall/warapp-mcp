@@ -62,6 +62,7 @@ describe('eliminationRoute (#818)', () => {
     expect(r.fogged).toEqual([]);
     expect(r.mayHoldMore).toBe(0);
     expect(r.wholeInView).toBe(true);
+    expect(r.reliable).toBe(true);
   });
 
   it('is not within the horizon against a stack my armies and income cannot reach', () => {
@@ -89,6 +90,8 @@ describe('eliminationRoute (#818)', () => {
     expect(r.fogged).toEqual([3]);
     expect(r.mayHoldMore).toBe(1);
     expect(r.wholeInView).toBe(false);
+    // #829 item 12: a route under fog is not to be trusted (some assumptions err short).
+    expect(r.reliable).toBe(false);
     expect(r.territories).toBe(2);
   });
 

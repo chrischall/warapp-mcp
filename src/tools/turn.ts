@@ -236,6 +236,7 @@ import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
 import { scoutAtFirstContact } from './scout.js';
 import { cardsSeen } from '../card-state.js';
 import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
+import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
 
@@ -3868,6 +3869,9 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
         estimateOf: (p) => estimates.find((e) => e.playerId === p)?.estimate,
       });
       if (incomeLow && ctx.dataDir && turn !== null && !whatIf) await recordIncomeLow(ctx.dataDir, game.id, me.id, turn, incomeLow, ctx.decisionLog ? { mode: ctx.decisionLog } : {});
+      // #829 item 6: what the plan itself would not attack (truce partners and their covered land, players at peace,
+      // avoided players and territories), left out of the strikes and the elimination route.
+      const reportScope = structured || view === 'full' ? strikeScope(setup.input) : undefined;
       // #791: border holds, free captures and bonus holds, for the structured answer and the full view (report only).
       const brief =
         structured || view === 'full'
@@ -3886,6 +3890,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
               deploys: plan.deploys,
               moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
               completing: plan.expected.bonusesCompleted,
+              ...(reportScope ? { scope: reportScope } : {}),
             })
           : undefined;
       // #818: the weakest neighbours and an elimination route, beside the brief (report only: the orders never read it).
@@ -3899,6 +3904,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
             estimates,
             settings,
             target: eliminate,
+            ...(reportScope ? { scope: reportScope } : {}),
           })
         : undefined;
       const guessOrders = guess ? guessOrdersOf(orders, guess) : undefined;

@@ -6,10 +6,14 @@
 // the two most movable together, reaches with a deploy within my income. For each:
 // - its `defenders` (a commander as 7), and what its owner can add before my attack lands: `gather`, its stacks
 //   beside it moving in first (#593's bait: each less its guard, in view only), and `share`, its deploy estimate
-//   divided over its territories beside mine (#774's `leadDeployAt` model: one deploy cannot land in full on each);
+//   divided over its territories beside mine (#774's `leadDeployAt` model: one deploy cannot land in full on each),
+//   or its whole deploy when it is my only opponent (`oneOpponent`, a 1v1: it can put all of it on the stack struck,
+//   #829 item 8: `wholeDeploy`);
 // - `need`, the fewest attackers that win against what is seen, and `needIfReinforced`, against seen + gather +
 //   share, at the brief's win chance (certain without luck, LUCK_WIN_CHANCE with luck), the game's kill rates and
-//   rounding; per source (each stack of mine beside it, the most movable first) what a deploy there must add for each,
+//   rounding; `sure` only when nothing beside the target is hidden (#829 item 7: an owner's stack whose armies the
+//   board hides, or a neighbour whose owner the fog hides, is `unseen` — never counted as 0 — and the reinforced size is
+//   then a floor); per source (each stack of mine beside it, the most movable first) what a deploy there must add for each,
 //   and `converging`, the two most movable sources together;
 // - what a capture does: the bonuses its owner holds in full in view that it breaks (`incomeDenied`, their summed
 //   value), the armies it kills (`killed`, the defenders), a commander killed and an elimination (`eliminates`: a
@@ -52,6 +56,12 @@ export interface StrikeSource {
   counter?: StrikeCounter;
 }
 
+/** #829 item 8: the strikes' input: the brief's, and whether the owner is my only opponent (a 1v1). */
+export interface StrikeInput extends BriefInput {
+  /** The target's owner is my only opponent: its whole deploy can land on the stack struck. */
+  oneOpponent?: boolean;
+}
+
 export interface StrikeOption {
   territory: number;
   owner: number;
@@ -64,9 +74,18 @@ export interface StrikeOption {
   deploy: number;
   share: number;
   fronts: number;
+  /** #829 item 8: `share` is the whole deploy (the owner is my only opponent), not a share over its fronts. */
+  wholeDeploy?: true;
   need: number;
   /** `null`: no attack wins against that. */
   needIfReinforced: number | null;
+  /**
+   * #829 item 7: whether `needIfReinforced` wins for sure — false when it is `null` or something beside the target is
+   * hidden (`unseen`), so the gather may be larger than counted.
+   */
+  sure: boolean;
+  /** #829 item 7: the target's neighbours (not mine) whose armies are hidden: its owner's, or the fog's. Absent when none. */
+  unseen?: number[];
   sources: StrikeSource[];
   converging?: { from: [number, number]; movable: number; short: number; shortIfReinforced: number | null };
   breaks: { bonus: number; value: number }[];
@@ -83,7 +102,7 @@ export interface StrikeOption {
 const byNum = (a: number, b: number) => a - b;
 
 /** Every strike on an enemy territory beside mine that a deploy within the income reaches, the best first. */
-export function strikeOptions(input: BriefInput): StrikeOption[] {
+export function strikeOptions(input: StrikeInput): StrikeOption[] {
   const { graph, me } = input;
   const at = new Map(input.board.territories.map((t) => [t.territoryId, t]));
   const guard = input.settings?.oneArmyStandsGuard === false ? 0 : 1;
@@ -132,9 +151,18 @@ export function strikeOptions(input: BriefInput): StrikeOption[] {
       })
       .sort(byNum);
     const gather = gatherFrom.reduce((s, n) => s + movableOf(at.get(n)!), 0);
+    // #829 item 7: an owner's stack whose armies are hidden, or a neighbour the fog hides, may gather too.
+    const unseen = neighborsOf(graph, id)
+      .filter((n) => {
+        if (mine.has(n)) return false;
+        const x = at.get(n);
+        return x === undefined || x.owner.kind === 'unknown' || (ownerOf(x) === owner && x.armies === null);
+      })
+      .sort(byNum);
     const deploy = Math.max(0, input.estimateOf(owner) ?? 0);
     const fronts = frontsOf(owner);
-    const share = Math.ceil(deploy / fronts);
+    const whole = input.oneOpponent === true;
+    const share = whole ? deploy : Math.ceil(deploy / fronts);
     const needIfReinforced = sureFor(defenders + gather + share);
     const shortOf = (n: number | null, m: number) => (n === null ? null : Math.max(0, n - m));
     const ranked = srcIds
@@ -181,8 +209,11 @@ export function strikeOptions(input: BriefInput): StrikeOption[] {
       deploy,
       share,
       fronts,
+      ...(whole ? { wholeDeploy: true as const } : {}),
       need,
       needIfReinforced,
+      sure: needIfReinforced !== null && unseen.length === 0,
+      ...(unseen.length ? { unseen } : {}),
       sources,
       ...(pair ? { converging: { ...pair, short: shortOf(need, pair.movable)!, shortIfReinforced: shortOf(needIfReinforced, pair.movable) } } : {}),
       breaks,
