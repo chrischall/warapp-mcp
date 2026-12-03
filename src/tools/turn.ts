@@ -3368,11 +3368,13 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
               '`nextIncome` (+ `nextIncomeLow`); `opponents` (per opponent its deploy `estimate`, `source`, `visible` income, `tracked` income and, ' +
               'under thin evidence, its `range`); `borders` (each territory of yours beside an enemy stack in view, weakest first: the armies ' +
               'there, what holds it against that opponent\'s stacks alone (`vsStacks`) and with its whole deploy (`vsDeploy`), what a deploy must ' +
-              'add for each, and `holdable`: a deploy within your income holds it against the full deploy; one opponent at a time, before your ' +
-              `orders); \`freeCaptures\` (each neutral or enemy territory in view that one stack of yours beside it plus your income takes, with the ` +
-              "fewest attackers that win it at this game's kill rates and luck, the bonuses it completes or advances and the enemy territories it " +
-              'newly borders); `bonusHolds` (each bonus you hold, or the plan completes, with `holdable: false` when no deploy within the income ' +
-              "holds all its borders against one enemy deploy); `bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) " +
+              'add for each, and `holdable`: a deploy within your income (Reinforcement card armies played this turn included) holds it against ' +
+              'the full deploy, `null` with `unknown` when armies beside it are hidden (fog, or an owner shown without armies: the figures are ' +
+              `what is seen); one opponent at a time, before your orders); \`freeCaptures\` (each neutral or enemy territory in view that one stack ` +
+              "of yours beside it plus your income takes, with the fewest attackers that win it at this game's kill rates and luck, the bonuses it " +
+              'completes or advances and the enemy territories it newly borders); `bonusHolds` (each bonus you hold, or the plan completes, with ' +
+              '`holdable: false` when no deploy within the income holds all its borders against one enemy deploy, `null` with `unknown` when ' +
+              "hidden armies border it); `bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) " +
               `in a Commanders game; and \`orders\` (exactly what warapp_submit_turn takes). Lists past ${BRIEF_LIST_MAX} are counted. ` +
               'Report only: the plan and its orders are the same as without it. Default false.',
           ),
@@ -3840,6 +3842,8 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
               me: me.id,
               friends: friendsOf(game.players, me),
               income: myIncome,
+              // #808 item 5: a Reinforcement card the plan plays is deployed this turn: the holds and captures count it.
+              cardArmies: cards.extraArmies,
               nextIncome: plan.expected.nextIncome,
               estimates,
               settings,

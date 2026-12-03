@@ -3496,7 +3496,7 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
     );
   }
   // ---- 6. transfers, #125 staging (plan/transfers.ts) ----
-  transfers(pc, ps, book, threats, hd, caps, staging);
+  transfers(pc, ps, book, threats, hd, caps, staging, tgt);
   // ---- B2 (T5): a truce's border cap (plan/relations.ts) ----
   applyBorderCaps(pc, ps, book, hd, ps.truce, threats);
 

@@ -26,6 +26,8 @@ import type { DeployBook } from './orders.js';
 import { teammateAt, type PlanCtx, type PlanState } from './state.js';
 import type { Threats } from './threats.js';
 import { capStepRoom, truceKeep } from './relations.js';
+import { plainEligible } from './after-leftover.js';
+import type { Targets } from './targets.js';
 import { breachLine, breachOf } from './vacated.js';
 
 /** The transfers (rule 6), with staging toward `staging` (#125) when the leftover saved toward a step. */
@@ -37,6 +39,7 @@ export function transfers(
   hd: Holds,
   caps: Captures,
   staging: Staging | undefined,
+  tgt?: Targets,
 ): void {
   const { g, me, s, foe, territories: state, label, bonusName, bonusTs, mine, mineSet, unitsAt, toTake, noSplit, myCommanders } = pc;
   const { warnings, rationale, avail, locked, coverKeep, centralKeep, captured, moves } = ps;
@@ -225,10 +228,20 @@ export function transfers(
      * idle armies could take.
      */
     const expansionFront = (t: number, n: number) =>
-      !neighborsOf(g, t).some((x) => isEnemy(x)) &&
+      // #808 item 6: a neighbour the fog hides may be the enemy's: not an uncontested front.
+      !neighborsOf(g, t).some((x) => isEnemy(x) || state.get(x)?.owner.kind === 'unknown') &&
       neighborsOf(g, t).some((x) => {
         const st = state.get(x);
-        return !held.has(x) && st?.owner.kind === 'neutral' && st.armies !== null && (toTake(st.armies) ?? Infinity) <= n;
+        return (
+          !held.has(x) &&
+          st?.owner.kind === 'neutral' &&
+          st.armies !== null &&
+          (toTake(st.armies) ?? Infinity) <= n &&
+          // #808 item 6: one the plan takes this turn, or plain expansion would take (pass 3's eligibility), so the
+          // stack kept for it is not kept idle every turn for a neutral nothing ever takes.
+          (moves.some((m) => m.kind === 'attack' && m.to === x) ||
+            (tgt ? plainEligible(pc, tgt, x, false) : true))
+        );
       });
     // #125: staging. Idle armies on a territory facing no visible enemy — a border beside neutrals
     // included — walk one step toward the source of the capture the leftover saved toward, when

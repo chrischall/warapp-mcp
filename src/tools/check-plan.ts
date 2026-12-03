@@ -77,7 +77,7 @@ export const COMPARE_NOTE =
 /** #791 item 9: what `staging` rests on, and what it is not. */
 export const STAGING_NOTE =
   'Bonuses within two steps after these orders, assuming every capture lands and nothing conceded falls. need: armies ' +
-  'to take the members still missing next turn (luck-free, defenders there now); threat: the strongest enemy stacks beside ' +
+  'to take the members still missing next turn (sized as freeCaptures are, defenders there now); threat: the strongest enemy stacks beside ' +
   'it plus that enemy\'s deploy estimate; fogged: needs unknown. Not a forecast, and no verdict on whether it can be done.';
 type TurnOrderInput = z.infer<typeof turnOrdersArg>[number];
 /** Replies listed beside the worst one on the compact view; the full view lists the stress test's own maximum. */

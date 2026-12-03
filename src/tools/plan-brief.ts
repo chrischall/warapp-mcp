@@ -18,7 +18,10 @@ export interface BriefArgs {
   board: BoardState;
   me: number;
   friends: ReadonlySet<number>;
+  /** What I deploy this turn, card armies out (the structured answer's `income`). */
   income: number;
+  /** #808 item 5: the Reinforcement card armies the plan plays this turn: deployable now, so the brief counts them. */
+  cardArmies?: number;
   nextIncome: number;
   estimates: readonly EnemyDeployEstimate[];
   settings: BriefSettings;
@@ -41,7 +44,7 @@ export function briefOf(a: BriefArgs): Brief {
     board: a.board,
     me: a.me,
     friends: a.friends,
-    income: a.income,
+    income: a.income + (a.cardArmies ?? 0),
     nextIncome: a.nextIncome,
     estimateOf,
     settings: a.settings,
@@ -85,8 +88,9 @@ export function bonusHoldsView(rows: readonly BonusHold[], map: GameMap) {
     holdable: r.holdable,
     cost: r.cost,
     income: r.income,
-    borders: r.borders.map((b) => ({ territory: name(b.territory), opponent: b.opponent, short: b.short })),
+    borders: r.borders.map((b) => ({ territory: name(b.territory), opponent: b.opponent, short: b.short, ...(b.unknown ? { unknown: true } : {}) })),
     ...(r.blind.length ? { blind: r.blind.map(name) } : {}),
+    ...(r.unknown ? { unknown: { reason: r.unknown.reason, territories: r.unknown.territories.map(name) } } : {}),
   }));
 }
 
@@ -106,6 +110,7 @@ export function borderHoldsView(rows: readonly BorderHold[], map: GameMap, max =
       shortVsStacks: r.shortVsStacks,
       shortVsDeploy: r.shortVsDeploy,
       holdable: r.holdable,
+      ...(r.unknown ? { unknown: { reason: r.unknown.reason, territories: r.unknown.territories.map(name) } } : {}),
     })),
     ...(rows.length > max ? { bordersMore: rows.length - max } : {}),
   };

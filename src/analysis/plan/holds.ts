@@ -1303,6 +1303,8 @@ export function floorTier(
     pc.auto && balanced && pc.profile.format === '1v1' && threats.facing.size > 0 && pc.opts.experiments?.includes('legacy-contact-holds') !== true;
   /** #789: the floored units judged to fall anyway this turn (their borders keep their floor, nothing more). */
   const unholdable = new Set<Unit>();
+  /** #808: the floored units the floored pass (rule 0p.1, before the captures) spread armies over past their floor. */
+  const spreadOver = new Set<Unit>();
   /**
    * #789: would spreading every army left over the short borders of `us` (one at a time to the one the deploy breaks
    * most cheaply, each up to its hold and its room) save nothing in the opponents' best response — the same bonus
@@ -1373,7 +1375,15 @@ export function floorTier(
     if (!wholeOnly && unholdableCap) {
       for (const u of [...open]) if (unholdable.has(u)) open.splice(open.indexOf(u), 1);
       const floored = open.filter((u) => u.floored);
-      if (floored.length && floored.every((u) => need(u) > ps.budget) && spreadSavesNothing(floored)) {
+      // #808 item 4: with nothing left the spread trivially "saves nothing", and a unit the floored pass already spread
+      // armies over was judged worth paying for: neither is marked (the line and rule 6's idle-stack block stay off).
+      if (
+        floored.length &&
+        ps.budget > 0 &&
+        !floored.some((u) => spreadOver.has(u)) &&
+        floored.every((u) => need(u) > ps.budget) &&
+        spreadSavesNothing(floored)
+      ) {
         for (const u of floored) {
           unholdable.add(u);
           open.splice(open.indexOf(u), 1);
@@ -1494,6 +1504,7 @@ export function floorTier(
           : `Deploy ${n} more to ${label(m.id)} against the one shared deploy: ${m.have} armies, so player ${borders.get(m.id)?.player}'s deploy needs ${breakCost(m)} of its ~${deployShare(m)} there to take it.`,
       );
     for (const m of members) if (m.holdCost <= 0) heldBorders.add(m.id);
+    if (flooredOnly) for (const { m, u } of short) if (given.has(m)) spreadOver.add(u);
     if (flooredOnly && given.size)
       rationale.push(
         `1v1 in contact: what is left goes to the borders of ${[...new Set(short.map((x) => x.u))].map((u) => `${bonusName(u.bonusId)} (+${u.value})`).join(', ')} before any advance that completes nothing this turn — a home bonus the opponent's one stack can break is worth more than a far step toward another.`,

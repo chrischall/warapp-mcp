@@ -128,6 +128,44 @@ describe('#789: a 1v1 in contact pays no more for holds that cannot stop one dep
     );
   });
 
+  it('does not keep the idle stack beside the fog, or for neutrals no expansion takes (#808 item 6)', () => {
+    const keepLine = /Keep the 7 idle armies on T5 \(#5\)/;
+    // A fogged neighbour of T5 may be the enemy's: T5 is no uncontested front.
+    const fog = board([...africa(8, 4).territories.filter((t) => t.territoryId !== 41), { territoryId: 41, owner: { kind: 'unknown' }, armies: null, fogLevel: 'Fogged' }]);
+    const p = plan({}, { b: fog, africaBonuses: false });
+    expect(p.rationale.join('\n')).not.toMatch(keepLine);
+    // The neutrals beside T5 only in a +2 bonus of nine whose far members stand on 8: too costly to finish, so plain
+    // expansion never takes them and the stack would wait beside them turn after turn.
+    const ids = [1, 2, 3, 4, 5, 31, 32, 33, 34, 41, 42, 43, 44, 45, 46, 47, 48, 49];
+    const edges = [...graph(false).neighbors.entries()].flatMap(([a, ns]) => [...ns].filter((b) => b > a).map((b) => [a, b] as [number, number]));
+    const costly = buildGraph(makeMap(ids, edges, [[701, 4, [1, 2, 3, 4]], [704, 3, [31, 32, 33, 34]], [706, 2, [...NEUTRALS, 46, 47, 48, 49]]]));
+    const costlyBoard = board([...africa(8, 4).territories.filter((t) => t.territoryId < 46), ...[46, 47, 48, 49].map((id) => neutral(id, 8))]);
+    const q = planTurn({
+      graph: costly,
+      board: costlyBoard,
+      me: ME,
+      income: 18,
+      cardArmies: 5,
+      settings: STD,
+      game: { players: [{ id: ME }, { id: FOE }], turn: 13 },
+      options: { adapt: true, enemyDeploy: 26 },
+    });
+    expect(q.rationale.join('\n')).not.toMatch(keepLine);
+    // The board the #789 test keeps the stack on still keeps it.
+    expect(plan({}, { b: africa(8, 4), africaBonuses: false }).rationale.join('\n')).toMatch(keepLine);
+  });
+
+  it('never says the spread saves nothing after the plan spent what was left on those borders (#808 item 4)', () => {
+    // At a deploy of 16 the floored pass spreads all 17 over T1 and T2 (each then needs 15–16 of the 16 to take): the
+    // line the post-capture pass used to add ("with all 0 armies left spread") contradicted that, and marked the bonus
+    // unholdable for rule 6.
+    const p = plan({}, { enemyDeploy: 16 });
+    const text = p.rationale.join('\n');
+    expect(text).toMatch(/Deploy 8 more to T1 \(#1\)/);
+    expect(text).not.toMatch(/#789/);
+    expect(deployedTo(p, 1) + deployedTo(p, 2)).toBe(18);
+  });
+
   it('changes nothing when what is left can hold the bonus', () => {
     expect(orders(plan({}, { enemyDeploy: 8 }))).toEqual(orders(plan(LEGACY, { enemyDeploy: 8 })));
   });
