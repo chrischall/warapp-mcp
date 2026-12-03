@@ -12,6 +12,7 @@ import { untrustedText } from '../src/tools/common.js';
 import { writeBoardCache } from '../src/trend.js';
 import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticOrder, type SyntheticTerritory } from './protocol/live-bundle.js';
+import { writeMyGamesReturn, type SyntheticGame } from './protocol/my-games-bundle.js';
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -130,8 +131,11 @@ describe('warapp_diplomacy_board', () => {
       { kind: 'coordination', id: 'k1', with: PAL.feed, target: FOE.feed, mine: [2], theirs: [], turn: 10 },
     ]);
     const statements = g.statements as Record<string, unknown>[];
-    expect(statements).toHaveLength(1);
-    expect(statements[0]).toMatchObject({ from: PAL.feed, sentTurn: 10, forTurn: 10, territories: [158], unverified: true });
+    // The partner's line first; another player's timing ("next turn") after it (#829 item 11). "move 2" there is no
+    // move number: no preposition, no "or earlier" (#829 item 2).
+    expect(statements).toHaveLength(2);
+    expect(statements[0]).toMatchObject({ from: PAL.feed, partner: true, sentTurn: 10, forTurn: 10, territories: [158], unverified: true });
+    expect(statements[1]).toMatchObject({ from: FOE.feed, partner: false, forTurn: 11, timings: [{ kind: 'turn', offset: 1 }] });
     expect(String(statements[0]!.text)).toContain('move 4 or earlier');
     expect(g.lastTurn).toEqual([{ with: PAL.feed, kind: 'took-from-me', territories: [157] }]);
     expect(g.orders).toEqual({
@@ -170,6 +174,48 @@ describe('warapp_diplomacy_board', () => {
     expect(p.skipped).toEqual([{ id: OTHER_GAME, skipped: 'game state Finished' }]);
     const q = data(await h.call('warapp_diplomacy_board', {}));
     expect(String(q.empty)).toMatch(/anything open/);
+    // The game list could not be read here: said, and the ledger alone is used.
+    expect(String(q.warnings)).toMatch(/game list/);
+  });
+
+  it('#829 item 15: one bad game_ids entry is skipped with its reason; the rest are read', async () => {
+    h = await liveHarness({ pages: SIGNED_IN, feed: [game()], warapp: latest });
+    const p = data(await h.call('warapp_diplomacy_board', { game_ids: ['not-a-game', GAME], orders: false }));
+    expect((p.games as Record<string, unknown>[]).map((g) => g.id)).toEqual([GAME]);
+    const skipped = p.skipped as { id: unknown; skipped: string }[];
+    expect(skipped).toHaveLength(1);
+    expect(String(skipped[0]!.id)).toContain('not-a-game');
+    expect(skipped[0]!.skipped).toMatch(/positive whole number/);
+  });
+
+  it('#829 item 11: with no game_ids, covers my games in play (waiting on me first), so a timing in a game with nothing recorded shows', async () => {
+    const seat = (committed: boolean) => ({ id: ME.inGame, name: 'Me', state: 2, committed });
+    const others = [PAL, FOE].map((p) => ({ id: p.inGame, name: 'X', state: 2, committed: true }));
+    const list: SyntheticGame[] = [
+      { id: OTHER_GAME, name: 'Quiet one', lastTurn: 8, state: 3, players: [seat(true), ...others] },
+      { id: GAME, name: 'Waiting', lastTurn: 8, state: 3, players: [seat(false), ...others] },
+    ];
+    // GAME (waiting on me) is read first, then OTHER_GAME; no ledger at all.
+    const feed = [
+      game(GAME, { chat: [{ playerID: FOE.inGame, message: 'I hit Bolton Moors on move 2', turn: 9 }] }),
+      game(OTHER_GAME, { chat: [{ playerID: PAL.inGame, message: 'hello', turn: 9 }] }),
+    ];
+    h = await liveHarness({
+      pages: SIGNED_IN,
+      feed,
+      warapp: (req) => (req.method === Method.GetMyGames ? { body: (w) => writeMyGamesReturn(w, list) } : latest(req)),
+    });
+    const p = data(await h.call('warapp_diplomacy_board', {}));
+    const games = p.games as Record<string, unknown>[];
+    expect(games.map((g) => g.id)).toEqual([GAME]);
+    const st = (games[0]!.statements as Record<string, unknown>[])[0]!;
+    expect(st).toMatchObject({ from: FOE.feed, partner: false, timings: [{ kind: 'move', move: 2 }], territories: [158] });
+    // Checked against my orders: my move 1 attacks 158, before their move 2.
+    expect((games[0]!.orders as { checks: unknown[] }).checks).toEqual([{ item: 'line 0', verdict: 'timing', orders: [1], theirMove: 2, runs: ['before'] }]);
+    // A game with nothing to show is named only, and costs no board read.
+    expect(p.quiet).toEqual([OTHER_GAME]);
+    expect(h.exchanges.filter((e) => /GetLatestGameInfo/i.test(String(e.path)))).toHaveLength(1);
+    expect(p).not.toHaveProperty('empty');
   });
 
   it('finds the ledger games with only a coordination or a promise open, the most recently written first', async () => {

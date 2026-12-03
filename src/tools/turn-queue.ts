@@ -6,15 +6,19 @@
 // answer (`runPlanTurn`, so every side effect of a plan runs as it does for that tool), the outlook log that plan just
 // wrote (`storedPlanOf`, as the triage rows read it) and, where war.app flags unread private, team or group chat, the
 // unread messages of other players there (readChat + the chat cursor, never marked seen). Bounded: at most `max_games`
-// plans per call, one game at a time, each under its own timeout and all under one time budget; a game that fails or
-// times out is a partial result with its reason, never a failed call. Each brief is cut to MAX_BRIEF_CHARS, saying what
-// was cut.
+// plans per call, one game at a time, each under its own timeout and all under one time budget (the game list and the
+// account read included, #829 item 14); a game that fails or times out is a partial result with its reason, never a
+// failed call. #829 item 10: a plan past its timeout is stopped — it runs on a context whose war.app reads refuse once
+// it is abandoned (runPlanTurn takes no AbortSignal, so a request already sent still finishes, and the local work
+// between two requests runs to the next one) — and the chat read has its own timeout, so a slow chat read never
+// discards a finished plan. Each brief is cut to MAX_BRIEF_CHARS, saying what was cut.
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { EnvSource } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import { isFinished, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
 import { readOutlookLog } from '../outlook-log.js';
 import { readGameNote } from '../game-note-store.js';
+import { McpToolError } from '@chrischall/mcp-utils';
 import { isRecord } from '../scalars.js';
 import { playersByInGameId } from '../live.js';
 import { readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
@@ -36,11 +40,17 @@ export const MAX_DIPLOMACY_MESSAGES = 3;
 export const DIPLOMACY_TEXT_MAX = 200;
 /** The characters of my strategy note a brief keeps (the whole note is in warapp_plan_turn). */
 export const QUEUE_NOTE_MAX = 600;
-/** Defaults (seconds): one game's plan, and the whole call. */
+/** Defaults (seconds): one game's plan, its chat read (never past the plan's), and the whole call. */
 export const QUEUE_GAME_TIMEOUT_S = 30;
+export const QUEUE_CHAT_TIMEOUT_S = 15;
 export const QUEUE_TIME_BUDGET_S = 45;
-/** The length of a second, in ms; tests shorten it. */
-export const turnQueueTiming = { secondMs: 1000 };
+/** The strike options a brief keeps (#829 item 9). */
+export const QUEUE_STRIKES_MAX = 3;
+/**
+ * The length of a second, in ms, and the least time the game list and account reads get (real ms: the budget is at
+ * least 10 s in use, so it binds only where tests shorten the second); tests change both.
+ */
+export const turnQueueTiming = { secondMs: 1000, minReadMs: 10_000 };
 
 const PICKS_STATE = 'DistributingTerritories';
 
@@ -100,6 +110,16 @@ export function compactPlan(s: Rec, includeOrders: boolean): Rec {
     return { territory: ref(c.territory), attackers: c.attackers, from: ref(c.from), ...(completes.length ? { completes } : {}) };
   });
   const holds = arr(s.bonusHolds).map((b) => ({ bonus: ref(b.bonus), value: b.value, status: b.status, holdable: b.holdable }));
+  // #829 item 9: the strike options (#815), the figures that decide one; warapp_plan_turn has the sources and the rest.
+  const strikes = arr(s.strikes).map((r) => ({
+    territory: ref(r.territory),
+    owner: r.owner,
+    need: r.need,
+    needIfReinforced: r.needIfReinforced,
+    valuePerArmy: r.valuePerArmy,
+    ...(r.eliminates !== undefined ? { eliminates: r.eliminates } : {}),
+  }));
+  const strikesMore = Math.max(0, strikes.length - QUEUE_STRIKES_MAX) + (typeof s.strikesMore === 'number' ? s.strikesMore : 0);
   const orders = Array.isArray(s.orders) ? s.orders : [];
   return {
     income: s.income,
@@ -117,6 +137,8 @@ export function compactPlan(s: Rec, includeOrders: boolean): Rec {
       : {}),
     bonusHolds: holds.slice(0, QUEUE_LIST_MAX),
     ...(holds.length > QUEUE_LIST_MAX ? { bonusHoldsMore: holds.length - QUEUE_LIST_MAX } : {}),
+    ...(strikes.length ? { strikes: strikes.slice(0, QUEUE_STRIKES_MAX) } : {}),
+    ...(strikesMore ? { strikesMore } : {}),
     bonusesAtRisk: arr(s.bonusesAtRisk).map((b) => b.id),
     conceded: Array.isArray(s.conceded) ? s.conceded.length : 0,
     ...(isRecord(s.commander) ? { commander: s.commander } : {}),
@@ -131,6 +153,7 @@ type Cut = { name: string; keep: number } & ({ list: string; in: 'plan' | 'diplo
 /** The ways a brief is cut, in order, until it fits. */
 const CUTS: readonly Cut[] = [
   { name: 'freeCaptures', in: 'plan', list: 'freeCaptures', more: 'freeCapturesMore', keep: 2 },
+  { name: 'strikes', in: 'plan', list: 'strikes', more: 'strikesMore', keep: 1 },
   { name: 'bonusHolds', in: 'plan', list: 'bonusHolds', more: 'bonusHoldsMore', keep: 2 },
   { name: 'weakBorders', in: 'plan', list: 'weakBorders', more: 'weakBordersMore', keep: 2 },
   { name: 'diplomacy', in: 'diplomacy', list: 'messages', more: 'more', keep: 1 },
@@ -139,6 +162,7 @@ const CUTS: readonly Cut[] = [
   { name: 'freeCaptures', in: 'plan', list: 'freeCaptures', more: 'freeCapturesMore', keep: 0 },
   { name: 'bonusHolds', in: 'plan', list: 'bonusHolds', more: 'bonusHoldsMore', keep: 0 },
   { name: 'weakBorders', in: 'plan', list: 'weakBorders', more: 'weakBordersMore', keep: 0 },
+  { name: 'strikes', in: 'plan', list: 'strikes', more: 'strikesMore', keep: 0 },
   { name: 'diplomacy', in: 'diplomacy', list: 'messages', more: 'more', keep: 0 },
   { name: 'note', keep: 60 },
   { name: 'opponents', in: 'plan', list: 'opponents', more: 'opponentsMore', keep: 0 },
@@ -188,18 +212,64 @@ const reasonOf = (e: unknown): string => {
 
 class QueueTimeout extends Error {}
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+/**
+ * `work` raced against `ms`; past it `onTimeout` runs (it stops the work's further requests) and the race rejects with
+ * {@link QueueTimeout}. The work's own later rejection is swallowed.
+ */
+function withTimeout<T>(work: Promise<T>, ms: number, onTimeout?: () => void): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new QueueTimeout()), ms);
+    timer = setTimeout(() => {
+      onTimeout?.();
+      reject(new QueueTimeout());
+    }, ms);
   });
-  // The plan keeps running after a timeout (nothing cancels it); its rejection, if any, is swallowed.
   work.catch(() => undefined);
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
+/** What an abandoned plan's war.app reads throw. */
+class QueueAbandoned extends Error {
+  constructor() {
+    super('stopped: the turn queue gave up on this game');
+  }
+}
+
+/**
+ * `ctx` whose war.app reads — GameFeed (`client`), the web client (`rpc`), pages, the account and the bundle — refuse
+ * once `signal` is aborted, so work the queue abandoned starts no new request (#829 item 10). Everything else (the data
+ * directory, the gates) is the same. A request already sent still finishes.
+ */
+export function abandonableContext(ctx: LiveContext, signal: AbortSignal): LiveContext {
+  const refuse = () => Promise.reject(new QueueAbandoned());
+  const guard = <T extends object>(target: T, methods: readonly string[]): T =>
+    new Proxy(target, {
+      get(t, prop) {
+        const v: unknown = Reflect.get(t, prop, t);
+        if (typeof v !== 'function') return v;
+        const fn = v as (...a: unknown[]) => unknown;
+        if (typeof prop === 'string' && methods.includes(prop)) return (...a: unknown[]) => (signal.aborted ? refuse() : fn.apply(t, a));
+        return fn.bind(t);
+      },
+    });
+  const gate =
+    <A extends unknown[], R>(fn: (...a: A) => Promise<R>) =>
+    (...a: A): Promise<R> =>
+      signal.aborted ? refuse() : fn(...a);
+  return {
+    ...ctx,
+    client: guard(ctx.client, ['getGame', 'getGameIds', 'probeAuth', 'keepModeTerritories']),
+    rpc: guard(ctx.rpc, ['call']),
+    fetchPage: gate(ctx.fetchPage),
+    bundle: gate(ctx.bundle),
+    myInviteToken: gate(ctx.myInviteToken),
+    myInGameId: gate(ctx.myInGameId),
+    myIdentity: gate(ctx.myIdentity),
+  };
+}
+
 /** The unread messages of other players on a game's private, team and group channels (cursor-new, never marked). */
-async function readDiplomacy(ctx: LiveContext, gameId: number): Promise<Rec | undefined> {
+async function readDiplomacy(ctx: LiveContext, gameId: number): Promise<Rec> {
   const game = await ctx.client.getGame(gameId, { chat: true, map: false });
   const me = await chatMe(ctx);
   const read = await readChat(ctx, game, me);
@@ -237,10 +307,14 @@ export const QUEUE_NOTE =
   'hold against the full deploy, or cannot be judged), freeCaptures, bonusHolds, bonusesAtRisk (ids), conceded (count), ' +
   'warnings (count), orders (a count; include_orders gives them, exactly what warapp_submit_turn takes). Each plan runs as ' +
   'warapp_plan_turn does, side effects included: the board cache, the decision log, the outlook log, the move order and ' +
-  'the fog history are written; a plan that timed out may still finish and write them. outlook: what that plan logged ' +
+  'the fog history are written; a plan that timed out may have written some of them before it was stopped. outlook: what that plan logged ' +
   '(state, lean, your income against the strongest side\'s estimate, the advice-only surrender line). note: your ' +
   'strategy note (warapp_set_game_note). unread: the channels war.app flags; diplomacy: other players\' unread messages ' +
-  'there (private, team, group), newest first cut, by this machine\'s chat cursor, never marked seen. A brief over ' +
+  'there (private, team, group), newest first cut, "unread" by THIS MACHINE\'s chat cursor (warapp_get_chat mark_seen), not ' +
+  'war.app\'s read marks, never marked seen; the chat read has its own timeout, so a slow one leaves the plan intact ' +
+  '(diplomacy.unread: unreadable). strikes: the strike options (territory, need, needIfReinforced, valuePerArmy, ' +
+  `eliminates), at most ${QUEUE_STRIKES_MAX}. A plan past its timeout is stopped: it starts no further war.app request (one already sent ` +
+  'finishes). A brief over ' +
   `${MAX_BRIEF_CHARS} characters is cut (\`cut\` names the parts, each list's \`…More\` counts the rest). more: waiting ` +
   'games left for another call (pass them as game_ids).';
 
@@ -257,7 +331,8 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
           "surrender line) and other players' unread private, team or group messages where war.app flags them. Bounded: " +
           `at most \`max_games\` plans (default and most ${MAX_QUEUE_GAMES}), one game at a time, each under ` +
           `\`per_game_timeout_seconds\` (default ${QUEUE_GAME_TIMEOUT_S}) and all under \`time_budget_seconds\` (default ` +
-          `${QUEUE_TIME_BUDGET_S}); a game that fails or times out carries its reason, the rest are named in \`more\`. Each ` +
+          `${QUEUE_TIME_BUDGET_S}, the game list read included); a game that fails or times out carries its reason (a timed-out plan is ` +
+          'stopped), the rest are named in `more`; the chat read has its own timeout and never discards a finished plan. Each ' +
           `brief stays under ${MAX_BRIEF_CHARS} characters (\`cut\` says what was cut). Each plan runs exactly as ` +
           'warapp_plan_turn does, so it writes what that tool writes (board cache, decision log, outlook log) and nothing ' +
           `to war.app. ${BRIDGE_NOTE} Read-only on war.app; it never submits orders.`,
@@ -309,7 +384,19 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
       const started = Date.now();
       const budgetMs = (time_budget_seconds ?? QUEUE_TIME_BUDGET_S) * second;
       const perGameS = per_game_timeout_seconds ?? QUEUE_GAME_TIMEOUT_S;
-      const { me, games: raw, partial } = await fetchMyGames(ctx);
+      const remainingMs = () => Math.max(turnQueueTiming.minReadMs, budgetMs - (Date.now() - started));
+      // #829 item 14: the list read is bounded by the budget too; with no list there is nothing to brief.
+      const listAbort = new AbortController();
+      let listed: Awaited<ReturnType<typeof fetchMyGames>>;
+      try {
+        listed = await withTimeout(fetchMyGames(abandonableContext(ctx, listAbort.signal)), remainingMs(), () => listAbort.abort());
+      } catch (e) {
+        if (!(e instanceof QueueTimeout)) throw e;
+        throw new McpToolError(`The game list did not answer within ${Math.round(remainingMs() / second)} s, the time budget: nothing was planned.`, {
+          hint: `Call again; a frozen war.app tab stalls bridged reads. ${BRIDGE_NOTE}`,
+        });
+      }
+      const { me, games: raw, partial } = listed;
       const rawById = new Map(raw.map((g) => [g.id, g]));
       const summary = summarizeMyGames(
         raw.filter((g) => !isFinished(g)),
@@ -318,7 +405,12 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
       const wanted = game_ids ? new Set(game_ids) : undefined;
       const waiting = queueOrder(summary.filter((g) => g.waitingOnYou && (!wanted || wanted.has(g.id))));
       const notWaiting = game_ids ? game_ids.filter((id) => !waiting.some((g) => g.id === id)) : [];
-      const token = ctx.dataDir ? await ctx.myInviteToken().catch(() => undefined) : undefined;
+      // The account read (usually cached by the list read) is bounded too: without it notes and outlooks are not read.
+      const tokenAbort = new AbortController();
+      const token = ctx.dataDir
+        ? await withTimeout(abandonableContext(ctx, tokenAbort.signal).myInviteToken(), remainingMs(), () => tokenAbort.abort()).catch(() => undefined)
+        : undefined;
+      const accountWarning = ctx.dataDir && token === undefined ? 'The signed-in account could not be read in time: notes and outlooks are left out.' : undefined;
       const limit = max_games ?? MAX_QUEUE_GAMES;
       const briefs: Rec[] = [];
       const more: number[] = [];
@@ -358,20 +450,33 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
         if (g.state === PICKS_STATE) return { ...base, status: 'picks', reason: 'Territories are being picked: warapp_plan_picks, then warapp_submit_picks.' };
         const remaining = Math.max(5 * second, budgetMs - (Date.now() - started));
         const timeoutMs = Math.min(perGameS * second, remaining);
+        const chatMs = Math.min(QUEUE_CHAT_TIMEOUT_S * second, timeoutMs);
         const readsChat = diplomacy !== false && unread.some((c) => c !== 'public');
-        const work = Promise.all([
-          runPlanTurn(ctx, opts, { game_id: g.id, structured: true }),
-          readsChat ? readDiplomacy(ctx, g.id).catch((e: unknown) => ({ unread: 'unreadable', reason: reasonOf(e) })) : Promise.resolve(undefined),
-        ]);
-        let result: Awaited<typeof work>;
+        // #829 item 10: the plan and the chat read run side by side, each under its own timeout and each stopped past it.
+        const planAbort = new AbortController();
+        const chatAbort = new AbortController();
+        const chat: Promise<Rec | undefined> = readsChat
+          ? withTimeout(readDiplomacy(abandonableContext(ctx, chatAbort.signal), g.id), chatMs, () => chatAbort.abort()).catch((e: unknown) => ({
+              unread: 'unreadable',
+              reason: e instanceof QueueTimeout ? `The chat read took longer than ${Math.round(chatMs / second)} s and was stopped.` : reasonOf(e),
+            }))
+          : Promise.resolve(undefined);
+        let planResult: Awaited<ReturnType<typeof runPlanTurn>>;
         try {
-          result = await withTimeout(work, timeoutMs);
+          planResult = await withTimeout(runPlanTurn(abandonableContext(ctx, planAbort.signal), opts, { game_id: g.id, structured: true }), timeoutMs, () => planAbort.abort());
         } catch (e) {
+          const dipNow = await chat;
+          const withDip = dipNow ? { diplomacy: dipNow } : {};
           if (e instanceof QueueTimeout)
-            return fitBrief({ ...base, status: 'timeout', reason: `The plan took longer than ${Math.round(timeoutMs / second)} s; it may still finish and write its logs.` });
-          return fitBrief({ ...base, status: 'failed', reason: reasonOf(e) });
+            return fitBrief({
+              ...base,
+              status: 'timeout',
+              reason: `The plan took longer than ${Math.round(timeoutMs / second)} s and was stopped: it starts no further war.app request (one already sent finishes, and it may have written some logs).`,
+              ...withDip,
+            });
+          return fitBrief({ ...base, status: 'failed', reason: reasonOf(e), ...withDip });
         }
-        const [planResult, dip] = result;
+        const dip = await chat;
         const text = (planResult.content as Array<{ type: string; text?: string }>)[0]?.text;
         let structured: Rec | undefined;
         try {
@@ -412,6 +517,7 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
         complete: !partial,
         queueNote: QUEUE_NOTE,
         ...(partial ? { warning: `The list may be partial: war.app returned ${raw.length} games, the most this server asks for.` } : {}),
+        ...(accountWarning ? { accountWarning } : {}),
       }));
     },
   );

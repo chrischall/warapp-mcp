@@ -10,7 +10,7 @@ import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.j
 import { Method } from '../src/protocol/methods.js';
 import { writeGameNote } from '../src/game-note-store.js';
 import { compactPlan, fitBrief, MAX_BRIEF_CHARS, QUEUE_LIST_MAX, queueOrder, turnQueueTiming } from '../src/tools/turn-queue.js';
-import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
+import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import { writeGameDetailsAndChat, type SyntheticMessage } from './protocol/chat-bundle.js';
 import { writeMyGamesReturn, type SyntheticGame } from './protocol/my-games-bundle.js';
@@ -18,6 +18,7 @@ import { writeMyGamesReturn, type SyntheticGame } from './protocol/my-games-bund
 let h: Harness | undefined;
 afterEach(async () => {
   turnQueueTiming.secondMs = 1000;
+  turnQueueTiming.minReadMs = 10_000;
   await h?.harness.close();
   h = undefined;
 });
@@ -61,15 +62,27 @@ function listOf(extra: Partial<Record<number, Partial<SyntheticGame>>> = {}): Sy
 
 async function harness(
   dir: string,
-  opts: { games?: SyntheticGame[]; chat?: SyntheticMessage[]; beforeFeed?: (url: string) => Promise<void> } = {},
+  opts: {
+    games?: SyntheticGame[];
+    chat?: SyntheticMessage[];
+    beforeFeed?: (url: string) => Promise<void>;
+    /** Hold the first web-client reply of a method back (ms). */
+    delay?: Partial<Record<number, number>>;
+  } = {},
 ): Promise<Harness> {
   const games = opts.games ?? listOf();
+  const delayed = new Set<number>();
   return liveHarness({
     feed: [feedGame()],
     pages: SIGNED_IN,
     dataDir: dir,
     ...(opts.beforeFeed ? { beforeFeed: opts.beforeFeed } : {}),
-    warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
+    warapp: async (req: DecodedRequest): Promise<Partial<ReplyFrame>> => {
+      const wait = opts.delay?.[req.method];
+      if (wait && !delayed.has(req.method)) {
+        delayed.add(req.method);
+        await new Promise((r) => setTimeout(r, wait));
+      }
       if (req.method === Method.GetMyGames) return { body: (w: Writer) => writeMyGamesReturn(w, games) };
       if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame]) };
       if (req.method === Method.GameRefresh)
@@ -151,6 +164,30 @@ describe('compactPlan (#816)', () => {
     expect((c.freeCaptures as Array<Record<string, unknown>>)[0]).toMatchObject({ territory: 'T10 (10)', completes: ['B50 (50)'] });
     expect((c.freeCaptures as Array<Record<string, unknown>>)[1]).not.toHaveProperty('completes');
     expect(compactPlan(structured, true).orders).toEqual(structured.orders);
+  });
+
+  it('#829 item 9: keeps the strike options, compact and capped at 3, counting the rest', () => {
+    const strike = (i: number) => ({
+      territory: t(30 + i),
+      owner: 7,
+      defenders: 4,
+      need: 6 + i,
+      needIfReinforced: 9 + i,
+      sources: [{ from: t(1), movable: 12 }],
+      incomeDenied: 2,
+      killed: 4,
+      risked: 9,
+      valuePerArmy: [0.6, 0.5, 0.4, 0.3, 0.2][i],
+      ...(i === 0 ? { eliminates: true } : {}),
+    });
+    const c = compactPlan({ ...structured, strikes: [0, 1, 2, 3, 4].map(strike), strikesMore: 2 }, false);
+    expect(c.strikes).toEqual([
+      { territory: 'T30 (30)', owner: 7, need: 6, needIfReinforced: 9, valuePerArmy: 0.6, eliminates: true },
+      { territory: 'T31 (31)', owner: 7, need: 7, needIfReinforced: 10, valuePerArmy: 0.5 },
+      { territory: 'T32 (32)', owner: 7, need: 8, needIfReinforced: 11, valuePerArmy: 0.4 },
+    ]);
+    expect(c.strikesMore).toBe(5 - 3 + 2);
+    expect(compactPlan(structured, false)).not.toHaveProperty('strikes');
   });
 
   it('reads a sparse answer without throwing', () => {
@@ -238,6 +275,51 @@ describe('warapp_turn_queue (#816)', () => {
     expect(soon.reason).toMatch(/5 s/);
     // The other game is still briefed in the same answer (planned, or timed out itself on a loaded machine).
     expect(['planned', 'timeout']).toContain(q.games.find((g) => g.id === GAME)!.status);
+  });
+
+  it('#829 item 10: a timed-out plan starts no more war.app requests, and says it was stopped', async () => {
+    turnQueueTiming.secondMs = 60;
+    let held = false;
+    let feedSent = 0;
+    h = await harness(tmp(), {
+      beforeFeed: async (url) => {
+        feedSent++;
+        if (url.includes(`GameID=${SOON}`) && !held) {
+          held = true;
+          await new Promise((r) => setTimeout(r, 1_500));
+        }
+      },
+    });
+    const q = await queue({ per_game_timeout_seconds: 5 });
+    const soon = q.games.find((g) => g.id === SOON)!;
+    expect(soon.status).toBe('timeout');
+    expect(soon.reason).toMatch(/stopped/);
+    const requests = () => h!.exchanges.length + feedSent;
+    const before = requests();
+    // The held read now answers: the abandoned plan must not go on to read the board.
+    await new Promise((r) => setTimeout(r, 2_000));
+    expect(requests()).toBe(before);
+  });
+
+  it('#829 item 10: a slow chat read never throws away a plan that finished', async () => {
+    turnQueueTiming.secondMs = 60;
+    const chat: SyntheticMessage[] = [{ id: 501, from: BOB.inGame, privateTo: ANN.inGame, text: 'Truce?', turn: 9 }];
+    h = await harness(tmp(), { games: listOf({ [SOON]: { unread: { private: true } } }), chat, delay: { [Method.GameRefresh]: 2_500 } });
+    const q = await queue({ game_ids: [SOON], per_game_timeout_seconds: 30, diplomacy: true });
+    const soon = q.games[0]!;
+    expect(soon.status).toBe('planned');
+    expect(soon.plan).toBeDefined();
+    expect(soon.diplomacy).toMatchObject({ unread: 'unreadable' });
+    expect(String((soon.diplomacy as Record<string, unknown>).reason)).toMatch(/chat read took longer/);
+  });
+
+  it('#829 item 14: the game list read is bounded by the budget: a list that does not answer is a clear refusal', async () => {
+    turnQueueTiming.secondMs = 1;
+    turnQueueTiming.minReadMs = 50;
+    h = await harness(tmp(), { delay: { [Method.GetMyGames]: 1_000 } });
+    const r = (await h.call('warapp_turn_queue', { time_budget_seconds: 10 })) as { isError?: boolean };
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/game list did not answer/);
   });
 
   it('a game the plan refuses is `failed` with the reason; the call still answers', async () => {

@@ -135,11 +135,11 @@ export interface WarappExchange {
  * or a raw `HttpResponse` to answer with something that is not a frame.
  */
 export function fakeWarapp(
-  reply: (req: DecodedRequest, n: number) => Partial<ReplyFrame> | HttpResponse,
+  reply: (req: DecodedRequest, n: number) => Partial<ReplyFrame> | HttpResponse | Promise<Partial<ReplyFrame> | HttpResponse>,
   pages: Record<string, string> = {},
 ): { handler: BridgeHandler; exchanges: WarappExchange[] } {
   const exchanges: WarappExchange[] = [];
-  const handler: BridgeHandler = (req) => {
+  const handler: BridgeHandler = async (req) => {
     // Page GETs (e.g. /InviteToken) are not RPC frames; answer from `pages` or 404.
     if (req.method === 'GET') {
       const html = pages[req.path];
@@ -149,7 +149,7 @@ export function fakeWarapp(
     }
     const decoded = decodeRequest(fromHex(req.body ?? ''), { hasAuth: !NO_AUTH.has(readMethod(req.body ?? '')) });
     exchanges.push({ path: req.path, headers: req.headers, request: decoded });
-    const out = reply(decoded, exchanges.length);
+    const out = await reply(decoded, exchanges.length);
     if ('status' in out && 'body' in out && typeof out.body === 'string') return out as HttpResponse;
     const frame = out as Partial<ReplyFrame>;
     const bytes = encodeReply({ method: decoded.method, msgNum: decoded.msgNum, ...frame });
