@@ -1,0 +1,110 @@
+// #814: warapp_build_orders — intents in, the orders warapp_submit_turn accepts out. Synthetic board on the anonymized
+// lobby fixture's map; no war.app traffic.
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
+import { Method } from '../src/protocol/methods.js';
+import { armiesToTake } from '../src/analysis/combat.js';
+import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
+import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
+import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await h?.harness.close();
+  h = undefined;
+});
+
+const GAME = 12345678;
+const ANN = { feed: '3312345644', inGame: 123456 };
+const BOB = { feed: '7176543229', inGame: 765432 };
+const ME_PAGE = { 'https://war.app/InviteToken': `<p>Your invite token is ${ANN.feed}</p>` };
+
+function game(): Record<string, unknown> {
+  const f = lobbyFixture();
+  const players = (f.players as Array<Record<string, string>>).map((p, i) =>
+    i === 0 ? { ...p, id: ANN.feed, name: 'Ann' } : i === 1 ? { ...p, id: BOB.feed, name: 'Bob' } : p,
+  );
+  return { ...f, state: 'Playing', numberOfTurns: '2', players };
+}
+
+// Fixture map: 159 – 161 – 157 form bonus 118 (+2); 158 borders all three; 135 borders 159 and 158.
+const BOARD: SyntheticTerritory[] = [
+  { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
+  { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 3 },
+  { id: 157, fogLevel: 2, owner: 0, armies: 2 },
+  { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 7 },
+  { id: 135, fogLevel: 4, owner: -1, armies: 0, fogged: true },
+];
+
+async function harness(): Promise<Harness> {
+  return liveHarness({
+    feed: [game()],
+    pages: ME_PAGE,
+    warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
+      if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame]) };
+      if (req.method === Method.GameRefresh) return { body: (w) => writeGameDetailsAndChat(w, null, [{ id: ANN.inGame }, { id: BOB.inGame }]) };
+      throw new Error(`unexpected method ${req.method}`);
+    },
+  });
+}
+
+interface Out {
+  income: number;
+  orders: Array<{ kind: string; territory?: number; armies: number; from?: number; to?: number }>;
+  unfunded: Array<{ intent: number; kind: string; need?: number; have?: number; short?: number; reason: string }>;
+  leftover?: Array<{ territory: number; armies: number }>;
+  valid: boolean | null;
+  refusal?: string;
+  intents?: unknown[];
+}
+
+const build = async (args: Record<string, unknown>) => payload<Out>(await h!.call('warapp_build_orders', { game_id: GAME, ...args }));
+
+describe('warapp_build_orders (#814)', () => {
+  it('builds orders from intents that warapp_submit_turn accepts, deploying the whole income', async () => {
+    h = await harness();
+    const out = await build({ intents: [{ kind: 'take', territory: 157 }, { kind: 'hold', territory: 161, against: 'stacks' }], late: [157] });
+    expect(out.valid).toBe(true);
+    expect(out.unfunded).toEqual([]);
+    const deploys = out.orders.filter((o) => o.kind === 'deploy');
+    expect(deploys.reduce((s, d) => s + d.armies, 0)).toBe(out.income);
+    const take = out.orders.find((o) => o.kind === 'move' && o.to === 157)!;
+    expect(take.armies).toBe(armiesToTake(2));
+    // The orders go straight into the submit: its preview (the same validator) asks only for the confirmation.
+    const preview = payload<{ confirmToken?: string }>(await h.call('warapp_submit_turn', { game_id: GAME, orders: out.orders }));
+    expect(preview.confirmToken).toEqual(expect.any(String));
+    // Compact: no per-intent rows; full adds them.
+    expect(out).not.toHaveProperty('intents');
+    expect((await build({ intents: [{ kind: 'take', territory: 'Widow\'s Watch' }], view: 'full' })).intents).toHaveLength(1);
+  });
+
+  it('reports an intent it cannot fund, with the shortfall, and spends nothing on it', async () => {
+    h = await harness();
+    const out = await build({ intents: [{ kind: 'take', territory: 158 }] });
+    // 7 on 158 needs armiesToTake(7); 159 can move 5 plus the income.
+    expect(out.unfunded).toEqual([expect.objectContaining({ intent: 0, kind: 'take', need: armiesToTake(7), have: 5 + out.income, reason: 'income' })]);
+    expect(out.orders.some((o) => o.kind === 'move')).toBe(false);
+    expect(out.valid).toBe(true);
+    expect(textOf(await h.call('warapp_build_orders', { game_id: GAME, intents: [{ kind: 'take', territory: 158 }] })).length).toBeLessThan(1500);
+  });
+
+  it('takes every intent kind by id or name, and refuses a card not in the hand', async () => {
+    h = await harness();
+    const out = await build({
+      intents: [
+        { kind: 'deploy', territory: 159, armies: 2 },
+        { kind: 'strike', territory: 158, from: 159, win_chance: 0.5 },
+        { kind: 'move', from: 159, to: 161, armies: 'all' },
+        { kind: 'take', territory: 157, armies: 3, from: 161 },
+        { kind: 'hold', territory: 161, against: 4 },
+      ],
+      leftover_to: 161,
+    });
+    expect(out.valid).toBe(true);
+    expect(out.orders.filter((o) => o.kind === 'deploy').reduce((s, d) => s + d.armies, 0)).toBe(out.income);
+    expect(out.unfunded.map((u) => u.kind)).toContain('strike');
+    const res = await h.call('warapp_build_orders', { game_id: GAME, intents: [{ kind: 'take', territory: 157 }], cards: ['Reinforcement'] });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/No card "Reinforcement"/);
+  });
+});

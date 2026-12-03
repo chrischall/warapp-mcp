@@ -11,6 +11,7 @@ import { registerChatTools } from './chat.js';
 import { registerReactTool } from './react.js';
 import { registerChatInboxTool } from './chat-inbox.js';
 import { registerMarkChatReadTool } from './chat-read-mark.js';
+import { registerBuildOrdersTool } from './build-orders.js';
 import { registerCheckPlanTool } from './check-plan.js';
 import { registerGameTool } from './game.js';
 import { registerHealthcheckTool } from './healthcheck.js';
@@ -175,6 +176,7 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerScoutTool(server, live, deps.env ? { env: deps.env } : {});
   registerTurnTools(server, live, deps.env ? { env: deps.env } : {});
   registerCheckPlanTool(server, live);
+  registerBuildOrdersTool(server, live);
   registerOpponentsTool(server, live, deps.env ? { env: deps.env } : {});
   // Reads the map statistics cache only when they are on (WARAPP_STATS=1, never hosted).
   registerWhereTool(server, live, deps.env ? { env: deps.env } : {});
