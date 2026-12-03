@@ -1227,6 +1227,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   written for 60 days deleted, like the boards. `loadReplay(dataDir, gameId)` rebuilds the planner's
   inputs from the data directory alone: `{ game, settings, map, playerId, boards, orders }`
   (`undefined` without a settings record; `map` absent when the store evicted it).
+- **Several plans compared (#791 item 5; report only).** `warapp_check_plan` `alternatives` (1–2 more order sets) runs the
+  order-dependent part once per set (`runOrders`) on the same reads, estimates and replies and answers only `compare`
+  (`compareRow`: safe, captures, failed attacks, short orders, deployed, worst, harmful, atRisk counts and bonuses,
+  exposedNextTurn, `nextIncome` by `nextIncomeAfter` — base, per-territory and every bonus held after the orders, nobody
+  answering, card armies and Sanctions out — and `nextIncomeIfWorst`, belowPlan count, commander), with `compareNote`; only
+  `orders` goes into the decision log. Without it the answer is the single check, unchanged.
 - **The plan as data (#791 items 2–4; report only).** `warapp_plan_turn` `structured: true`
   answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
   (+ `nextIncomeLow`), `opponents` (estimate, source, visible and tracked income, thin evidence's `range`, coverage),
