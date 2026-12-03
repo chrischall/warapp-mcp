@@ -63,6 +63,7 @@ import { captureCheck, checkPlanLog } from './decision-capture.js';
 import type { CardPlayKind } from '../protocol/methods.js';
 import { farSummary, opponentScope } from '../analysis/scale.js';
 import { territoryCapOverruns } from '../analysis/plan/relations.js';
+import { stagingReport, type StagingEntry } from '../analysis/staging.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const MAX_ENEMY_DEPLOY = 10_000;
@@ -73,6 +74,11 @@ export const COMPARE_NOTE =
   'Each row is that order set checked alone on the same board, estimates and replies (as warapp_check_plan with it as `orders`); ' +
   'nextIncome is with nobody answering (card armies and Sanctions out), nextIncomeIfWorst less the income the worst reply costs. ' +
   'Check one set alone for its replies, headroom and warnings in full.';
+/** #791 item 9: what `staging` rests on, and what it is not. */
+export const STAGING_NOTE =
+  'Bonuses within two steps after these orders, assuming every capture lands and nothing conceded falls. need: armies ' +
+  'to take the members still missing next turn (luck-free, defenders there now); threat: the strongest enemy stacks beside ' +
+  'it plus that enemy\'s deploy estimate; fogged: needs unknown. Not a forecast, and no verdict on whether it can be done.';
 type TurnOrderInput = z.infer<typeof turnOrdersArg>[number];
 /** Replies listed beside the worst one on the compact view; the full view lists the stress test's own maximum. */
 const COMPACT_OTHERS = 2;
@@ -143,7 +149,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           'orders that send fewer armies than ordered or none), `blindBorders`: your territories next to the ' +
           'fog, where nothing could be tested, and `exposedNextTurn`: territories no enemy stack touches today ' +
           'that one could take next turn by first taking the territory in between (yours or neutral), each with ' +
-          'the armies it would need to hold, if you add nothing next turn. Decide on the fields (`safe`, ' +
+          'the armies it would need to hold, if you add nothing next turn. `staging` lists up to 5 bonuses within two steps ' +
+          'after the orders (every capture landing): captures needed now, armies needed next turn, your armies beside them and ' +
+          'the strongest enemy threat beside them — needs, not a forecast or a verdict (`stagingNote`). Decide on the fields (`safe`, ' +
           '`worst`, `exposedNextTurn`), not on the wording of `summary`, which may change. With your commander on the ' +
           'board, `commander` says where it stands after the orders, the armies there and `needs`: the armies its ' +
           'territory needs to survive every reply tried, by the check warapp_submit_turn refuses on (each reply at the larger ' +
@@ -556,6 +564,15 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           cardTargets,
         });
         const guard = checked?.safety;
+        // #791 item 9: the bonuses these orders stage for next turn, on the board they leave unanswered (report only).
+        const staging = stagingReport({
+          graph,
+          after: report.baseline.after,
+          me: me.id,
+          friends,
+          deployOf: (p) => opponents.find((o) => o.id === p)?.deploy ?? 0,
+          settings,
+        });
         // #437: the decision log keeps this check's verdict for the turn (the latest run wins). Writes only the
         // log, never the board cache. A what-if (enemy_deploy or known_income given) is marked so.
         if (turn !== null && log)
@@ -1065,10 +1082,15 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           // One turn ahead (#156): what the orders leave within reach of a stack two steps away.
           exposedNextTurn: report.exposedNextTurn.slice(0, LIST_MAX).map(exposureView),
           ...(report.exposedNextTurn.length > LIST_MAX ? { exposedMore: report.exposedNextTurn.length - LIST_MAX } : {}),
+          // #791 item 9: what the orders stage for next turn (absent when no bonus is within two steps).
+          ...(staging.length ? { staging: staging.map((e) => stagingView(e, bonusOf)), stagingNote: STAGING_NOTE } : {}),
           notCovered: [...CHECK_PLAN_NOT_COVERED, ...new Set(ignored)],
           ...(rung === 'full' ? { assumptions: report.assumptions } : {}),
         });
-        return { build, row: compareRow({ report, belowPlan, guard, deployed, nextIncome: nextIncomeAfter(graph, game.settings, mine, report, [...abandons, ...blockades]), name, bonusOf }) };
+        return {
+          build,
+          row: compareRow({ report, belowPlan, guard, deployed, nextIncome: nextIncomeAfter(graph, game.settings, mine, report, [...abandons, ...blockades]), name, bonusOf, staging }),
+        };
       };
       const main = await runOrders(orders, true);
       if (!alternatives?.length) return respond(view, VIEWS, main.build);
@@ -1082,6 +1104,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         income,
         compare: rows.map((r, i) => ({ plan: i === 0 ? 'orders' : `alternatives[${i - 1}]`, ...r })),
         compareNote: COMPARE_NOTE,
+        stagingNote: STAGING_NOTE,
       }));
     },
   );
@@ -1121,6 +1144,7 @@ export function compareRow(a: {
   nextIncome: number;
   name: (id: number) => { id: number; name: string };
   bonusOf: (id: number) => { id: number; name: string; value: number };
+  staging?: readonly StagingEntry[];
 }) {
   const { report, name, bonusOf } = a;
   const w = report.worst;
@@ -1156,5 +1180,26 @@ export function compareRow(a: {
     nextIncomeIfWorst: Math.max(0, a.nextIncome - Math.max(0, w?.incomeLost ?? 0)),
     ...(a.belowPlan ? { belowPlan: a.belowPlan.rows.length } : {}),
     ...(a.guard ? { commander: { safe: a.guard.killers === 0 && !a.guard.lostUnanswered, needs: a.guard.needs } } : {}),
+    // #791 item 9, short: each staged bonus by id, its steps and needs (the single check gives the rest).
+    staging: (a.staging ?? []).map((e) => ({
+      bonus: e.bonusId,
+      steps: e.steps,
+      ...(e.steps === 2 ? { costNow: e.costNow ?? null } : {}),
+      need: e.need,
+    })),
+  };
+}
+
+/** #791 item 9: one staged bonus as the single check shows it (territories and players by id). */
+export function stagingView(e: StagingEntry, bonusOf: (id: number) => { id: number; name: string; value: number }) {
+  return {
+    bonus: bonusOf(e.bonusId),
+    steps: e.steps,
+    ...(e.capturesNow ? { capturesNow: e.capturesNow, costNow: e.costNow ?? null } : {}),
+    missing: e.missing,
+    need: e.need,
+    standing: e.standing,
+    threat: e.threat,
+    ...(e.fogged ? { fogged: true } : {}),
   };
 }

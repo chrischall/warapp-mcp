@@ -1234,6 +1234,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   exposedNextTurn, `nextIncome` by `nextIncomeAfter` — base, per-territory and every bonus held after the orders, nobody
   answering, card armies and Sanctions out — and `nextIncomeIfWorst`, belowPlan count, commander), with `compareNote`; only
   `orders` goes into the decision log. Without it the answer is the single check, unchanged.
+- **What the orders stage for next turn (#791 item 9; report only, `src/analysis/staging.ts`).** `warapp_check_plan` adds
+  `staging` (absent when empty) and `stagingNote` (`STAGING_NOTE`): up to `MAX_STAGING` (5) bonuses within two steps on the
+  stress test's baseline board (`report.baseline.after`: every capture landing, nobody answering), each by `stagingView` —
+  the bonus, `steps`, two steps' `capturesNow`/`costNow`, `missing`/`need` next turn, `standing`, `threat` (player id,
+  stacks, deploy from the same `opponents` the stress test tries), `fogged`; territories and players by id only. Each
+  `compare` row carries a short `staging` (bonus id, steps, costNow, need) and the answer one `stagingNote`. No
+  fundable/doable verdict, by design: research found one wrong most of the time.
 - **The plan as data (#791 items 2–4; report only).** `warapp_plan_turn` `structured: true`
   answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
   (+ `nextIncomeLow`), `opponents` (estimate, source, visible and tracked income, thin evidence's `range`, coverage),

@@ -286,7 +286,14 @@ interface StressReport {
   /** Unstated rules an outcome rested on (see turn-sim.ts). */
   assumptions: string[];
   /** The plan with nobody answering: what it takes, what it holds, and each order's result. */
-  baseline: { captured: number[]; failed: number[]; heldBonuses: number[]; log: SimEvent[] };
+  baseline: {
+    captured: number[];
+    failed: number[];
+    heldBonuses: number[];
+    log: SimEvent[];
+    /** #791 item 9: every territory after the orders, nobody answering (what warapp_check_plan's `staging` reads). */
+    after: ReadonlyMap<number, SimTerritory>;
+  };
   /** Replies tried (each under one or more move orders: `runs` counts those). */
   considered: number;
   runs: number;
@@ -900,6 +907,7 @@ export function stressPlan(input: StressInput): StressReport {
         .sort(byNum),
       heldBonuses: baseBonuses,
       log: baseline.log.filter((e) => e.player === me),
+      after: baseline.territories,
     },
     considered: candidates.length,
     runs,
