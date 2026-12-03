@@ -461,6 +461,88 @@ describe('warapp_send_chat to a game group (several players)', () => {
   });
 });
 
+describe('warapp_send_chat disclosure warnings (#833)', () => {
+  // Four seats: Dee is no member of the group of Bob and Cat.
+  const DEE = { feed: '4434567822', inGame: 345678 };
+  async function startWithDee(o: Opts = {}) {
+    const s = server(o);
+    const g = game();
+    const f = lobbyFixture();
+    const dee = { ...(f.players as Array<Record<string, string>>)[3]!, id: DEE.feed, name: 'Dee' };
+    h = await liveHarness({ feed: [{ ...g, players: [...g.players, dee] }], pages: SIGNED_IN, warapp: s.warapp });
+    return s;
+  }
+  const truceWithDee = (o: Partial<Agreement> = {}): Agreement => ({
+    ...newAgreement('a1', Number(DEE.feed), 'agreed', 2, { scope: 'all', noticeTurns: 1 }),
+    ...o,
+  });
+  const seed = async (a: Agreement) =>
+    expect(await writeLedger(h!.dataDir, { ...emptyLedger(GAME, Number(ANN.feed)), agreements: [a] })).toBe(true);
+  const MESSAGE = "Let's both push east next turn. I'll keep my truce with Dee so my flank is safe.";
+  const bobAndCat = [Number(BOB.feed), Number(CAT.feed)].sort((a, b) => a - b);
+
+  it("the live case: a group message to two allies naming a private truce's partner warns first, by id; the send still goes", async () => {
+    const s = await startWithDee({ groups: [] });
+    await seed(truceWithDee());
+    const first = payload<{ preview: Record<string, unknown>; confirmToken: string }>(await call({ to: ['Bob', 'Cat'], message: MESSAGE }));
+    // The warnings lead the preview's own fields and the summary.
+    expect(String(first.preview.action)).toMatch(/^WARNING, 1 possible disclosure/);
+    const own = Object.keys(first.preview).filter((k) => k !== 'action' && k !== 'willSend');
+    expect(own[0]).toBe('disclosures');
+    expect(first.preview.disclosures).toMatchObject({
+      count: 1,
+      items: [{ kind: 'agreement', agreement: 'a1', players: [Number(DEE.feed)], unaware: bobAndCat, dealWords: true }],
+    });
+    const item = (first.preview.disclosures as { items: Array<{ warning: string }> }).items[0]!;
+    expect(item.warning).toContain(DEE.feed);
+    expect(item.warning).not.toContain('Dee');
+    // Warnings only: the confirm gate is unchanged and the message goes out once confirmed.
+    const p = payload<Record<string, unknown>>(await call({ to: ['Bob', 'Cat'], message: MESSAGE, confirmToken: first.confirmToken }));
+    expect(p).toMatchObject({ status: 'sent', outcome: 'confirmed' });
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it('no warning when the recipients are recorded as knowing it (knownTo), and none for a message that names nothing', async () => {
+    await startWithDee({ groups: [] });
+    await seed(truceWithDee({ knownTo: bobAndCat }));
+    const known = payload<{ preview: Record<string, unknown> }>(await call({ to: ['Bob', 'Cat'], message: MESSAGE }));
+    expect(known.preview.disclosures).toBeUndefined();
+    expect(String(known.preview.action)).not.toMatch(/WARNING/);
+    await seed(truceWithDee());
+    const plain = payload<{ preview: Record<string, unknown> }>(await call({ to: ['Bob', 'Cat'], message: 'a message' }));
+    expect(plain.preview.disclosures).toBeUndefined();
+  });
+
+  it("repeats a private message from another player that the group's members did not read: a quote warning, its words delimited", async () => {
+    const said = 'meet me at the river crossing on turn nine and we split the gold';
+    await startWithDee({ groups: [], messages: [{ id: 700, from: DEE.inGame, privateTo: ANN.inGame, text: said }] });
+    const res = payload<{ preview: Record<string, unknown> }>(
+      await call({ to: ['Bob', 'Cat'], message: 'Heads up: meet me at the river crossing on turn nine is their plan' }),
+    );
+    expect(res.preview.disclosures).toMatchObject({ items: [{ kind: 'quote', from: Number(DEE.feed), excerpt: expect.stringContaining('river crossing') }] });
+    const q = (res.preview.disclosures as { items: Array<{ excerpt: string }> }).items[0]!;
+    expect(q.excerpt).toMatch(/^⟦.*⟧$/u);
+  });
+
+  it('a private message of six words or more reads the chat once itself; a scoped truce has the map read so a covered territory is named', async () => {
+    const s = await startWithDee({ messages: [{ id: 701, from: CAT.inGame, channel: 4, text: 'our team holds the line at the river until turn nine' }] });
+    await seed({ ...newAgreement('a2', Number(CAT.feed), 'agreed', 2, { scope: { territories: [159] }, noticeTurns: 1 }) });
+    const res = payload<{ preview: Record<string, unknown> }>(await call({ to: 'Bob', message: 'I will stay out of Hornwood for now, nothing more to say' }));
+    expect(res.preview.disclosures).toMatchObject({ items: [{ kind: 'agreement', agreement: 'a2', territories: [159], players: [], unaware: [Number(BOB.feed)] }] });
+    expect(s.refreshes).toEqual([{ gameId: GAME, chat: true, nonChat: false }]);
+    // A short message reads no chat.
+    await call({ to: 'Bob', message: 'hi there' });
+    expect(s.refreshes).toHaveLength(1);
+  });
+
+  it("a propose sent to a group widens the new truce's knownTo to the other members", async () => {
+    await start({ groups: [] });
+    await confirmed({ to: ['Bob', 'Cat'], commitments: [{ kind: 'propose', player: 'Bob', notice_turns: 1 }] });
+    const l = await readLedger(h!.dataDir, GAME, Number(ANN.feed));
+    expect(l?.agreements).toEqual([expect.objectContaining({ with: Number(BOB.feed), knownTo: [Number(CAT.feed)] })]);
+  });
+});
+
 describe('warapp_send_chat commitments on an n-way truce (#685)', () => {
   const sorted = (...ids: string[]) => ids.map(Number).sort((a, b) => a - b);
   const seed = async (pact: Partial<Agreement>) => {

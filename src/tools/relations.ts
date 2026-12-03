@@ -20,6 +20,7 @@ import {
   capSelfCheck,
   EXCEPTION_DIRECTIONS,
   MAX_CAPS,
+  MAX_KNOWN_TO,
   MAX_EXCEPTION_NOTE,
   MAX_NOTICE_TURNS,
   MAX_PARTIES,
@@ -47,6 +48,7 @@ import {
   type WatchFlagKind,
 } from '../analysis/relations.js';
 import { pactState, pactsWithoutMe, pactViews, pairwiseView } from '../analysis/pacts.js';
+import { widenKnownTo } from '../analysis/disclosure.js';
 import { AVOID_REASONS, emptyIntel, INCOME_STALE_TURNS, intelIsEmpty, type StoredIntel } from '../analysis/intel.js';
 import type { BoardState } from '../board.js';
 import { boardStateFromLive } from '../live.js';
@@ -253,6 +255,8 @@ function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, run
     },
     ...(a.enforced !== undefined ? { enforced: a.enforced } : {}),
     ...(a.retaliated !== undefined ? { retaliated: a.retaliated } : {}),
+    // #833: who knows of it beyond its parties (absent: its parties only).
+    ...(a.knownTo !== undefined ? { knownTo: a.knownTo === 'public' ? 'public' : a.knownTo.map(player) } : {}),
     ...(a.exceptions?.length
       ? {
           exceptions: a.exceptions.map((e) => ({
@@ -602,6 +606,8 @@ export async function recordCommitments(o: {
   commitments: readonly { commitment: Commitment; record: CommitmentRecord }[];
   /** The game re-read after the send, for the player record; absent when it could not be read. */
   game?: { game: Game; me: Player; map: GameMap };
+  /** #833: who read the message besides me (GameFeed ids, or `public`): a propose, accept or notice widens its agreement's `knownTo`. */
+  readers?: 'public' | readonly number[];
 }): Promise<CommitmentRecorded[]> {
   const { dir, env, gameId, meId, turn, players } = o;
   const refusedAll = (why: string) => o.commitments.map(({ commitment }, index) => ({ index, kind: commitment.kind, why }));
@@ -628,11 +634,11 @@ export async function recordCommitments(o: {
             out.push({ index, kind: c.kind, why: change.refused });
             continue;
           }
-          const a = change.agreement;
+          const a = o.readers === undefined ? change.agreement : widenKnownTo(change.agreement, o.readers, meId);
           // #685: a pact's change lands in the ledger's own `pacts` list.
           if (a.parties !== undefined) ledger = { ...ledger, pacts: [...(ledger.pacts ?? []).filter((x) => x.id !== a.id), a] };
           else ledger = { ...ledger, agreements: [...ledger.agreements.filter((x) => x.id !== a.id), a] };
-          if (change.agreement !== change.before) changes.push({ ...change, at: out.length });
+          if (change.agreement !== change.before) changes.push({ ...change, agreement: a, at: out.length });
           const parties = a.parties !== undefined ? { parties: a.parties.filter((p) => p !== meId) } : {};
           entry =
             c.kind === 'notice'
@@ -1032,6 +1038,12 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
             'Territory caps you promised the partner, as a dated amendment (the terms are not rewritten): at most `max` of your armies on `territory`. A cap on a territory already capped replaces it. Proposed, agreed or in notice.',
           ),
         caps_remove: z.array(playerRef).max(MAX_CAPS).optional().describe('Territories (names or ids) whose cap is lifted.'),
+        known_to: z
+          .union([z.enum(['private', 'public']), z.array(playerRef).max(MAX_KNOWN_TO)])
+          .optional()
+          .describe(
+            "#833: who knows of this agreement beyond its parties — `private` (its parties only, the default), `public` (everyone), or the players (names or GameFeed ids) told of it, replacing the list. warapp_send_chat's preview warns when a message names it to anyone else. A propose, accept or notice sent with warapp_send_chat's `commitments` widens it to that message's readers on its own.",
+          ),
       }),
     },
     async (args) => {
@@ -1067,6 +1079,19 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
         args.until_player_out !== undefined ||
         args.against !== undefined;
       const capsGiven = !!args.caps?.length || !!args.caps_remove?.length;
+      const knownGiven = args.known_to !== undefined;
+      /** #833: `a` with `known_to` applied (me and its parties left out of a list: they know it). */
+      const withKnownTo = (a: Agreement): Agreement => {
+        if (!knownGiven) return a;
+        const { knownTo: _k, ...rest } = a;
+        if (args.known_to === 'private') return rest;
+        if (args.known_to === 'public') return { ...rest, knownTo: 'public' };
+        const parties = new Set([me.id, ...(a.parties ?? [a.with])]);
+        const ids = [...new Set((args.known_to as readonly (string | number)[]).map((r) => resolvePlayer(game.players, r).id))]
+          .filter((id) => !parties.has(id))
+          .sort((x, y) => x - y);
+        return ids.length ? { ...rest, knownTo: ids } : rest;
+      };
       const otherPlayer = (ref: string | number, what: string, partner: number | readonly number[]): number => {
         const p = resolvePlayer(game.players, ref);
         const party = typeof partner === 'number' ? p.id === partner : partner.includes(p.id);
@@ -1115,7 +1140,13 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
       const coordGiven = !!args.coordination?.length || !!args.coordination_done?.length;
       // Only coordination notes: no agreement is created or changed.
       const coordOnly =
-        coordGiven && args.agreement_id === undefined && args.status === undefined && !termsGiven && args.retaliated === undefined && !args.exceptions?.length;
+        coordGiven &&
+        args.agreement_id === undefined &&
+        args.status === undefined &&
+        !termsGiven &&
+        args.retaliated === undefined &&
+        !args.exceptions?.length &&
+        !knownGiven;
       /** `ledger`'s coordination with `args`' new notes (partner `partner`) added and `coordination_done` closed. */
       const coordinationFrom = (ledger: RelationsLedger, partner: number | undefined): Coordination[] => {
         let list = [...(ledger.coordination ?? [])];
@@ -1220,14 +1251,14 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
             parties: ids,
             source: withMe ? 'ledger' : 'reported',
           };
-          return { agreement: pact, before: undefined, created: true };
+          return { agreement: withKnownTo(pact), before: undefined, created: true };
         }
         const found = (ledger.pacts ?? []).find((a) => a.id === args.agreement_id);
         if (!found) refuse(`Game ${game.id} has no agreement ${JSON.stringify(args.agreement_id)}`, 'warapp_get_relations lists the agreements recorded.');
         let pact = found!;
         if (args.with !== undefined) refuse(`${pact.id} is a pact: it has \`parties\`, not \`with\``, 'Omit `with` when updating a pact.');
-        if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.exceptions?.length && !capsGiven && !coordGiven)
-          refuse('Nothing to record: give a new `status`, terms, `retaliated`, `exceptions` or `caps`', 'Pass the status the agreement moved to.');
+        if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.exceptions?.length && !capsGiven && !coordGiven && !knownGiven)
+          refuse('Nothing to record: give a new `status`, terms, `retaliated`, `exceptions`, `caps` or `known_to`', 'Pass the status the agreement moved to.');
         if (coordGiven) refuse('A coordination is agreed with one partner', 'Record it with `with` (the partner), not on a pact.');
         const now = pactState(pact, turn, players, me.id);
         // Mine while I am a party and my own notice has not run; a pact I left or never joined is report only.
@@ -1294,7 +1325,7 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           });
           pact = withCaps(pact, caps, remove);
         }
-        return { agreement: pact, before: found, created: false };
+        return { agreement: withKnownTo(pact), before: found, created: false };
       };
 
       /** The change `args` make to `ledger`: the agreement after it, and as it stood. Refuses what cannot be recorded. */
@@ -1326,8 +1357,8 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           before = found;
           if (args.with !== undefined && resolvePlayer(game.players, args.with).id !== agreement.with)
             refuse(`Agreement ${agreement.id} is with player ${agreement.with}`, 'Omit `with` when updating, or record a new agreement.');
-          if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.exceptions?.length && !capsGiven && !coordGiven)
-            refuse('Nothing to record: give a new `status`, terms, `retaliated`, `exceptions`, `caps` or `coordination`', 'Pass the status the agreement moved to.');
+          if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.exceptions?.length && !capsGiven && !coordGiven && !knownGiven)
+            refuse('Nothing to record: give a new `status`, terms, `retaliated`, `exceptions`, `caps`, `coordination` or `known_to`', 'Pass the status the agreement moved to.');
           if (termsGiven) {
             if (agreement.status !== 'proposed-by-me' && agreement.status !== 'proposed-by-them')
               refuse(`The terms of agreement ${agreement.id} (${agreement.status}) can no longer change`, 'End it and record a new agreement with the new terms.');
@@ -1362,7 +1393,7 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           });
           agreement = withCaps(agreement, caps, remove);
         }
-        return { agreement, before, created };
+        return { agreement: withKnownTo(agreement), before, created };
       };
 
       const updateRecord = (agreement: Agreement, before: Agreement | undefined, created: boolean, others: readonly Agreement[]) =>

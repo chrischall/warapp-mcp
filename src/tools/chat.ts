@@ -63,6 +63,7 @@ import { checkMessageCommitments, commitmentsArg, COMMITMENTS_NOTE, DEFAULT_PLAN
 import { lookupMeta, mintMeta } from './hints.js';
 import { mapOf } from './map.js';
 import { recordCommitments, type CommitmentRecorded } from './relations.js';
+import { sendDisclosures, type ChatSnapshot } from './chat-disclosure.js';
 import { requireApprovedAccount, type LiveContext } from './live-context.js';
 import { resolvePlayer } from './resolve.js';
 import { defineGatedWrite, requireMe, sendAndVerify } from './write-kit.js';
@@ -198,24 +199,36 @@ async function existingGroup(
   game: Game,
   meInGame: number,
   members: readonly number[],
-): Promise<{ read: boolean; group?: GameGroupInfo }> {
+): Promise<{ read: boolean; group?: GameGroupInfo; snap?: ChatSnapshot }> {
   // Which GameRefresh carries the groups is UNVERIFIED live (live, the details-only read did not): the chat read
-  // warapp_get_chat makes first, then the details read.
+  // warapp_get_chat makes first, then the details read. #833: the chat read's lines also feed the disclosure check.
+  let snap: ChatSnapshot | undefined;
   const read = async (chat: boolean) => {
     try {
       const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
         writeGameRefreshParams(w, { gameId: game.id, chat, nonChat: !chat, lobby: game.state === 'WaitingForPlayers' }),
       );
-      return readGameGroups(await ctx.bundle(), env.body);
+      const bundle = await ctx.bundle();
+      const groups = readGameGroups(bundle, chat ? env.body.fork() : env.body);
+      if (chat) {
+        try {
+          const lines = readGameRefreshChat(bundle, env.body);
+          snap = { ...(lines ? { lines } : {}), ...(groups ? { groups } : {}) };
+        } catch {
+          // The group read stands; the disclosure check reads no lines.
+        }
+      }
+      return groups;
     } catch {
       return undefined;
     }
   };
   try {
     const groups = (await read(true)) ?? (await read(false));
-    if (!groups) return { read: false };
+    const withSnap = snap ? { snap: { ...snap, ...(groups ? { groups } : {}) } } : {};
+    if (!groups) return { read: false, ...withSnap };
     const same = groups.filter((g) => g.gameId === game.id && sameMembers(g, meInGame, members)).sort((a, b) => b.id - a.id);
-    return same[0] ? { read: true, group: same[0] } : { read: true };
+    return same[0] ? { read: true, group: same[0], ...withSnap } : { read: true, ...withSnap };
   } catch {
     return { read: false };
   }
@@ -809,12 +822,19 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
     account: string;
     /** #415: an automated reply (WARAPP_CHAT_AUTOMATION on), recorded in the result. */
     automated?: true;
+    /** #833: who reads it besides me (GameFeed ids, or `public`): a recorded propose, accept or notice widens `knownTo`. */
+    readers?: 'public' | number[];
     /** B4: the message's declared commitments, checked; recorded once it is sent. */
     commitments?: Pick<MessageCommitments, 'turn' | 'commitments' | 'players'> & { records: NonNullable<MessageCommitments['checks'][number]['record']>[] };
   }
 
   /** B4: record a sent message's commitments in the ledger as mine (the game re-read for the player record). */
-  const recordSent = async (gameId: number, meId: number, c: NonNullable<ChatState['commitments']>): Promise<CommitmentRecorded[]> => {
+  const recordSent = async (
+    gameId: number,
+    meId: number,
+    c: NonNullable<ChatState['commitments']>,
+    readers: ChatState['readers'],
+  ): Promise<CommitmentRecorded[]> => {
     let game: { game: Game; me: Player; map: ReturnType<typeof mapOf> } | undefined;
     try {
       const g = await ctx.client.getGame(gameId, { settings: true });
@@ -832,6 +852,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
       players: c.players,
       commitments: c.commitments.map((commitment, i) => ({ commitment, record: c.records[i]! })),
       ...(game ? { game } : {}),
+      ...(readers !== undefined ? { readers } : {}),
     });
   };
 
@@ -867,6 +888,9 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         "game's map (exact, case-insensitive; an unknown or shared name is refused, listing the ids), and the preview shows " +
         'the message as rendered with its `links`. Every send is confirmed with the two-step preview and `confirmToken`, ' +
         'never an elicitation prompt (live, a client accepted one the owner never saw). ' +
+        'The preview leads with `disclosures` when the message may reveal a recorded agreement to readers not known to ' +
+        'know it, your own numbers, attack plans against a reader or their partner, or words from another private ' +
+        'channel: warnings only, nothing is refused — show them to the owner. ' +
         `${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Send a war.app chat message',
@@ -1006,6 +1030,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         let shownRecipient: { id: number; name: string } | undefined;
         let group: ChatState['group'];
         let groupsRead = true;
+        let chatSnap: ChatSnapshot | undefined;
         if (privately) {
           if (game.settings?.privateMessaging === false) {
             throw new McpToolError(
@@ -1040,6 +1065,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
           } else {
             const found = await existingGroup(ctx, game, meInGame, members);
             groupsRead = found.read;
+            chatSnap = found.snap;
             // A new group's name: the one given, else the members' names, mine first (raw: war.app shows it).
             const given = group_name === undefined ? '' : cleanName(group_name);
             const name = given || defaultGroupName([seat?.name ?? '', ...people.map((p) => p.name)]);
@@ -1093,6 +1119,16 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
                   : { kind: 'public' };
           promised = await checkMessageCommitments(ctx, game, seat, promises, audience, teamsKnown);
         }
+        // #833: who reads it besides me (GameFeed ids), and what it would disclose to them (warnings only).
+        const readers: 'public' | number[] =
+          kind === 'public'
+            ? 'public'
+            : kind === 'group'
+              ? group!.recipients.map((r) => r.id)
+              : kind === 'private'
+                ? [shownRecipient!.id]
+                : game.players.filter((p) => p.id !== me && p.team === chatChannel).map((p) => p.id);
+        const disclosures = await sendDisclosures(ctx, { game: feed.map && !game.map ? { ...game, map: feed.map } : game, me, text, readers, ...(chatSnap ? { snap: chatSnap } : {}) });
         const groupIds = group ? listIds(group.recipients.map((r) => r.id)) : '';
         const words =
           kind === 'group'
@@ -1110,13 +1146,14 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
             // two-step preview + confirmToken, never an elicitation (every other confirm setting still applies).
             env: { ...(opts.env ?? process.env), MCP_CONFIRM_ELICITATION: 'off' },
             summary:
-              kind === 'group'
+              (disclosures ? `WARNING, ${disclosures.count} possible disclosure${disclosures.count > 1 ? 's' : ''} (see disclosures): ` : '') +
+              (kind === 'group'
                 ? `Send a group chat message to ${group!.recipients.length === 1 ? 'player' : 'players'} ${groupIds} in game ${gameId}`
                 : kind === 'private'
                 ? `Send a private chat message to player ${shownRecipient!.id} in game ${gameId}`
                 : kind === 'team'
                   ? `Send a chat message to ${teamName} in game ${gameId}`
-                  : `Post a chat message to everyone in game ${gameId}`,
+                  : `Post a chat message to everyone in game ${gameId}`),
             account,
             target: gameId,
             payload: {
@@ -1138,6 +1175,8 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
               message,
             },
             preview: {
+              // #833: warnings first, by id; nothing is refused for them.
+              ...(disclosures ? { disclosures } : {}),
               account,
               channel: kind,
               sends: `This message goes ${words}.`,
@@ -1200,6 +1239,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
             ...(group ? { group } : {}),
             ...(meInGame !== undefined ? { meInGame } : {}),
             ...(auto ? { automated: true as const } : {}),
+            readers,
             account,
             ...(promised
               ? {
@@ -1214,7 +1254,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
           } satisfies ChatState,
         };
       },
-      async execute({ gameId, text, kind, channel, recipient, group, meInGame, account, commitments, automated }: ChatState) {
+      async execute({ gameId, text, kind, channel, recipient, group, meInGame, account, commitments, automated, readers }: ChatState) {
         await requireApprovedAccount(ctx, account);
         const to: string | Array<{ id: number; name: string }> =
           group?.recipients ?? recipient?.name ?? (kind === 'team' ? `your team (team ${channel})` : 'everyone in the game');
@@ -1402,7 +1442,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         // B4: a message war.app confirmed or accepted made its promises: record them as mine. Otherwise
         // whether it went out is open, and so is whether the promises were made.
         if (out.outcome === 'confirmed' || out.outcome === 'accepted') {
-          return { ...out, commitments: { recorded: await recordSent(gameId, Number(account), commitments), note: COMMITMENTS_NOTE } };
+          return { ...out, commitments: { recorded: await recordSent(gameId, Number(account), commitments, readers), note: COMMITMENTS_NOTE } };
         }
         return {
           ...out,

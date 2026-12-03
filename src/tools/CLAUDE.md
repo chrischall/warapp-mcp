@@ -234,6 +234,24 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   accepted the elicitation with no dialog the owner saw, and two sends went out unconfirmed by him): its gate passes
   `env` with `MCP_CONFIRM_ELICITATION: 'off'` over the server's env (every other confirm setting still applies), so a
   client that declares elicitation gets the phase-1 preview and `confirmToken`. Other writes keep the elicitation rail.
+  **Disclosure warnings (#833; pure `src/analysis/disclosure.ts`, gathered by `src/tools/chat-disclosure.ts`).** WARNINGS
+  ONLY: nothing is refused and the gate is unchanged. The plan step lists what the message (its wire text, link tokens
+  included) may disclose to its readers besides me (GameFeed ids: the recipient, the group's members, my teammates, or
+  every other player when public): `agreement` — it names a party (whole-word name of 3+ characters, or GameFeed id) or a
+  covered territory/bonus (link token, or name when the map is in hand; scope, caps and exceptions; scope `all` names
+  none) of a non-terminal ledger agreement or pact, and a reader is neither a party nor in its `knownTo` (a `reported`
+  pact between others only beside a deal word); `numbers` — a first-person sentence with a number beside an army word;
+  `plans` — a first-person intent + attack verb sentence whose named target is a reader or a reader's recorded partner,
+  or any such sentence posted publicly; `quote` — 6+ consecutive words (or 60% of the trigrams) of another player's
+  private, team or group line a reader did not read (the excerpt through `untrustedText`). The preview's own fields lead
+  with `disclosures` (`count`, `note`, `items` each with a `warning` naming ids only) and the summary with "WARNING, N
+  possible disclosures"; absent when none. Reads: the ledger file; the map only when an agreement is scoped and the game
+  was read without it (one GameFeed read); the chat from the group send's own GameRefresh (its lines, forked), else one
+  chat GameRefresh only for a message of 6+ words; any failure means fewer warnings, never an error. `Agreement.knownTo`
+  (`'public'` or player ids; absent = its parties only, so older files read as before) is set by
+  `warapp_record_agreement` `known_to` (`private` | `public` | players, replacing; me and the parties dropped; alone it is
+  an update) and widened (`widenKnownTo`) to the readers when a sent message's propose/accept/notice is recorded
+  (`recordCommitments`' `readers`); a plain send never changes it. `warapp_get_relations` and the record result show it.
   **Chat links (`src/chat-links.ts`, docs/WEB-PROTOCOL.md "Territory and bonus links in chat").** The client sends a
   link as the bare token `<a t=<territoryId>>` / `<a b=<bonusId>>` in the text (its editor span and name are dropped
   before posting) and renders the name from the map: territory and bonus links VERIFIED live (owner, 2026-11-23:
