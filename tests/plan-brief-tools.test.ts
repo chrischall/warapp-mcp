@@ -122,6 +122,15 @@ describe('warapp_plan_turn structured (#791)', () => {
     expect(payload<Record<string, unknown>>(await plan())).not.toHaveProperty('strikes');
   });
 
+  it('leaves out strikes on and the elimination of a player the plan is told to avoid (#829 item 6)', async () => {
+    h = await harness();
+    const s = payload<Structured & { strikes?: Strike[]; elimination: { notTarget?: string } }>(
+      await plan({ structured: true, avoid_players: [Number(BOB.feed)], eliminate: Number(BOB.feed) }),
+    );
+    expect(s.strikes ?? []).toEqual([]);
+    expect(s.elimination).toMatchObject({ player: Number(BOB.feed), notTarget: 'avoided' });
+  });
+
   it('adds freeCaptures and bonusHolds to the full view only, leaving the default view as it was', async () => {
     h = await harness();
     const compact = payload<Record<string, unknown>>(await plan());

@@ -9,10 +9,14 @@
 //   less the guard), a deploy on that stack making up the rest. The survivors (the attackers less the defenders'
 //   expected kills) stand on the captured territory and attack from it the turn after. When something in reach could
 //   not be paid for, the income left is deployed on the stack beside the cheapest such territory (staging, counted as
-//   spent on the route); otherwise it is left for elsewhere. Its income is held at the estimate (its losses do not cut
-//   it: the route errs long); its stacks never strike back; my stacks not beside its land and the other players do not
-//   move. A territory of its whose armies the board hides (`fogged`) is sized at its mean visible stack, rounded up;
-//   land the fog may hide beside its own is counted (`mayHoldMore`), never taken — "eliminated" is of what is in view.
+//   spent on the route); otherwise it is left for elsewhere. Its land the fog may hide beside its own is counted
+//   (`mayHoldMore`), never taken — "eliminated" is of what is in view.
+//   #829 item 12: the assumptions do not all err the same way. Erring long (the route slower than play): its income
+//   is held at the estimate (its losses do not cut it), and my stacks not beside its land never join. Erring SHORT (the
+//   route faster than play): its other stacks never gather onto a territory I attack, its stacks never strike back at
+//   mine, and a territory of its whose armies the board hides (`fogged`) is sized at its mean visible stack, rounded up
+//   (at 1 when none of its armies show). Either way: the other players never move. So only a route wholly in view
+//   (`wholeInView`) is `reliable`: in the #818 arena 29 of 69 such routes came true on time, and 0 of 695 under fog.
 // - `weakestNeighbours`: the players beside my land my strength (armies in view + income) beats by OUTLOOK_RATIO (2.4×)
 //   or more even at their likely high (armies in view + the high end of their income range, else the estimate).
 
@@ -81,6 +85,11 @@ export interface EliminationRoute {
    * #818 arena every route that came true within its turns was one of these; under fog none was.
    */
   wholeInView: boolean;
+  /**
+   * #829 item 12: whether `eliminatedOn` may be trusted — only a route `wholeInView`. Under fog some assumptions err
+   * short (hidden stacks sized at the mean, its stacks never gathering or striking back), and none came true on time.
+   */
+  reliable: boolean;
   income: { mine: number; theirs: number };
   turns: EliminationTurn[];
   /** The turn its last territory in view falls (1 = this turn), `null` when not within the horizon. */
@@ -199,13 +208,15 @@ export function eliminationRoute(input: EliminationInput): EliminationRoute | un
     }
   }
   const incomeSpent = turns.reduce((s, t) => s + t.deploy, 0);
+  const wholeInView = fogged.length === 0 && fogBeside.size === 0;
   return {
     target,
     territories: theirs.length,
     armies,
     fogged,
     mayHoldMore: fogBeside.size,
-    wholeInView: fogged.length === 0 && fogBeside.size === 0,
+    wholeInView,
+    reliable: wholeInView,
     income: { mine: input.income, theirs: input.targetIncome },
     turns,
     eliminatedOn,

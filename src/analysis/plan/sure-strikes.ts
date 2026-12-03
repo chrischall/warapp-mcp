@@ -1,16 +1,18 @@
 // #813: sure strikes — the planner takes #815's strike options (src/analysis/strikes.ts, reused, not re-derived)
 // that win for sure at the reinforced size: against the defenders, its owner's stacks beside the target moving in
-// first (#593's gather) and its owner's deploy share there (#774's model), at the planner's own win chance (certain
-// without luck, LUCK_WIN_CHANCE with it), kill rates and rounding.
+// first (#593's gather) and its owner's deploy share there (#774's model; in a 1v1 its whole deploy, #829 item 8), at
+// the planner's own win chance (certain without luck, LUCK_WIN_CHANCE with it), kill rates and rounding. Never one
+// strikes.ts calls unsure (hidden armies beside the target, #829 item 7), in any format.
 //
 // Precedence (owner approval 2026-12-03, "build, measure, ship"): my commander's hold and my held bonuses' holds
 // first, then the strikes, then everything else the plan funds (completions, expansion, other holds). The strikes are
 // paid from the income less what the plan without them deploys on my commander's territory (and its step) and on
 // the members of the positive bonuses I hold in full at the start (`protectedDeploy`); the rest of the plan is then
-// made by the unchanged planner on the board the strikes leave (each source on what it keeps, the targets avoided
-// and read as empty neutrals, the income less the strikes' deploys, which still count as earned: `committed`),
-// and a strike set whose plan concedes a held bonus the plan without it holds, or deploys less on my commander, is
-// cut from its last strike until it does not (the strikes' own breaks and an elimination aside: see `yields`).
+// made by the unchanged planner on the board the strikes leave (each source on what it keeps, the targets avoided but
+// still their owners' stacks — no vanishing, #829 item 1 — the income less the strikes' deploys, which still count as
+// earned: `committed`), and a strike set whose plan concedes a held bonus the plan without it holds, or deploys less on
+// my commander or my held bonuses, is cut from its last strike until it does not (the strikes' own breaks and an
+// elimination aside: see `yields`). At most MAX_SURE_STRIKES are tried (#829 item 16).
 //
 // Each strike comes from one source (the most movable stack beside the target whose deploy fits; no converging pair):
 // never my commander's territory, never a territory with special units, never twice. The counter-risk: a source the
@@ -34,10 +36,17 @@ import { neighborsOf } from '../graph.js';
 import { strikeOptions, type StrikeOption, type StrikeSource } from '../strikes.js';
 import { combatOf } from '../turn-brief.js';
 import type { MoveSlotName, PlanInput, PlannedMove, TurnPlan } from './shared.js';
-import type { PlanCtx } from './state.js';
+import { newPlanState, type PlanCtx } from './state.js';
+import { threatSources } from './threats.js';
 
 /** The research switch that turns the rule off. */
 export const NO_SURE_STRIKES = 'legacy-no-sure-strikes';
+
+/**
+ * #829 item 16: the most strikes one plan tries, the best first. `planSure` makes one more full plan per strike it
+ * cuts, so this bounds the extra plans at this many (the golden corpus never chose more than 2).
+ */
+export const MAX_SURE_STRIKES = 4;
 
 export interface SureStrike {
   option: StrikeOption;
@@ -120,6 +129,8 @@ export function chooseSureStrikes(input: PlanInput, pc: PlanCtx, budget: number,
     income: budget,
     estimateOf: (p) => pc.deployOf(p),
     ...(input.settings ? { settings: input.settings } : {}),
+    // #829 item 8: in a 1v1 the opponent's whole deploy can land on the stack struck.
+    ...(pc.profile.format === '1v1' ? { oneOpponent: true } : {}),
   });
   // A target a teammate's entered orders attack is left to the team's joint capture (C3.6): strikes.ts does not model it.
   const mateTargets = new Set(
@@ -127,12 +138,17 @@ export function chooseSureStrikes(input: PlanInput, pc: PlanCtx, budget: number,
       .filter((e) => friends.has(e.playerId))
       .flatMap((e) => (e.orders?.moves ?? []).filter((m) => m.mode !== 'transfer').map((m) => m.to)),
   );
+  const floor = repulsedSizes(input, pc);
   const used = new Set<number>();
   const out: SureStrike[] = [];
   let left = budget;
   for (const r of rows) {
-    if (r.needIfReinforced === null || pc.truce.noTarget(r.territory) || mateTargets.has(r.territory)) continue;
-    if (planned.filter((m) => m.kind === 'attack' && m.to === r.territory).reduce((n, m) => n + m.armies, 0) >= r.needIfReinforced) continue;
+    // #829 item 7: never a strike the fog leaves unsure (an owner's stack beside it with hidden armies, or fog), in any format.
+    if (!r.sure || r.needIfReinforced === null || pc.truce.noTarget(r.territory) || mateTargets.has(r.territory)) continue;
+    // #240: never below the size the plan gives a target my attacks failed on while its owner reinforced it.
+    const need = Math.max(r.needIfReinforced, floor.get(r.territory) ?? 0);
+    const shortOf = (s: StrikeSource) => (s.shortIfReinforced === null ? null : Math.max(0, need - s.movable));
+    if (planned.filter((m) => m.kind === 'attack' && m.to === r.territory).reduce((n, m) => n + m.armies, 0) >= need) continue;
     // Never a capture that lowers my income (a negative bonus's member).
     if (pc.incomeAfter(new Set([...pc.mineAtStart, r.territory])) < pc.incomeAfter(pc.mineAtStart)) continue;
     if (teams && neighborsOf(input.graph, r.territory).some((n) => {
@@ -153,35 +169,53 @@ export function chooseSureStrikes(input: PlanInput, pc: PlanCtx, budget: number,
         !used.has(s.from) &&
         !cmd.has(s.from) &&
         !(t?.specialUnits?.length) &&
-        s.shortIfReinforced !== null &&
-        s.shortIfReinforced <= left &&
+        shortOf(s) !== null &&
+        shortOf(s)! <= left &&
         !risky(s)
       );
     });
     if (!source) continue;
-    const deploy = source.shortIfReinforced!;
-    const armies = r.needIfReinforced;
+    const deploy = shortOf(source)!;
+    const armies = need;
     used.add(source.from);
     left -= deploy;
     out.push({ option: r, source, deploy, armies, left: (at.get(source.from)?.armies ?? 0) + deploy - armies });
+    if (out.length >= MAX_SURE_STRIKES) break;
   }
   return out;
 }
 
 /**
- * The input the rest of the plan is made on: the sources on what they keep, the deploys spent, the targets avoided
- * and read as empty neutrals (each is taken for sure, so it threatens nothing and holds no bonus of its owner's; an
- * order cannot leave it this turn).
+ * #240: the size the plan gives each target my attacks failed on while its owner reinforced it (`input.repulsed`, as
+ * plan/targets.ts reads it: its defenders plus the least of its owner's reinforcement estimate there and the most it
+ * reinforced it by), so a strike never undercuts the plan's own sizing there. Empty without such a target.
+ */
+function repulsedSizes(input: PlanInput, pc: PlanCtx): Map<number, number> {
+  const out = new Map<number, number>();
+  if (!input.repulsed?.length) return out;
+  const { reinforcementAt } = threatSources(pc, newPlanState(), input);
+  for (const r of input.repulsed) {
+    const t = r.territoryId;
+    const seen = Math.max(...r.attacks.map((a) => a.after + a.kills - a.before));
+    const extra = Math.min(reinforcementAt(t), seen);
+    const cost = extra > 0 ? pc.costAt(t, pc.defenceAt(t) + extra) : null;
+    if (cost !== null) out.set(t, cost);
+  }
+  return out;
+}
+
+/**
+ * The input the rest of the plan is made on: the sources on what they keep, the deploys spent, the targets avoided.
+ * A target stays its owner's with its armies (#829 item 1, the planner's no-vanishing rule, as the commander strike
+ * reads it): war.app interleaves the players' attacks, so its owner moving first can attack out of it before the
+ * strike lands, and the holds beside it must still be funded. Read as an empty neutral (before #829) it threatened
+ * nothing, and a held bonus beside it lost its hold.
  */
 export function restInput(input: PlanInput, strikes: readonly SureStrike[]): PlanInput {
   const keep = new Map(strikes.map((s) => [s.source.from, s.left]));
-  const taken = new Set(strikes.map((s) => s.option.territory));
   const board: BoardState = {
     ...input.board,
-    territories: input.board.territories.map((t): TerritoryState => {
-      if (taken.has(t.territoryId)) return { territoryId: t.territoryId, owner: { kind: 'neutral' }, armies: 0 };
-      return keep.has(t.territoryId) ? { ...t, armies: keep.get(t.territoryId)! } : t;
-    }),
+    territories: input.board.territories.map((t): TerritoryState => (keep.has(t.territoryId) ? { ...t, armies: keep.get(t.territoryId)! } : t)),
   };
   const spent = strikes.reduce((n, s) => n + s.deploy, 0);
   const avoid = input.options?.avoid ?? {};
@@ -200,7 +234,9 @@ export function restInput(input: PlanInput, strikes: readonly SureStrike[]): Pla
 /**
  * Whether `rest` (the plan made around the strikes) gives up what comes first: a held bonus the plan without them
  * keeps (one of its members conceded there and not in `base`) — unless the strikes eliminate a player or break more
- * income than those bonuses are worth — or armies `base` deploys on my commander.
+ * income than those bonuses are worth — or armies `base` deploys on my commander, or (#829 item 1) on the members of
+ * my held bonuses, unless the strikes eliminate a player: the strike budget left those deploys out
+ * (`protectedDeploy`), so the rest of the plan must still make them.
  */
 export function yields(pc: PlanCtx, base: TurnPlan, rest: TurnPlan, strikes: readonly SureStrike[], held: ReadonlyMap<number, number>): boolean {
   const lostIn = (p: TurnPlan) => {
@@ -213,7 +249,9 @@ export function yields(pc: PlanCtx, base: TurnPlan, rest: TurnPlan, strikes: rea
   const denied = strikes.reduce((n, s) => n + s.option.incomeDenied, 0);
   const ends = strikes.some((s) => s.option.eliminates === true);
   if (lost.length && !ends && denied <= lostValue) return true;
-  return protectedDeploy(pc, rest, held).commander < protectedDeploy(pc, base, held).commander;
+  const now = protectedDeploy(pc, rest, held);
+  const before = protectedDeploy(pc, base, held);
+  return now.commander < before.commander || (!ends && now.bonus < before.bonus);
 }
 
 /** `rest` with the strikes merged in (changed in place, so the plan's side tables stay with it). */
@@ -259,9 +297,19 @@ export function withStrikes(input: PlanInput, pc: PlanCtx, rest: TurnPlan, strik
   return rest;
 }
 
+/** #829 item 8: what the owner is assumed to deploy on the target: its whole deploy (a 1v1), else a share over its fronts. */
+const deployText = (o: StrikeOption) =>
+  o.wholeDeploy ? `its whole deploy of ${o.share}` : o.fronts > 1 ? `${o.share} (its deploy of ${o.deploy} shared over ${o.fronts} fronts)` : `its deploy of ${o.share}`;
+
+/** #240: the size was raised to the plan's own for a target its owner reinforced against my failed attacks. */
+const repulsedText = (s: SureStrike) =>
+  s.option.needIfReinforced !== null && s.armies > s.option.needIfReinforced
+    ? `, raised from ${s.option.needIfReinforced} to the plan's size for a target whose owner reinforced it against my attacks (#240)`
+    : '';
+
 function strikeReason(pc: PlanCtx, s: SureStrike): string {
   const o = s.option;
-  return `Sure strike on ${pc.label(o.territory)}: ${s.armies} win even if player ${o.owner} moves ${o.gather} in and deploys ${o.share} there first (#813)`;
+  return `Sure strike on ${pc.label(o.territory)}: ${s.armies} win even if player ${o.owner} moves ${o.gather} in and deploys ${deployText(o)} there first${repulsedText(s)} (#813)`;
 }
 
 function strikeLine(pc: PlanCtx, s: SureStrike): string {
@@ -274,7 +322,7 @@ function strikeLine(pc: PlanCtx, s: SureStrike): string {
   ].join(', ');
   return (
     `Sure strike (#813): ${pc.label(o.territory)} (player ${o.owner}, ${o.defenders}) from ${pc.label(s.source.from)} with ${s.armies}` +
-    `${s.deploy ? ` (deploying ${s.deploy} there)` : ''} — it wins even if its stacks beside it move ${o.gather} in and it deploys its share of ${o.share} there first; ${what}. ` +
+    `${s.deploy ? ` (deploying ${s.deploy} there)` : ''} — it wins even if its stacks beside it move ${o.gather} in and it deploys ${deployText(o)} there first${repulsedText(s)}; ${what}. ` +
     `Struck before expansion, after my commander's and held bonuses' holds; ${pc.label(s.source.from)} keeps ${s.left}.`
   );
 }

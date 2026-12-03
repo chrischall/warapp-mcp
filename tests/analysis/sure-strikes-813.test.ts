@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { armiesForChance } from '../../src/analysis/combat.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { planTurn, type PlanInput, type TurnPlan } from '../../src/analysis/planner.js';
+import { planTurn, planningInput, type PlanInput, type TurnPlan } from '../../src/analysis/planner.js';
+import { planContext } from '../../src/analysis/plan/estimates.js';
+import { chooseSureStrikes, MAX_SURE_STRIKES } from '../../src/analysis/plan/sure-strikes.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board, mine, neutral } from './helpers.js';
 
@@ -88,6 +90,8 @@ describe('sure strikes in the plan (#813)', () => {
     expect(p.expected.captures).toContain(2);
     expect(sureLines(p)).toHaveLength(1);
     expect(sureLines(p)[0]).toMatch(/T2 \(#2\).*T1 \(#1\)/);
+    // #829 item 8: a 1v1 opponent can put its whole deploy on the stack struck, and the line says so.
+    expect(sureLines(p)[0]).toContain('it deploys its whole deploy of 5 there first');
   });
 
   it('is off with experiments: legacy-no-sure-strikes (the plan before the rule)', () => {
@@ -115,6 +119,19 @@ describe('sure strikes in the plan (#813)', () => {
     expect(orders(planTurn(ffa('Foggy')))).toBe(orders(planTurn(legacy(ffa('Foggy')))));
     // A 1v1 under fog still strikes.
     expect(sureLines(planTurn(input({ game: { players: [{ id: ME }, { id: FOE }], turn: 6, fog: 'Foggy' } })))).toHaveLength(1);
+  });
+
+  it("never strikes a target beside an owner's stack whose armies are hidden, in a 1v1 too (#829 item 7)", () => {
+    // 9 (the foe's 6, in view) beside 2 makes the strike: with 3's armies shown the foe's gather counts both.
+    const game = { players: [{ id: ME }, { id: FOE }], turn: 6, fog: 'Foggy' };
+    const edges: [number, number][] = [...EDGES, [2, 9]];
+    const big = (cells: TerritoryState[]) => cells.map((t) => (t.territoryId === 1 ? mine(1, 24) : t));
+    const seen = planTurn(input({ game }, big([...CELLS(), mine(9, 6, FOE)]), edges, BONUSES, 9));
+    expect(sureLines(seen)).toHaveLength(1);
+    // 3's armies hidden: the gather it may add is unknown, so the strike is not sure (before #829 it read 0 there).
+    const cells = [...CELLS().map((t) => (t.territoryId === 3 ? { ...t, armies: null } : t)), mine(9, 6, FOE)];
+    const p = planTurn(input({ game }, big(cells), edges, BONUSES, 9));
+    expect(sureLines(p)).toEqual([]);
   });
 
   it('never strikes a territory the plan is told to avoid', () => {
@@ -172,5 +189,34 @@ describe('sure strikes in the plan (#813)', () => {
     const p = planTurn(i);
     expect(onBonus(p)).toBeGreaterThanOrEqual(onBonus(base));
     expect(p.conceded.filter((t) => [4, 6, 8].includes(t))).toEqual(base.conceded.filter((t) => [4, 6, 8].includes(t)));
+  });
+
+  it("keeps the struck stack a threat for the rest of the plan: a held bonus beside it keeps its hold (#829 item 1)", () => {
+    //   7 (n) ─ 1 (me 30) ─ 3 (foe 10) ─ 2 (me 3) ─ 5 (me 1)      Bonus 100 (+5): 2, 5.  Bonus 200 (+3): 7.
+    //                          │
+    //                          4 (foe 5) ─ 6 (foe 1)
+    // The foe's 3 is struck from 1 (it gathers 4's 4 and the foe's deploy of 5); moving first, 3 can still attack 2
+    // before the strike lands, so the plan keeps deploying on 2 what the plan without the rule deploys there.
+    const edges: [number, number][] = [[1, 3], [2, 3], [3, 4], [2, 5], [4, 6], [1, 7]];
+    const cells = [mine(1, 30), mine(2, 3), mine(3, 10, FOE), mine(4, 5, FOE), mine(5, 1), mine(6, 1, FOE), neutral(7, 2)];
+    const i = input({ income: 8 }, cells, edges, [[100, 5, [2, 5]], [200, 3, [7]]], 7);
+    const onMember = (p: TurnPlan) => p.deploys.filter((d) => d.territoryId === 2).reduce((n, d) => n + d.armies, 0);
+    const base = planTurn(legacy(i));
+    expect(onMember(base)).toBe(6);
+    const p = planTurn(i);
+    expect(onMember(p)).toBe(6);
+    expect(p.conceded).not.toContain(2);
+    // The strike is still made, from what the hold leaves.
+    expect(sureLines(p)).toHaveLength(1);
+    expect(attackOn(p, 3)[0]).toMatchObject({ from: 1, armies: sure(10 + 4 + 5) });
+  });
+
+  it('tries at most MAX_SURE_STRIKES strikes, so the plans it makes to cut them are bounded (#829 item 16)', () => {
+    // Six pairs: my 20 on k beside the foe's 2 on k + 6, each pair alone.
+    const edges: [number, number][] = [1, 2, 3, 4, 5, 6].map((k) => [k, k + 6]);
+    const cells = [1, 2, 3, 4, 5, 6].flatMap((k) => [mine(k, 20), mine(k + 6, 2, FOE)]);
+    const i = planningInput(input({ income: 30 }, cells, edges, [], 12));
+    const all = chooseSureStrikes(i, planContext(i), 30);
+    expect(all).toHaveLength(MAX_SURE_STRIKES);
   });
 });

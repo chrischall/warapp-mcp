@@ -136,4 +136,28 @@ describe('strikeOptions (#815)', () => {
     const s = strikeOptions(input({ settings: lucky })).find((r) => r.territory === 3)!;
     expect(s.need).toBe(armiesForChance(5, LUCK_WIN_CHANCE, { offensiveKillRate: 60, defensiveKillRate: 70, luck: 0.16 }));
   });
+
+  it('is sure only when nothing beside the target is hidden: an owner stack with hidden armies or a fogged neighbour is unseen, never 0 (#829 item 7)', () => {
+    expect(strikeOptions(input()).find((r) => r.territory === 3)).toMatchObject({ sure: true });
+    expect(strikeOptions(input()).find((r) => r.territory === 3)).not.toHaveProperty('unseen');
+    // 4, the owner's, shown with its armies hidden.
+    const hiddenArmies = ENTRIES.map((t) => (t.territoryId === 4 ? { ...t, armies: null } : t));
+    const a = strikeOptions(input({}, hiddenArmies)).find((r) => r.territory === 3)!;
+    expect(a).toMatchObject({ sure: false, unseen: [4], gather: 0 });
+    // 4 fogged: its owner unknown.
+    const foggy = ENTRIES.map((t) => (t.territoryId === 4 ? fogged(4) : t));
+    expect(strikeOptions(input({}, foggy)).find((r) => r.territory === 3)).toMatchObject({ sure: false, unseen: [4] });
+    // Another player's stack in view beside it is not the owner's gather: still sure.
+    const others = ENTRIES.map((t) => (t.territoryId === 4 ? foe(4, 6, OTHER) : t));
+    expect(strikeOptions(input({}, others)).find((r) => r.territory === 3)).toMatchObject({ sure: true, gather: 0 });
+  });
+
+  it("sizes against the owner's whole deploy when it is my only opponent (a 1v1), not a share over its fronts (#829 item 8)", () => {
+    // The foe's 3 and 7 border mine: two fronts, so its deploy of 4 shares 2 a front; as the only opponent all 4 can land on 3.
+    const shared = strikeOptions(input()).find((r) => r.territory === 3)!;
+    expect(shared).toMatchObject({ share: 2, fronts: 2, needIfReinforced: sure(5 + 5 + 2) });
+    expect(shared).not.toHaveProperty('wholeDeploy');
+    const whole = strikeOptions({ ...input(), oneOpponent: true }).find((r) => r.territory === 3)!;
+    expect(whole).toMatchObject({ share: 4, fronts: 2, wholeDeploy: true, needIfReinforced: sure(5 + 5 + 4) });
+  });
 });
