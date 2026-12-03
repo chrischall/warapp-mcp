@@ -577,7 +577,7 @@ interface CreateDirectFirstBridgeOptions {
   directFetch?: DirectFetch;
   /**
    * Where the switch notice goes (default stderr; never prints the token). Routers sharing one
-   * `log` share its quieting: a missing session is said once, a repeated wall not again.
+   * `log` say a missing session once between them; a repeated wall is quieted per router (#844).
    */
   log?: (message: string) => void;
   /** Test seam: the clock (ms) used to throttle the relink check (default `Date.now`). */
@@ -620,16 +620,14 @@ type Wall = ({ kind: 'session'; capturedAt: string | null } | { kind: 'edge' }) 
 };
 
 /**
- * What one log has already been told about the direct leg, so the switch notice is one line per
- * change, not per call: `notLinkedSaid` — "no session is linked" was said (at most once per process:
- * it is the normal state of a local install that never linked one, and `warapp_session_status` says
- * `linked: false` whenever asked); `lastWall` — the reason of the last wall logged, `null` once the
- * direct leg answered again. A wall with that same reason (a hosted retry walling again, a router
- * rebuilt for another connection) is not logged again.
+ * What one log has already been told about the direct leg: `notLinkedSaid` — "no session is linked"
+ * was said (at most once per process: it is the normal state of a local install that never linked
+ * one, and `warapp_session_status` says `linked: false` whenever asked). #844 item 8: the walls and
+ * the recovery are quieted per router (each connection's own `lastWall`, in
+ * {@link createDirectFirstBridge}), so one connection's recovery never masks another's wall.
  */
 interface FallbackLogState {
   notLinkedSaid: boolean;
-  lastWall: string | null;
 }
 
 /** The default log (stderr), one function so every router in the process shares its state. */
@@ -638,7 +636,7 @@ const fallbackLogStates = new WeakMap<(message: string) => void, FallbackLogStat
 function fallbackLogState(log: (message: string) => void): FallbackLogState {
   let state = fallbackLogStates.get(log);
   if (!state) {
-    state = { notLinkedSaid: false, lastWall: null };
+    state = { notLinkedSaid: false };
     fallbackLogStates.set(log, state);
   }
   return state;
@@ -670,6 +668,10 @@ export function createDirectFirstBridge(opts: CreateDirectFirstBridgeOptions): W
   const direct = new DirectBridge(store, opts.directFetch ?? createDirectFetch({ env }), hostSignIn);
   const log = opts.log ?? stderrLog;
   const said = fallbackLogState(log);
+  // #844 item 8: this router's last wall logged (its reason), `null` once its direct leg answered
+  // again. A wall with that same reason (a hosted retry walling again) is not logged again; the
+  // switch notice is one line per change of this connection's leg.
+  let lastWall: string | null = null;
   const now = opts.now ?? Date.now;
 
   let wall: Wall | null = null;
@@ -698,7 +700,7 @@ export function createDirectFirstBridge(opts: CreateDirectFirstBridgeOptions): W
     wall = next;
     // mcp-utils' router prints nothing of its own when given onFallback, so this is the only line.
     if (error instanceof SessionNotLinkedError) {
-      said.lastWall = why;
+      lastWall = why;
       if (said.notLinkedSaid) return;
       said.notLinkedSaid = true;
       log(
@@ -708,8 +710,8 @@ export function createDirectFirstBridge(opts: CreateDirectFirstBridgeOptions): W
       );
       return;
     }
-    if (said.lastWall === why) return;
-    said.lastWall = why;
+    if (lastWall === why) return;
+    lastWall = why;
     log(
       `[warapp-mcp] Direct transport unavailable (${why}) — switching to the ContextMint Bridge browser bridge. ` +
         `Keep a ${SESSION_HOST} tab open and approve the pairing prompt in the extension if one appears` +
@@ -779,8 +781,8 @@ export function createDirectFirstBridge(opts: CreateDirectFirstBridgeOptions): W
           if (res.status === 200) {
             stale = false;
             wallsInARow = 0;
-            if (said.lastWall !== null) {
-              said.lastWall = null;
+            if (lastWall !== null) {
+              lastWall = null;
               log('[warapp-mcp] Direct transport is back: war.app answered on it again.');
             }
           }

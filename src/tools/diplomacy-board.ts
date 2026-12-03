@@ -3,7 +3,8 @@
 // partners' moves on the turn just played (my cached board against the live one) and a check of my orders (the
 // warapp_get_my_orders read) against all of it. Games: `game_ids`, else my games in play from the game list (#829
 // item 11: waiting on me first, then unread chat, then the ledger's) and the ledger's, at most MAX_BOARD_GAMES, each one
-// GameFeed read (with chat) and, with `orders` (default) and something to check, one live-board read. Writes nothing,
+// GameFeed read (with chat) and, with `orders` (default) and something to check, one live-board read. #844 item 3: pages
+// run in ascending game id (the cursor is the last id read); the priority orders the games within a page. Writes nothing,
 // sends nothing. Pure parts: src/analysis/diplomacy-board.ts.
 import { readdir, stat } from 'node:fs/promises';
 import type { McpServer } from '@modelcontextprotocol/server';
@@ -57,8 +58,9 @@ export const BOARD_NOTE =
   '`partner: false` marks a statement from a player the ledger does not name. `quiet`: games read with nothing to show. ' +
   '`knownTo` (on a proposal or truce): who besides its parties is recorded as knowing it (`public`, or ids; absent: its ' +
   'parties only), set with warapp_record_agreement known_to; a plain warapp_send_chat never updates it, by design (only a ' +
-  'propose, accept or notice sent as commitments widens it), so a mention in chat is not recorded. More games than one ' +
-  'page: pass `next` back as `cursor`. Nothing is sent.';
+  'propose, accept or notice sent as commitments widens it), so a mention in chat is not recorded. Pages run in ascending ' +
+  'game id; within a page the games waiting on me come first, then unread chat, then the ledger\'s (`priority`). More ' +
+  'games than one page: pass `next` back as `cursor`. Nothing is sent.';
 
 /** The games with something open in my ledger, newest file first: ids only, no request. */
 async function ledgerGames(dir: string, me: number): Promise<number[]> {
@@ -87,32 +89,42 @@ const hasOpen = (l: RelationsLedger): boolean =>
   (l.coordination ?? []).some((c) => c.doneTurn === undefined) ||
   (l.commitments ?? []).some((c) => c.kind === 'no-attack' || c.kind === 'will-attack');
 
+/** Why a game comes early in its page (#844 item 3): waiting on me, unread chat, something open in the ledger. */
+export type BoardPriority = 'waiting-on-me' | 'unread-chat' | 'ledger';
+const PRIORITY_RANK: Record<BoardPriority, number> = { 'waiting-on-me': 0, 'unread-chat': 1, ledger: 2 };
+
 /**
- * The games to read with no `game_ids` (#829 item 11): my games in play from the game list — waiting on me first, then
- * those war.app flags unread chat in, then those with something open in the ledger, then the rest, by id — and the
- * ledger's games the list did not name, in the ledger's order. `listWarning` when the list could not be read (the
- * ledger's games alone then).
+ * The games to read with no `game_ids` (#829 item 11): my games in play from the game list and the ledger's games
+ * (those with something open), in ascending id order (#844 item 3: a stable order to page through, since a game's
+ * priority changes between calls), each with its `priority` — waiting on me, else war.app's unread-chat flag, else the
+ * ledger's — which orders the games within a page, and the ledger's order (newest file first) after it.
+ * `listWarning` when the list could not be read (the ledger's games alone then).
  */
-async function boardGames(ctx: LiveContext, me: number): Promise<{ ids: number[]; listWarning?: string }> {
+async function boardGames(
+  ctx: LiveContext,
+  me: number,
+): Promise<{ ids: number[]; priority: Map<number, BoardPriority>; ledger: number[]; listWarning?: string }> {
   const ledger = ctx.dataDir ? await ledgerGames(ctx.dataDir, me) : [];
-  let listed: { id: number; rank: number }[];
+  const priority = new Map<number, BoardPriority>(ledger.map((id) => [id, 'ledger']));
+  const ids = new Set(ledger);
   try {
     const { me: inGame, games } = await fetchMyGames(ctx);
-    listed = summarizeMyGames(games.filter((g) => !isFinished(g)), inGame)
-      .filter((g) => g.state === 'Playing')
-      .map((g) => {
-        const unread = g.unreadChat ? Object.values(g.unreadChat).some((v) => v === true) : false;
-        return { id: g.id, rank: g.waitingOnYou ? 0 : unread ? 1 : ledger.includes(g.id) ? 2 : 3 };
-      });
+    for (const g of summarizeMyGames(games.filter((x) => !isFinished(x)), inGame)) {
+      if (g.state !== 'Playing') continue;
+      ids.add(g.id);
+      const unread = g.unreadChat ? Object.values(g.unreadChat).some((v) => v === true) : false;
+      if (g.waitingOnYou) priority.set(g.id, 'waiting-on-me');
+      else if (unread) priority.set(g.id, 'unread-chat');
+    }
   } catch (e) {
-    return { ids: ledger, listWarning: `The game list could not be read (${untrustedText(e instanceof Error ? e.message : String(e), 160)}): only the ledger's games are read.` };
+    return {
+      ids: [...ids].sort((a, b) => a - b),
+      priority,
+      ledger,
+      listWarning: `The game list could not be read (${untrustedText(e instanceof Error ? e.message : String(e), 160)}): only the ledger's games are read.`,
+    };
   }
-  const order = (id: number) => {
-    const i = ledger.indexOf(id);
-    return i < 0 ? ledger.length : i;
-  };
-  const fromList = listed.sort((a, b) => a.rank - b.rank || order(a.id) - order(b.id) || a.id - b.id).map((g) => g.id);
-  return { ids: [...fromList, ...ledger.filter((id) => !fromList.includes(id))] };
+  return { ids: [...ids].sort((a, b) => a - b), priority, ledger };
 }
 
 /** The players a game's diplomacy involves (GameFeed ids, not me). */
@@ -278,7 +290,7 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
           '`orders.checks`: whether your current orders (as warapp_get_my_orders reads them) honour each item, and where your ' +
           "attacks run against a partner's (or another player's) stated move. Games: `game_ids`, else your games in play " +
           '(waiting on you first, then unread chat, then those with something open in this server\'s agreement ledger) and the ' +
-          `ledger's, at most ${MAX_BOARD_GAMES} per call (\`more\` counts the rest; pass \`next\` back as \`cursor\` for them; games with nothing to show are listed in \`quiet\`). ` +
+          `ledger's, at most ${MAX_BOARD_GAMES} per call, paged in ascending game id (\`more\` counts the rest; pass \`next\` back as \`cursor\` for them; within a page that priority orders them, named by \`priority\`; games with nothing to show are listed in \`quiet\`). ` +
           'Each truce and proposal carries `knownTo` when others are recorded as knowing it. ' +
           'One game-list read; each game costs one GameFeed read with chat and, unless `orders: false` or nothing is to be ' +
           'checked, one live-board read. Ids in each entry, names once in `names`. ' +
@@ -301,7 +313,7 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
           .string()
           .regex(/^\d{1,12}$/)
           .optional()
-          .describe('The `next` a previous call returned: resume after that game.'),
+          .describe('The `next` a previous call returned: resume with the games whose id is above it.'),
         view: viewArg(VIEWS, 'compact (default) caps each statement\'s text at 160 characters; "full" gives the whole line.'),
       }),
     },
@@ -325,22 +337,33 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
           ]
         : undefined;
       const found = given ? undefined : await boardGames(ctx, me);
-      const listed = given ?? found!.ids;
-      // #837 item 3: resume after the game `cursor` names (the last one a previous page read).
-      const at = cursor === undefined ? -1 : listed.indexOf(Number(cursor));
-      const cursorLost = cursor !== undefined && at < 0;
-      const all = listed.slice(at + 1);
+      const listed = given ? [...given].sort((a, b) => a - b) : found!.ids;
+      // #844 item 3: pages run in ascending game id and `cursor` is the last id read, so a game whose priority changed
+      // between calls is neither skipped nor read twice; the priority orders the games within a page only.
+      const all = cursor === undefined ? listed : listed.filter((id) => id > Number(cursor));
       const ids = all.slice(0, MAX_BOARD_GAMES);
-      const read: (GameBoard | Skipped)[] = [...bad];
+      // #844 nit: the bad `game_ids` entries are reported on the first page only.
+      const read: (GameBoard | Skipped)[] = cursor === undefined ? [...bad] : [];
       for (const id of ids) read.push(await readGame(ctx, id, me, orders !== false));
       const shows = (b: GameBoard) => b.proposals.length || b.due.length || b.statements.length || b.lastTurn?.length || b.checks?.length || b.warnings.length;
-      const boards = read.filter((r): r is GameBoard => 'game' in r && Boolean(shows(r)));
+      const rankOf = (id: number) => {
+        const p = found?.priority.get(id);
+        return p === undefined ? 3 : PRIORITY_RANK[p];
+      };
+      const ledgerAt = (id: number) => {
+        const i = found ? found.ledger.indexOf(id) : -1;
+        return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+      };
+      const boards = read
+        .filter((r): r is GameBoard => 'game' in r && Boolean(shows(r)))
+        .sort((a, b) => rankOf(a.game.id) - rankOf(b.game.id) || ledgerAt(a.game.id) - ledgerAt(b.game.id) || a.game.id - b.game.id);
       const quiet = read.filter((r): r is GameBoard => 'game' in r && !shows(r)).map((b) => b.game.id);
       const skipped = read.filter((r): r is Skipped => 'skipped' in r);
       return respond(view, VIEWS, (rung) => ({
         games: boards.map((b) => ({
           id: b.game.id,
           name: b.game.name === undefined ? null : untrustedText(b.game.name),
+          ...(found?.priority.has(b.game.id) ? { priority: found.priority.get(b.game.id) } : {}),
           turn: currentTurn(b.game),
           committed: b.committed,
           ...(b.proposals.length ? { proposals: b.proposals } : {}),
@@ -363,14 +386,7 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
         ...(skipped.length ? { skipped } : {}),
         ...(all.length > ids.length ? { more: all.length - ids.length, remaining: all.length - ids.length, next: String(ids.at(-1)!) } : {}),
         ...(!given && !listed.length ? { empty: 'No game of mine in play was found, and no game has anything open in the agreement ledger: pass `game_ids` to read others.' } : {}),
-        ...(found?.listWarning || cursorLost
-          ? {
-              warnings: [
-                ...(found?.listWarning ? [found.listWarning] : []),
-                ...(cursorLost ? [`The cursor's game ${cursor} is not in the list now: read from the start.`] : []),
-              ],
-            }
-          : {}),
+        ...(found?.listWarning ? { warnings: [found.listWarning] } : {}),
         note: BOARD_NOTE,
       }));
     },

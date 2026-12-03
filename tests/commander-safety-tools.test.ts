@@ -276,6 +276,27 @@ describe('warapp_plan_turn commander block (#274)', () => {
     expect(p.warnings.join('\n')).not.toMatch(/accept_commander_risk/);
   });
 
+  it("#844 nit: sizes the replies at my income after the Sanctions on me, as warapp_submit_turn does", async () => {
+    // Sanctions at 60% on me (the lobby fixture's card), until turn 3: income 7 → 3. Bob's 40 beside: takeable either way,
+    // so the warning names the income the replies were sized with.
+    const sanctions = { SanctionsCard: (lobbyFixture().settings as Record<string, unknown>).SanctionsCard };
+    const active = [{ card: 'Sanctions' as const, target: ANN.inGame, by: BOB.inGame, guid: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', expiresAfterTurn: 3 }];
+    const board = BOARD().map((t) => (t.id === 158 ? { ...t, armies: 40 } : t));
+    const warapp = (req: DecodedRequest): Partial<ReplyFrame> => {
+      if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, board, [ANN.inGame, BOB.inGame], {}, undefined, active) };
+      throw new Error(`unexpected method ${req.method}`);
+    };
+    h = await liveHarness({ feed: [feedGame({ ...CMD, ...sanctions }), feedGame({ ...CMD, ...sanctions })], pages: ME_PAGE, warapp });
+    const p = await plan();
+    expect(p.commander!.safe).toBe(false);
+    const planLine = p.warnings.find((w) => /accept_commander_risk/.test(w))!;
+    expect(planLine).toMatch(/and your income 3\b/);
+    // The submit's refusal sizes them the same way.
+    const res = await h.call('warapp_submit_turn', { game_id: GAME, orders: [{ kind: 'deploy', territory: 161, armies: 3 }] });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/and your income 3\b/);
+  });
+
   it('warns first when the plan leaves it takeable at the larger of the estimate and my income', async () => {
     // Bob's 40 beside it: nothing my 7 can add holds 6 + the commander.
     const board = BOARD().map((t) => (t.id === 158 ? { ...t, armies: 40 } : t));

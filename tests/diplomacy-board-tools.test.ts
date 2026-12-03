@@ -265,10 +265,77 @@ describe('warapp_diplomacy_board', () => {
     expect((q.games as Record<string, unknown>[]).map((g) => g.id)).toEqual(ids.slice(8));
     expect(q).not.toHaveProperty('next');
     expect(q).not.toHaveProperty('more');
-    // A cursor not in the list starts over, and says so.
+    // #844 item 3: the cursor is a game id, not a place in a list: past every game, nothing more is read.
     const r = data(await h.call('warapp_diplomacy_board', { orders: false, cursor: '99999999' }));
-    expect(h.calls.slice(10).map((c) => new URL(c.url).searchParams.get('GameID'))).toEqual(ids.slice(0, 8).map(String));
-    expect(String(r.warnings)).toMatch(/cursor/);
+    expect(h.calls).toHaveLength(10);
+    expect(r.games).toEqual([]);
+    expect(String(r.warnings)).not.toMatch(/cursor/);
+  });
+
+  it('#844 item 3: pages in ascending game id, so a game whose priority changes between calls is neither skipped nor read twice', async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => 50000001 + i);
+    const seat = (committed: boolean) => ({ id: ME.inGame, name: 'Me', state: 2, committed });
+    const others = [PAL, FOE].map((p) => ({ id: p.inGame, name: 'X', state: 2, committed: true }));
+    // First call: the two highest ids wait on me. Second call: the two lowest do instead.
+    let listCall = 0;
+    const listOf = (waiting: number[]): SyntheticGame[] =>
+      ids.map((id) => ({ id, name: 'G', lastTurn: 8, state: 3, players: [seat(!waiting.includes(id)), ...others] }));
+    const chat = [{ playerID: FOE.inGame, message: 'move 2 next turn', turn: 9 }];
+    h = await liveHarness({
+      pages: SIGNED_IN,
+      feed: ids.map((id) => game(id, { chat })),
+      warapp: (req) => {
+        if (req.method !== Method.GetMyGames) return latest(req);
+        listCall++;
+        const list = listOf(listCall === 1 ? ids.slice(-2) : ids.slice(0, 2));
+        return { body: (w) => writeMyGamesReturn(w, list) };
+      },
+    });
+    const p = data(await h.call('warapp_diplomacy_board', { orders: false }));
+    const first = p.games as Record<string, unknown>[];
+    // The first page is the eight lowest ids; none of them waits on me, so they keep id order.
+    expect(first.map((g) => g.id)).toEqual(ids.slice(0, 8));
+    expect(first.some((g) => 'priority' in g)).toBe(false);
+    expect(p).toMatchObject({ next: String(ids[7]), more: 4 });
+    const q = data(await h.call('warapp_diplomacy_board', { orders: false, cursor: p.next }));
+    const second = q.games as Record<string, unknown>[];
+    expect(second.map((g) => g.id).sort()).toEqual(ids.slice(8));
+    // Every game read once across the two pages, though the two lowest now wait on me.
+    const read = h.calls.map((c) => Number(new URL(c.url).searchParams.get('GameID')));
+    expect(read).toEqual(ids);
+    expect(q).not.toHaveProperty('next');
+  });
+
+  it('#844 item 3: within a page, the games waiting on me come first, named by `priority`', async () => {
+    const ids = [60000001, 60000002, 60000003];
+    const seat = (committed: boolean) => ({ id: ME.inGame, name: 'Me', state: 2, committed });
+    const others = [PAL, FOE].map((p) => ({ id: p.inGame, name: 'X', state: 2, committed: true }));
+    const list: SyntheticGame[] = ids.map((id) => ({ id, name: 'G', lastTurn: 8, state: 3, players: [seat(id !== ids[2]), ...others] }));
+    const chat = [{ playerID: FOE.inGame, message: 'move 2 next turn', turn: 9 }];
+    h = await liveHarness({
+      pages: SIGNED_IN,
+      feed: ids.map((id) => game(id, { chat })),
+      warapp: (req) => (req.method === Method.GetMyGames ? { body: (w) => writeMyGamesReturn(w, list) } : latest(req)),
+    });
+    const games = data(await h.call('warapp_diplomacy_board', { orders: false })).games as Record<string, unknown>[];
+    expect(games.map((g) => [g.id, g.priority])).toEqual([
+      [ids[2], 'waiting-on-me'],
+      [ids[0], undefined],
+      [ids[1], undefined],
+    ]);
+  });
+
+  it('#844 nit: with game_ids, the skipped entries show on the first page only', async () => {
+    const ids = Array.from({ length: 8 }, (_, i) => 70000001 + i);
+    h = await liveHarness({ pages: SIGNED_IN, feed: [...ids, GAME].map((id) => game(id)), warapp: latest });
+    const p = data(await h.call('warapp_diplomacy_board', { game_ids: ['nope', ...ids.slice(4), GAME, ...ids.slice(0, 4)].slice(0, 8), orders: false }));
+    expect(p.skipped).toHaveLength(1);
+    const listedIds = [...ids.slice(4), GAME, ...ids.slice(0, 2)].sort((a, b) => a - b);
+    // Paged in ascending id: all seven fit one page.
+    expect(h.calls.map((c) => Number(new URL(c.url).searchParams.get('GameID')))).toEqual(listedIds);
+    const q = data(await h.call('warapp_diplomacy_board', { game_ids: ['nope', ...ids.slice(0, 7)], orders: false, cursor: String(ids[3]) }));
+    expect(q).not.toHaveProperty('skipped');
+    expect(h.calls.slice(7).map((c) => Number(new URL(c.url).searchParams.get('GameID')))).toEqual(ids.slice(4, 7));
   });
 
   it('#837 item 4: a truce due this turn shows who else knows it (knownTo), compactly, with names once in `names`', async () => {
