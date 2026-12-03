@@ -190,6 +190,26 @@ describe('compactPlan (#816)', () => {
     expect(compactPlan(structured, false)).not.toHaveProperty('strikes');
   });
 
+  it('#837 item 1: marks a strike that is not sure, with how many neighbours the fog hides; a sure one stays as it was', () => {
+    const base = { owner: 7, need: 6, needIfReinforced: 9, valuePerArmy: 0.5 };
+    const c = compactPlan(
+      {
+        ...structured,
+        strikes: [
+          { ...base, territory: t(30), sure: true },
+          { ...base, territory: t(31), sure: false, unseen: [40, 41] },
+          { ...base, territory: t(32), needIfReinforced: null, sure: false },
+        ],
+      },
+      false,
+    );
+    expect(c.strikes).toEqual([
+      { territory: 'T30 (30)', ...base },
+      { territory: 'T31 (31)', ...base, sure: false, unseen: 2 },
+      { territory: 'T32 (32)', ...base, needIfReinforced: null, sure: false },
+    ]);
+  });
+
   it('reads a sparse answer without throwing', () => {
     expect(compactPlan({ income: 5 }, false)).toMatchObject({ income: 5, opponents: [], weakBorders: [], freeCaptures: [], conceded: 0, orders: 0 });
   });

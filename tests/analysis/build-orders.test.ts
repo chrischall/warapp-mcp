@@ -205,6 +205,18 @@ describe('buildOrders (#814)', () => {
       for (const x of [r, twice, t]) expect(pairs(x)).toBe(x.moves.length);
     });
 
+    it('#837 item 2: a merged order reports its own win chance, on every row that merged into it', () => {
+      const need = armiesToTake(2, STD)!;
+      const merged = winChance(need + 2, 2, STD);
+      // A move too small to take 4 alone, then a take on the same pair: one order of need + 2.
+      const moveFirst = buildOrders(input({ income: 10, intents: [{ kind: 'move', from: 1, to: 4, armies: 2 }, { kind: 'take', territory: 4, from: 1 }] }));
+      expect(moveFirst.moves).toEqual([{ from: 1, to: 4, armies: need + 2 }]);
+      expect(moveFirst.rows.map((r) => r.winChance)).toEqual([merged, merged]);
+      // The take first, then the move: the same.
+      const takeFirst = buildOrders(input({ income: 10, intents: [{ kind: 'take', territory: 4 }, { kind: 'move', from: 1, to: 4, armies: 2 }] }));
+      expect(takeFirst.rows.map((r) => r.winChance)).toEqual([merged, merged]);
+    });
+
     it('item 5: under No-Split an order moves the whole stack, and a hold and a move out of one territory are never both ok', () => {
       const ns = { ...STD, noSplit: true };
       // 1 holds 5, the income 5 lands where the take needs it or as leftover: the order carries all 1 has, less the guard.

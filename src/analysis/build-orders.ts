@@ -126,9 +126,17 @@ interface Pending extends BuildMove {
   /** The intent that opened the order, and its row (No-Split resizes both). */
   intent: number;
   row: BuildRow;
-  /** The defenders a capture was sized for, its chance read again after a merge or a No-Split resize. */
-  sizedFor?: number;
+  /**
+   * #837 item 2: every row in the order (the opening one first, then each merged into it) with the defenders it was
+   * sized for, when it is a capture: each reports the whole order's chance, read again after a merge or a No-Split resize.
+   */
+  chances: { row: BuildRow; sizedFor: number }[];
 }
+
+/** Each capture row of an order reports the chance of the order as sent (`armies`), against what it was sized for. */
+const rechance = (p: Pending, combat: Parameters<typeof winChance>[2]) => {
+  for (const c of p.chances) c.row.winChance = winChance(p.armies, c.sizedFor, combat);
+};
 
 /** After every other slot: the `late` moves. */
 const LATE_SLOT = (MoveSlot.Last + 1) as MoveSlot;
@@ -222,12 +230,14 @@ export function buildOrders(input: BuildInput): BuildResult {
     const same = pending.find((p) => p.from === src && p.to === to);
     if (same) {
       same.armies += need;
-      if (same.row.winChance !== undefined && same.sizedFor !== undefined) same.row.winChance = winChance(same.armies, same.sizedFor, combat);
-      rows.push({ intent: i, kind, territory: to, status: 'ok', from: src, armies: need, ...(short ? { deploy: short } : {}), ...row, mergedWith: same.intent });
+      const joined: BuildRow = { intent: i, kind, territory: to, status: 'ok', from: src, armies: need, ...(short ? { deploy: short } : {}), ...row, mergedWith: same.intent };
+      if (sizedFor !== undefined) same.chances.push({ row: joined, sizedFor });
+      rechance(same, combat);
+      rows.push(joined);
       return true;
     }
     const made: BuildRow = { intent: i, kind, territory: to, status: 'ok', from: src, armies: need, ...(short ? { deploy: short } : {}), ...row };
-    pending.push({ from: src, to, armies: need, kind: transfer ? 'transfer' : 'attack', slot, intent: i, row: made, ...(sizedFor !== undefined ? { sizedFor } : {}) });
+    pending.push({ from: src, to, armies: need, kind: transfer ? 'transfer' : 'attack', slot, intent: i, row: made, chances: sizedFor !== undefined ? [{ row: made, sizedFor }] : [] });
     rows.push(made);
     return true;
   };
@@ -422,7 +432,7 @@ export function buildOrders(input: BuildInput): BuildResult {
       if (whole === p.armies) continue;
       p.armies = whole;
       p.row.armies = whole;
-      if (p.row.winChance !== undefined && p.sizedFor !== undefined) p.row.winChance = winChance(whole, p.sizedFor, combat);
+      rechance(p, combat);
     }
   }
 
