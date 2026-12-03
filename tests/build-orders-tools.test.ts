@@ -142,15 +142,18 @@ describe('warapp_build_orders (#814)', () => {
     });
 
     it('refuses a targeted card, and by default plays and sheds as warapp_plan_turn does', async () => {
-      h = await harness({ hand, settings: settings(1) });
+      const AIR2 = '55555555666666667777777799999999';
+      h = await harness({ hand: [{ id: R1, type: 1, armies: 5 }, { id: AIR, type: 6 }, { id: AIR2, type: 6 }], settings: settings(1) });
       const res = await h.call('warapp_build_orders', { game_id: GAME, intents: [{ kind: 'take', territory: 157 }], cards: ['Airlift'] });
       expect(res.isError).toBe(true);
       expect(textOf(res)).toMatch(/needs a target/);
       const out = await build({ intents: [{ kind: 'take', territory: 157 }] });
+      // Over the limit of 1: the Reinforcement played, one Airlift discarded, both before any deploy.
       const kinds = out.orders.map((o) => o.kind);
-      // Over the limit of 1 with three cards: both Reinforcements played, the Airlift discarded, before any deploy.
-      expect(kinds.filter((k) => k === 'discard' || k === 'card').length).toBeGreaterThanOrEqual(2);
-      expect(kinds.indexOf('deploy')).toBeGreaterThan(Math.max(kinds.lastIndexOf('discard'), kinds.lastIndexOf('card')));
+      expect(kinds.filter((k) => k === 'card')).toHaveLength(1);
+      expect(kinds.filter((k) => k === 'discard')).toHaveLength(1);
+      expect(kinds.indexOf('deploy')).toBeGreaterThan(Math.max(kinds.indexOf('discard'), kinds.indexOf('card')));
+      expect(out.valid).toBe(true);
       expect(deployed(out)).toBe(out.income);
     });
   });

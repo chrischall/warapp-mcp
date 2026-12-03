@@ -183,7 +183,7 @@ describe('alliesLastTurn', () => {
         { id: 'e2', direction: 'theirs' as const, territories: [2], fromTurn: 7, toTurn: 7, recordedTurn: 6 },
       ],
     };
-    expect(alliesLastTurn({ me: ME, partners: [P], before, after, lastTurn: 7, truces: [a] })).toEqual([
+    expect(alliesLastTurn({ me: ME, partners: [P], before, after, lastTurn: 7, truces: [a], coordination: undefined })).toEqual([
       { with: P, kind: 'took-from-me', territories: [1, 2], allowedBy: 'a1/e1' },
     ]);
   });
