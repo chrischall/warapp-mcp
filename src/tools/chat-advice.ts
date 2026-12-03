@@ -7,6 +7,7 @@
 // message text goes beside them (through `untrustedBody`) so the calling model reads it and may disagree.
 import { chatTruces, compactAdvice, readChatMessage, type ChatReadContext, type ChatReadPlayer, type ChatReading, type ChatStandingRead } from '../analysis/chat-read.js';
 import { chatAutomationMode } from '../chat-automation.js';
+import { privateMessagingOf } from '../private-messaging.js';
 import { chatBlocks, type ChatBlock, type ChatBlockMessage } from '../analysis/chat-blocks.js';
 import type { ChatTruce } from '../analysis/chat-read.js';
 import type { BoardState } from '../board.js';
@@ -100,6 +101,8 @@ export async function chatAdviceContext(ctx: Pick<LiveContext, 'dataDir' | 'chat
     ...(meId !== undefined ? { meId } : {}),
     gameId: game.id,
     automation: ctx.chatAutomation ?? chatAutomationMode(),
+    // #790: read from the game's settings (the chat tools ask GameFeed for them); unknown keeps the advice as before.
+    privateMessaging: privateMessagingOf(game),
   };
   if (!ctx.dataDir || meId === undefined) return base;
   try {

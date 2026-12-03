@@ -80,6 +80,7 @@ import { captureObservation } from './decision-capture.js';
 import { scrubNames } from '../decision-log.js';
 import { coordinationDue, MAX_COORDINATION_NOTE, nextCoordinationId, type Coordination } from '../analysis/coordination.js';
 import { resolveTeamsFor } from './team-source.js';
+import { privateMessagingOf, privateMessagingOffFields } from '../private-messaging.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const MAX_SCOPE_ITEMS = 200;
@@ -691,7 +692,9 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
           'on any flag but kept, on their notice, and in the endgame (no other opponent still a match for either of you). ' +
           'Also `coordination`: the joint attacks recorded with warapp_record_agreement (open, due this turn, or done). ' +
           'Also `tacit`: neighbours with no agreement whose shared border stayed quiet three turns or more — reported, never ' +
-          "relied on. The cross-game player record (on unless WARAPP_PLAYER_RECORD=off, local and hosted) gives each partner's " +
+          'relied on. In a game that turns private messages off, `privateMessaging: false` and `messagingNote` say so: a ' +
+          'proposal can go only to public chat, which every player reads. ' +
+          "The cross-game player record (on unless WARAPP_PLAYER_RECORD=off, local and hosted) gives each partner's " +
           '`record`: how it kept earlier agreements — tallies, a kept rate, its notices honoured or broken, its breaks in ' +
           'the endgame or while leading, retaliation, proposing again and turns to a break (`full` adds the entries) — keyed ' +
           'by a salted hash, never its id or name. `playerRecord` says on, off or unreadable. Words in chat never change a ' +
@@ -840,6 +843,8 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
       return respond(view, VIEWS, (rung) => ({
         game: { id: game.id, name: game.name === undefined ? null : untrustedText(game.name), state: game.state, turn },
         player: { id: me.id, name: untrustedText(me.name) },
+        // #790: a game that turns private messages off says so before any truce is proposed (only public chat reaches them).
+        ...privateMessagingOffFields(privateMessagingOf(game)),
         agreements: [
           ...agreements.map((x) => ({
             source: 'ledger' as const,

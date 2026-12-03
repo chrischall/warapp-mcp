@@ -8,6 +8,7 @@
 // anything. Pure and deterministic; never throws.
 
 import type { ChatAutomation } from '../chat-automation.js';
+import { PRIVATE_MESSAGING_OFF } from '../private-messaging.js';
 import { carriesTeam, isTeamGame } from '../teams.js';
 import { adviseReply, type ChatAdvice, type ChatAdviceGame, type ChatAdviceSender, type ChatStance } from './chat-advice.js';
 import { classifyMessage, type ChatIntentPlayer, type Intent, type IntentConfidence, type NamedPlace } from './chat-intent.js';
@@ -54,6 +55,8 @@ export interface ChatReadContext {
   gameId?: number;
   /** The chat automation gate (`WARAPP_CHAT_AUTOMATION`); absent reads `off`. */
   automation?: ChatAutomation;
+  /** #790: the game's PrivateMessaging setting; absent or null is unknown (advice as before). */
+  privateMessaging?: boolean | null;
 }
 
 /** One message to read. */
@@ -86,7 +89,12 @@ export interface ChatReplySend {
 }
 
 /** An advice as the views carry it: the stance, plus the gate's state and, with it on and a draft, `send`. */
-export type ChatReadAdvice = ChatAdvice & { automation: ChatAutomation; send?: ChatReplySend };
+export type ChatReadAdvice = ChatAdvice & {
+  automation: ChatAutomation;
+  send?: ChatReplySend;
+  /** #790: set on a draft or a price in a game that turns private messages off (the reasons carry the line). */
+  privateMessaging?: false;
+};
 
 export interface ChatReading {
   intent: ChatIntentView;
@@ -211,6 +219,14 @@ export function readChatMessage(msg: ChatReadMessage, ctx: ChatReadContext, opts
     };
     const automation: ChatAutomation = c.automation === 'on' ? 'on' : 'off';
     const advice: ChatReadAdvice = { ...adviseReply(classified, game), automation };
+    // #790: private messages off — a private reply cannot go out, so no draft for it; a draft or a deal to price says so.
+    if (c.privateMessaging === false) {
+      if (advice.draft !== undefined && msg.channel === 'private') delete advice.draft;
+      if (advice.draft !== undefined || advice.stance === 'price' || msg.channel === 'private') {
+        advice.privateMessaging = false;
+        advice.reasons.push(PRIVATE_MESSAGING_OFF);
+      }
+    }
     if (!s) advice.reasons.push(NO_STANDING_REASON);
     else if (classified.intents.some((i) => STANDING_INTENTS.has(i))) advice.reasons.push(`My standing as read from ${s.basis}.`);
     if (automation === 'off') advice.reasons.push(AUTOMATION_OFF_REASON);
@@ -230,6 +246,11 @@ export function readChatMessage(msg: ChatReadMessage, ctx: ChatReadContext, opts
 }
 
 /** The compact view of an advice: the stance and its first reason. */
-export function compactAdvice(a: ChatAdvice): { stance: ChatStance; reason?: string } {
-  return { stance: a.stance, ...(a.reasons[0] !== undefined ? { reason: a.reasons[0] } : {}) };
+export function compactAdvice(a: ChatAdvice & { privateMessaging?: false }): { stance: ChatStance; reason?: string; privateMessaging?: false } {
+  return {
+    stance: a.stance,
+    ...(a.reasons[0] !== undefined ? { reason: a.reasons[0] } : {}),
+    // #790: kept in the compact view too, so a reply is never planned as private where it cannot go.
+    ...(a.privateMessaging === false ? { privateMessaging: false as const } : {}),
+  };
 }

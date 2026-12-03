@@ -267,7 +267,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   two together per message; `src/tools/chat-advice.ts` wires it: `warapp_get_chat` and `warapp_chat_inbox` give
   every other player's message `intent` and an unread one `advice`, from this machine only (the outlook log's
   standing via `standingFromOutlook`, the ledger's truces via `chatTruces`; none → standing `unknown`, said in the
-  reasons; no extra war.app request); `warapp_plan_turn`'s `chat` adds `messages` (the newest
+  reasons; no extra war.app request); #790: the context carries the game's `PrivateMessaging` (`privateMessagingOf`, `src/private-messaging.ts`; warapp_get_chat and the inbox now read the game with `GetSettings=true`, the same one request): when it is off, an advice with a draft or a `price` stance (and any line on the private channel) carries `privateMessaging: false` (the compact view too) and the reason `PRIVATE_MESSAGING_OFF`, and a private line gets no draft or `send`; unknown keeps the advice as before. `warapp_plan_turn`'s `chat` adds `messages` (the newest
   `MAX_PLAN_CHAT_MESSAGES` unread, text through `untrustedBody`, compact advice = stance + one reason, the rest in
   `messagesOmitted`) from the plan's own standing (`planStanding`) — report only, the orders never read chat
   (asserted: the plan with unread chat is the plan without it). The label is a hint, not the judge: every view puts the text beside it with
@@ -481,7 +481,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   no-deal plan never holds it: a shared `without` is reused only for a partner with no relation in the input
   (`priceTruce` ignores one given otherwise). It writes nothing: no board cache, and `livePlanSetup` is called
   with `award: false` (the award shapes only a two-player plan; reading it on turn 1 writes it). The host's
-  description key is UNVERIFIED, shown through `untrustedText`. #680: an n-way truce I am in is priced per partner as
+  description key is UNVERIFIED, shown through `untrustedText`. #790: with private messages off `messaging.note` is `PRIVATE_MESSAGING_OFF` and every neighbour or offer whose verdict is not `no` adds `PUBLIC_TRUCE_ONLY` (a truce may still be proposed in public chat; the leader reads it); `warapp_get_relations` carries `privateMessaging: false` and `messagingNote` (absent when on or unknown). #680: an n-way truce I am in is priced per partner as
   its pairwise truce; `pactsBetweenOthers` lists the pacts between other players, and a neighbour at peace with another
   carries `atPeaceWith` and a reason line (report only: no price or verdict reads it).
 - **A message promises only what the plan does (B4, `src/analysis/commitments.ts`, pure; `src/tools/commitments.ts`).**
