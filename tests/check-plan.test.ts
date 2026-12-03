@@ -738,3 +738,54 @@ describe('warapp_check_plan', () => {
     expect(textOf(res)).toMatch(/turn/i);
   });
 });
+
+describe('warapp_check_plan alternatives (#791 item 5)', () => {
+  interface CompareRow {
+    plan: string;
+    safe: boolean | null;
+    captures: Named[];
+    failedAttacks: number;
+    worst: { opponent: number; lost: number; incomeLost: number } | null;
+    atRisk: { territories: number; captures: number; bonuses: Named[] };
+    exposedNextTurn: number;
+    nextIncome: number;
+    deployed: number;
+  }
+  const hold = [{ kind: 'deploy', territory: 159, armies: 5 }];
+  const take = [
+    { kind: 'deploy', territory: 161, armies: 5 },
+    { kind: 'move', from: 161, to: 157, armies: 7 },
+  ];
+  const call = (args: Record<string, unknown>) => h!.call('warapp_check_plan', { game_id: GAME, player: 'Ann', ...args });
+
+  it('leaves the single check exactly as it was without alternatives', async () => {
+    h = await live(at(20, 20, 3));
+    const a = textOf(await call({ orders: hold }));
+    expect(JSON.parse(a)).not.toHaveProperty('compare');
+    expect(JSON.parse(a)).toHaveProperty('summary');
+  });
+
+  it('compares two or three order sets side by side, each as its own single check reads it', async () => {
+    h = await live(at(20, 20, 3));
+    const single = await check({ orders: take });
+    const raw = await call({ orders: hold, alternatives: [take, hold] });
+    const p = payload<{ compare: CompareRow[]; income: number; compareNote: string }>(raw);
+    expect(p.compare.map((r) => r.plan)).toEqual(['orders', 'alternatives[0]', 'alternatives[1]']);
+    expect(p.income).toBe(5);
+    const [a, b, c] = p.compare;
+    expect(a!.captures).toEqual([]);
+    expect(b!.captures.map((t) => t.id)).toEqual([157]);
+    // Taking 157 completes bonus 118 (+2).
+    expect(b!.nextIncome).toBe(a!.nextIncome + 2);
+    expect(b!.safe).toBe(single.safe);
+    expect(b!.deployed).toBe(5);
+    expect(c).toEqual({ ...a, plan: 'alternatives[1]' });
+    expect(p.compareNote).toMatch(/same board/);
+  });
+
+  it('refuses more than two alternatives', async () => {
+    h = await live(at(20, 20, 3));
+    const r = await call({ orders: hold, alternatives: [hold, hold, hold] });
+    expect((r as { isError?: boolean }).isError).toBe(true);
+  });
+});

@@ -1195,6 +1195,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   written for 60 days deleted, like the boards. `loadReplay(dataDir, gameId)` rebuilds the planner's
   inputs from the data directory alone: `{ game, settings, map, playerId, boards, orders }`
   (`undefined` without a settings record; `map` absent when the store evicted it).
+- **Several plans compared (#791 item 5; report only).** `warapp_check_plan` `alternatives` (1–2 more order sets) runs the
+  order-dependent part once per set (`runOrders`) on the same reads, estimates and replies and answers only `compare`
+  (`compareRow`: safe, captures, failed attacks, short orders, deployed, worst, harmful, atRisk counts and bonuses,
+  exposedNextTurn, `nextIncome` by `nextIncomeAfter` — base, per-territory and every bonus held after the orders, nobody
+  answering, card armies and Sanctions out — and `nextIncomeIfWorst`, belowPlan count, commander), with `compareNote`; only
+  `orders` goes into the decision log. Without it the answer is the single check, unchanged.
 - **The income range (#698, `src/analysis/income-range.ts`, report only; owner decision 2026-12-01).** `expected.nextIncome`
   is the best case (every capture lands, nothing falls): against the income received it was never low and too high on
   45% of 110 turns, 46 of the 49 misses losing a territory. `warapp_plan_turn` adds `nextIncomeLow` and

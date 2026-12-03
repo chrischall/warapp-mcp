@@ -4,7 +4,10 @@
 // reported, worst first (src/analysis/stress.ts, on the turn resolver src/analysis/turn-sim.ts).
 // Read-only on war.app, and it writes nothing but its verdict to the decision log (#437): not the board cache.
 import { bonusDelayWarning } from '../analysis/bonus-delay.js';
-import { gameBaseIncome } from '../analysis/player.js';
+import { boardIncome, gameBaseIncome, incomeRules } from '../analysis/player.js';
+import type { MapGraph } from '../analysis/graph.js';
+import type { GameSettings } from '../normalize.js';
+import type { View } from '@chrischall/mcp-utils';
 import { McpToolError } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -63,6 +66,14 @@ import { territoryCapOverruns } from '../analysis/plan/relations.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const MAX_ENEMY_DEPLOY = 10_000;
+/** #791: the order sets `alternatives` may add beside `orders` (two or three in all). */
+const MAX_ALTERNATIVES = 2;
+/** #791: what a comparison row rests on. */
+export const COMPARE_NOTE =
+  'Each row is that order set checked alone on the same board, estimates and replies (as warapp_check_plan with it as `orders`); ' +
+  'nextIncome is with nobody answering (card armies and Sanctions out), nextIncomeIfWorst less the income the worst reply costs. ' +
+  'Check one set alone for its replies, headroom and warnings in full.';
+type TurnOrderInput = z.infer<typeof turnOrdersArg>[number];
 /** Replies listed beside the worst one on the compact view; the full view lists the stress test's own maximum. */
 const COMPACT_OTHERS = 2;
 /** The most territories or bonuses any one list names; the rest are a count. */
@@ -188,6 +199,19 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
             "already entered is warned of). A move's options (mode, percent, commander, " +
             'attack_teammates) are carried out as war.app would.',
         ),
+        alternatives: z
+          .array(turnOrdersArg)
+          .min(1)
+          .max(MAX_ALTERNATIVES)
+          .optional()
+          .describe(
+            `One or two more order sets (each like \`orders\`) to compare with \`orders\` in this one call (#791): the answer is then ` +
+              'only `compare`, one row per set (`orders` first) on the same board, estimates and replies: `safe`, `captures`, ' +
+              '`failedAttacks`, `shortOrders`, `deployed`, `worst` (the opponent, kind, territories lost, income and bonuses lost, ' +
+              'commander), `harmful`, `atRisk` (counts and the bonuses), `exposedNextTurn` (count), `nextIncome` (unanswered: base, ' +
+              'per-territory and every bonus held after the orders), `nextIncomeIfWorst` and `belowPlan` (count). Only `orders` is ' +
+              'kept in the decision log. Without it the answer is exactly the single check.',
+          ),
         enemy_deploy: z.coerce
           .number()
           .int()
@@ -232,7 +256,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ),
       }),
     },
-    async ({ game_id, player, orders, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, view }) => {
+    async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, view }) => {
       const feed = await ctx.client.getGame(game_id, { settings: true });
       requireTurnPhase(feed);
       const map = mapOf(feed);
@@ -264,134 +288,12 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
       // #568: past games' calibration of the tracked figures, as warapp_plan_turn reads it.
       const trackCalibration = await trackCalibrationFor(ctx.dataDir, undefined, profileFormatOf(game.players));
 
-      const deploys: { territoryId: number; armies: number }[] = [];
-      const moves: SimOrder[] = [];
-      /** Options the game would refuse (#165): the orders are still tried, and the warning says so. */
-      const refused = new Set<string>();
       const s = game.settings;
       // A team shares one hand (#163): mine and my teammates' cards.
       const hand = readHand(info, handOwners(game, me));
       // G3: the cards my teammates' entered orders already play or discard (V5, unverified live), warned of as
       // warapp_submit_turn does; a card named by its type is taken as one nobody entered when there is one.
       const { claimed } = teamHandLeft(hand, teamCardClaims(seen.teammateOrders, friendsOf(game.players, me)));
-      const uses: { card: Card; kind: 'play' | 'discard' }[] = [];
-      const useCard = (ref: string, kind: 'play' | 'discard') => {
-        const guid = normalizeGuid(ref.trim());
-        const type = guid === undefined ? cardTypeByName(ref) : undefined;
-        const card = unclaimedFirst(hand, claimed).find(
-          (c) => (guid !== undefined ? c.id === guid : c.type === type) && !uses.some((u) => u.card.id === c.id),
-        );
-        if (card) uses.push({ card, kind });
-      };
-      let orderPriority = false;
-      const sanctionsTargets: number[] = [];
-      const airlifts: CommanderAirlift[] = [];
-      /** My Bombs' targets: carried out at their phase (30) by the stress test. */
-      const bombs: number[] = [];
-      /** My Emergency Blockades (phase 37) and Blockades (phase 60): carried out by the stress test with the game's multiplier. */
-      const abandons: { target: number; multiplier: number }[] = [];
-      const blockades: { target: number; multiplier: number }[] = [];
-      const cardTargets: { kind: CardPlayKind; territory: number }[] = [];
-      const ignored: string[] = [];
-      const unsimulatedCards: string[] = [];
-      const friends = friendsOf(game.players, me);
-      const mine = new Set(board.territories.flatMap((t) => (t.owner.kind === 'player' && t.owner.playerId === me.id ? [t.territoryId] : [])));
-      for (const o of orders) {
-        if (o.kind === 'deploy') {
-          const t = resolveTerritory(map, o.territory);
-          if (!mine.has(t.id)) {
-            throw new McpToolError(`${untrustedText(t.name)} (${t.id}) is not yours on the live board, so nothing can be deployed there.`, {
-              hint: 'Deploy only on territories you hold; warapp_get_live_board lists them.',
-            });
-          }
-          deploys.push({ territoryId: t.id, armies: o.armies });
-        } else if (o.kind === 'move') {
-          // As warapp_submit_turn does (#165): attacking teammates needs a teammate.
-          if (o.attack_teammates && !friends.size) {
-            const [from, to] = [resolveTerritory(map, o.from), resolveTerritory(map, o.to)];
-            throw new McpToolError(
-              `${untrustedText(from.name)} (${from.id}) → ${untrustedText(to.name)} (${to.id}) sets attack_teammates, but you have no teammates in this game.`,
-              { hint: 'Leave attack_teammates out: outside a team game every territory not yours is attacked anyway.' },
-            );
-          }
-          moves.push({
-            from: resolveTerritory(map, o.from).id,
-            to: resolveTerritory(map, o.to).id,
-            armies: o.armies,
-            ...(o.mode === 'attack-only' || o.mode === 'transfer-only' ? { mode: o.mode } : {}),
-            ...(o.percent ? { byPercent: true } : {}),
-            ...(o.commander ? { withCommander: true } : {}),
-            ...(o.attack_teammates ? { attackTeammates: true } : {}),
-          });
-          if (o.mode === 'transfer-only' && s?.allowTransferOnly !== true) refused.add('Transfer Only (AllowTransferOnly is off)');
-          if (o.mode === 'attack-only' && s?.allowAttackOnly !== true) refused.add('Attack Only (AllowAttackOnly is off)');
-          if (o.percent && s?.allowPercentageAttacks !== true) refused.add('a percentage order (AllowPercentageAttacks is off)');
-          if (o.commander && s?.commanders !== true) refused.add('a commander move (this game has no commanders)');
-        } else if (o.kind === 'discard') {
-          useCard(o.card, 'discard');
-        } else if (o.kind === 'card') {
-          useCard(o.card, 'play');
-          // By GUID it is looked up in my hand; by type name the name is enough (this is a what-if).
-          const guid = normalizeGuid(o.card.trim());
-          const type = guid !== undefined ? hand.find((c) => c.id === guid)?.type : cardTypeByName(o.card);
-          // Owner request 2026-11-24: a Sanctions play's income change is projected on next turn (below).
-          if (type === CARD_SANCTIONS && o.player !== undefined) {
-            try {
-              sanctionsTargets.push(resolvePlayer(game.players, o.player).id);
-            } catch {
-              // A player not in the game: warapp_submit_turn refuses it; nothing is projected.
-            }
-          }
-          const unsimulated = type !== undefined ? UNSIMULATED_CARDS.get(type) : undefined;
-          if (unsimulated) {
-            let on = '';
-            try {
-              if (o.target !== undefined) on = ` on ${resolveTerritory(map, o.target).id}`;
-            } catch {
-              // A target not on the map: warapp_submit_turn refuses it; the warning names no territory.
-            }
-            unsimulatedCards.push(unsimulated(on));
-          }
-          // #274: the commander check simulates my Airlifts, and names a Blockade or Gift of the commander's
-          // territory, as warapp_submit_turn does.
-          const kindOf = type !== undefined ? COMMANDER_CARD_KINDS.get(type) : undefined;
-          try {
-            if (kindOf === 'Airlift' && o.from !== undefined && o.to !== undefined)
-              airlifts.push({
-                from: resolveTerritory(map, o.from).id,
-                to: resolveTerritory(map, o.to).id,
-                armies: o.armies ?? 0,
-                ...(o.commander ? { commander: true } : {}),
-              });
-            else if (kindOf && kindOf !== 'Airlift' && o.target !== undefined) cardTargets.push({ kind: kindOf, territory: resolveTerritory(map, o.target).id });
-          } catch {
-            // A territory not on the map: warapp_submit_turn refuses it; the check goes without it.
-          }
-          if (type !== undefined && type === ORDER_PRIORITY) orderPriority = true;
-          else if (type === BOMB) {
-            try {
-              if (o.target !== undefined) bombs.push(resolveTerritory(map, o.target).id);
-            } catch {
-              // A target not on the map: warapp_submit_turn refuses it; the test goes without it.
-            }
-          } else if (type === EMERGENCY_BLOCKADE || type === BLOCKADE) {
-            const key = type === BLOCKADE ? 'BlockadeCard' : 'EmergencyBlockadeCard';
-            const multiplier = wallMultiplier(game.settings?.raw, key);
-            const name = type === BLOCKADE ? 'Blockade' : 'Emergency Blockade';
-            try {
-              const target = o.target !== undefined ? resolveTerritory(map, o.target).id : undefined;
-              if (target !== undefined && multiplier !== undefined) (type === BLOCKADE ? blockades : abandons).push({ target, multiplier });
-              else if (target !== undefined)
-                unsimulatedCards.push(`The ${name} on ${target} is not simulated: the game's settings give no multiplier for it.`);
-            } catch {
-              // A target not on the map: warapp_submit_turn refuses it; the test goes without it.
-            }
-          } else if (kindOf === 'Airlift') {
-            // Owner request 2026-11-24: the stress test carries the Airlift out at its phase (below).
-          } else if (type === undefined || cardTypeName(type) !== 'Reinforcement') ignored.push('a card play other than Order Priority, Reinforcement, Airlift, Bomb or a Blockade');
-        }
-      }
-
       // The same per-opponent estimates warapp_plan_turn works from (stress-opponents.ts); an opponent's
       // Reinforcement card the clock adds is on top unless `assume_enemy_cards` is "none".
       const assumeCards = assume_enemy_cards ?? 'clock';
@@ -480,567 +382,706 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           ? { income, warnings: [] as string[], applied: false }
           : sanctionMyIncome(income, effect, { localDeployments: settings.localDeployments === true });
 
-      const played = sanctionsPlayed(sanctionsTargets, {
-        settings: game.settings,
-        me: me.id,
-        friends,
-        myIncome: sanction.income,
-        estimateOf: (p) => so.estimates.find((e) => e.playerId === p)?.estimate,
-      });
-
-      const report = stressPlan({
-        graph,
-        board,
-        me: me.id,
-        deploys,
-        moves,
-        opponents,
-        settings,
-        ...(teams.size ? { teams } : {}),
-        ...(first_mover !== undefined ? { firstMover: first_mover } : {}),
-        orderPriority,
-        ...(airlifts.length ? { airlifts } : {}),
-        ...(bombs.length ? { bombs } : {}),
-        ...(abandons.length ? { abandons } : {}),
-        ...(blockades.length ? { blockades } : {}),
-        ...(settings.localDeployments ? { localDeployments: true, baseIncome: gameBaseIncome(settings) } : {}),
-        ...(settings.localDeployments && (settings.bonusArmyPer ?? 0) > 0 ? { perTerritoryIncome: true } : {}),
-        leader,
-        ...(binding.length ? { truces: binding.map((r) => ({ player: r.player, covered: r.coveredMine })) } : {}),
-        ...(pacts.length ? { pacts } : {}),
-      });
-      // #274: my commander, by the check warapp_submit_turn refuses on (commander-check.ts): the same
-      // opponents, each reply at the larger of its estimate and my income (enemy_deploy only raises it,
-      // and so does an untrusted opponent's figure, #275),
-      // both move orders whatever first_mover says, my Airlifts simulated.
-      const checked = commanderCheckOn({
-        graph,
-        me: me.id,
-        settings,
-        so,
-        income,
-        deploys,
-        moves,
-        orderPriority,
-        ...(enemy_deploy !== undefined ? { floor: enemy_deploy } : {}),
-        // #275: an untrusted opponent at the figure its tripwire gave it, as the stress test tries it
-        // (enemy_deploy aside, the floor stays: never below what warapp_submit_turn tries).
-        ...(untrustedOf.size ? { untrusted: untrustedOf } : {}),
-        airlifts,
-        cardTargets,
-      });
-      const guard = checked?.safety;
-      // #437: the decision log keeps this check's verdict for the turn (the latest run wins). Writes only the
-      // log, never the board cache. A what-if (enemy_deploy or known_income given) is marked so.
-      if (turn !== null)
-        await captureCheck(ctx, game.id, me.id, turn, checkPlanLog(report, { whatIf: enemy_deploy !== undefined || known_income !== undefined }));
-
-      const name = namer(map);
-      const playerName = new Map(game.players.map((p) => [p.id, p.name]));
-      /** #573: a player in a warning sentence, by name (delimited) and id, as warapp_track_opponents names it. */
-      const playerNamed = playerNamer(game.players);
-      const who = (id: number) => ({ id, name: playerName.get(id) ?? String(id) });
-      const bonusOf = (id: number) => {
-        const b = map.bonuses.find((x) => x.id === id);
-        return { id, name: b?.name ?? String(id), value: b?.value ?? 0 };
-      };
-      const needs = (r: StressReply): 'you' | 'opponent' | 'either' =>
-        r.firstMover === undefined ? 'either' : r.firstMover === 'me' ? 'you' : 'opponent';
-      const signed = (n: number) => `${n >= 0 ? '+' : ''}${n}`;
-      /** Ids in a sentence, the first few and then a count. */
-      const some = (ids: readonly number[]) => `${ids.slice(0, LIST_MAX).join(', ')}${ids.length > LIST_MAX ? ` and ${ids.length - LIST_MAX} more` : ''}`;
-      const capped = (ids: readonly number[]) => ids.slice(0, LIST_MAX).map(name);
-      /** One reply in a sentence, by id (the names are in the fields beside it). */
-      const sentence = (r: StressReply): string => {
-        const act =
-          r.kind === 'reinforce'
-            ? `deploys ${r.deploy} on territory ${r.deployTo} and holds`
-            : r.kind === 'gather'
-              ? `${r.deploy > 0 ? `deploys ${r.deploy} on territory ${r.deployTo} and ` : ''}moves ${(r.movedIn ?? [])
-                  .map((m) => `${m.armies} in from territory ${m.from}`)
-                  .join(' and ')} onto territory ${r.deployTo}`
-            : r.kind === 'attack'
-              ? `deploys ${r.deploy} on territory ${r.deployTo} and attacks territory ${r.to} with ${r.armies}`
-              : r.kind === 'dodge'
-                ? `deploys ${r.deploy} on territory ${r.deployTo} and moves it out first, ${r.armies} into territory ${r.to}`
-                : r.kind === 'chain'
-                  ? `deploys ${r.deploy} on territory ${r.deployTo} and attacks on through territories ${r.path!.slice(1).join(' → ')}`
-                  : r.kind === 'joint'
-                    ? `and player ${r.partner} strike territory ${r.to} together from territories ${r.from} and ${r.partnerDeployTo} (deploying ${r.deploy} and ${r.partnerDeploy})`
-                    : `attacks with every stack at once (${r.attacks!.length} attacks), its ${r.deploy} on territory ${r.deployTo}`;
-        const when =
-          (needs(r) === 'you' ? ', and you move first' : needs(r) === 'opponent' ? `, and ${r.kind === 'joint' ? 'they move' : 'it moves'} first` : '') +
-          (r.firstOpponent !== undefined ? `, player ${r.firstOpponent} before the other` : '');
-        // With my commander gone everything is: the rest is not listed.
-        const cost = r.commanderLost
-          ? ['you lose your commander and the game']
-          : [
-              ...(r.lost.length ? [`you lose territor${r.lost.length === 1 ? 'y' : 'ies'} ${some(r.lost)}`] : []),
-              ...(r.bonusesLost.length
-                ? [`bonus${r.bonusesLost.length === 1 ? '' : 'es'} ${r.bonusesLost.slice(0, LIST_MAX).map((b) => `${b.id} (${signed(b.value)})`).join(', ')}`]
-                : []),
-              ...(r.capturesFailed.length ? [`your capture of ${some(r.capturesFailed)} fails`] : []),
-              ...(r.retaken.length ? [`${some(r.retaken)} is taken straight back`] : []),
-              ...(r.eliminationsFailed.length ? [`player ${r.eliminationsFailed.join(', player ')} stays in the game`] : []),
-            ];
-        return `If player ${r.opponent} ${act}${when}: ${cost.join('; ')}.`;
-      };
-      const replyView = (r: StressReply) => ({
-        text: sentence(r),
-        opponent: who(r.opponent),
-        kind: r.kind,
-        deploy: r.deploy,
-        deployTo: name(r.deployTo),
-        ...(r.kind === 'attack' || r.kind === 'dodge' || r.kind === 'chain' ? { attack: { from: name(r.from!), to: name(r.to!), armies: r.armies } } : {}),
-        // #593 5c: the stacks a gather moved into the target, and what arrived from each.
-        ...(r.movedIn ? { movedIn: r.movedIn.map((m) => ({ from: name(m.from), armies: m.armies })) } : {}),
-        // #180: a chain's every territory, and a joint strike's second opponent.
-        ...(r.path ? { path: r.path.map(name) } : {}),
-        ...(r.partner !== undefined
-          ? {
-              partner: who(r.partner),
-              partnerDeploy: r.partnerDeploy,
-              partnerDeployTo: name(r.partnerDeployTo!),
-              ...(r.firstOpponent !== undefined ? { firstOpponent: who(r.firstOpponent) } : {}),
+      /** Everything below depends on the orders: one run per order set (#791: `alternatives` runs it for each). */
+      const runOrders = async (orders: TurnOrderInput[], log: boolean) => {
+        const deploys: { territoryId: number; armies: number }[] = [];
+        const moves: SimOrder[] = [];
+        /** Options the game would refuse (#165): the orders are still tried, and the warning says so. */
+        const refused = new Set<string>();
+        const uses: { card: Card; kind: 'play' | 'discard' }[] = [];
+        const useCard = (ref: string, kind: 'play' | 'discard') => {
+          const guid = normalizeGuid(ref.trim());
+          const type = guid === undefined ? cardTypeByName(ref) : undefined;
+          const card = unclaimedFirst(hand, claimed).find(
+            (c) => (guid !== undefined ? c.id === guid : c.type === type) && !uses.some((u) => u.card.id === c.id),
+          );
+          if (card) uses.push({ card, kind });
+        };
+        let orderPriority = false;
+        const sanctionsTargets: number[] = [];
+        const airlifts: CommanderAirlift[] = [];
+        /** My Bombs' targets: carried out at their phase (30) by the stress test. */
+        const bombs: number[] = [];
+        /** My Emergency Blockades (phase 37) and Blockades (phase 60): carried out by the stress test with the game's multiplier. */
+        const abandons: { target: number; multiplier: number }[] = [];
+        const blockades: { target: number; multiplier: number }[] = [];
+        const cardTargets: { kind: CardPlayKind; territory: number }[] = [];
+        const ignored: string[] = [];
+        const unsimulatedCards: string[] = [];
+        const friends = friendsOf(game.players, me);
+        const mine = new Set(board.territories.flatMap((t) => (t.owner.kind === 'player' && t.owner.playerId === me.id ? [t.territoryId] : [])));
+        for (const o of orders) {
+          if (o.kind === 'deploy') {
+            const t = resolveTerritory(map, o.territory);
+            if (!mine.has(t.id)) {
+              throw new McpToolError(`${untrustedText(t.name)} (${t.id}) is not yours on the live board, so nothing can be deployed there.`, {
+                hint: 'Deploy only on territories you hold; warapp_get_live_board lists them.',
+              });
             }
-          : {}),
-        // Every stack attacked: only the attacks on what was lost are listed, with the count of all.
-        ...(r.attacks && r.kind === 'all-attack'
-          ? {
-              attacks: r.attacks
-                .filter((a) => r.lost.includes(a.to) || r.retaken.includes(a.to) || r.capturesFailed.includes(a.to))
-                .slice(0, LIST_MAX)
-                .map((a) => ({ from: name(a.from), to: name(a.to) })),
-              attacksTried: r.attacks.length,
+            deploys.push({ territoryId: t.id, armies: o.armies });
+          } else if (o.kind === 'move') {
+            // As warapp_submit_turn does (#165): attacking teammates needs a teammate.
+            if (o.attack_teammates && !friends.size) {
+              const [from, to] = [resolveTerritory(map, o.from), resolveTerritory(map, o.to)];
+              throw new McpToolError(
+                `${untrustedText(from.name)} (${from.id}) → ${untrustedText(to.name)} (${to.id}) sets attack_teammates, but you have no teammates in this game.`,
+                { hint: 'Leave attack_teammates out: outside a team game every territory not yours is attacked anyway.' },
+              );
             }
-          : {}),
-        needsFirstMove: needs(r),
-        // B2 T6: the reply breaks a truce (a partner attacks a territory of yours it covers).
-        ...(r.breaksTruce ? { breaksTruce: true } : {}),
-        lost: capped(r.lost),
-        ...(r.lost.length > LIST_MAX ? { lostMore: r.lost.length - LIST_MAX } : {}),
-        capturesFailed: capped(r.capturesFailed),
-        retaken: capped(r.retaken),
-        bonusesLost: r.bonusesLost.slice(0, LIST_MAX).map((b) => bonusOf(b.id)),
-        incomeLost: r.incomeLost,
-        commanderLost: r.commanderLost,
-        eliminationsFailed: r.eliminationsFailed.map(who),
-        armies: { you: r.myArmies, opponent: r.theirArmies },
-      });
-      /** #180: a dodge in a sentence, by id. */
-      const dodgeText = (d: StressDodge): string => {
-        const hit = d.strikes.length ? ` Your ${plural(d.strikes.length, 'strike', 'strikes')} on territory ${d.stack} then ${d.strikes.map((x) => x.result).join(', ')}.` : '';
-        return d.took
-          ? `Player ${d.opponent} can move its stack on territory ${d.stack} (with its ${d.deploy}) out first into territory ${d.exit} (${d.exitOwner}), ${d.escaped} getting away${d.commander ? ' with its commander' : ''}.${hit}`
-          : `Player ${d.opponent} moving its stack on territory ${d.stack} out first into territory ${d.exit} (${d.exitOwner}) fails.${hit}`;
-      };
-      const dodgeView = (d: StressDodge) => ({
-        text: dodgeText(d),
-        opponent: who(d.opponent),
-        stack: name(d.stack),
-        exit: name(d.exit),
-        exitOwner: d.exitOwner,
-        deploy: d.deploy,
-        sent: d.sent,
-        took: d.took,
-        escaped: d.escaped,
-        commander: d.commander,
-        strikes: d.strikes.map((x) => ({ from: name(x.from), result: x.result, sent: x.sent })),
-        harmful: d.harmful,
-      });
-      /** #180: a territory two opponents take together, in a sentence. */
-      const jointText = (j: StressJoint): string =>
-        `Players ${j.opponents[0]} and ${j.opponents[1]}${j.pact ? ' (at peace by a pact, #680)' : ''} together take territory ${j.territory} (${j.armies} there) with ${j.attackers[0]} from ` +
-        `territory ${j.from[0]} and ${j.attackers[1]} from territory ${j.from[1]}: it needs ${j.needs} to hold${
-          j.bonusesLost.length ? `, or bonus${j.bonusesLost.length === 1 ? '' : 'es'} ${j.bonusesLost.map((b) => `${b.id} (${signed(b.value)})`).join(', ')} goes with it` : ''
-        }.`;
-      const jointView = (j: StressJoint) => ({
-        text: jointText(j),
-        territory: name(j.territory),
-        armies: j.armies,
-        needs: j.needs,
-        opponents: j.opponents.map(who),
-        from: j.from.map(name),
-        attackers: j.attackers,
-        bonusesLost: j.bonusesLost.map((b) => bonusOf(b.id)),
-        incomeLost: j.incomeLost,
-        ...(j.pact ? { pact: true } : {}),
-      });
-      /** One exposure in a sentence, by id. */
-      const exposure = (e: StressExposure): string =>
-        `Next turn player ${e.opponent} can reach territory ${e.territory} (${e.armies} there) with ${e.attackers} from territory ${e.from} ` +
-        `by taking territory ${e.via} this turn: it needs ${e.needs} to hold${
-          e.bonusesLost.length ? `, or bonus${e.bonusesLost.length === 1 ? '' : 'es'} ${e.bonusesLost.map((b) => `${b.id} (${signed(b.value)})`).join(', ')} goes with it` : ''
-        }.`;
-      const exposureView = (e: StressExposure) => ({
-        text: exposure(e),
-        territory: name(e.territory),
-        armies: e.armies,
-        needs: e.needs,
-        attackers: e.attackers,
-        from: name(e.from),
-        via: name(e.via),
-        opponent: who(e.opponent),
-        bonusesLost: e.bonusesLost.map((b) => bonusOf(b.id)),
-        incomeLost: e.incomeLost,
-        ...(e.breaksTruce ? { breaksTruce: true } : {}),
-      });
-      const orderView = (e: SimEvent) => ({
-        order: e.index + 1,
-        from: name(e.from),
-        to: name(e.to),
-        ordered: e.ordered,
-        sent: e.sent,
-        result: e.result,
-        ...(e.reason ? { reason: e.reason } : {}),
-      });
-      // A percentage order's count is a percentage: short only when it sent nothing (#165).
-      const short = report.baseline.log.filter(
-        (e) => e.result === 'skipped' || (moves[e.index]?.byPercent ? e.sent === 0 : e.sent < e.ordered),
-      );
-      const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-      const blind = report.blindBorders.length
-        ? ` ${report.blindBorders.length} of your territories border the fog and were not tested.`
-        : '';
-      const inexact = report.exact ? '' : ' Battles are not exact in this game (luck or weighted rounding): each was resolved at its expectation.';
-      // #376: an exposure only a truce break reaches is counted apart, after the real ones.
-      const reachable = report.exposedNextTurn.filter((x) => !x.breaksTruce);
-      const ifBroken = report.exposedNextTurn.length - reachable.length;
-      const brokenLine = ifBroken ? ` ${ifBroken} more only if a truce breaks.` : '';
-      const ahead = reachable.length
-        ? ` Next turn: ${reachable.length} ${plural(reachable.length, 'territory is', 'territories are')} within reach of a stack two steps away if you add nothing (see exposedNextTurn). First: ${exposure(reachable[0]!)}${brokenLine}`
-        : ifBroken
-          ? ` Next turn: ${ifBroken} ${plural(ifBroken, 'territory is', 'territories are')} within reach of a stack two steps away only if a truce breaks (see exposedNextTurn).`
-          : '';
-      // #180: stacks you attack that can step out of the way first.
-      const escapes = report.dodges.filter((d) => d.took && d.escaped > 0);
-      const escapingStacks = new Set(escapes.map((d) => d.stack)).size;
-      const dodged = escapingStacks
-        ? ` ${escapingStacks} of the stacks you attack can move out first and get away (see dodges).`
-        : '';
-      // B2 T6: what the verdict is if every truce holds.
-      const truceLine =
-        report.safeIfTruceHolds === undefined
-          ? ''
-          : report.safe === false && report.safeIfTruceHolds === true
-            ? ` Only a break of a truce costs you something: if every truce holds, nothing tried does (safeIfTruceHolds).`
-            : report.safe === false && report.safeIfTruceHolds === null
-              ? ' Every reply tried breaks a truce (safeIfTruceHolds is null).'
-              : '';
-      // The count and `needs` come from one run (the commander check's), so the line never pairs a count
-      // the full run found with armies the targeted run says hold.
-      const commanderLine = guard ? commanderText(guard, guard.killers) : undefined;
-      // Part 5 (mega game): my commander against unknown opponents in the fog striking it together (report only).
-      const fogged = guard
-        ? foggedCommanderOn({
-            graph,
-            board,
-            me: me.id,
-            settings,
-            deploys,
-            moves,
-            count: fogged_attackers ?? defaultFoggedCount(game),
-            stack: foggedStack(game.settings?.initialPlayerArmiesPerTerritory, myLargestStack(board, me.id)),
-            deploy: income,
-          })
-        : undefined;
-      const summary =
-        (guard && (guard.killers > 0 || guard.lostUnanswered) && commanderLine ? `${commanderLine} ` : '') +
-        (fogged && !fogged.safe ? `${foggedCommanderText(fogged)} ` : '') +
-        (report.safe === null
-          ? `Nothing could be tested this turn: no opposing stack in view touches you.${blind}${ahead}`
-          : report.safe
-            ? `None of the ${report.considered} ${plural(report.considered, 'reply', 'replies')} tried costs you a territory, a capture or a bonus.${blind}${inexact}${dodged}${ahead}`
-            : `${report.harmful} of the ${report.considered} ${plural(report.considered, 'reply', 'replies')} tried ${plural(report.harmful, 'costs', 'cost')} you something. Worst: ${sentence(report.worst!)}${truceLine}${inexact}${dodged}${ahead}`);
-      const deployed = deploys.reduce((n, d) => n + d.armies, 0);
-      // #275 (a): the smallest single deploy that takes each border of mine after these orders.
-      const headroom = safeHeadroom({
-        graph,
-        board,
-        me: me.id,
-        deploys,
-        moves,
-        settings,
-        ...(teams.size ? { teams } : {}),
-        ...(first_mover !== undefined ? { firstMover: first_mover } : {}),
-        orderPriority,
-        // #618: the Airlifts land before the moves, as the stress test above carries them out.
-        ...(airlifts.length ? { airlifts } : {}),
-      });
-      // #275 pattern 3: each border these orders leave below what the default plan leaves there (one plan per call).
-      const belowPlan = await bordersBelowPlan(ctx, { game, map, me, turn, territories, info, history, teamsKnown, given: { deploys, moves } });
-      // #375: an order into a territory to avoid, or one an avoided player holds.
-      const avoidT = new Set((intel.avoidTerritories ?? []).map((t) => resolveTerritory(map, t).id));
-      const avoidP = new Set(intel.avoidPlayers ?? []);
-      const ownerOf = (id: number) => {
-        const o = board.territories.find((t) => t.territoryId === id)?.owner;
-        return o?.kind === 'player' ? o.playerId : undefined;
-      };
-      // A Diplomacy 2 ally's territory (owner at the start of the turn): the game skips the attack, its armies sit idle.
-      const allyHits = modRead ? attacksOnAllies(modRead, moves, ownerOf) : [];
-      const avoidedHits = [...new Set(moves.map((m) => m.to))].filter(
-        (to) => !mine.has(to) && (avoidT.has(to) || avoidP.has(ownerOf(to) ?? Number.NaN)),
-      );
-      // A territory cap I promised a truce partner, which these orders go over (armies moved off are taken to leave).
-      const capOver = territoryCapOverruns(binding, {
-        mine,
-        armiesOf: (t) => board.territories.find((x) => x.territoryId === t)?.armies ?? 0,
-        deploys,
-        moves,
-      });
-      const warnings = [
-        // The owner, 2026-11-17: while an older build stands in for a client this server cannot read, say so first.
-        ...[standInLine(standInOf(ctx))].filter((w): w is string => w !== undefined),
-        ...intel.warnings,
-        ...capOver.map(
-          (c) =>
-            `These orders leave ${c.armies} on ${name(c.territory).name} (#${c.territory}), above the cap of ${c.max} you agreed with player ${c.player}${c.agreement ? ` (agreement ${c.agreement})` : ''}: deploy or move less there, or record the cap lifted (caps_remove) once the partner agrees.`,
-        ),
-        ...(avoidedHits.length
-          ? [`These orders attack ${avoidedHits.map((t) => name(t)).join(', ')}, which you asked to avoid (avoid_territories / avoid_players).`]
-          : []),
-        ...(allyHits.length
-          ? [
-              `These orders attack a Diplomacy 2 ally — ${allyHits.map((a) => allyAttackLine(a, (t) => name(t).name)).join('; ')}: ` +
-                'the game skips each such attack and its armies sit idle this turn (warapp_submit_turn refuses it unless attack_ally is true).',
-            ]
-          : []),
-        ...(modRead ? modAllianceWarnings(modRead) : []),
-        // #275 (b): an untrusted estimate is the first thing said (not under an explicit enemy_deploy).
-        ...(enemy_deploy === undefined ? tripwireWarnings(trip.tripwires, (w) => untrustedOf.get(w.player) ?? untrustedDeploy(w, income), (p) => estimates.find((x) => x.playerId === p)?.estimate) : []),
-        // #567: a known income that moved another opponent's estimate through #444's scale, by how much.
-        ...[statedShiftWarning(so.statedShifts, playerNamed)].filter((w): w is string => w !== null),
-        // #567: an opponent tried at an income its tracker holds below what a turn surely read (not one given known_income).
-        ...(enemy_deploy === undefined
-          ? (tracks ?? [])
-              .filter((t) => t.observedLow && t.income !== null && !knownOf.has(t.playerId) && inView.has(t.playerId))
-              .map((t) => observedLowWarning(playerNamed(t.playerId), t.income!, t.observedLow!, t.incomeMethod))
-          : []),
-        ...(award ? assumedWarning(award) : []),
-        // #270: the static seats whose territories the test read as neutrals.
-        ...[...seatTerritories(award?.board ?? seen, seats)]
-          .sort((a, b) => a[0] - b[0])
-          .map(
-            ([p, n]) =>
-              `Player ${p} is out (${seats.get(p)}) and no AI plays its seat: its ${n} territor${n === 1 ? 'y was' : 'ies were'} tried as neutrals, and it makes no reply.`,
-          ),
-        ...modsWarning(game.settings),
-        // As plan/submit do (#165); a percentage order counts what it sent unanswered.
-        ...guardOffWarnings(
-          graph,
-          map,
-          board,
-          me.id,
+            moves.push({
+              from: resolveTerritory(map, o.from).id,
+              to: resolveTerritory(map, o.to).id,
+              armies: o.armies,
+              ...(o.mode === 'attack-only' || o.mode === 'transfer-only' ? { mode: o.mode } : {}),
+              ...(o.percent ? { byPercent: true } : {}),
+              ...(o.commander ? { withCommander: true } : {}),
+              ...(o.attack_teammates ? { attackTeammates: true } : {}),
+            });
+            if (o.mode === 'transfer-only' && s?.allowTransferOnly !== true) refused.add('Transfer Only (AllowTransferOnly is off)');
+            if (o.mode === 'attack-only' && s?.allowAttackOnly !== true) refused.add('Attack Only (AllowAttackOnly is off)');
+            if (o.percent && s?.allowPercentageAttacks !== true) refused.add('a percentage order (AllowPercentageAttacks is off)');
+            if (o.commander && s?.commanders !== true) refused.add('a commander move (this game has no commanders)');
+          } else if (o.kind === 'discard') {
+            useCard(o.card, 'discard');
+          } else if (o.kind === 'card') {
+            useCard(o.card, 'play');
+            // By GUID it is looked up in my hand; by type name the name is enough (this is a what-if).
+            const guid = normalizeGuid(o.card.trim());
+            const type = guid !== undefined ? hand.find((c) => c.id === guid)?.type : cardTypeByName(o.card);
+            // Owner request 2026-11-24: a Sanctions play's income change is projected on next turn (below).
+            if (type === CARD_SANCTIONS && o.player !== undefined) {
+              try {
+                sanctionsTargets.push(resolvePlayer(game.players, o.player).id);
+              } catch {
+                // A player not in the game: warapp_submit_turn refuses it; nothing is projected.
+              }
+            }
+            const unsimulated = type !== undefined ? UNSIMULATED_CARDS.get(type) : undefined;
+            if (unsimulated) {
+              let on = '';
+              try {
+                if (o.target !== undefined) on = ` on ${resolveTerritory(map, o.target).id}`;
+              } catch {
+                // A target not on the map: warapp_submit_turn refuses it; the warning names no territory.
+              }
+              unsimulatedCards.push(unsimulated(on));
+            }
+            // #274: the commander check simulates my Airlifts, and names a Blockade or Gift of the commander's
+            // territory, as warapp_submit_turn does.
+            const kindOf = type !== undefined ? COMMANDER_CARD_KINDS.get(type) : undefined;
+            try {
+              if (kindOf === 'Airlift' && o.from !== undefined && o.to !== undefined)
+                airlifts.push({
+                  from: resolveTerritory(map, o.from).id,
+                  to: resolveTerritory(map, o.to).id,
+                  armies: o.armies ?? 0,
+                  ...(o.commander ? { commander: true } : {}),
+                });
+              else if (kindOf && kindOf !== 'Airlift' && o.target !== undefined) cardTargets.push({ kind: kindOf, territory: resolveTerritory(map, o.target).id });
+            } catch {
+              // A territory not on the map: warapp_submit_turn refuses it; the check goes without it.
+            }
+            if (type !== undefined && type === ORDER_PRIORITY) orderPriority = true;
+            else if (type === BOMB) {
+              try {
+                if (o.target !== undefined) bombs.push(resolveTerritory(map, o.target).id);
+              } catch {
+                // A target not on the map: warapp_submit_turn refuses it; the test goes without it.
+              }
+            } else if (type === EMERGENCY_BLOCKADE || type === BLOCKADE) {
+              const key = type === BLOCKADE ? 'BlockadeCard' : 'EmergencyBlockadeCard';
+              const multiplier = wallMultiplier(game.settings?.raw, key);
+              const name = type === BLOCKADE ? 'Blockade' : 'Emergency Blockade';
+              try {
+                const target = o.target !== undefined ? resolveTerritory(map, o.target).id : undefined;
+                if (target !== undefined && multiplier !== undefined) (type === BLOCKADE ? blockades : abandons).push({ target, multiplier });
+                else if (target !== undefined)
+                  unsimulatedCards.push(`The ${name} on ${target} is not simulated: the game's settings give no multiplier for it.`);
+              } catch {
+                // A target not on the map: warapp_submit_turn refuses it; the test goes without it.
+              }
+            } else if (kindOf === 'Airlift') {
+              // Owner request 2026-11-24: the stress test carries the Airlift out at its phase (below).
+            } else if (type === undefined || cardTypeName(type) !== 'Reinforcement') ignored.push('a card play other than Order Priority, Reinforcement, Airlift, Bomb or a Blockade');
+          }
+        }
+
+        const played = sanctionsPlayed(sanctionsTargets, {
+          settings: game.settings,
+          me: me.id,
           friends,
-          game.settings,
-          deploys,
-          moves.map((m, i) => ({
-            from: m.from,
-            to: m.to,
-            armies: m.byPercent ? (report.baseline.log.find((e) => e.index === i)?.sent ?? 0) : m.armies,
-          })),
-          airlifts,
-        ),
-        ...(refused.size
-          ? [`These orders use ${[...refused].join(', ')}: war.app would refuse them in this game, and warapp_submit_turn does; the test ran them anyway.`]
-          : []),
-        ...sanction.warnings,
-        ...played.warnings,
-        // #505: orders that delay the nearest bonus say by how many turns (advice only).
-        ...[bonusDelayWarning(belowPlan?.bonusDelay)].filter((w): w is string => w !== undefined),
-        ...effect.unsure,
-        ...[claimedCardWarning(claimedCardUses(uses, claimed))].filter((w): w is string => w !== undefined),
-        ...unsimulatedCards,
-        // #332: in a commerce game a smaller deploy saves gold, so only a larger one is worth a line.
-        ...(deployed !== sanction.income && !(so.commerce && deployed < sanction.income)
-          ? [
-              `The orders deploy ${deployed} and your income is ${sanction.income}: the test used the orders as given (a Reinforcement card adds to the income; otherwise war.app refuses a wrong total).`,
-            ]
-          : []),
-      ];
-      const atRiskList = <T>(rows: readonly T[]) => rows.slice(0, LIST_MAX);
+          myIncome: sanction.income,
+          estimateOf: (p) => so.estimates.find((e) => e.playerId === p)?.estimate,
+        });
 
-      // Scale: a large game (more than LARGE_GAME_OPPONENTS opponents) lists only the opponents near my land and
-      // sums the rest in `scale`; every other game is unchanged.
-      const scope = opponentScope(graph, seen, me.id, opponents.map((o) => o.id));
-      const inScope = (p: number) => !scope.large || scope.near.includes(p);
-      return respond(view, VIEWS, (rung) => ({
-        ...(scope.large
-          ? {
-              scale: {
-                opponents: scope.near.length + scope.far.length,
-                near: scope.near.length,
-                far: farSummary(scope.far, (p) => opponents.find((o) => o.id === p)?.deploy),
-              },
-            }
-          : {}),
-        game: { id: game.id, name: game.name ?? null, turn },
-        player: { id: me.id, name: me.name },
-        safe: report.safe,
-        // B2 T6: with a truce in force, the verdict over the replies that break none (absent with no truce).
-        ...(report.safeIfTruceHolds !== undefined
-          ? {
-              safeIfTruceHolds: report.safeIfTruceHolds,
-              truces: binding.map((r) => ({
-                player: who(r.player),
-                ...(r.agreement ? { agreement: r.agreement } : {}),
-                ...(r.card ? { card: r.card } : {}),
-                ...(r.enforced ? { enforced: true, ...(r.enforcedUntil !== undefined ? { enforcedUntil: r.enforcedUntil } : {}), verified: false } : {}),
-                state: r.state,
-                covered: r.coveredMine.length,
-              })),
-            }
-          : {}),
-        summary,
-        // Partner-approved truce exceptions on this turn: normal targets (mine), or open to the partner (theirs).
-        ...(binding.some((r) => r.exceptions?.length)
-          ? {
-              relations: binding
-                .filter((r) => r.exceptions?.length)
-                .map((r) => ({
+        const report = stressPlan({
+          graph,
+          board,
+          me: me.id,
+          deploys,
+          moves,
+          opponents,
+          settings,
+          ...(teams.size ? { teams } : {}),
+          ...(first_mover !== undefined ? { firstMover: first_mover } : {}),
+          orderPriority,
+          ...(airlifts.length ? { airlifts } : {}),
+          ...(bombs.length ? { bombs } : {}),
+          ...(abandons.length ? { abandons } : {}),
+          ...(blockades.length ? { blockades } : {}),
+          ...(settings.localDeployments ? { localDeployments: true, baseIncome: gameBaseIncome(settings) } : {}),
+          ...(settings.localDeployments && (settings.bonusArmyPer ?? 0) > 0 ? { perTerritoryIncome: true } : {}),
+          leader,
+          ...(binding.length ? { truces: binding.map((r) => ({ player: r.player, covered: r.coveredMine })) } : {}),
+          ...(pacts.length ? { pacts } : {}),
+        });
+        // #274: my commander, by the check warapp_submit_turn refuses on (commander-check.ts): the same
+        // opponents, each reply at the larger of its estimate and my income (enemy_deploy only raises it,
+        // and so does an untrusted opponent's figure, #275),
+        // both move orders whatever first_mover says, my Airlifts simulated.
+        const checked = commanderCheckOn({
+          graph,
+          me: me.id,
+          settings,
+          so,
+          income,
+          deploys,
+          moves,
+          orderPriority,
+          ...(enemy_deploy !== undefined ? { floor: enemy_deploy } : {}),
+          // #275: an untrusted opponent at the figure its tripwire gave it, as the stress test tries it
+          // (enemy_deploy aside, the floor stays: never below what warapp_submit_turn tries).
+          ...(untrustedOf.size ? { untrusted: untrustedOf } : {}),
+          airlifts,
+          cardTargets,
+        });
+        const guard = checked?.safety;
+        // #437: the decision log keeps this check's verdict for the turn (the latest run wins). Writes only the
+        // log, never the board cache. A what-if (enemy_deploy or known_income given) is marked so.
+        if (turn !== null && log)
+          await captureCheck(ctx, game.id, me.id, turn, checkPlanLog(report, { whatIf: enemy_deploy !== undefined || known_income !== undefined }));
+
+        const name = namer(map);
+        const playerName = new Map(game.players.map((p) => [p.id, p.name]));
+        /** #573: a player in a warning sentence, by name (delimited) and id, as warapp_track_opponents names it. */
+        const playerNamed = playerNamer(game.players);
+        const who = (id: number) => ({ id, name: playerName.get(id) ?? String(id) });
+        const bonusOf = (id: number) => {
+          const b = map.bonuses.find((x) => x.id === id);
+          return { id, name: b?.name ?? String(id), value: b?.value ?? 0 };
+        };
+        const needs = (r: StressReply): 'you' | 'opponent' | 'either' =>
+          r.firstMover === undefined ? 'either' : r.firstMover === 'me' ? 'you' : 'opponent';
+        const signed = (n: number) => `${n >= 0 ? '+' : ''}${n}`;
+        /** Ids in a sentence, the first few and then a count. */
+        const some = (ids: readonly number[]) => `${ids.slice(0, LIST_MAX).join(', ')}${ids.length > LIST_MAX ? ` and ${ids.length - LIST_MAX} more` : ''}`;
+        const capped = (ids: readonly number[]) => ids.slice(0, LIST_MAX).map(name);
+        /** One reply in a sentence, by id (the names are in the fields beside it). */
+        const sentence = (r: StressReply): string => {
+          const act =
+            r.kind === 'reinforce'
+              ? `deploys ${r.deploy} on territory ${r.deployTo} and holds`
+              : r.kind === 'gather'
+                ? `${r.deploy > 0 ? `deploys ${r.deploy} on territory ${r.deployTo} and ` : ''}moves ${(r.movedIn ?? [])
+                    .map((m) => `${m.armies} in from territory ${m.from}`)
+                    .join(' and ')} onto territory ${r.deployTo}`
+              : r.kind === 'attack'
+                ? `deploys ${r.deploy} on territory ${r.deployTo} and attacks territory ${r.to} with ${r.armies}`
+                : r.kind === 'dodge'
+                  ? `deploys ${r.deploy} on territory ${r.deployTo} and moves it out first, ${r.armies} into territory ${r.to}`
+                  : r.kind === 'chain'
+                    ? `deploys ${r.deploy} on territory ${r.deployTo} and attacks on through territories ${r.path!.slice(1).join(' → ')}`
+                    : r.kind === 'joint'
+                      ? `and player ${r.partner} strike territory ${r.to} together from territories ${r.from} and ${r.partnerDeployTo} (deploying ${r.deploy} and ${r.partnerDeploy})`
+                      : `attacks with every stack at once (${r.attacks!.length} attacks), its ${r.deploy} on territory ${r.deployTo}`;
+          const when =
+            (needs(r) === 'you' ? ', and you move first' : needs(r) === 'opponent' ? `, and ${r.kind === 'joint' ? 'they move' : 'it moves'} first` : '') +
+            (r.firstOpponent !== undefined ? `, player ${r.firstOpponent} before the other` : '');
+          // With my commander gone everything is: the rest is not listed.
+          const cost = r.commanderLost
+            ? ['you lose your commander and the game']
+            : [
+                ...(r.lost.length ? [`you lose territor${r.lost.length === 1 ? 'y' : 'ies'} ${some(r.lost)}`] : []),
+                ...(r.bonusesLost.length
+                  ? [`bonus${r.bonusesLost.length === 1 ? '' : 'es'} ${r.bonusesLost.slice(0, LIST_MAX).map((b) => `${b.id} (${signed(b.value)})`).join(', ')}`]
+                  : []),
+                ...(r.capturesFailed.length ? [`your capture of ${some(r.capturesFailed)} fails`] : []),
+                ...(r.retaken.length ? [`${some(r.retaken)} is taken straight back`] : []),
+                ...(r.eliminationsFailed.length ? [`player ${r.eliminationsFailed.join(', player ')} stays in the game`] : []),
+              ];
+          return `If player ${r.opponent} ${act}${when}: ${cost.join('; ')}.`;
+        };
+        const replyView = (r: StressReply) => ({
+          text: sentence(r),
+          opponent: who(r.opponent),
+          kind: r.kind,
+          deploy: r.deploy,
+          deployTo: name(r.deployTo),
+          ...(r.kind === 'attack' || r.kind === 'dodge' || r.kind === 'chain' ? { attack: { from: name(r.from!), to: name(r.to!), armies: r.armies } } : {}),
+          // #593 5c: the stacks a gather moved into the target, and what arrived from each.
+          ...(r.movedIn ? { movedIn: r.movedIn.map((m) => ({ from: name(m.from), armies: m.armies })) } : {}),
+          // #180: a chain's every territory, and a joint strike's second opponent.
+          ...(r.path ? { path: r.path.map(name) } : {}),
+          ...(r.partner !== undefined
+            ? {
+                partner: who(r.partner),
+                partnerDeploy: r.partnerDeploy,
+                partnerDeployTo: name(r.partnerDeployTo!),
+                ...(r.firstOpponent !== undefined ? { firstOpponent: who(r.firstOpponent) } : {}),
+              }
+            : {}),
+          // Every stack attacked: only the attacks on what was lost are listed, with the count of all.
+          ...(r.attacks && r.kind === 'all-attack'
+            ? {
+                attacks: r.attacks
+                  .filter((a) => r.lost.includes(a.to) || r.retaken.includes(a.to) || r.capturesFailed.includes(a.to))
+                  .slice(0, LIST_MAX)
+                  .map((a) => ({ from: name(a.from), to: name(a.to) })),
+                attacksTried: r.attacks.length,
+              }
+            : {}),
+          needsFirstMove: needs(r),
+          // B2 T6: the reply breaks a truce (a partner attacks a territory of yours it covers).
+          ...(r.breaksTruce ? { breaksTruce: true } : {}),
+          lost: capped(r.lost),
+          ...(r.lost.length > LIST_MAX ? { lostMore: r.lost.length - LIST_MAX } : {}),
+          capturesFailed: capped(r.capturesFailed),
+          retaken: capped(r.retaken),
+          bonusesLost: r.bonusesLost.slice(0, LIST_MAX).map((b) => bonusOf(b.id)),
+          incomeLost: r.incomeLost,
+          commanderLost: r.commanderLost,
+          eliminationsFailed: r.eliminationsFailed.map(who),
+          armies: { you: r.myArmies, opponent: r.theirArmies },
+        });
+        /** #180: a dodge in a sentence, by id. */
+        const dodgeText = (d: StressDodge): string => {
+          const hit = d.strikes.length ? ` Your ${plural(d.strikes.length, 'strike', 'strikes')} on territory ${d.stack} then ${d.strikes.map((x) => x.result).join(', ')}.` : '';
+          return d.took
+            ? `Player ${d.opponent} can move its stack on territory ${d.stack} (with its ${d.deploy}) out first into territory ${d.exit} (${d.exitOwner}), ${d.escaped} getting away${d.commander ? ' with its commander' : ''}.${hit}`
+            : `Player ${d.opponent} moving its stack on territory ${d.stack} out first into territory ${d.exit} (${d.exitOwner}) fails.${hit}`;
+        };
+        const dodgeView = (d: StressDodge) => ({
+          text: dodgeText(d),
+          opponent: who(d.opponent),
+          stack: name(d.stack),
+          exit: name(d.exit),
+          exitOwner: d.exitOwner,
+          deploy: d.deploy,
+          sent: d.sent,
+          took: d.took,
+          escaped: d.escaped,
+          commander: d.commander,
+          strikes: d.strikes.map((x) => ({ from: name(x.from), result: x.result, sent: x.sent })),
+          harmful: d.harmful,
+        });
+        /** #180: a territory two opponents take together, in a sentence. */
+        const jointText = (j: StressJoint): string =>
+          `Players ${j.opponents[0]} and ${j.opponents[1]}${j.pact ? ' (at peace by a pact, #680)' : ''} together take territory ${j.territory} (${j.armies} there) with ${j.attackers[0]} from ` +
+          `territory ${j.from[0]} and ${j.attackers[1]} from territory ${j.from[1]}: it needs ${j.needs} to hold${
+            j.bonusesLost.length ? `, or bonus${j.bonusesLost.length === 1 ? '' : 'es'} ${j.bonusesLost.map((b) => `${b.id} (${signed(b.value)})`).join(', ')} goes with it` : ''
+          }.`;
+        const jointView = (j: StressJoint) => ({
+          text: jointText(j),
+          territory: name(j.territory),
+          armies: j.armies,
+          needs: j.needs,
+          opponents: j.opponents.map(who),
+          from: j.from.map(name),
+          attackers: j.attackers,
+          bonusesLost: j.bonusesLost.map((b) => bonusOf(b.id)),
+          incomeLost: j.incomeLost,
+          ...(j.pact ? { pact: true } : {}),
+        });
+        /** One exposure in a sentence, by id. */
+        const exposure = (e: StressExposure): string =>
+          `Next turn player ${e.opponent} can reach territory ${e.territory} (${e.armies} there) with ${e.attackers} from territory ${e.from} ` +
+          `by taking territory ${e.via} this turn: it needs ${e.needs} to hold${
+            e.bonusesLost.length ? `, or bonus${e.bonusesLost.length === 1 ? '' : 'es'} ${e.bonusesLost.map((b) => `${b.id} (${signed(b.value)})`).join(', ')} goes with it` : ''
+          }.`;
+        const exposureView = (e: StressExposure) => ({
+          text: exposure(e),
+          territory: name(e.territory),
+          armies: e.armies,
+          needs: e.needs,
+          attackers: e.attackers,
+          from: name(e.from),
+          via: name(e.via),
+          opponent: who(e.opponent),
+          bonusesLost: e.bonusesLost.map((b) => bonusOf(b.id)),
+          incomeLost: e.incomeLost,
+          ...(e.breaksTruce ? { breaksTruce: true } : {}),
+        });
+        const orderView = (e: SimEvent) => ({
+          order: e.index + 1,
+          from: name(e.from),
+          to: name(e.to),
+          ordered: e.ordered,
+          sent: e.sent,
+          result: e.result,
+          ...(e.reason ? { reason: e.reason } : {}),
+        });
+        // A percentage order's count is a percentage: short only when it sent nothing (#165).
+        const short = report.baseline.log.filter(
+          (e) => e.result === 'skipped' || (moves[e.index]?.byPercent ? e.sent === 0 : e.sent < e.ordered),
+        );
+        const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+        const blind = report.blindBorders.length
+          ? ` ${report.blindBorders.length} of your territories border the fog and were not tested.`
+          : '';
+        const inexact = report.exact ? '' : ' Battles are not exact in this game (luck or weighted rounding): each was resolved at its expectation.';
+        // #376: an exposure only a truce break reaches is counted apart, after the real ones.
+        const reachable = report.exposedNextTurn.filter((x) => !x.breaksTruce);
+        const ifBroken = report.exposedNextTurn.length - reachable.length;
+        const brokenLine = ifBroken ? ` ${ifBroken} more only if a truce breaks.` : '';
+        const ahead = reachable.length
+          ? ` Next turn: ${reachable.length} ${plural(reachable.length, 'territory is', 'territories are')} within reach of a stack two steps away if you add nothing (see exposedNextTurn). First: ${exposure(reachable[0]!)}${brokenLine}`
+          : ifBroken
+            ? ` Next turn: ${ifBroken} ${plural(ifBroken, 'territory is', 'territories are')} within reach of a stack two steps away only if a truce breaks (see exposedNextTurn).`
+            : '';
+        // #180: stacks you attack that can step out of the way first.
+        const escapes = report.dodges.filter((d) => d.took && d.escaped > 0);
+        const escapingStacks = new Set(escapes.map((d) => d.stack)).size;
+        const dodged = escapingStacks
+          ? ` ${escapingStacks} of the stacks you attack can move out first and get away (see dodges).`
+          : '';
+        // B2 T6: what the verdict is if every truce holds.
+        const truceLine =
+          report.safeIfTruceHolds === undefined
+            ? ''
+            : report.safe === false && report.safeIfTruceHolds === true
+              ? ` Only a break of a truce costs you something: if every truce holds, nothing tried does (safeIfTruceHolds).`
+              : report.safe === false && report.safeIfTruceHolds === null
+                ? ' Every reply tried breaks a truce (safeIfTruceHolds is null).'
+                : '';
+        // The count and `needs` come from one run (the commander check's), so the line never pairs a count
+        // the full run found with armies the targeted run says hold.
+        const commanderLine = guard ? commanderText(guard, guard.killers) : undefined;
+        // Part 5 (mega game): my commander against unknown opponents in the fog striking it together (report only).
+        const fogged = guard
+          ? foggedCommanderOn({
+              graph,
+              board,
+              me: me.id,
+              settings,
+              deploys,
+              moves,
+              count: fogged_attackers ?? defaultFoggedCount(game),
+              stack: foggedStack(game.settings?.initialPlayerArmiesPerTerritory, myLargestStack(board, me.id)),
+              deploy: income,
+            })
+          : undefined;
+        const summary =
+          (guard && (guard.killers > 0 || guard.lostUnanswered) && commanderLine ? `${commanderLine} ` : '') +
+          (fogged && !fogged.safe ? `${foggedCommanderText(fogged)} ` : '') +
+          (report.safe === null
+            ? `Nothing could be tested this turn: no opposing stack in view touches you.${blind}${ahead}`
+            : report.safe
+              ? `None of the ${report.considered} ${plural(report.considered, 'reply', 'replies')} tried costs you a territory, a capture or a bonus.${blind}${inexact}${dodged}${ahead}`
+              : `${report.harmful} of the ${report.considered} ${plural(report.considered, 'reply', 'replies')} tried ${plural(report.harmful, 'costs', 'cost')} you something. Worst: ${sentence(report.worst!)}${truceLine}${inexact}${dodged}${ahead}`);
+        const deployed = deploys.reduce((n, d) => n + d.armies, 0);
+        // #275 (a): the smallest single deploy that takes each border of mine after these orders.
+        const headroom = safeHeadroom({
+          graph,
+          board,
+          me: me.id,
+          deploys,
+          moves,
+          settings,
+          ...(teams.size ? { teams } : {}),
+          ...(first_mover !== undefined ? { firstMover: first_mover } : {}),
+          orderPriority,
+          // #618: the Airlifts land before the moves, as the stress test above carries them out.
+          ...(airlifts.length ? { airlifts } : {}),
+        });
+        // #275 pattern 3: each border these orders leave below what the default plan leaves there (one plan per call).
+        const belowPlan = await bordersBelowPlan(ctx, { game, map, me, turn, territories, info, history, teamsKnown, given: { deploys, moves } });
+        // #375: an order into a territory to avoid, or one an avoided player holds.
+        const avoidT = new Set((intel.avoidTerritories ?? []).map((t) => resolveTerritory(map, t).id));
+        const avoidP = new Set(intel.avoidPlayers ?? []);
+        const ownerOf = (id: number) => {
+          const o = board.territories.find((t) => t.territoryId === id)?.owner;
+          return o?.kind === 'player' ? o.playerId : undefined;
+        };
+        // A Diplomacy 2 ally's territory (owner at the start of the turn): the game skips the attack, its armies sit idle.
+        const allyHits = modRead ? attacksOnAllies(modRead, moves, ownerOf) : [];
+        const avoidedHits = [...new Set(moves.map((m) => m.to))].filter(
+          (to) => !mine.has(to) && (avoidT.has(to) || avoidP.has(ownerOf(to) ?? Number.NaN)),
+        );
+        // A territory cap I promised a truce partner, which these orders go over (armies moved off are taken to leave).
+        const capOver = territoryCapOverruns(binding, {
+          mine,
+          armiesOf: (t) => board.territories.find((x) => x.territoryId === t)?.armies ?? 0,
+          deploys,
+          moves,
+        });
+        const warnings = [
+          // The owner, 2026-11-17: while an older build stands in for a client this server cannot read, say so first.
+          ...[standInLine(standInOf(ctx))].filter((w): w is string => w !== undefined),
+          ...intel.warnings,
+          ...capOver.map(
+            (c) =>
+              `These orders leave ${c.armies} on ${name(c.territory).name} (#${c.territory}), above the cap of ${c.max} you agreed with player ${c.player}${c.agreement ? ` (agreement ${c.agreement})` : ''}: deploy or move less there, or record the cap lifted (caps_remove) once the partner agrees.`,
+          ),
+          ...(avoidedHits.length
+            ? [`These orders attack ${avoidedHits.map((t) => name(t)).join(', ')}, which you asked to avoid (avoid_territories / avoid_players).`]
+            : []),
+          ...(allyHits.length
+            ? [
+                `These orders attack a Diplomacy 2 ally — ${allyHits.map((a) => allyAttackLine(a, (t) => name(t).name)).join('; ')}: ` +
+                  'the game skips each such attack and its armies sit idle this turn (warapp_submit_turn refuses it unless attack_ally is true).',
+              ]
+            : []),
+          ...(modRead ? modAllianceWarnings(modRead) : []),
+          // #275 (b): an untrusted estimate is the first thing said (not under an explicit enemy_deploy).
+          ...(enemy_deploy === undefined ? tripwireWarnings(trip.tripwires, (w) => untrustedOf.get(w.player) ?? untrustedDeploy(w, income), (p) => estimates.find((x) => x.playerId === p)?.estimate) : []),
+          // #567: a known income that moved another opponent's estimate through #444's scale, by how much.
+          ...[statedShiftWarning(so.statedShifts, playerNamed)].filter((w): w is string => w !== null),
+          // #567: an opponent tried at an income its tracker holds below what a turn surely read (not one given known_income).
+          ...(enemy_deploy === undefined
+            ? (tracks ?? [])
+                .filter((t) => t.observedLow && t.income !== null && !knownOf.has(t.playerId) && inView.has(t.playerId))
+                .map((t) => observedLowWarning(playerNamed(t.playerId), t.income!, t.observedLow!, t.incomeMethod))
+            : []),
+          ...(award ? assumedWarning(award) : []),
+          // #270: the static seats whose territories the test read as neutrals.
+          ...[...seatTerritories(award?.board ?? seen, seats)]
+            .sort((a, b) => a[0] - b[0])
+            .map(
+              ([p, n]) =>
+                `Player ${p} is out (${seats.get(p)}) and no AI plays its seat: its ${n} territor${n === 1 ? 'y was' : 'ies were'} tried as neutrals, and it makes no reply.`,
+            ),
+          ...modsWarning(game.settings),
+          // As plan/submit do (#165); a percentage order counts what it sent unanswered.
+          ...guardOffWarnings(
+            graph,
+            map,
+            board,
+            me.id,
+            friends,
+            game.settings,
+            deploys,
+            moves.map((m, i) => ({
+              from: m.from,
+              to: m.to,
+              armies: m.byPercent ? (report.baseline.log.find((e) => e.index === i)?.sent ?? 0) : m.armies,
+            })),
+            airlifts,
+          ),
+          ...(refused.size
+            ? [`These orders use ${[...refused].join(', ')}: war.app would refuse them in this game, and warapp_submit_turn does; the test ran them anyway.`]
+            : []),
+          ...sanction.warnings,
+          ...played.warnings,
+          // #505: orders that delay the nearest bonus say by how many turns (advice only).
+          ...[bonusDelayWarning(belowPlan?.bonusDelay)].filter((w): w is string => w !== undefined),
+          ...effect.unsure,
+          ...[claimedCardWarning(claimedCardUses(uses, claimed))].filter((w): w is string => w !== undefined),
+          ...unsimulatedCards,
+          // #332: in a commerce game a smaller deploy saves gold, so only a larger one is worth a line.
+          ...(deployed !== sanction.income && !(so.commerce && deployed < sanction.income)
+            ? [
+                `The orders deploy ${deployed} and your income is ${sanction.income}: the test used the orders as given (a Reinforcement card adds to the income; otherwise war.app refuses a wrong total).`,
+              ]
+            : []),
+        ];
+        const atRiskList = <T>(rows: readonly T[]) => rows.slice(0, LIST_MAX);
+
+        // Scale: a large game (more than LARGE_GAME_OPPONENTS opponents) lists only the opponents near my land and
+        // sums the rest in `scale`; every other game is unchanged.
+        const scope = opponentScope(graph, seen, me.id, opponents.map((o) => o.id));
+        const inScope = (p: number) => !scope.large || scope.near.includes(p);
+        const build = (rung: View) => ({
+          ...(scope.large
+            ? {
+                scale: {
+                  opponents: scope.near.length + scope.far.length,
+                  near: scope.near.length,
+                  far: farSummary(scope.far, (p) => opponents.find((o) => o.id === p)?.deploy),
+                },
+              }
+            : {}),
+          game: { id: game.id, name: game.name ?? null, turn },
+          player: { id: me.id, name: me.name },
+          safe: report.safe,
+          // B2 T6: with a truce in force, the verdict over the replies that break none (absent with no truce).
+          ...(report.safeIfTruceHolds !== undefined
+            ? {
+                safeIfTruceHolds: report.safeIfTruceHolds,
+                truces: binding.map((r) => ({
                   player: who(r.player),
                   ...(r.agreement ? { agreement: r.agreement } : {}),
-                  exceptions: r.exceptions!.map((e) => ({ direction: e.direction, territories: e.territories.map(name) })),
+                  ...(r.card ? { card: r.card } : {}),
+                  ...(r.enforced ? { enforced: true, ...(r.enforcedUntil !== undefined ? { enforcedUntil: r.enforcedUntil } : {}), verified: false } : {}),
+                  state: r.state,
+                  covered: r.coveredMine.length,
                 })),
-            }
-          : {}),
-        exact: report.exact,
-        // Where the teams came from (GameFeed, else the game list), in a team game only.
-        ...(teamSource !== 'none' ? { teamSource } : {}),
-        firstMover: first_mover ?? 'unknown',
-        // #166: what the award of picks showed, the move order it implies included (absent with no pick list kept).
-        ...(award ? { award: awardView(award, game, turn, name) } : {}),
-        orderPriority,
-        // #277: what I may deploy this turn, after any Sanctions on me (as warapp_plan_turn reports it).
-        income: sanction.income,
-        // Owner request 2026-11-24: the Sanctions these orders play, with the income they change next turn.
-        ...(played.entries.length ? { sanctionsPlayed: played.entries } : {}),
-        deployed,
-        warnings,
-        // #386: the intel warapp_record_intel kept and what this check did with it (absent when none is kept).
-        ...(intel.report ? { intel: intel.report } : {}),
-        // Only an opponent with a stack in view can be given a reply; the others are named apart.
-        enemyDeploy: opponents
-          .filter((o) => inView.has(o.id))
-          .map((o) => ({
-            player: { id: o.id, name: playerName.get(o.id) ?? String(o.id) },
-            deploy: o.deploy,
-            source: enemy_deploy !== undefined ? 'enemy_deploy' : knownOf.has(o.id) ? 'known_income' : untrustedOf.has(o.id) ? 'untrusted' : 'estimate',
-            // The Reinforcement card the clock says it may hold, apart: in `deploy` under assume_enemy_cards "clock" only.
-            ...(o.cardBonus !== undefined && enemy_deploy === undefined
-              ? { cardBonus: o.cardBonus, ...(o.cardBonusBasis !== undefined ? { cardBonusBasis: o.cardBonusBasis } : {}) }
-              : {}),
-            // Sanctions on it: its estimate's income before and after the cut (the card left out).
-            ...(o.sanctioned?.applied && o.sanctioned.after !== undefined
-              ? { sanctionApplied: { player: o.id, percentage: sanctionPercentage(o.sanctioned.percentages), before: o.sanctioned.before, after: o.sanctioned.after } }
-              : {}),
-            // #567: the uncapped low end its tracker read above the income it holds (reported only).
-            ...(() => {
-              const t = tracks?.find((x) => x.playerId === o.id);
-              return t?.observedLow && enemy_deploy === undefined && !knownOf.has(o.id) ? { observedLow: t.observedLow } : {};
-            })(),
-            // #567: its estimate without the known incomes that scaled its fog prior (#444).
-            ...(() => {
-              const sh = so.statedShifts.find((x) => x.player === o.id);
-              return sh ? { statedScaled: { was: sh.was, by: sh.by.map((b) => b.id) } } : {};
-            })(),
-          })),
-        // Whether the replies carry the card the clock adds (default "clock").
-        assumeEnemyCards: assumeCards,
-        // #180: in a free-for-all, whether you lead (any two opponents are then tried together).
-        leader,
-        unseenOpponents: opponents.filter((o) => !inView.has(o.id) && inScope(o.id)).map((o) => ({ id: o.id, name: playerName.get(o.id) ?? String(o.id) })),
-        ...(scope.large ? { unseenOpponentsMore: opponents.filter((o) => !inView.has(o.id) && !inScope(o.id)).length } : {}),
-        plan: {
-          captures: report.baseline.captured.map(name),
-          failedAttacks: report.baseline.failed.map(name),
-          // Orders that sent fewer armies than ordered, or none: a typo, or armies that are not there.
-          shortOrders: short.map(orderView),
-          ...(rung === 'full' ? { orders: report.baseline.log.map(orderView), bonusesHeld: report.baseline.heldBonuses.map(bonusOf) } : {}),
-        },
-        worst: report.worst ? replyView(report.worst) : null,
-        // The next most damaging replies (the worst one is above, not repeated here).
-        otherReplies: report.replies.slice(1, rung === 'full' ? report.replies.length : 1 + COMPACT_OTHERS).map(replyView),
-        harmful: report.harmful,
-        considered: report.considered,
-        atRisk: {
-          commander: report.atRisk.commander,
-          territories: atRiskList(report.atRisk.territories).map((t) => ({ territory: name(t.id), replies: t.replies })),
-          ...(report.atRisk.territories.length > LIST_MAX ? { territoriesMore: report.atRisk.territories.length - LIST_MAX } : {}),
-          captures: atRiskList(report.atRisk.captures).map((t) => ({ territory: name(t.id), replies: t.replies })),
-          ...(report.atRisk.captures.length > LIST_MAX ? { capturesMore: report.atRisk.captures.length - LIST_MAX } : {}),
-          bonuses: atRiskList(report.atRisk.bonuses).map((b) => ({ ...bonusOf(b.id), replies: b.replies })),
-          ...(report.atRisk.bonuses.length > LIST_MAX ? { bonusesMore: report.atRisk.bonuses.length - LIST_MAX } : {}),
-        },
-        // #180: each stack you attack moving out first (compact: those that get away), and
-        // territories two opponents take together.
-        dodges: (rung === 'full' ? report.dodges : escapes).slice(0, LIST_MAX).map(dodgeView),
-        // #274: my commander (only when it is on the board): where it ends up, the armies there and what holds it.
-        ...(guard
-          ? {
-              commander: {
-                text: commanderLine!,
-                territory: name(guard.territory),
-                armies: guard.armies,
-                needs: guard.needs,
-                replies: guard.killers,
-                distance: guard.distance,
-                // The deploy the worst reply was sized at: as warapp_submit_turn sizes it.
-                replyDeploy: checked!.replyDeploy,
-                sizing: COMMANDER_SIZING,
-                // A Blockade or Gift of its territory, which the check does not simulate (the submit refuses it).
-                ...(checked!.cards ? { cards: checked!.cards } : {}),
-                // Part 5: against unknown opponents the fog may hide within two moves, striking together.
-                ...(fogged
+              }
+            : {}),
+          summary,
+          // Partner-approved truce exceptions on this turn: normal targets (mine), or open to the partner (theirs).
+          ...(binding.some((r) => r.exceptions?.length)
+            ? {
+                relations: binding
+                  .filter((r) => r.exceptions?.length)
+                  .map((r) => ({
+                    player: who(r.player),
+                    ...(r.agreement ? { agreement: r.agreement } : {}),
+                    exceptions: r.exceptions!.map((e) => ({ direction: e.direction, territories: e.territories.map(name) })),
+                  })),
+              }
+            : {}),
+          exact: report.exact,
+          // Where the teams came from (GameFeed, else the game list), in a team game only.
+          ...(teamSource !== 'none' ? { teamSource } : {}),
+          firstMover: first_mover ?? 'unknown',
+          // #166: what the award of picks showed, the move order it implies included (absent with no pick list kept).
+          ...(award ? { award: awardView(award, game, turn, name) } : {}),
+          orderPriority,
+          // #277: what I may deploy this turn, after any Sanctions on me (as warapp_plan_turn reports it).
+          income: sanction.income,
+          // Owner request 2026-11-24: the Sanctions these orders play, with the income they change next turn.
+          ...(played.entries.length ? { sanctionsPlayed: played.entries } : {}),
+          deployed,
+          warnings,
+          // #386: the intel warapp_record_intel kept and what this check did with it (absent when none is kept).
+          ...(intel.report ? { intel: intel.report } : {}),
+          // Only an opponent with a stack in view can be given a reply; the others are named apart.
+          enemyDeploy: opponents
+            .filter((o) => inView.has(o.id))
+            .map((o) => ({
+              player: { id: o.id, name: playerName.get(o.id) ?? String(o.id) },
+              deploy: o.deploy,
+              source: enemy_deploy !== undefined ? 'enemy_deploy' : knownOf.has(o.id) ? 'known_income' : untrustedOf.has(o.id) ? 'untrusted' : 'estimate',
+              // The Reinforcement card the clock says it may hold, apart: in `deploy` under assume_enemy_cards "clock" only.
+              ...(o.cardBonus !== undefined && enemy_deploy === undefined
+                ? { cardBonus: o.cardBonus, ...(o.cardBonusBasis !== undefined ? { cardBonusBasis: o.cardBonusBasis } : {}) }
+                : {}),
+              // Sanctions on it: its estimate's income before and after the cut (the card left out).
+              ...(o.sanctioned?.applied && o.sanctioned.after !== undefined
+                ? { sanctionApplied: { player: o.id, percentage: sanctionPercentage(o.sanctioned.percentages), before: o.sanctioned.before, after: o.sanctioned.after } }
+                : {}),
+              // #567: the uncapped low end its tracker read above the income it holds (reported only).
+              ...(() => {
+                const t = tracks?.find((x) => x.playerId === o.id);
+                return t?.observedLow && enemy_deploy === undefined && !knownOf.has(o.id) ? { observedLow: t.observedLow } : {};
+              })(),
+              // #567: its estimate without the known incomes that scaled its fog prior (#444).
+              ...(() => {
+                const sh = so.statedShifts.find((x) => x.player === o.id);
+                return sh ? { statedScaled: { was: sh.was, by: sh.by.map((b) => b.id) } } : {};
+              })(),
+            })),
+          // Whether the replies carry the card the clock adds (default "clock").
+          assumeEnemyCards: assumeCards,
+          // #180: in a free-for-all, whether you lead (any two opponents are then tried together).
+          leader,
+          unseenOpponents: opponents.filter((o) => !inView.has(o.id) && inScope(o.id)).map((o) => ({ id: o.id, name: playerName.get(o.id) ?? String(o.id) })),
+          ...(scope.large ? { unseenOpponentsMore: opponents.filter((o) => !inView.has(o.id) && !inScope(o.id)).length } : {}),
+          plan: {
+            captures: report.baseline.captured.map(name),
+            failedAttacks: report.baseline.failed.map(name),
+            // Orders that sent fewer armies than ordered, or none: a typo, or armies that are not there.
+            shortOrders: short.map(orderView),
+            ...(rung === 'full' ? { orders: report.baseline.log.map(orderView), bonusesHeld: report.baseline.heldBonuses.map(bonusOf) } : {}),
+          },
+          worst: report.worst ? replyView(report.worst) : null,
+          // The next most damaging replies (the worst one is above, not repeated here).
+          otherReplies: report.replies.slice(1, rung === 'full' ? report.replies.length : 1 + COMPACT_OTHERS).map(replyView),
+          harmful: report.harmful,
+          considered: report.considered,
+          atRisk: {
+            commander: report.atRisk.commander,
+            territories: atRiskList(report.atRisk.territories).map((t) => ({ territory: name(t.id), replies: t.replies })),
+            ...(report.atRisk.territories.length > LIST_MAX ? { territoriesMore: report.atRisk.territories.length - LIST_MAX } : {}),
+            captures: atRiskList(report.atRisk.captures).map((t) => ({ territory: name(t.id), replies: t.replies })),
+            ...(report.atRisk.captures.length > LIST_MAX ? { capturesMore: report.atRisk.captures.length - LIST_MAX } : {}),
+            bonuses: atRiskList(report.atRisk.bonuses).map((b) => ({ ...bonusOf(b.id), replies: b.replies })),
+            ...(report.atRisk.bonuses.length > LIST_MAX ? { bonusesMore: report.atRisk.bonuses.length - LIST_MAX } : {}),
+          },
+          // #180: each stack you attack moving out first (compact: those that get away), and
+          // territories two opponents take together.
+          dodges: (rung === 'full' ? report.dodges : escapes).slice(0, LIST_MAX).map(dodgeView),
+          // #274: my commander (only when it is on the board): where it ends up, the armies there and what holds it.
+          ...(guard
+            ? {
+                commander: {
+                  text: commanderLine!,
+                  territory: name(guard.territory),
+                  armies: guard.armies,
+                  needs: guard.needs,
+                  replies: guard.killers,
+                  distance: guard.distance,
+                  // The deploy the worst reply was sized at: as warapp_submit_turn sizes it.
+                  replyDeploy: checked!.replyDeploy,
+                  sizing: COMMANDER_SIZING,
+                  // A Blockade or Gift of its territory, which the check does not simulate (the submit refuses it).
+                  ...(checked!.cards ? { cards: checked!.cards } : {}),
+                  // Part 5: against unknown opponents the fog may hide within two moves, striking together.
+                  ...(fogged
+                    ? {
+                        fogged: {
+                          text: foggedCommanderText(fogged),
+                          safe: fogged.safe,
+                          needs: fogged.needs,
+                          armies: fogged.armies,
+                          attackers: fogged.attackers,
+                          from: fogged.from.map((f) => ({ territory: name(f.territory), ...(f.via !== undefined ? { via: name(f.via) } : {}), armies: f.armies })),
+                          stack: fogged.stack,
+                          deploy: fogged.deploy,
+                        },
+                      }
+                    : {}),
+                },
+              }
+            : {}),
+          jointFalls: report.jointFalls.slice(0, LIST_MAX).map(jointView),
+          ...(report.jointFalls.length > LIST_MAX ? { jointFallsMore: report.jointFalls.length - LIST_MAX } : {}),
+          // #275 (a): each border's headroom, the weakest first (compact: the first few).
+          headroom: headroomView(headroom, map, income, rung === 'full', !teamsKnown, (p) => estimates.find((e) => e.playerId === p)?.estimate),
+          ...(rung !== 'full' && headroom.length > HEADROOM_COMPACT ? { headroomMore: headroom.length - HEADROOM_COMPACT } : {}),
+          // #275 pattern 3: absent when the default plan could not be made.
+          ...(belowPlan
+            ? {
+                belowPlan: belowPlan.rows
+                  .slice(0, LIST_MAX)
+                  .map((r) => ({ territory: name(r.territory), planLeaves: r.planLeaves, left: r.left, short: r.short })),
+                ...(belowPlan.rows.length > LIST_MAX ? { belowPlanMore: belowPlan.rows.length - LIST_MAX } : {}),
+                belowPlanAgainst: belowPlan.against,
+                ...(belowPlan.bonusDelay
                   ? {
-                      fogged: {
-                        text: foggedCommanderText(fogged),
-                        safe: fogged.safe,
-                        needs: fogged.needs,
-                        armies: fogged.armies,
-                        attackers: fogged.attackers,
-                        from: fogged.from.map((f) => ({ territory: name(f.territory), ...(f.via !== undefined ? { via: name(f.via) } : {}), armies: f.armies })),
-                        stack: fogged.stack,
-                        deploy: fogged.deploy,
+                      bonusDelay: {
+                        bonus: belowPlan.bonusDelay.bonus,
+                        bonusId: belowPlan.bonusDelay.bonusId,
+                        dropped: belowPlan.bonusDelay.dropped.map((t) => name(t)),
+                        plannedTurn: belowPlan.bonusDelay.plannedTurn,
+                        givenTurn: belowPlan.bonusDelay.givenTurn,
                       },
                     }
                   : {}),
-              },
-            }
-          : {}),
-        jointFalls: report.jointFalls.slice(0, LIST_MAX).map(jointView),
-        ...(report.jointFalls.length > LIST_MAX ? { jointFallsMore: report.jointFalls.length - LIST_MAX } : {}),
-        // #275 (a): each border's headroom, the weakest first (compact: the first few).
-        headroom: headroomView(headroom, map, income, rung === 'full', !teamsKnown, (p) => estimates.find((e) => e.playerId === p)?.estimate),
-        ...(rung !== 'full' && headroom.length > HEADROOM_COMPACT ? { headroomMore: headroom.length - HEADROOM_COMPACT } : {}),
-        // #275 pattern 3: absent when the default plan could not be made.
-        ...(belowPlan
-          ? {
-              belowPlan: belowPlan.rows
-                .slice(0, LIST_MAX)
-                .map((r) => ({ territory: name(r.territory), planLeaves: r.planLeaves, left: r.left, short: r.short })),
-              ...(belowPlan.rows.length > LIST_MAX ? { belowPlanMore: belowPlan.rows.length - LIST_MAX } : {}),
-              belowPlanAgainst: belowPlan.against,
-              ...(belowPlan.bonusDelay
-                ? {
-                    bonusDelay: {
-                      bonus: belowPlan.bonusDelay.bonus,
-                      bonusId: belowPlan.bonusDelay.bonusId,
-                      dropped: belowPlan.bonusDelay.dropped.map((t) => name(t)),
-                      plannedTurn: belowPlan.bonusDelay.plannedTurn,
-                      givenTurn: belowPlan.bonusDelay.givenTurn,
-                    },
-                  }
-                : {}),
-              ...(rung === 'full' ? { belowPlanBasis: BELOW_PLAN_BASIS } : {}),
-            }
-          : {}),
-        blindBorders: report.blindBorders.map(name),
-        // One turn ahead (#156): what the orders leave within reach of a stack two steps away.
-        exposedNextTurn: report.exposedNextTurn.slice(0, LIST_MAX).map(exposureView),
-        ...(report.exposedNextTurn.length > LIST_MAX ? { exposedMore: report.exposedNextTurn.length - LIST_MAX } : {}),
-        notCovered: [...CHECK_PLAN_NOT_COVERED, ...new Set(ignored)],
-        ...(rung === 'full' ? { assumptions: report.assumptions } : {}),
+                ...(rung === 'full' ? { belowPlanBasis: BELOW_PLAN_BASIS } : {}),
+              }
+            : {}),
+          blindBorders: report.blindBorders.map(name),
+          // One turn ahead (#156): what the orders leave within reach of a stack two steps away.
+          exposedNextTurn: report.exposedNextTurn.slice(0, LIST_MAX).map(exposureView),
+          ...(report.exposedNextTurn.length > LIST_MAX ? { exposedMore: report.exposedNextTurn.length - LIST_MAX } : {}),
+          notCovered: [...CHECK_PLAN_NOT_COVERED, ...new Set(ignored)],
+          ...(rung === 'full' ? { assumptions: report.assumptions } : {}),
+        });
+        return { build, row: compareRow({ report, belowPlan, guard, deployed, nextIncome: nextIncomeAfter(graph, game.settings, mine, report, [...abandons, ...blockades]), name, bonusOf }) };
+      };
+      const main = await runOrders(orders, true);
+      if (!alternatives?.length) return respond(view, VIEWS, main.build);
+      // #791 item 5: two or three order sets side by side; only the first is kept in the decision log.
+      const rows = [main.row];
+      for (const alt of alternatives) rows.push((await runOrders(alt, false)).row);
+      return respond('compact', VIEWS, () => ({
+        game: { id: game.id, name: game.name ?? null, turn },
+        player: { id: me.id, name: me.name },
+        firstMover: first_mover ?? 'unknown',
+        income,
+        compare: rows.map((r, i) => ({ plan: i === 0 ? 'orders' : `alternatives[${i - 1}]`, ...r })),
+        compareNote: COMPARE_NOTE,
       }));
     },
   );
@@ -1056,4 +1097,64 @@ export function commanderText(c: CommanderSafety, replies: number): string {
       ? 'no number of armies there holds it against all of them'
       : `it needs ${c.needs} armies there (${c.armies} after your orders) to survive every one`;
   return `${where} falls to ${replies} of the replies tried (${COMMANDER_SIZING}, as warapp_submit_turn sizes them): ${hold}.`;
+}
+
+/** #791: the income next turn with nobody answering: the territories I hold after my orders (captures in, walls out). */
+export function nextIncomeAfter(
+  graph: MapGraph,
+  settings: GameSettings | undefined,
+  mine: ReadonlySet<number>,
+  report: { baseline: { captured: readonly number[] } },
+  walls: readonly { target: number }[],
+): number {
+  const walled = new Set(walls.map((w) => w.target));
+  const held = new Set([...mine, ...report.baseline.captured].filter((t) => !walled.has(t)));
+  return boardIncome(graph, held, incomeRules(settings)).total;
+}
+
+/** #791: one order set's row in `compare`. */
+export function compareRow(a: {
+  report: ReturnType<typeof stressPlan>;
+  belowPlan: { rows: readonly unknown[] } | undefined;
+  guard: CommanderSafety | undefined;
+  deployed: number;
+  nextIncome: number;
+  name: (id: number) => { id: number; name: string };
+  bonusOf: (id: number) => { id: number; name: string; value: number };
+}) {
+  const { report, name, bonusOf } = a;
+  const w = report.worst;
+  const short = report.baseline.log.filter((e) => e.result === 'skipped' || e.sent < e.ordered).length;
+  return {
+    safe: report.safe,
+    captures: report.baseline.captured.slice(0, LIST_MAX).map(name),
+    ...(report.baseline.captured.length > LIST_MAX ? { capturesMore: report.baseline.captured.length - LIST_MAX } : {}),
+    failedAttacks: report.baseline.failed.length,
+    shortOrders: short,
+    deployed: a.deployed,
+    worst: w
+      ? {
+          opponent: w.opponent,
+          kind: w.kind,
+          lost: w.lost.length,
+          capturesFailed: w.capturesFailed.length,
+          incomeLost: w.incomeLost,
+          bonusesLost: w.bonusesLost.map((b) => bonusOf(b.id)),
+          commanderLost: w.commanderLost,
+        }
+      : null,
+    harmful: report.harmful,
+    considered: report.considered,
+    atRisk: {
+      territories: report.atRisk.territories.length,
+      captures: report.atRisk.captures.length,
+      bonuses: report.atRisk.bonuses.map((b) => bonusOf(b.id)),
+      commander: report.atRisk.commander,
+    },
+    exposedNextTurn: report.exposedNextTurn.filter((x) => !x.breaksTruce).length,
+    nextIncome: a.nextIncome,
+    nextIncomeIfWorst: Math.max(0, a.nextIncome - Math.max(0, w?.incomeLost ?? 0)),
+    ...(a.belowPlan ? { belowPlan: a.belowPlan.rows.length } : {}),
+    ...(a.guard ? { commander: { safe: a.guard.killers === 0 && !a.guard.lostUnanswered, needs: a.guard.needs } } : {}),
+  };
 }
