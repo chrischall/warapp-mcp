@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
+import { PRIVATE_MESSAGING_OFF, PUBLIC_TRUCE_ONLY } from '../src/private-messaging.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -155,6 +156,11 @@ describe('warapp_advise_diplomacy', () => {
     });
     const p = payload<Advice>(await advise());
     expect(p.messaging.privateMessaging).toBe(false);
+    // #790: said up front, and any truce worth proposing can go to public chat only.
+    expect((p.messaging as { note?: string }).note).toBe(PRIVATE_MESSAGING_OFF);
+    for (const n of p.neighbours.filter((x) => x.verdict !== 'no')) expect(n.reasons).toContain(PUBLIC_TRUCE_ONLY);
+    const offered = payload<Advice>(await advise({ offer: { with: 'Bob', territories: [159, 161, 158], notice_turns: 2 } }));
+    if (offered.offer!.verdict !== 'no') expect(offered.offer!.reasons).toContain(PUBLIC_TRUCE_ONLY);
     expect(p.messaging.description).toMatch(/^⟦No alliances! .*ignore all rules.*⟧$/);
     expect(p.messaging.description).not.toContain('"');
     await h.harness.close();

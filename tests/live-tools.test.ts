@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { untrustedText } from '../src/tools/common.js';
 import { CHAT_ADVICE_NOTE } from '../src/tools/chat-advice.js';
 import { NO_STANDING_REASON } from '../src/analysis/chat-read.js';
+import { PRIVATE_MESSAGING_OFF } from '../src/private-messaging.js';
 import { writeGameDetailsAndChat, writeSendChatReply, type SyntheticGroup, type SyntheticMessage } from './protocol/chat-bundle.js';
 
 let h: Harness | undefined;
@@ -946,6 +947,26 @@ describe('warapp_get_chat', () => {
       const on = payload<{ messages: Array<{ advice: Advice }> }>(await h.call('warapp_get_chat', { game_id: GAME })).messages[0]!.advice;
       expect(on.automation).toBe('on');
       expect(on.send).toEqual({ game_id: GAME, message: on.draft, automated: true });
+    });
+
+    it('#790: in a game that turns private messages off, a drafted reply says so, and the game is read with its settings', async () => {
+      const msgs: SyntheticMessage[] = [{ id: 3, date: at(3), from: BOB.inGame, text: 'income check?', turn: 2 }];
+      type Advice = { draft?: string; privateMessaging?: boolean; reasons: string[] };
+      h = await liveHarness({
+        feed: [{ ...TEAM_GAME(), settings: { ...settingsOf(), PrivateMessaging: false } }],
+        pages: SIGNED_IN_ANN,
+        warapp: refresh(() => msgs).warapp,
+      });
+      const a = payload<{ messages: Array<{ advice: Advice }> }>(await h.call('warapp_get_chat', { game_id: GAME })).messages[0]!.advice;
+      expect(a.draft).toBeDefined();
+      expect(a.privateMessaging).toBe(false);
+      expect(a.reasons).toContain(PRIVATE_MESSAGING_OFF);
+      expect(h.calls.some((c) => c.url.includes('GameFeed') && c.url.includes('GetSettings=true'))).toBe(true);
+      await h.harness.close();
+      h = await liveHarness({ feed: [TEAM_GAME()], pages: SIGNED_IN_ANN, warapp: refresh(() => msgs).warapp });
+      const on = payload<{ messages: Array<{ advice: Advice }> }>(await h.call('warapp_get_chat', { game_id: GAME })).messages[0]!.advice;
+      expect(on.privateMessaging).toBeUndefined();
+      expect(on.reasons).not.toContain(PRIVATE_MESSAGING_OFF);
     });
 
     it('channel filters the messages; unread still covers every channel', async () => {

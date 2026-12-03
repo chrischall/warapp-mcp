@@ -220,7 +220,7 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
         }
         batch.push(id);
         try {
-          const game = await ctx.client.getGame(id, { chat: true, map: false });
+          const game = await ctx.client.getGame(id, { chat: true, map: false, settings: true });
           const read = await readChat(ctx, game, me);
           if (!read) {
             if (game.chat === undefined) quiet.push(id);

@@ -9,6 +9,7 @@ import {
   readChatMessage,
   type ChatReadContext,
 } from '../../src/analysis/chat-read.js';
+import { PRIVATE_MESSAGING_OFF } from '../../src/private-messaging.js';
 
 const ME = 10;
 const BLUE = 20;
@@ -174,6 +175,35 @@ describe('readChatMessage', () => {
     );
     expect(r.intent.intents).toContain('truce-accept');
     expect(r.advice?.stance).toBe('report');
+  });
+
+  it('#790: with private messages off, a draft or a price says so; a private route offers no draft', () => {
+    const off = (over: Partial<ChatReadContext> = {}) => ctx({ privateMessaging: false, gameId: 5, automation: 'on', ...over });
+    const greet = readChatMessage({ text: 'hi red fox, good luck!', senderId: BLUE, channel: 'public' }, off(), { advise: true });
+    expect(greet.advice?.draft).toBeDefined();
+    expect(greet.advice?.privateMessaging).toBe(false);
+    expect(greet.advice?.reasons).toContain(PRIVATE_MESSAGING_OFF);
+    expect(greet.advice?.send).toEqual({ game_id: 5, message: greet.advice!.draft, automated: true });
+    const truce = readChatMessage({ text: 'want a truce? no attacks till turn 10', senderId: BLUE, channel: 'public' }, off(), { advise: true });
+    expect(truce.advice?.stance).toBe('price');
+    expect(truce.advice?.privateMessaging).toBe(false);
+    expect(truce.advice?.reasons).toContain(PRIVATE_MESSAGING_OFF);
+    // A private line gets no private draft and no send.
+    const priv = readChatMessage({ text: 'hi red fox, good luck!', senderId: BLUE, channel: 'private', toMe: true }, off(), { advise: true });
+    expect(priv.advice?.draft).toBeUndefined();
+    expect(priv.advice?.send).toBeUndefined();
+    expect(priv.advice?.reasons).toContain(PRIVATE_MESSAGING_OFF);
+    // On or unknown: as before.
+    for (const pm of [true, null, undefined]) {
+      const x = readChatMessage(
+        { text: 'hi red fox, good luck!', senderId: BLUE, channel: 'private', toMe: true },
+        ctx({ ...(pm === undefined ? {} : { privateMessaging: pm }), gameId: 5, automation: 'on' }),
+        { advise: true },
+      );
+      expect(x.advice?.privateMessaging).toBeUndefined();
+      expect(x.advice?.send).toMatchObject({ to: BLUE });
+      expect(x.advice?.reasons).not.toContain(PRIVATE_MESSAGING_OFF);
+    }
   });
 
   it('never throws on junk', () => {

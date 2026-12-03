@@ -10,6 +10,7 @@ import { withPathLock } from '../src/path-lock.js';
 import { entryKey, legacyEntryKey, playerRecordPath } from '../src/player-record-store.js';
 import { withLedgerLock } from '../src/relations-store.js';
 import { Method } from '../src/protocol/methods.js';
+import { PRIVATE_MESSAGING_OFF } from '../src/private-messaging.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import * as T from './team-fallback.js';
@@ -234,6 +235,19 @@ describe('warapp_get_relations: pacts between other players watched for breaches
 });
 
 describe('warapp_get_relations', () => {
+  it('#790: says up front when the game turns private messages off; nothing when on', async () => {
+    const off = game('2');
+    h = await liveHarness({ feed: [{ ...off, settings: { ...((off as { settings?: Record<string, unknown> }).settings ?? {}), PrivateMessaging: false } }], warapp: live(boardAt()) });
+    const p = payload<{ privateMessaging?: boolean; messagingNote?: string }>(await h.call('warapp_get_relations', { game_id: GAME, player: 'Ann' }));
+    expect(p.privateMessaging).toBe(false);
+    expect(p.messagingNote).toBe(PRIVATE_MESSAGING_OFF);
+    await h.harness.close();
+    h = await liveHarness({ feed: [game('2')], warapp: live(boardAt()) });
+    const on = payload<{ privateMessaging?: boolean; messagingNote?: string }>(await h.call('warapp_get_relations', { game_id: GAME, player: 'Ann' }));
+    expect(on.privateMessaging).toBeUndefined();
+    expect(on.messagingNote).toBeUndefined();
+  });
+
   it('watches the board: a covered territory taken is broken, the record keeps the break', async () => {
     // Turn 3: agree, and read the board (cached). Turn 4: Bob has taken 161.
     h = await liveHarness({ feed: [game('2')], warapp: live(boardAt()) });

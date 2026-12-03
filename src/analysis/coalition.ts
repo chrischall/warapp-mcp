@@ -17,9 +17,11 @@
 // {@link OUTREACH_DRAFTS} get a #415 `propose` draft naming the leader's bonus we could break together, priced as warapp_advise_diplomacy counts a bonus (its
 // value a turn, and the visible defenders on the weak member). Drafts are never sent here: with
 // WARAPP_CHAT_AUTOMATION on a draft carries `send` (warapp_send_chat's arguments, `automated: true`), and every
-// send still goes through warapp_send_chat's confirm gate.
+// send still goes through warapp_send_chat's confirm gate. #790: in a game that turns private messages off no draft
+// is made (a coalition against the leader posted in public chat is read by the leader), and the advice says so.
 
 import type { BoardState } from '../board.js';
+import { NO_PUBLIC_COALITION_DRAFT, PRIVATE_MESSAGING_OFF, privateMessagingOffFields } from '../private-messaging.js';
 import { bonusTerritories } from './bonuses.js';
 import { specialUnitStrength } from './combat.js';
 import { neighborsOf, type MapGraph } from './graph.js';
@@ -145,6 +147,9 @@ export interface CoalitionAdvice {
   /** The top {@link OUTREACH_DRAFTS} partners. */
   outreach: number[];
   drafts: CoalitionDraft[];
+  /** #790: the game turns private messages off, so `drafts` is empty; `messagingNote` says so. Absent otherwise. */
+  privateMessaging?: false;
+  messagingNote?: string;
   /** Other trailing players and why they are not partners. */
   leftOut: { playerId: number; reason: LeftOutReason }[];
   /** The attempt's turn (1 on the turn the line was crossed) and the window's length. */
@@ -181,6 +186,8 @@ export interface CoalitionInput {
   turn: number;
   gameId?: number;
   automation?: ChatAutomation;
+  /** #790: the game's PrivateMessaging setting; `false` drafts nothing. Absent or null: unknown, drafts as before. */
+  privateMessaging?: boolean | null;
 }
 
 /** `null` outside a free-for-all of three or more still playing, or when I lead. The caller checks the format. */
@@ -243,7 +250,8 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
   const inForce = viableBy !== undefined && inGrace && !growing;
   const outreach = partners.slice(0, OUTREACH_DRAFTS).map((p) => p.playerId);
   const automation: ChatAutomation = input.automation === 'on' ? 'on' : 'off';
-  const drafts: CoalitionDraft[] = inForce
+  const privateOff = input.privateMessaging === false;
+  const drafts: CoalitionDraft[] = inForce && !privateOff
     ? partners.slice(0, OUTREACH_DRAFTS).map((p) => {
         const j = p.jointBreak;
         const draft = j
@@ -277,7 +285,11 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
   const advice = inForce
     ? `Try a coalition first (attempt turn ${graceTurn} of ${COALITION_GRACE_TURNS}; advice only, nothing is sent): ${sums}${
         viableBy === 'after-break' && afterBreak ? `, and would out-earn it once bonus ${afterBreak.bonus} (+${afterBreak.value}) breaks (~${afterBreak.leaderIncome})` : ''
-      }. Partners, best first: ${ranked}; drafts for player${outreach.length === 1 ? '' : 's'} ${outreach.join(', ')}. If nobody agrees within the window, or the leader's lead keeps growing, the surrender advice returns.`
+      }. Partners, best first: ${ranked}; ${
+        privateOff
+          ? `no drafts. ${PRIVATE_MESSAGING_OFF} ${NO_PUBLIC_COALITION_DRAFT}`
+          : `drafts for player${outreach.length === 1 ? '' : 's'} ${outreach.join(', ')}.`
+      } If nobody agrees within the window, or the leader's lead keeps growing, the surrender advice returns.`
     : viableBy !== undefined && growing
       ? `The coalition attempt has lapsed: the leader's lead over me grew from ~${atCrossing} to ~${leadNow} since the surrender line was crossed, so the surrender advice stands.`
       : viableBy !== undefined
@@ -294,6 +306,7 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
     partners,
     outreach,
     drafts,
+    ...privateMessagingOffFields(input.privateMessaging),
     leftOut,
     graceTurn,
     graceTurns: COALITION_GRACE_TURNS,

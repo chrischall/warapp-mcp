@@ -738,7 +738,8 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
       }),
     },
     async ({ game_id, limit, channel, mark_seen }) => {
-      const game = await ctx.client.getGame(game_id, { chat: true, map: false });
+      // #790: with its settings, so the advice knows whether private messages are on (one request, a flag more).
+      const game = await ctx.client.getGame(game_id, { chat: true, map: false, settings: true });
       const me = await chatMe(ctx);
       const read = await readChat(ctx, game, me);
       const n = limit ?? DEFAULT_LIMIT;
