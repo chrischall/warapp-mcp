@@ -65,7 +65,8 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   agent's own reply is gated, below); D3 the honesty line is the plan's
   default (no false statement of fact, no promise the plan does not intend, withholding is free, never
   claim to be human, a truce ends with the agreed notice). Every other tool
-  is read-only, `warapp_plan_turn`, `warapp_track_opponents` and `warapp_advise_diplomacy` included. The two-step token
+  is read-only, `warapp_plan_turn`, `warapp_track_opponents`, `warapp_advise_diplomacy` and `warapp_move_order` (#791: where
+  each of my moves falls in the turn's move sequence; `src/tools/CLAUDE.md`) included. The two-step token
   confirmation verifies no person — on a client that cannot prompt it is advisory (the model itself
   supplies the token) — so a write preview's sentences name things by id only, and every
   third-party name in a preview or a thrown error goes through `untrustedText` (`src/tools/common.ts`:

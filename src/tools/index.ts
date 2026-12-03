@@ -39,6 +39,7 @@ import { registerRelationsTools } from './relations.js';
 import { registerDiplomacyTool } from './diplomacy.js';
 import { registerModAlliancesTool } from './mod-alliances.js';
 import { registerRouteTool } from './route.js';
+import { registerMoveTimingTool } from './move-timing.js';
 import { registerScoutTool } from './scout.js';
 import { registerSessionTools } from './session.js';
 import { paceStatus } from './pace.js';
@@ -152,6 +153,7 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   });
   registerBoardTool(server, client, live);
   registerRouteTool(server, client);
+  registerMoveTimingTool(server, client, () => dataDir(deps.env), () => live.myInviteToken());
   registerStrategyTool(server, client, live);
   registerLiveTools(server, live);
   registerPickTools(server, live, deps.env ? { env: deps.env } : {});

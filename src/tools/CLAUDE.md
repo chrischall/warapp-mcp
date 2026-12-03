@@ -84,6 +84,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   still playing agrees. `warapp_get_game` reports it as `turnOrder` (the decision log's account; no request) and
   `warapp_plan_turn`'s full view too; when no other source gives a first mover, the plan takes that `firstMover` as
   `inferred`, never verified (it orders moves, never sizes a hold) and never written to the move-order store.
+  **Where my k-th move falls (#791 item 7, `warapp_move_order`, read-only; `src/analysis/move-timing.ts` pure,
+  `src/tools/move-timing.ts`).** From the snake (verified): a player's j-th move runs in round j, so against my k-th its
+  moves 1..k-1 run before, its k-th before when it is before me this turn and k is odd (after me and k even), the rest
+  after — whatever the move counts. Per player `theirMovesBefore` (n, `all`, or `null` with `either`), the round and,
+  every relation known and no Order Delay, my `slot` in the round. Each relation (`basis`): `move_order` when given
+  (`given`, not verified), else `turnOrderFor`'s `perOpponent` (`projected`, verified rule), else in a two-player cyclic
+  game the kept first mover (`first-mover:<source>`, verified only when `explicit`), else unknown (Random says so).
+  `cards` (mine or others') apply the client's own card help text, read from the bundle 2026-12-03, NOT verified live:
+  Order Priority sorts its players first (more cards first; equal keeps the drawn order); an Order Delay above move d
+  holds that player's moves d.. until the others' have run, and both players' delayed moves mix as the snake would have
+  run them (one Delay per player). Any card makes the answer `approximate` with `CARD_NOTE`. One GameFeed read
+  (`GetMap=false`), no board read; the account is the decision log's, else the signed-in one.
 - **Chat has channels (part A1 of `docs/PLAN-TEAMS.md`).** The `GameRefresh` read of **public** messages is
   VERIFIED LIVE 2026-11-14 (count, time, turn, sender and channel matched GameFeed `GetChat=true`); team and
   private channels, `mark_seen` / the cursor, `warapp_plan_turn`'s `chat.unread`, `chatActivity` and sending

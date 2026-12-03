@@ -380,6 +380,12 @@ orders of that phase run, and the Delay cards are taken off only when every play
 orders in the phase is at one (or out). So an Order Delay above move *k* holds moves *k*… until the
 opponents' attacks/transfers have run; at the end of the list it holds nothing.
 
+The client's own card guides (bundle `Guide_OrderPriorityCard` / `Guide_OrderDelayCard`, read 2026-12-03, not live)
+say the same (paraphrased): Order Priority changes that turn's order only, moving every player who plays one to the
+front, the drawn order kept among them and among the rest, more cards going before fewer; an Order Delay acts like
+endless filler moves above the orders below it, and when several players play one their held-back orders then run
+interleaved as they would have without the cards. `warapp_move_order` (#791) applies these, marked approximate.
+
 What the client bundle says (read 2026-11-13, not live): a new order is inserted after the last
 order of its phase or an earlier one, so a freshly played Order Delay lands after every move; the
 order list's move-up / move-down buttons swap an order only with a neighbour of the **same** phase,
