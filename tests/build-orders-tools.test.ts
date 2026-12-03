@@ -36,12 +36,12 @@ const BOARD: SyntheticTerritory[] = [
   { id: 135, fogLevel: 4, owner: -1, armies: 0, fogged: true },
 ];
 
-async function harness(cards?: { hand: SyntheticCard[]; settings: Record<string, unknown> }): Promise<Harness> {
+async function harness(cards?: { hand: SyntheticCard[]; settings: Record<string, unknown> }, board: SyntheticTerritory[] = BOARD): Promise<Harness> {
   return liveHarness({
     feed: [game(cards?.settings)],
     pages: ME_PAGE,
     warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
-      if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame], cards ? { [ANN.inGame]: cards.hand } : {}) };
+      if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, board, [ANN.inGame], cards ? { [ANN.inGame]: cards.hand } : {}) };
       if (req.method === Method.GameRefresh) return { body: (w) => writeGameDetailsAndChat(w, null, [{ id: ANN.inGame }, { id: BOB.inGame }]) };
       throw new Error(`unexpected method ${req.method}`);
     },
@@ -55,6 +55,7 @@ interface Out {
   leftover?: Array<{ territory: number; armies: number }>;
   valid: boolean | null;
   refusal?: string;
+  refusals?: Array<{ code: string; text: string; override?: string }>;
   intents?: unknown[];
 }
 
@@ -126,7 +127,7 @@ describe('warapp_build_orders (#814)', () => {
     ];
     const deployed = (o: Out) => o.orders.filter((x) => x.kind === 'deploy').reduce((n, d) => n + d.armies, 0);
 
-    it('plays the Reinforcement cards named, by name or id, their armies deployed, and warns of a hand left over the limit', async () => {
+    it('plays the Reinforcement cards named, by name or id, their armies deployed, and refuses a hand left over the limit (#829)', async () => {
       h = await harness({ hand, settings: settings(1) });
       const none = await build({ intents: [{ kind: 'take', territory: 157 }], cards: [] });
       const out = await build({ intents: [{ kind: 'take', territory: 157 }], cards: ['Reinforcement', R2] });
@@ -137,8 +138,9 @@ describe('warapp_build_orders (#814)', () => {
         { kind: 'card', card: R2 },
       ]);
       expect(out.valid).toBe(true);
-      const kept = payload<{ warnings?: string[] }>(await h.call('warapp_build_orders', { game_id: GAME, intents: [{ kind: 'take', territory: 157 }], cards: [] }));
-      expect(JSON.stringify(kept.warnings)).toMatch(/over the card limit/);
+      // Three cards against a limit of 1, none played: warapp_submit_turn refuses that (error 51), so `valid` is false.
+      expect(none).toMatchObject({ valid: false, refusals: [expect.objectContaining({ code: 'must-use-card' })] });
+      expect(none.refusal).toMatch(/limit is 1, so 2 cards must be played or discarded/);
     });
 
     it('refuses a targeted card, and by default plays and sheds as warapp_plan_turn does', async () => {
@@ -155,6 +157,55 @@ describe('warapp_build_orders (#814)', () => {
       expect(kinds.indexOf('deploy')).toBeGreaterThan(Math.max(kinds.indexOf('discard'), kinds.indexOf('card')));
       expect(out.valid).toBe(true);
       expect(deployed(out)).toBe(out.income);
+    });
+  });
+
+  describe('#829', () => {
+    it('item 3: a take and a move on one pair come back as one order the validator accepts', async () => {
+      h = await harness();
+      const out = await build({ intents: [{ kind: 'take', territory: 157, from: 161 }, { kind: 'move', from: 161, to: 157, armies: 2 }] });
+      expect(out.orders.filter((o) => o.kind === 'move')).toEqual([{ kind: 'move', from: 161, to: 157, armies: armiesToTake(2)! + 2 }]);
+      expect(out.valid).toBe(true);
+      expect(out).not.toHaveProperty('refusal');
+    });
+
+    it('item 4: an attack on a truce partner is a refusal, as warapp_submit_turn refuses it', async () => {
+      h = await harness();
+      payload(await h.call('warapp_record_agreement', { game_id: GAME, player: 'Ann', with: 'Bob', status: 'agreed' }));
+      const out = await build({ intents: [{ kind: 'take', territory: 158, armies: 3, from: 159 }] });
+      expect(out.valid).toBe(false);
+      expect(out.refusals).toEqual([expect.objectContaining({ code: 'truce', override: 'break_agreement' })]);
+      expect(out.refusal).toMatch(/agreement a1/);
+      // The neutral is no break.
+      expect((await build({ intents: [{ kind: 'take', territory: 157 }] })).valid).toBe(true);
+    });
+
+    it('item 4: a hand over the limit with the cards given is a refusal (error 51), as the submit makes it', async () => {
+      const piece = { NumPieces: 4, InitialPieces: 0, MinimumPiecesPerTurn: 0, Weight: 1.0 };
+      const settings = { ...(lobbyFixture().settings as Record<string, unknown>), AirliftCard: piece, ReinforcementCard: { ...piece, FixedArmies: 5 }, MaxCardsHold: 1 };
+      h = await harness({ hand: [{ id: 'abababababababababababababababab', type: 1, armies: 5 }, { id: '55555555666666667777777788888888', type: 6 }], settings });
+      const out = await build({ intents: [{ kind: 'take', territory: 157 }], cards: [] });
+      expect(out.valid).toBe(false);
+      expect(out.refusals).toEqual([expect.objectContaining({ code: 'must-use-card' })]);
+      // Playing the Reinforcement brings the hand to the limit.
+      expect((await build({ intents: [{ kind: 'take', territory: 157 }], cards: ['Reinforcement'] })).valid).toBe(true);
+    });
+
+    it("item 4: orders that leave the commander takeable are a refusal, as the submit's commander check makes it", async () => {
+      const CMDR = '0123456789abcdef0123456789abcdef';
+      const board: SyntheticTerritory[] = [
+        { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6, units: [{ kind: 'commander', id: CMDR, owner: ANN.inGame }] },
+        { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 3 },
+        { id: 157, fogLevel: 1, owner: ANN.inGame, armies: 3 },
+        { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 16 },
+      ];
+      h = await harness({ hand: [], settings: { ...(lobbyFixture().settings as Record<string, unknown>), Commanders: true, SanctionsCard: 'none' } }, board);
+      const away = await build({ intents: [{ kind: 'deploy', territory: 161, armies: 7 }] });
+      expect(away.valid).toBe(false);
+      expect(away.refusals).toEqual([expect.objectContaining({ code: 'commander-risk', override: 'accept_commander_risk' })]);
+      expect(away.refusal).toMatch(/commander on territory 159/);
+      const home = await build({ intents: [{ kind: 'deploy', territory: 159, armies: 7 }] });
+      expect(home.valid).toBe(true);
     });
   });
 });

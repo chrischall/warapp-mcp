@@ -1449,7 +1449,7 @@ export function teammateCardWarning(cards: readonly Card[]): string {
 }
 
 /** The required-play refusal (war.app's error 51, `MustUseCard`), raised before anything is sent. */
-function mustPlayCard(hand: readonly Card[], rules: CardRules, shed: number, given: number, team = false): McpToolError {
+export function mustPlayCard(hand: readonly Card[], rules: CardRules, shed: number, given: number, team = false): McpToolError {
   return new McpToolError(
     `${SERVER_ERROR_MESSAGES[51]} (${team ? 'Your team holds' : 'You hold'} ${hand.length}${
       team ? ", every teammate has committed and you are the last to" : ''
@@ -1781,7 +1781,7 @@ function sinceLastView(
  * The agreements `breaks` names and the orders that break each, in a sentence (ids only). A Bomb is named
  * by its place among the card plays (`bombPlays`: the index of each Bomb in that list).
  */
-function breaksText(
+export function breaksText(
   breaks: readonly TruceBreak[],
   moves: readonly { from: { id: number }; to: { id: number } }[],
   bombPlays: readonly number[] = [],
@@ -2684,7 +2684,7 @@ const AIRLIFT_PLAN_NOTE =
  * warapp_plan_turn's commander block, so the plan never calls safe what the submit refuses. Undefined
  * when my commander is not on the board.
  */
-async function commanderCheck(
+export async function commanderCheck(
   ctx: LiveContext,
   a: {
     game: Game;
