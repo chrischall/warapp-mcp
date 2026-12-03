@@ -209,6 +209,7 @@ import { readBonusAttempts, writeBonusAttempts } from '../bonus-attempt-store.js
 import { rememberBonusAttempts } from '../analysis/plan/bonus-attempts.js';
 import { rememberSiegeTurn, type SiegeMemory } from '../analysis/plan/siege.js';
 import { countsOf, fogSightings, ownersOf } from '../analysis/plan/vacated.js';
+import { GAME_NOTE_NOTE, gameNoteField } from './game-note.js';
 import { resolveTeams, resolveTeamsFor } from './team-source.js';
 import { forgetPaceGame } from './pace.js';
 import { stressOpponents } from './stress-opponents.js';
@@ -3396,6 +3397,8 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
       const { game, me, source: teamSource, known: teamsKnown } = await resolveTeamsFor(ctx, feed, seat);
       // The decision log, read once for the whole call (the audit of 2026-12-01: it was read whole five times).
       const planLog = ctx.dataDir ? planLogRead(ctx.dataDir, game.id, me.id) : undefined;
+      // #791 item 8: my own strategy note for this game (this server's data); shown at the top, never a planner input.
+      const gameNote = await gameNoteField(ctx.dataDir, game.id, me.id);
       const [{ territories, info }, history, chat, surrenders] = await Promise.all([
         loadLiveGame(ctx, game),
         boardHistory(ctx, game, me, turn, planLog ? { log: planLog } : {}),
@@ -3987,6 +3990,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
         return respond('compact', VIEWS, () => ({
           game: { id: game.id, turn: currentTurn(game) },
           player: { id: me.id },
+          ...gameNote,
           goal: plan.goal,
           income: myIncome,
           ...(cards.extraArmies ? { cardArmies: cards.extraArmies } : {}),
@@ -4006,6 +4010,8 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
       return respond(view, VIEWS, (rung) => ({
         game: { id: game.id, name: game.name ?? null, turn: currentTurn(game) },
         player: { id: me.id, name: me.name },
+        ...gameNote,
+        ...(gameNote.gameNote ? { gameNoteNote: GAME_NOTE_NOTE } : {}),
         ...(scope.large
           ? {
               scale: {

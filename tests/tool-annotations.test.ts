@@ -41,7 +41,7 @@ const WRITES = [
   'warapp_surrender',
   'warapp_uncommit_turn',
 ];
-const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_link_session', 'warapp_record_agreement', 'warapp_record_intel'];
+const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_link_session', 'warapp_record_agreement', 'warapp_record_intel', 'warapp_set_game_note'];
 /** Writes to war.app that change only the account's own state (marking notifications and chat read, #311). */
 const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_leave_ladder', 'warapp_mark_chat_read', 'warapp_vote_quickmatch_template', 'warapp_watch_forum_thread', 'warapp_set_favorite_tournament'];
 /** Writes to war.app that destroy only the account's own data (deleting notifications, #311). */
@@ -157,6 +157,7 @@ describe('tool annotations', () => {
       'warapp_send_chat',
       'warapp_session_status',
       'warapp_set_favorite_tournament',
+      'warapp_set_game_note',
       'warapp_set_quickmatch_settings',
       'warapp_strategy',
       'warapp_submit_picks',
@@ -240,9 +241,14 @@ describe('tool annotations', () => {
     expect(ann.warapp_record_agreement).toMatchObject({ readOnlyHint: false, destructiveHint: false });
   });
 
+  it('marks the game note a closed-world, idempotent write to this server\'s own data (#791 item 8)', () => {
+    expect(ann.warapp_set_game_note).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  });
+
   it('marks every game tool open-world (all reach war.app)', () => {
-    // warapp_calibration reads only this server's own state (#569): never war.app.
-    const game = Object.entries(ann).filter(([n]) => n !== 'warapp_healthcheck' && n !== 'warapp_calibration');
+    // warapp_calibration reads only this server's own state (#569): never war.app. warapp_set_game_note (#791 item 8)
+    // writes only this server's own data: its effects stay closed-world.
+    const game = Object.entries(ann).filter(([n]) => n !== 'warapp_healthcheck' && n !== 'warapp_calibration' && n !== 'warapp_set_game_note');
     expect(game.filter(([, a]) => a?.openWorldHint !== true).map(([n]) => n)).toEqual([]);
     expect(ann.warapp_calibration?.openWorldHint).toBe(false);
   });

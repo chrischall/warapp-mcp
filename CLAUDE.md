@@ -55,7 +55,10 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   `verified` only when `GetTerritoryPicks` reads back exactly what was sent. `warapp_record_agreement`
   also writes, but only the server's own agreement ledger and player record (nothing reaches war.app or a
   player), so it is not confirm-gated and not counted above (#680: it records two-party truces, n-way truces with me and
-  pacts `reported` between other players, the last report only: never a change to my orders). Nor is `warapp_sign_in` (hosted only, the
+  pacts `reported` between other players, the last report only: never a change to my orders). Nor is
+  `warapp_set_game_note` (#791 item 8): it writes only this server's own per-game strategy note (`src/game-note-store.ts`; nothing
+  reaches war.app or a player), shown at the top of `warapp_plan_turn` and on `warapp_my_games`' triage rows, never a planner input;
+  annotated not read-only, not destructive, idempotent, closed-world. Nor is `warapp_sign_in` (hosted only, the
   sign-in mcp-host's authFlow calls; see the direct transport below): it starts a war.app session and
   reaches no player. `warapp_mark_chat_read` (marks a game's chat read on war.app, posts nothing) and
   `warapp_dismiss_notification` (marks war.app notifications read) also write war.app, but are not confirm-gated and

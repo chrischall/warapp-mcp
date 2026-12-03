@@ -14,6 +14,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { anyUnreadChat, BOOT_NOTE, briefGameLine, gameStateName, isFinished, readMyGames, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
 import { readOutlookLog, type OutlookLog } from '../outlook-log.js';
+import { dropGameNotes, notePreview, readGameNote } from '../game-note-store.js';
 import { Method, MY_GAMES_DEFAULT_SORT, MyGamesFilterType, writeGetMyGamesParams, type MyGamesFilters } from '../protocol/methods.js';
 import { readAnnotations, respond, untrustedDescription, untrustedText, WARAPP_UNTRUSTED_NOTE } from './common.js';
 import { canonicalMeta } from './hints.js';
@@ -58,6 +59,7 @@ export function storedPlanOf(log: OutlookLog | undefined): Record<string, unknow
 export function triageRow(
   g: MyGame & { surrenderPending: PendingSurrenderView[] | null },
   stored?: Record<string, unknown>,
+  note?: string,
 ): Record<string, unknown> {
   const unread = unreadChannels(g);
   const left = g.boot?.leftMinutes;
@@ -71,6 +73,7 @@ export function triageRow(
     left: g.players.filter((p) => p.state === 'Playing').length,
     ...(unread.length ? { unread } : {}),
     ...(stored ?? {}),
+    ...(note ? { note: notePreview(note) } : {}),
   };
 }
 
@@ -80,7 +83,8 @@ export const TRIAGE_NOTE =
   'left while the turn waits on you; bootSoon: close to a boot); left (players still playing); unread (the chat channels war.app ' +
   'flags unread: flags, not counts; warapp_chat_inbox reads them); plan (from the last turn this server planned for the game, kept ' +
   "on this machine: its turn, your income and the strongest opponent side's estimate with its range) and surrenderLine (on that " +
-  'plan, under the advice-only surrender line: crossed, turns below). A field left out: none, or nothing stored.';
+  'plan, under the advice-only surrender line: crossed, turns below); note (the first 80 characters of your own strategy note ' +
+  'for the game, warapp_set_game_note; warapp_plan_turn shows it whole). A field left out: none, or nothing stored.';
 
 /** #791: whether a game passes `waiting_only` / `unread_only` (both given: either). No filter: every game. */
 function passes(waiting: boolean, unread: boolean, waitingOnly?: boolean, unreadOnly?: boolean): boolean {
@@ -306,7 +310,7 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
             '"compact" (default): the games as described. "triage": one short row per game, no names (id, turn, waiting, ' +
               'surrenderOwed, bootMinutes/bootSoon, players left, unread channels, and from the last plan this server stored for ' +
               "the game, read from this machine with no war.app request, your income against the strongest opponent's estimate " +
-              'and the surrender line), from the same reads as compact. "brief": one line per game — name — "turn N" (or the ' +
+              'and the surrender line, and the first 80 characters of your strategy note (warapp_set_game_note)), from the same reads as compact. "brief": one line per game — name — "turn N" (or the ' +
               'state when not being played) — "waiting on you" or "waiting on others", then " — unread private" and ' +
               '" — unread public, team, group" when war.app shows unread chat there, inside the untrusted-data ' +
               'envelope as data: string[]; "-- none" when there are no games, and a last "-- the list may be ' +
@@ -337,6 +341,8 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
       const sweep =
         token !== undefined ? await sweepFinished({ client: ctx.client, dataDir: ctx.dataDir, env, picks: picksReader(ctx) }, token, finishedGamesOf(raw, me)) : undefined;
       const endOfGame = sweep && (sweep.processed.length || sweep.pending) ? { endOfGame: sweep } : {};
+      // #791 item 8: a finished game's strategy note is done with (this server's data only; never throws).
+      if (ctx.dataDir && token !== undefined) await dropGameNotes(ctx.dataDir, token, raw.filter(isFinished).map((g) => g.id));
       const kept = include_finished ? raw : raw.filter((g) => !isFinished(g));
       const summary = summarizeMyGames(kept, me);
       // #629: the unread-mail check war.app piggybacked on the list's replies (no extra request).
@@ -362,8 +368,10 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
         // #791: the last stored plan per game, from this machine's outlook log as the signed-in account (no request).
         const dir = ctx.dataDir;
         const logs = dir && token !== undefined ? await Promise.all(games.map((g) => readOutlookLog(dir, g.id, token))) : [];
+        // #791 item 8: my own strategy note per game, as the signed-in account (a disk read).
+        const notes = dir && token !== undefined ? await Promise.all(games.map((g) => readGameNote(dir, g.id, token))) : [];
         return respond(undefined, ['compact'], () => ({
-          games: games.map((g, i) => triageRow(g, storedPlanOf(logs[i]))),
+          games: games.map((g, i) => triageRow(g, storedPlanOf(logs[i]), notes[i]?.text)),
           count: games.length,
           ...(filteredOut ? { filteredOut } : {}),
           waitingOnYou: all.filter((g) => g.waitingOnYou).length,
