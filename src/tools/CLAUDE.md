@@ -250,15 +250,19 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   first-person sentence with a number beside an army word ("bonus" is none, and a "+N bonus" value is public), or (#844)
   a number on/at/in a territory or bonus named ("I have 40 on Alaska"; never after "turn"/"move"; #849: also
   near/beside/next to/by/around, "I have 40 near Alaska"; never with a time unit between — "40 minutes in Kenya", "2 hours
-  on Alaska time" — nor after by/at/around/until, a clock time); `plans` —
+  on Alaska time" — nor after by/at/around/until, a clock time; #851: "at" straight before the number and on/in/near
+  straight after is a count, "I'm at 40 on Alaska", while "at 5 in the morning" names no place); `plans` —
   a first-person intent + attack verb sentence where (#844) a target follows the verb, after an optional particle
   ("through", "into", "out") and determiner: a link token, a territory or bonus name, a player's name (bare or
   possessive), a player pronoun, or a game noun ("bonus", "stack", a direction) — so "take a short break" and "break
   for lunch" are none, "break through Alaska" and "break Bob" are; #849: a pronoun then "up" is a phrasal verb, no
-  target: "take you up on that", "hit you up" — whose named target is a reader or a reader's recorded partner, or any such sentence
+  target: "take you up on that", "hit you up", but (#851) the rest of the sentence is still read for one, "hit you up in
+  Alaska", "hit them up north"; #851: an attack word with no object and a territory, bonus or player named later in the
+  sentence is a full plan, "I will move on turn 40 in Peru" — whose named target is a reader or a reader's recorded partner, or any such sentence
   posted publicly; #849 item 3: with no target after the attack word (nothing, punctuation or the time) but a time or turn in
   the sentence ("I will attack next turn", never "take a short break next turn": a determiner before the word makes it a
-  noun) it is `level: 'low'` on any channel (`concern` `public`, else `no-target`), listed last and counted in
+  noun; #851: only attack/hit/strike/invade/take/break or "push" with a direction, never "I'll finish soon" or "I will push
+  later") it is `level: 'low'` on any channel (`concern` `public`, else `no-target`), listed last and counted in
   `lowWeight`; `quote` — 6+ consecutive words (or 60% of the trigrams) of a private, team or group line — another
   player's or (#837 item 8) my own — that a reader did not read (the excerpt through `untrustedText`). The preview's own
   fields lead with `disclosures` (`count`, `lowWeight` when any, `note`, `items` each with a `warning` naming ids only)
