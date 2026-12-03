@@ -80,7 +80,7 @@ import { captureObservation } from './decision-capture.js';
 import { scrubNames } from '../decision-log.js';
 import { coordinationDue, MAX_COORDINATION_NOTE, nextCoordinationId, type Coordination } from '../analysis/coordination.js';
 import { resolveTeamsFor } from './team-source.js';
-import { privateMessagingOf, privateMessagingOffFields } from '../private-messaging.js';
+import { privateMessagingFields, privateMessagingOf } from '../private-messaging.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const MAX_SCOPE_ITEMS = 200;
@@ -844,7 +844,7 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
         game: { id: game.id, name: game.name === undefined ? null : untrustedText(game.name), state: game.state, turn },
         player: { id: me.id, name: untrustedText(me.name) },
         // #790: a game that turns private messages off says so before any truce is proposed (only public chat reaches them).
-        ...privateMessagingOffFields(privateMessagingOf(game)),
+        ...privateMessagingFields(privateMessagingOf(game)),
         agreements: [
           ...agreements.map((x) => ({
             source: 'ledger' as const,

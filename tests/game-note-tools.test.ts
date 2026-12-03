@@ -88,6 +88,20 @@ describe('warapp_set_game_note (#791 item 8)', () => {
     expect(res.isError).toBe(true);
   });
 
+  it('#808: counts the cap as the store does (NFKC code points), so nothing is cut silently', async () => {
+    const dir = tmp();
+    h = await harness(dir);
+    // U+FDFA is one code point that NFKC expands to 18: 1,990 + 18 is over the cap once stored, so it is refused.
+    const expands = await h.call('warapp_set_game_note', { game_id: GAME, note: `${'x'.repeat(MAX_GAME_NOTE_CHARS - 10)}\uFDFA` });
+    expect(expands.isError).toBe(true);
+    expect(textOf(expands)).toMatch(/2,?008/);
+    expect(await readGameNote(dir, GAME, Number(ANN.feed))).toBeUndefined();
+    // An astral character is two UTF-16 units but one code point: the full cap of them is kept whole.
+    const astral = '\u{1F600}'.repeat(MAX_GAME_NOTE_CHARS);
+    const ok = payload<{ gameNote: { text: string } }>(await h.call('warapp_set_game_note', { game_id: GAME, note: astral }));
+    expect(ok.gameNote.text).toBe(astral);
+  });
+
   it('refuses a finished game: nothing written', async () => {
     const dir = tmp();
     h = await harness(dir, 'Finished');

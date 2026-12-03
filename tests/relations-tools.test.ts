@@ -10,7 +10,7 @@ import { withPathLock } from '../src/path-lock.js';
 import { entryKey, legacyEntryKey, playerRecordPath } from '../src/player-record-store.js';
 import { withLedgerLock } from '../src/relations-store.js';
 import { Method } from '../src/protocol/methods.js';
-import { PRIVATE_MESSAGING_OFF } from '../src/private-messaging.js';
+import { PRIVATE_MESSAGING_OFF, PRIVATE_MESSAGING_UNREAD } from '../src/private-messaging.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import * as T from './team-fallback.js';
@@ -246,6 +246,15 @@ describe('warapp_get_relations', () => {
     const on = payload<{ privateMessaging?: boolean; messagingNote?: string }>(await h.call('warapp_get_relations', { game_id: GAME, player: 'Ann' }));
     expect(on.privateMessaging).toBeUndefined();
     expect(on.messagingNote).toBeUndefined();
+  });
+
+  it('#808 item 3: says when the setting was not read', async () => {
+    const g = game('2') as { settings?: Record<string, unknown> };
+    const { PrivateMessaging: _drop, ...rest } = g.settings ?? {};
+    h = await liveHarness({ feed: [{ ...g, settings: rest }], warapp: live(boardAt()) });
+    const p = payload<{ privateMessaging?: unknown; messagingNote?: string }>(await h.call('warapp_get_relations', { game_id: GAME, player: 'Ann' }));
+    expect(p.privateMessaging).toBe('unknown');
+    expect(p.messagingNote).toBe(PRIVATE_MESSAGING_UNREAD);
   });
 
   it('watches the board: a covered territory taken is broken, the record keeps the break', async () => {
@@ -558,6 +567,27 @@ describe('warapp_check_plan — the truces in the ledger (B2 T6)', () => {
     const p = await checkPlan();
     expect(p.safe).toBe(false);
     expect(p.safeIfTruceHolds).toBe(false);
+  });
+
+  it('#808 item 2: a compared order set that attacks a territory the truce covers says so plainly, and the single check warns', async () => {
+    h = await liveHarness({ feed: [game('2')], warapp: live(boardAt({ bob158: 2 })) });
+    payload(await record({ with: 'Bob', status: 'agreed' }));
+    const hold = [{ kind: 'deploy', territory: 159, armies: 5 }];
+    const strike = [
+      { kind: 'deploy', territory: 159, armies: 5 },
+      { kind: 'move', from: 159, to: 158, armies: 10 },
+    ];
+    const p = payload<{ compare: Array<{ breaksTruce?: true; warnings: Array<{ code: string; territories?: number[]; players?: number[] }> }> }>(
+      await h.call('warapp_check_plan', { game_id: GAME, player: 'Ann', orders: hold, alternatives: [strike] }),
+    );
+    const [a, b] = p.compare;
+    expect(a).not.toHaveProperty('breaksTruce');
+    expect(a!.warnings.find((w) => w.code === 'breaks-truce')).toBeUndefined();
+    expect(b!.breaksTruce).toBe(true);
+    expect(b!.warnings).toContainEqual({ code: 'breaks-truce', territories: [158], players: [Number(BOB.feed)], agreements: ['a1'] });
+    const single = payload<{ warnings: string[] }>(await h.call('warapp_check_plan', { game_id: GAME, player: 'Ann', orders: strike }));
+    expect(single.warnings.join('\n')).toMatch(/attack 158, which your truce with player \d+ \(agreement a1\) covers/);
+    expect(single.warnings.join('\n')).toMatch(/break_agreement/);
   });
 
   it('an FFA down to two is a 1v1 to the planner: the truce is over (two left), so the stress test leaves it out too (whole-branch review)', async () => {

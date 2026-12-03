@@ -87,6 +87,20 @@ describe('moveTiming: Order Delay (client help text, approximate)', () => {
     expect(theirs(r, 5, A).theirMovesBefore).toBe(2);
   });
 
+  it('#808: says "(their Order Delay)" only when the Delay, not the round-by-round count, set the number', () => {
+    // Before me, their card before their 3rd move: my 2nd move sees 1 of theirs by the snake alone (the Delay allows 2).
+    const r = moveTiming({ moves: [2, 4], players: [{ player: A, relation: 'before', delayBefore: 3 }] });
+    expect(theirs(r, 2, A).theirMovesBefore).toBe(1);
+    expect(theirs(r, 2, A).line).not.toMatch(/Order Delay/);
+    // My 4th: the snake gives 3, the Delay holds it at 2.
+    expect(theirs(r, 4, A).theirMovesBefore).toBe(2);
+    expect(theirs(r, 4, A).line).toMatch(/\(their Order Delay\)/);
+    // An unknown relation the Delay settles is labelled; one it does not touch is not.
+    const u = moveTiming({ moves: [1, 4], players: [{ player: A, relation: null, delayBefore: 2 }] });
+    expect(theirs(u, 4, A).line).toMatch(/\(their Order Delay\)/);
+    expect(theirs(u, 1, A).line).not.toMatch(/Order Delay/);
+  });
+
   it('their delay settles an unknown relation once it is at or below my k', () => {
     const r = moveTiming({ moves: [4], players: [{ player: A, relation: null, delayBefore: 2 }] });
     expect(theirs(r, 4, A).theirMovesBefore).toBe(1);

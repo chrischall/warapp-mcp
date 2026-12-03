@@ -58,7 +58,7 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   pacts `reported` between other players, the last report only: never a change to my orders). Nor is
   `warapp_set_game_note` (#791 item 8): it writes only this server's own per-game strategy note (`src/game-note-store.ts`; nothing
   reaches war.app or a player), shown at the top of `warapp_plan_turn` and on `warapp_my_games`' triage rows, never a planner input;
-  annotated not read-only, not destructive, idempotent, closed-world. Nor is `warapp_sign_in` (hosted only, the
+  annotated not read-only, not destructive, idempotent, open-world (#808: it reads the game from GameFeed). Nor is `warapp_sign_in` (hosted only, the
   sign-in mcp-host's authFlow calls; see the direct transport below): it starts a war.app session and
   reaches no player. `warapp_mark_chat_read` (marks a game's chat read on war.app, posts nothing) and
   `warapp_dismiss_notification` (marks war.app notifications read) also write war.app, but are not confirm-gated and

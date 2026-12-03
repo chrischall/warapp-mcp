@@ -9,7 +9,7 @@ import {
   readChatMessage,
   type ChatReadContext,
 } from '../../src/analysis/chat-read.js';
-import { PRIVATE_MESSAGING_OFF } from '../../src/private-messaging.js';
+import { PRIVATE_MESSAGING_OFF, PRIVATE_MESSAGING_UNREAD } from '../../src/private-messaging.js';
 
 const ME = 10;
 const BLUE = 20;
@@ -193,8 +193,8 @@ describe('readChatMessage', () => {
     expect(priv.advice?.draft).toBeUndefined();
     expect(priv.advice?.send).toBeUndefined();
     expect(priv.advice?.reasons).toContain(PRIVATE_MESSAGING_OFF);
-    // On or unknown: as before.
-    for (const pm of [true, null, undefined]) {
+    // On, or not said by the caller: as before.
+    for (const pm of [true, undefined]) {
       const x = readChatMessage(
         { text: 'hi red fox, good luck!', senderId: BLUE, channel: 'private', toMe: true },
         ctx({ ...(pm === undefined ? {} : { privateMessaging: pm }), gameId: 5, automation: 'on' }),
@@ -204,6 +204,29 @@ describe('readChatMessage', () => {
       expect(x.advice?.send).toMatchObject({ to: BLUE });
       expect(x.advice?.reasons).not.toContain(PRIVATE_MESSAGING_OFF);
     }
+  });
+
+  it('#808 item 3: with the setting not read, a private draft is still offered, marked unknown with the one line', () => {
+    const unread = ctx({ privateMessaging: null, gameId: 5, automation: 'on' });
+    const priv = readChatMessage({ text: 'hi red fox, good luck!', senderId: BLUE, channel: 'private', toMe: true }, unread, { advise: true });
+    expect(priv.advice?.draft).toBeDefined();
+    expect(priv.advice?.send).toMatchObject({ to: BLUE });
+    expect(priv.advice?.privateMessaging).toBe('unknown');
+    expect(priv.advice?.reasons).toContain(PRIVATE_MESSAGING_UNREAD);
+    expect(priv.advice?.reasons).not.toContain(PRIVATE_MESSAGING_OFF);
+    expect(compactAdvice(priv.advice!).privateMessaging).toBe('unknown');
+    // A public reply is not private: nothing to mark.
+    const pub = readChatMessage({ text: 'hi red fox, good luck!', senderId: BLUE, channel: 'public' }, unread, { advise: true });
+    expect(pub.advice?.privateMessaging).toBeUndefined();
+    expect(pub.advice?.reasons).not.toContain(PRIVATE_MESSAGING_UNREAD);
+  });
+
+  it('#808 item 7: a team-channel reply is not flagged by private messages off: it reaches only the team', () => {
+    const off = ctx({ privateMessaging: false, gameId: 5, automation: 'on' });
+    const team = readChatMessage({ text: 'hi red fox, good luck!', senderId: BLUE, channel: 'team' }, off, { advise: true });
+    expect(team.advice?.draft).toBeDefined();
+    expect(team.advice?.privateMessaging).toBeUndefined();
+    expect(team.advice?.reasons).not.toContain(PRIVATE_MESSAGING_OFF);
   });
 
   it('never throws on junk', () => {

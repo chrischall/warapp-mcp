@@ -45,13 +45,22 @@ const cap = (s: string, max: number): string => {
  * trimmed, capped at {@link MAX_GAME_NOTE_CHARS}.
  */
 export function cleanNote(raw: unknown): string {
+  return cap(cleanText(raw), MAX_GAME_NOTE_CHARS);
+}
+
+/** #808: a note's length as the store counts it (code points after {@link cleanNote}'s cleaning, before the cap). */
+export function noteLength(raw: unknown): number {
+  return [...cleanText(raw)].length;
+}
+
+function cleanText(raw: unknown): string {
   let s: string;
   try {
     s = String(raw ?? '');
   } catch {
     s = '';
   }
-  const cleaned = s
+  return s
     .normalize('NFKC')
     .replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n')
     .replace(/[\t\v\f]/g, ' ')
@@ -60,7 +69,6 @@ export function cleanNote(raw: unknown): string {
     .replace(/ {2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return cap(cleaned, MAX_GAME_NOTE_CHARS);
 }
 
 /** A note on one line, at most {@link NOTE_PREVIEW_CHARS} characters. */

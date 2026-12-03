@@ -5,7 +5,7 @@
 import { McpToolError, toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { MAX_GAME_NOTE_CHARS, readGameNote, writeGameNote, type GameNote } from '../game-note-store.js';
+import { MAX_GAME_NOTE_CHARS, noteLength, readGameNote, writeGameNote, type GameNote } from '../game-note-store.js';
 import { currentTurn, gameIdArg, respond, untrustedDescription } from './common.js';
 import { mintMeta } from './hints.js';
 import type { LiveContext } from './live-context.js';
@@ -38,21 +38,32 @@ export function registerGameNoteTool(server: McpServer, ctx: LiveContext): void 
           "in this server's data, for the signed-in account. warapp_plan_turn returns it at the top of every view " +
           '(`gameNote`: text, updatedAt, turn) and warapp_my_games\' triage rows show its first 80 characters, so another ' +
           'call or session starts from it instead of re-deriving it. One note per game: writing again replaces it, an empty ' +
-          `note clears it. At most ${MAX_GAME_NOTE_CHARS} characters; control characters are stripped. A game that has ` +
+          `note clears it. At most ${MAX_GAME_NOTE_CHARS} characters, counted as kept (after Unicode NFKC: a character that ` +
+          'expands counts each of its parts); longer is refused, never cut. Control characters are stripped. A game that has ' +
           'finished is refused, and its note is dropped once warapp_my_games lists it finished. The note is never a planner ' +
           'input: it changes no plan. Nothing is sent to war.app or to any player, so there is no confirmation step; it ' +
           'reads the game (GameFeed) and the signed-in account to key the note.',
       ),
-      annotations: toolAnnotations({ title: 'Set a war.app game note', readOnly: false, destructive: false, idempotent: true, openWorld: false }),
+      // #808: open-world, since it reads the game from GameFeed and the signed-in account; it writes only this server's data.
+      annotations: toolAnnotations({ title: 'Set a war.app game note', readOnly: false, destructive: false, idempotent: true, openWorld: true }),
       inputSchema: z.object({
         game_id: gameIdArg,
         note: z
           .string()
-          .max(MAX_GAME_NOTE_CHARS)
+          // A bound on the raw text only; the cap is counted as the store counts it (below).
+          .max(MAX_GAME_NOTE_CHARS * 4)
           .describe(`The note, at most ${MAX_GAME_NOTE_CHARS} characters; replaces the one kept. Empty (or blank) clears it.`),
       }),
     },
     async ({ game_id, note }) => {
+      // #808: the store counts NFKC code points, so the cap is checked that way here: a note is refused, never cut.
+      const length = noteLength(note);
+      if (length > MAX_GAME_NOTE_CHARS) {
+        throw new McpToolError(
+          `The note is ${length.toLocaleString('en-US')} characters as kept (after Unicode NFKC), over the cap of ${MAX_GAME_NOTE_CHARS.toLocaleString('en-US')}: nothing was written.`,
+          { hint: 'Shorten it; a character that expands under NFKC (a ligature, a wide form) counts each of its parts.' },
+        );
+      }
       if (!ctx.dataDir) {
         throw new McpToolError('This server has no data directory, so there is nowhere to keep the note: nothing was written.', {
           hint: 'Set MCP_DATA_DIR, or run with a writable home directory.',

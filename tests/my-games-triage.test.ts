@@ -83,6 +83,22 @@ function writeOutlook(dir: string, gameId: number, turn: number, extra: Record<s
 const rowsOf = (p: Record<string, unknown>) => p.games as Array<Record<string, unknown>>;
 const requests = () => h!.exchanges.map((e) => e.request.method);
 
+describe('warapp_my_games triage: surrenders not read (#808)', () => {
+  it('says when the details of some games could not be read, so a missing surrenderOwed is not silent', async () => {
+    await harness(GAMES);
+    const p = payload(await h!.call('warapp_my_games', { view: 'triage' }));
+    expect(String(p.surrenderNote)).toMatch(/The details of 3 game\(s\) could not be read/);
+    expect(String(p.surrenderNote)).toMatch(/surrenderOwed/);
+  });
+
+  it('carries no surrenderNote when every game was read', async () => {
+    const seats = [{ id: ME.inGame }];
+    await harness(GAMES, undefined, { 3001: seats, 3002: seats, 3003: seats });
+    const p = payload(await h!.call('warapp_my_games', { view: 'triage' }));
+    expect(p).not.toHaveProperty('surrenderNote');
+  });
+});
+
 describe('warapp_my_games view "triage" (#791)', () => {
   it('one short row per game: id, turn, waiting, boot minutes, players left, unread channels; no names', async () => {
     await harness(GAMES);
