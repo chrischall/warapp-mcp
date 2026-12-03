@@ -388,11 +388,13 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
       // #829 item 14: the list read is bounded by the budget too; with no list there is nothing to brief.
       const listAbort = new AbortController();
       let listed: Awaited<ReturnType<typeof fetchMyGames>>;
+      // #832: the wait is fixed before it starts, so the refusal names what was waited, not the floor left after it.
+      const listWaitMs = remainingMs();
       try {
-        listed = await withTimeout(fetchMyGames(abandonableContext(ctx, listAbort.signal)), remainingMs(), () => listAbort.abort());
+        listed = await withTimeout(fetchMyGames(abandonableContext(ctx, listAbort.signal)), listWaitMs, () => listAbort.abort());
       } catch (e) {
         if (!(e instanceof QueueTimeout)) throw e;
-        throw new McpToolError(`The game list did not answer within ${Math.round(remainingMs() / second)} s, the time budget: nothing was planned.`, {
+        throw new McpToolError(`The game list did not answer within ${Math.round(listWaitMs / second)} s, the time budget: nothing was planned.`, {
           hint: `Call again; a frozen war.app tab stalls bridged reads. ${BRIDGE_NOTE}`,
         });
       }
