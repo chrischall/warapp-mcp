@@ -1163,7 +1163,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (the flagged channels: flags, not counts), and from the outlook log as the signed-in account (`storedPlanOf`, a disk
   read, no request) `plan` (the newest planned turn, my income and the strongest side's `estimate`/`low`/`high`/
   `calibrated`; a log from before #436 gives the in-view incomes) and `surrenderLine` (`crossed`, `turnsBelow`, while
-  under it). A 30-game synthetic list: about 14% of compact's characters.
+  under it), and `note`: the first 80 characters of my strategy note for the game (#791 item 8, below). A 30-game synthetic
+  list: about 14% of compact's characters.
   UNVERIFIED live: `All` with a count above 10.
 - **Scouting reads two server-rendered pages** through the bridge (GETs the extension makes):
   `https://war.app/Profile?p=<invite token>` (level, games played, last seen, boots, ranked
@@ -1240,6 +1241,20 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. Every side effect of a plan runs
   as for any view; the full view adds `freeCaptures` and `bonusHolds`; the default compact view is unchanged. On the
   tools' fixture: compact 13.4 KB, full 21.8 KB, structured 1.6 KB.
+- **A per-game strategy note (#791 item 8, `src/game-note-store.ts`, `src/tools/game-note.ts`; report only).**
+  `warapp_set_game_note` (game id, note; empty clears) keeps the model's own running intent for a game at
+  `<dataDir>/game-notes/<gameId>-<playerId>.json` (`{ version: 1, gameId, playerId, text, turn, updatedAt }`; the
+  signed-in account, read with the game from GameFeed `GetMap=false`; a finished game or a game the account is not in
+  is refused), 0600 in a 0700 folder, atomic under the path lock, local and hosted. The text is cleaned on write and
+  on read (`cleanNote`: NFKC, line breaks kept, other control/format/default-ignorable characters dropped) and capped at
+  `MAX_GAME_NOTE_CHARS` (2,000; the tool refuses longer); at most `MAX_GAME_NOTES` (200) files, the least recently
+  written dropped; `warapp_my_games` (every view) drops the signed-in account's notes of the games it lists finished
+  (`dropGameNotes`). It writes only this server's data (nothing to war.app or a player), so it is not confirm-gated
+  (annotated not read-only, not destructive, idempotent, closed-world). `warapp_plan_turn` puts `gameNote: { text,
+  updatedAt, turn }` right after `game` and `player` in every view, `structured: true` included (the compact and full
+  views add `gameNoteNote`); the triage rows carry `note` (`notePreview`, one line, 80 characters). The note is read
+  after the plan's inputs and never passed to the planner (asserted: the same orders with and without one). The state
+  bundle carries notes of games still in play (`gameNotes`).
 - **The income range (#698, `src/analysis/income-range.ts`, report only; owner decision 2026-12-01).** `expected.nextIncome`
   is the best case (every capture lands, nothing falls): against the income received it was never low and too high on
   45% of 110 turns, 46 of the 49 misses losing a territory. `warapp_plan_turn` adds `nextIncomeLow` and

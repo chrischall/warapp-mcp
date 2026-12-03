@@ -169,6 +169,7 @@ describe('server boot (bundled artifact, no node_modules)', () => {
       'warapp_send_chat',
       'warapp_session_status',
       'warapp_set_favorite_tournament',
+      'warapp_set_game_note',
       'warapp_set_quickmatch_settings',
       'warapp_strategy',
       'warapp_submit_picks',

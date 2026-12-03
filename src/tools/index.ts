@@ -36,6 +36,7 @@ import { registerOpponentsTool } from './opponents.js';
 import { registerPickTools } from './picks.js';
 import { registerPushTools } from './push.js';
 import { registerRelationsTools } from './relations.js';
+import { registerGameNoteTool } from './game-note.js';
 import { registerDiplomacyTool } from './diplomacy.js';
 import { registerModAlliancesTool } from './mod-alliances.js';
 import { registerRouteTool } from './route.js';
@@ -209,6 +210,8 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerTeamBriefTool(server, live);
   // The agreement ledger: one read-only tool, and one that writes only the local ledger (not confirm-gated).
   registerRelationsTools(server, live, deps.env ? { env: deps.env } : {});
+  // #791 item 8: the per-game strategy note; writes only this server's own data (not confirm-gated).
+  registerGameNoteTool(server, live);
   // B3: truce advice (read-only): prices a deal by planning with and without it; reads no chat.
   registerDiplomacyTool(server, live, deps.env ? { env: deps.env } : {});
   registerModAlliancesTool(server, live);

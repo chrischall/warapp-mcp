@@ -74,6 +74,8 @@ function localDir(): string {
   }
   put(dir, `siege/${ACTIVE}-${ME}.json`, { v: 1 });
   put(dir, `bonus-attempts/${ACTIVE}-${ME}.json`, { v: 1 }); // #410
+  put(dir, `game-notes/${ACTIVE}-${ME}.json`, { v: 1 }); // #791 item 8
+  put(dir, `game-notes/${DONE}-${ME}.json`, { v: 1 });
   // #412: decision logs travel for finished games too; another account's (named inside) stays.
   put(dir, `decisions/${ACTIVE}.json`, { version: 1, gameId: ACTIVE, playerId: ME, status: 'active', turns: {} });
   put(dir, `decisions/${DONE}.json`, { version: 1, gameId: DONE, playerId: ME, status: 'compacted', turns: {} });
@@ -119,6 +121,7 @@ describe('collectExport', () => {
         `teams/${ACTIVE}.json`,
         `siege/${ACTIVE}-${ME}.json`,
         `bonus-attempts/${ACTIVE}-${ME}.json`,
+        `game-notes/${ACTIVE}-${ME}.json`,
         `decisions/${ACTIVE}.json`,
         `decisions/${DONE}.json`,
       ].sort(),

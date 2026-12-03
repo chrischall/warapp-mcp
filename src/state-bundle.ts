@@ -8,7 +8,7 @@
 // end-of-game records with their processed marks, the decision logs of every game (#412: one account's
 // each, the account read from the file's `playerId`; newest first up to MAX_EXPORT_DECISION_BYTES) — and, for games still in play only, the per-game
 // files the planner reads (boards, game records, outlook, picks, move order, teams, the per-game
-// profile turns, siege memory and contested-bonus attempts). Never: credentials (`.env`, `session.json`), the client bundle
+// profile turns, siege memory, contested-bonus attempts and game notes). Never: credentials (`.env`, `session.json`), the client bundle
 // cache, the guess salt, chat cursors, the map cache and stats (all rebuilt), nor the per-game files
 // of a finished game. A path outside {@link RULES} is never read on export nor written on import.
 //
@@ -74,6 +74,7 @@ export const STORES = [
   'siege',
   'bonusAttempts',
   'decisions',
+  'gameNotes',
 ] as const;
 export type StoreName = (typeof STORES)[number];
 
@@ -110,6 +111,8 @@ const RULES: readonly Rule[] = [
   { store: 'bonusAttempts', dir: 'bonus-attempts', name: /^(\d{1,12})-(\d{1,20})\.json$/, game: 'game-account' },
   // #412: the decision log (src/decision-log.ts), one account's per game; kept for finished games too (its truth and accuracy).
   { store: 'decisions', dir: 'decisions', name: /^(\d{1,12})\.json$/, game: 'game', allGames: true, accountInside: true },
+  // #791 item 8: the account's own strategy note per game (src/game-note-store.ts), games still in play only.
+  { store: 'gameNotes', dir: 'game-notes', name: /^(\d{1,12})-(\d{1,20})\.json$/, game: 'game-account' },
 ];
 
 /** Top-level entries keyed by the salt: moved aside whole under `replace` when the salt changes. */

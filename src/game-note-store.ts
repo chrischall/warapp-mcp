@@ -1,0 +1,144 @@
+// #791 item 8: the model's own running strategy note per game (its intent: "the south written off; expand via the
+// east", "ally X; promised Y"), so a later call or another session reads it instead of re-deriving it. Per game and
+// account, at `<dataDir>/game-notes/<gameId>-<playerId>.json` (`{ version: 1, gameId, playerId, text, turn, updatedAt }`;
+// the siege store's naming), 0600 in a 0700 folder, written atomically under the in-process path lock. Written only by
+// warapp_set_game_note (this server's own data: nothing reaches war.app or a player); read by warapp_plan_turn (every
+// view, `gameNote`) and warapp_my_games' triage rows (`note`, the first 80 characters). Never a planner input.
+// Bounded: the text at most MAX_GAME_NOTE_CHARS, cleaned of control characters on write and on read; at most
+// MAX_GAME_NOTES files, the least recently written dropped; an account's notes of its finished games are dropped by
+// warapp_my_games (`dropGameNotes`). Reads are loose: an unusable file is no note; nothing here throws.
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { writeJsonAtomic } from './map-store.js';
+import { withPathLock } from './path-lock.js';
+import { isRecord, isSafeInt } from './scalars.js';
+
+/** The most characters a note keeps (an ellipsis marks a cut). */
+export const MAX_GAME_NOTE_CHARS = 2000;
+/** The most note files kept, across games and accounts. */
+export const MAX_GAME_NOTES = 200;
+/** The most characters of a note a triage row shows. */
+export const NOTE_PREVIEW_CHARS = 80;
+
+const VERSION = 1;
+const NOTE_FILE = /^\d+-\d+\.json$/;
+
+export const gameNotesDir = (dir: string) => join(dir, 'game-notes');
+export const gameNotePath = (dir: string, gameId: number, playerId: number) => join(gameNotesDir(dir), `${gameId}-${playerId}.json`);
+
+export interface GameNote {
+  text: string;
+  /** The turn being played when it was written (`null`: not known). */
+  turn: number | null;
+  /** When it was written (ISO; `null`: not known). */
+  updatedAt: string | null;
+}
+
+const cap = (s: string, max: number): string => {
+  const chars = [...s];
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : s;
+};
+
+/**
+ * A note made safe to store and show: NFKC, line breaks kept (as `\n`, at most one blank line in a row), every other
+ * control, format or default-ignorable character dropped (tabs become spaces), runs of spaces collapsed, each line
+ * trimmed, capped at {@link MAX_GAME_NOTE_CHARS}.
+ */
+export function cleanNote(raw: unknown): string {
+  let s: string;
+  try {
+    s = String(raw ?? '');
+  } catch {
+    s = '';
+  }
+  const cleaned = s
+    .normalize('NFKC')
+    .replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n')
+    .replace(/[\t\v\f]/g, ' ')
+    .replace(/[^\S\n]*\n[^\S\n]*/g, '\n')
+    .replace(/(?!\n)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
+    .replace(/ {2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return cap(cleaned, MAX_GAME_NOTE_CHARS);
+}
+
+/** A note on one line, at most {@link NOTE_PREVIEW_CHARS} characters. */
+export const notePreview = (text: string): string => cap(text.replace(/\s+/g, ' ').trim(), NOTE_PREVIEW_CHARS);
+
+/** The note kept for `gameId` as `playerId`; `undefined` when none or unusable. Never throws. */
+export async function readGameNote(dir: string, gameId: number, playerId: number): Promise<GameNote | undefined> {
+  try {
+    const c: unknown = JSON.parse(await readFile(gameNotePath(dir, gameId, playerId), 'utf8'));
+    if (!isRecord(c) || c.gameId !== gameId || c.playerId !== playerId || typeof c.text !== 'string') return undefined;
+    const text = cleanNote(c.text);
+    if (!text) return undefined;
+    return {
+      text,
+      turn: isSafeInt(c.turn) ? c.turn : null,
+      updatedAt: typeof c.updatedAt === 'string' && !Number.isNaN(Date.parse(c.updatedAt)) ? c.updatedAt : null,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export type NoteWrite = 'written' | 'cleared' | 'failed';
+
+/** Keep (or, with an empty text, delete) the note, atomically, 0600; then bound the folder. Never throws. */
+export async function writeGameNote(
+  dir: string,
+  gameId: number,
+  playerId: number,
+  note: { text: string; turn: number | null; now?: Date },
+): Promise<NoteWrite> {
+  const path = gameNotePath(dir, gameId, playerId);
+  const text = cleanNote(note.text);
+  return withPathLock(path, async (): Promise<NoteWrite> => {
+    try {
+      if (!text) {
+        await rm(path, { force: true });
+        return 'cleared';
+      }
+      const updatedAt = (note.now ?? new Date()).toISOString();
+      await writeJsonAtomic(path, gameNotesDir(dir), { version: VERSION, gameId, playerId, text, turn: note.turn, updatedAt });
+      await prune(dir).catch(() => undefined);
+      return 'written';
+    } catch {
+      return 'failed';
+    }
+  });
+}
+
+/** Delete `playerId`'s notes of `gameIds` (games that finished). How many went; never throws. */
+export async function dropGameNotes(dir: string, playerId: number, gameIds: readonly number[]): Promise<number> {
+  let dropped = 0;
+  for (const g of new Set(gameIds)) {
+    const path = gameNotePath(dir, g, playerId);
+    const gone = await withPathLock(path, async () => {
+      try {
+        await stat(path);
+      } catch {
+        return false;
+      }
+      try {
+        await rm(path, { force: true });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (gone) dropped++;
+  }
+  return dropped;
+}
+
+/** Keep at most {@link MAX_GAME_NOTES} files, the least recently written dropped. */
+async function prune(dir: string): Promise<void> {
+  const folder = gameNotesDir(dir);
+  const names = (await readdir(folder).catch(() => [] as string[])).filter((n) => NOTE_FILE.test(n));
+  if (names.length <= MAX_GAME_NOTES) return;
+  const withTimes = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join(folder, n)).catch(() => undefined))?.mtimeMs ?? 0 })));
+  withTimes.sort((a, b) => a.t - b.t);
+  for (const { n } of withTimes.slice(0, names.length - MAX_GAME_NOTES)) await rm(join(folder, n), { force: true }).catch(() => undefined);
+}
