@@ -149,6 +149,24 @@ describe('warapp_record_agreement', () => {
     expect(h.exchanges).toEqual([]);
   });
 
+  it('#833: known_to records who knows of a truce beyond its parties, alone as an update too; older files read without it', async () => {
+    h = await liveHarness({ feed: [game('2')] });
+    const made = payload<{ agreement: { knownTo?: unknown } }>(await record({ with: 'Bob', status: 'agreed' }));
+    // Absent: its parties only.
+    expect(made.agreement.knownTo).toBeUndefined();
+    const told = payload<{ agreement: { knownTo?: Array<{ id: number; name: string }> } }>(
+      await record({ agreement_id: 'a1', known_to: ['Cat', 'Bob', 'Ann'] }),
+    );
+    // Me and the partner know it anyway: only Cat is kept, by id with the name delimited.
+    expect(told.agreement.knownTo).toEqual([{ id: Number(CAT.feed), name: expect.stringMatching(/^⟦Cat⟧$/) }]);
+    const file = () => JSON.parse(readFileSync(join(h!.dataDir, 'relations', `${GAME}-${ANN.feed}.json`), 'utf8')) as { agreements: Array<Record<string, unknown>> };
+    expect(file().agreements[0]!.knownTo).toEqual([Number(CAT.feed)]);
+    expect(payload<{ agreement: { knownTo?: unknown } }>(await record({ agreement_id: 'a1', known_to: 'public' })).agreement.knownTo).toBe('public');
+    expect(payload<{ agreement: { knownTo?: unknown } }>(await record({ agreement_id: 'a1', known_to: 'private' })).agreement.knownTo).toBeUndefined();
+    expect(file().agreements[0]!.knownTo).toBeUndefined();
+    expect(h.exchanges).toEqual([]);
+  });
+
   it('refuses a partner who is me, an AI, out, a teammate, and in a 1v1', async () => {
     h = await liveHarness({ feed: [game('2', { patch: { Bob: { isAI: 'True' }, Cat: { state: 'Eliminated' } } })] });
     expect(textOf(await record({ with: 'Ann', status: 'agreed' }))).toMatch(/that is you: nothing was recorded/);

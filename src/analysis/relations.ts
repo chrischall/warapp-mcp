@@ -146,7 +146,16 @@ export interface Agreement {
    * more than `max` armies of mine on `territory`. Recorded on an agreed truce without rewriting its terms.
    */
   caps?: AgreementCap[];
+  /**
+   * #833: who knows of it beyond its parties: `public` (everyone), or the players (GameFeed ids, ascending) told of it.
+   * Absent: its parties only (private). Read by warapp_send_chat's disclosure warnings; set by warapp_record_agreement
+   * `known_to`, and widened to a commitment message's readers when warapp_send_chat records a propose, accept or notice.
+   */
+  knownTo?: 'public' | number[];
 }
+
+/** #833: the most players a `knownTo` list keeps. */
+export const MAX_KNOWN_TO = 50;
 
 /** #680: the most parties a pact can have. */
 export const MAX_PARTIES = 10;

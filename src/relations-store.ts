@@ -35,6 +35,7 @@ import {
   AGREEMENT_STATUSES,
   EXCEPTION_DIRECTIONS,
   MAX_CAPS,
+  MAX_KNOWN_TO,
   MAX_EXCEPTION_NOTE,
   MAX_EXCEPTIONS,
   MAX_NOTICE_TURNS,
@@ -170,6 +171,12 @@ function agreementLike(v: unknown, idPattern: RegExp): Agreement | undefined {
   if (exceptions.length) a.exceptions = exceptions;
   const caps = Array.isArray(v.caps) ? v.caps.map(capOf).filter((c): c is AgreementCap => c !== undefined).slice(-MAX_CAPS) : [];
   if (caps.length) a.caps = caps;
+  // #833: who knows of it (absent in files before it: its parties only).
+  if (v.knownTo === 'public') a.knownTo = 'public';
+  else {
+    const known = ints(v.knownTo);
+    if (known?.length) a.knownTo = [...new Set(known)].sort((x, y) => x - y).slice(0, MAX_KNOWN_TO);
+  }
   return a;
 }
 
