@@ -2,6 +2,17 @@
 
 What is true of the planner, the estimates, opponent tracking and profiles, picks, the turn simulator and the self-play arena. The repo-wide rules are in the root `CLAUDE.md`.
 
+- **The turn brief (#791 items 2–4, `src/analysis/turn-brief.ts`, pure, report only: no plan reads it, golden unchanged).**
+  `holdAgainst` is the fewest defenders on which an attack wins at most 1 − the planner's capture chance (certain with no
+  luck, `LUCK_WIN_CHANCE` with luck), at the game's kill rates, luck and rounding. `borderHolds`: each border of mine beside
+  an enemy stack in view, per opponent its stacks there together (each less its guard, a commander as 7), held against
+  alone (`vsStacks`) and with its whole deploy estimate (`vsDeploy`), the opponent needing most reported, `holdable` when
+  the shortfall fits my income; start-of-turn board, one opponent at a time. `freeCaptures`: each neutral or enemy
+  territory in view beside mine that one stack of mine plus my income takes (`armiesForChance`), the bonuses it completes
+  or advances, the enemy territories it newly borders; an enemy's also sized for its owner's deploy. `bonusHolds`: each
+  positive bonus held (this turn's income) or completed by the plan (the board after its orders unanswered, next turn's
+  income), its borders' summed `shortVsDeploy` against the income: `holdable: false` when it does not fit. #789 (acting on
+  it) is separate.
 - **The plan stress test is `warapp_check_plan`** (read-only; it writes nothing but its verdict to the decision log
   (#437), not the board cache either). `src/analysis/turn-sim.ts` resolves one turn from every player's orders by the wiki's rules
   (`docs/STRATEGY.md` "Turn resolution" links each page: deploys first, then attacks and transfers
