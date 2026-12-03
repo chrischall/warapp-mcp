@@ -323,7 +323,7 @@ describe('#179 FFA: a buffer left standing is not taken by any pass', () => {
   const settings: PlannerSettings = { offensiveKillRate: 70, defensiveKillRate: 70, oneArmyStandsGuard: true };
 
   it('the army-lead strike skips it', () => {
-    const p = planTurn({ graph: g, board: b, me: ME, income: 9, settings, game, options: { adapt: true, enemyDeploy: 2 } });
+    const p = planTurn({ graph: g, board: b, me: ME, income: 9, settings, game, options: { adapt: true, sureStrikes: false, enemyDeploy: 2 } });
     expect(p.rationale.join('\n')).toMatch(/Not finishing off player 40 \(#179\): it is a buffer/);
     // The frontier delta is shown in whole armies.
     expect(p.rationale.join('\n')).toMatch(/the frontier's hold cost changes by \+\d+ armies/);

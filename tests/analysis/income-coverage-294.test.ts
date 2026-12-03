@@ -205,7 +205,7 @@ describe('(2) and (5) the plan says it', () => {
       settings: STD,
       turn: 4,
       game: { players: [{ id: ME }, { id: A }], turn: 4, symmetricStart: false },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
 
   it('the thin-evidence warning names its coverage and the midpoint (#368, in place of the floor)', () => {
@@ -255,7 +255,7 @@ describe('(2) and (5) the plan says it', () => {
       settings: STD,
       turn: 4,
       game: { players: [{ id: ME }, { id: A }], turn: 4, symmetricStart: false },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     expect(p.rationale.join('\n')).toMatch(
       /Player 20's growth by stack, turn 3 → turn 4: T5 \(#5\) \+12 \(1 could be a move from T6 \(#6\) in view, 11 could have come out of the fog\); T7 \(#7\) \+4 \(4 could be a move from T6 \(#6\) in view\)\./,

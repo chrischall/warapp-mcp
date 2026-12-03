@@ -60,7 +60,7 @@ describe('rule 0p: the profile on the plan', () => {
   });
 
   it('adapting with no goal: balanced is the base, and the rationale says why', () => {
-    const p = planTurn({ graph: g, board: s, me: ME, income: 5, settings: STD, options: { adapt: true } });
+    const p = planTurn({ graph: g, board: s, me: ME, income: 5, settings: STD, options: { adapt: true, sureStrikes: false } });
     expect(p.goal).toBe('balanced');
     expect(why(p)).toMatch(/Goal balanced from the game profile \(1v1, expansion, unknown\): the base goal\./);
   });
@@ -108,7 +108,7 @@ describe('rule 0p.1: a 1v1 in contact', () => {
 
   it('adapting: the hold outranks expansion that completes nothing', () => {
     // #420: the hold cap off (3 of 5 is past half): this tests rule 0p.1's rank, not the cap.
-    const p = planTurn(input({ adapt: true, holdCap: false }));
+    const p = planTurn(input({ adapt: true, sureStrikes: false, holdCap: false }));
     expect(p.profile).toMatchObject({ format: '1v1', phase: 'contact', standing: 'even' });
     expect(why(p)).toMatch(/Deploy 3 to T2 \(#2\) so it holds \(protects \+1\)/);
     expect(p.conceded).toEqual([]);
@@ -120,7 +120,7 @@ describe('rule 0p.1: a 1v1 in contact', () => {
   });
 
   it('an explicit goal overrides the profile, and the plan says so', () => {
-    const p = planTurn(input({ adapt: true, goal: 'balanced' }));
+    const p = planTurn(input({ adapt: true, sureStrikes: false, goal: 'balanced' }));
     expect(p).toMatchObject({ goal: 'balanced' });
     expect(attacks(p).map((m) => m.to)).toEqual([4]);
     expect(why(p)).toMatch(/Goal balanced was given explicitly, so it overrides the game profile \(1v1, contact, even\)/);
@@ -133,7 +133,7 @@ describe('rule 0p.1: a 1v1 in contact', () => {
   it('does not fire out of contact', () => {
     // The enemy's stacks gone from next to me: no contact, so expansion competes as usual.
     const apart = board([mine(1, 1), mine(2, 2), neutral(4, 2), neutral(5, 2), neutral(8, 2), neutral(9, 2), enemy(11, 2)]);
-    const p = planTurn({ ...input({ adapt: true }), board: apart });
+    const p = planTurn({ ...input({ adapt: true, sureStrikes: false }), board: apart });
     expect(p.profile.phase).toBe('expansion');
     expect(why(p)).not.toMatch(/1v1 in contact/);
     expect(attacks(p).map((m) => m.to)).toContain(4);
@@ -189,7 +189,7 @@ describe('rule 0p.2: an FFA with two or more opponents left', () => {
   });
 
   it('adapting: no second front — the neutral only', () => {
-    const p = planTurn(even({ adapt: true }));
+    const p = planTurn(even({ adapt: true, sureStrikes: false }));
     expect(p.profile).toMatchObject({ format: 'ffa', opponents: 2, standing: 'even' });
     expect(attacks(p).map((m) => m.to)).toEqual([2]);
     expect(why(p)).toMatch(/FFA with 2 opponents left: no second front/);
@@ -199,22 +199,22 @@ describe('rule 0p.2: an FFA with two or more opponents left', () => {
   it('#167: the rule scales with my army lead — the neutral must earn similar × lead of the break', () => {
     // My 6 against player 20's 4 in view (1.5×): the neutral's 1.00 per army is over 0.75 × the
     // break's 1.28, so the break is skipped and the line says the threshold was scaled.
-    const p = planTurn(even({ adapt: true }));
+    const p = planTurn(even({ adapt: true, sureStrikes: false }));
     expect(why(p)).toMatch(/\(it needs 0\.75× of it, scaled by my army lead of 1\.5×\)/);
     // My 9 (2.25×): it needs 1.125× — the break is made.
     const b9 = board([mine(1, 9), neutral(2, 2), enemy(5, 2), enemy(6, 2), enemy(9, 2, THIRD)]);
-    const p9 = planTurn(even({ adapt: true }, b9));
+    const p9 = planTurn(even({ adapt: true, sureStrikes: false }, b9));
     expect(attacks(p9).map((m) => m.to)).toContain(5);
     expect(why(p9)).not.toMatch(/Not breaking/);
     // My 14 (3.5×): off, and the plan says so.
     const b14 = board([mine(1, 14), neutral(2, 2), enemy(5, 2), enemy(6, 2), enemy(9, 2, THIRD)]);
-    expect(why(planTurn(even({ adapt: true }, b14)))).toMatch(/FFA army lead: my 14 armies in view are 3\.5× player 20's 4/);
+    expect(why(planTurn(even({ adapt: true, sureStrikes: false }, b14)))).toMatch(/FFA army lead: my 14 armies in view are 3\.5× player 20's 4/);
   });
 
   it('#167: a clear leader that is not me is never a second front — the others combine against it', () => {
     // Player 20: 2 + 10 armies and ~13 income, strength 51; me 6 + 3 × 11 = 39: 1.31×, a clear leader.
     const lead = board([mine(1, 6), neutral(2, 2), enemy(5, 2), enemy(6, 10), enemy(9, 2, THIRD)]);
-    const p = planTurn(even({ adapt: true }, lead));
+    const p = planTurn(even({ adapt: true, sureStrikes: false }, lead));
     expect(p.profile.ranking).toMatchObject({ leader: ENEMY, commonThreat: ENEMY, myRank: 2 });
     expect(attacks(p).map((m) => m.to)).toContain(5);
     expect(why(p)).not.toMatch(/Not breaking/);
@@ -239,7 +239,7 @@ describe('rule 0p.2: an FFA with two or more opponents left', () => {
       ),
     );
     const s3 = board([mine(1, 6), neutral(2, 2), mine(3, 1), enemy(5, 2), enemy(6, 2), enemy(9, 2, THIRD)]);
-    const p = planTurn({ ...even({ adapt: true }, s3), graph: g3 });
+    const p = planTurn({ ...even({ adapt: true, sureStrikes: false }, s3), graph: g3 });
     expect(attacks(p).map((m) => m.to)).toContain(5);
     expect(why(p)).not.toMatch(/Not breaking/);
   });
@@ -261,7 +261,7 @@ describe('rule 0p.2: an FFA with two or more opponents left', () => {
         ],
       ),
     );
-    const p = planTurn({ ...even({ adapt: true }, s, 14), graph: g1 });
+    const p = planTurn({ ...even({ adapt: true, sureStrikes: false }, s, 14), graph: g1 });
     expect(attacks(p).map((m) => m.to)).toContain(5);
     expect(why(p)).not.toMatch(/Not breaking/);
     // Nothing was skipped, so the general rule is not claimed either.
@@ -271,7 +271,7 @@ describe('rule 0p.2: an FFA with two or more opponents left', () => {
   it('never claims to skip a break it could not afford', () => {
     // T5 holds 8: taking it needs 13, more than T1's 6 plus the income of 5.
     const heavy = board([mine(1, 6), neutral(2, 2), enemy(5, 8), enemy(6, 2), enemy(9, 2, THIRD)]);
-    const p = planTurn(input({ adapt: true }, heavy));
+    const p = planTurn(input({ adapt: true, sureStrikes: false }, heavy));
     expect(attacks(p).map((m) => m.to)).toEqual([2]);
     expect(why(p)).not.toMatch(/no second front/);
   });
@@ -298,20 +298,20 @@ describe('rule 0p.2: an FFA with two or more opponents left', () => {
       ),
     );
     const thin = board([mine(1, 4), neutral(2, 2), enemy(5, 2), enemy(6, 2), enemy(9, 2, THIRD)]);
-    const p = planTurn({ ...even({ adapt: true }, thin, 13), graph: g10 });
+    const p = planTurn({ ...even({ adapt: true, sureStrikes: false }, thin, 13), graph: g10 });
     expect(why(p)).not.toMatch(/Not breaking/);
     expect(attacks(p).map((m) => [m.from, m.to, m.armies])).toEqual([[1, 5, 3]]);
     expect(why(p)).toMatch(/T5 \(#5\) is the only visible threat to T1 \(#1\)/);
     // At +8 the same cost gives 4.15 / 2.25 = 1.84 per army: a second front, so it only holds.
     const g8 = buildGraph(makeMap([1, 2, 5, 6, 9], [[1, 2], [1, 5], [5, 6]], [[821, 3, [2]], [822, 8, [5]]]));
-    const held = planTurn({ ...even({ adapt: true }, thin), graph: g8 });
+    const held = planTurn({ ...even({ adapt: true, sureStrikes: false }, thin), graph: g8 });
     expect(why(held)).toMatch(/Not breaking B822 \(#822\) \(\+8 from player 20\): no second front in an FFA/);
     expect(attacks(held).map((m) => m.to)).not.toContain(5);
     expect(why(held)).not.toMatch(/only visible threat/);
   });
 
   it('does not fire in a 1v1', () => {
-    const p = planTurn({ ...input({ adapt: true }), board: board(s.territories.filter((t) => t.territoryId !== 9)), game: { players: [{ id: ME }, { id: ENEMY }] } });
+    const p = planTurn({ ...input({ adapt: true, sureStrikes: false }), board: board(s.territories.filter((t) => t.territoryId !== 9)), game: { players: [{ id: ME }, { id: ENEMY }] } });
     expect(why(p)).not.toMatch(/no second front/);
     expect(attacks(p).map((m) => m.to)).toContain(5);
   });
@@ -353,7 +353,7 @@ describe('rule 0p.3: behind defends first in an FFA', () => {
   });
 
   it('picks defend, plans exactly as goal defend, and says why', () => {
-    const p = planTurn(input({ adapt: true }));
+    const p = planTurn(input({ adapt: true, sureStrikes: false }));
     expect(p.profile.standing).toBe('behind');
     expect(p.goal).toBe('defend');
     const d = planTurn(input({ goal: 'defend' }));
@@ -366,14 +366,14 @@ describe('rule 0p.3: behind defends first in an FFA', () => {
   });
 
   it('in a 1v1 the same board keeps the goal balanced (#72: behind on income means strike)', () => {
-    const p = planTurn({ ...input({ adapt: true }), game: { players: [{ id: ME }, { id: ENEMY }] } });
+    const p = planTurn({ ...input({ adapt: true, sureStrikes: false }), game: { players: [{ id: ME }, { id: ENEMY }] } });
     expect(p.profile).toMatchObject({ format: '1v1', standing: 'behind' });
     expect(p.goal).toBe('balanced');
     expect(why(p)).toMatch(/behind on income \(3 against ~5\) in a 1v1 — strike/);
   });
 
   it('an explicit goal still wins when behind', () => {
-    const p = planTurn(input({ adapt: true, goal: 'expand' }));
+    const p = planTurn(input({ adapt: true, sureStrikes: false, goal: 'expand' }));
     expect(p.goal).toBe('expand');
     expect(why(p)).toMatch(/Goal expand was given explicitly/);
   });
@@ -425,7 +425,7 @@ describe('rule 0p.3: pressure when ahead in a 1v1, and the minimum when behind',
   });
 
   it('ahead (8 against ~6): pressures it at the higher factor, margin included, and states the factor', () => {
-    const p = planTurn(input(8, { adapt: true }));
+    const p = planTurn(input(8, { adapt: true, sureStrikes: false }));
     expect(p.profile).toMatchObject({ format: '1v1', standing: 'ahead' });
     expect(attacks(p)).toContainEqual(expect.objectContaining({ from: 1, to: 5, armies: 15 }));
     expect(why(p)).toMatch(/Ahead in a 1v1 \(8 against ~6\): keep attacking — .* up to 8× a typical neutral capture \(instead of 4×\)/);
@@ -435,7 +435,7 @@ describe('rule 0p.3: pressure when ahead in a 1v1, and the minimum when behind',
   it('behind (4 against ~6): pressure is sized with no margin', () => {
     // At ~6 with no margin the capture costs 10 (within 4 × 3): attacked at exactly that.
     // #72: behind on income in a 1v1 strikes, so the goal is balanced (it was defend).
-    const p = planTurn(input(4, { adapt: true }));
+    const p = planTurn(input(4, { adapt: true, sureStrikes: false }));
     expect(p.goal).toBe('balanced');
     expect(attacks(p)).toContainEqual(expect.objectContaining({ from: 1, to: 5, armies: captureCost(6, STD)! }));
     expect(p.warnings.join('\n')).toMatch(/its ~6 estimate with no margin: behind, attacks are sized at the minimum/);

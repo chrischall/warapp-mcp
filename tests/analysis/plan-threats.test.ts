@@ -9,7 +9,7 @@ import { deployBook } from '../../src/analysis/plan/orders.js';
 import { newPlanState } from '../../src/analysis/plan/state.js';
 import { threatsPhase } from '../../src/analysis/plan/threats.js';
 import { syntheticInput } from './golden/corpus.js';
-import { phaseWarnings } from './helpers.js';
+import { noSureStrikes, phaseWarnings } from './helpers.js';
 
 // These tests loop over hundreds of synthetic boards: v8 coverage (CI runs `npm run test:coverage`)
 // slows them about 6x, past vitest's default 5 s.
@@ -19,7 +19,7 @@ describe('plan/orders and plan/threats (#133)', { timeout: SEEDED_LOOP_TIMEOUT }
   it("their rationale and warnings follow the estimates' in planTurn's, in order", () => {
     let checked = 0;
     for (let i = 0; i < 2000; i += 37) {
-      const input = planner.planningInput(syntheticInput(i)); // #270: planTurn's first step
+      const input = planner.planningInput(noSureStrikes(syntheticInput(i))); // #270: planTurn's first step
       const ctx = planContext(input);
       const state = newPlanState();
       noteEstimates(ctx, state);
@@ -42,7 +42,7 @@ describe('plan/orders and plan/threats (#133)', { timeout: SEEDED_LOOP_TIMEOUT }
   it('every border it finds is a territory of mine next to an opponent it names', () => {
     let borders = 0;
     for (let i = 0; i < 2000; i += 41) {
-      const input = planner.planningInput(syntheticInput(i)); // #270: planTurn's first step
+      const input = planner.planningInput(noSureStrikes(syntheticInput(i))); // #270: planTurn's first step
       const ctx = planContext(input);
       const state = newPlanState();
       noteEstimates(ctx, state);
@@ -67,7 +67,7 @@ describe('plan/holds (#133)', { timeout: SEEDED_LOOP_TIMEOUT }, () => {
   it('defines the holds without deploying, moving or saying anything', () => {
     let defined = 0;
     for (let i = 0; i < 2000; i += 43) {
-      const input = planner.planningInput(syntheticInput(i)); // #270: planTurn's first step
+      const input = planner.planningInput(noSureStrikes(syntheticInput(i))); // #270: planTurn's first step
       const ctx = planContext(input);
       const state = newPlanState();
       noteEstimates(ctx, state);

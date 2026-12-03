@@ -54,7 +54,7 @@ function input(sc: Scenario): PlanInput {
     me: ME,
     income: sc.income,
     settings: sc.settings ?? STD,
-    options: { adapt: true, ...(sc.options ?? {}) },
+    options: { adapt: true, sureStrikes: false, ...(sc.options ?? {}) },
     game: { players: (sc.players ?? [ME, 20, 30]).map((id) => ({ id })), turn: sc.turn ?? 12, fog: 'Foggy' },
   };
 }

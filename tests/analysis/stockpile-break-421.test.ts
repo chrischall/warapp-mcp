@@ -54,7 +54,7 @@ const input = (o: { history?: boolean; t4?: number } = {}): PlanInput => ({
   game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
   turn: 8,
   ...(o.history === false ? {} : { incomeHistory: flat }),
-  options: { adapt: true },
+  options: { adapt: true, sureStrikes: false },
 });
 const why = (p: ReturnType<typeof planTurn>) => p.rationale.join('\n');
 

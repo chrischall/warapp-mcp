@@ -5,6 +5,7 @@ import type { BoardState } from '../board.js';
 import type { MapGraph } from '../analysis/graph.js';
 import type { EnemyDeployEstimate } from '../analysis/plan/shared.js';
 import type { SimOrder } from '../analysis/turn-sim.js';
+import { eliminationRoute, weakestNeighbours, type EliminationRoute } from '../analysis/elimination-route.js';
 import { borderHolds, bonusHolds, freeCaptures, type BonusHold, type BorderHold, type BriefSettings, type FreeCapture } from '../analysis/turn-brief.js';
 import { strikeOptions, type StrikeOption } from '../analysis/strikes.js';
 import type { GameMap } from '../normalize.js';
@@ -175,4 +176,81 @@ export function opponentIncomesView(estimates: readonly EnemyDeployEstimate[], p
       ...(e.coverage ? { coverage: Math.round(e.coverage.share * 100) / 100 } : {}),
       ...(e.card ? { cardBonus: e.card.armies } : {}),
     }));
+}
+
+/**
+ * #818: the elimination route as data — the weakest neighbours (my strength 2.4×+ theirs at their likely high) and, for
+ * the player asked for (else the weakest), the turns and armies to take its every territory in view and this turn's
+ * first step as orders. Territories by id only (the names are in `borders`/`freeCaptures`); report only.
+ */
+export function eliminationOf(a: {
+  graph: MapGraph;
+  board: BoardState;
+  me: number;
+  friends: ReadonlySet<number>;
+  /** What I deploy each turn (Reinforcement card armies played this turn included). */
+  income: number;
+  estimates: readonly EnemyDeployEstimate[];
+  settings: BriefSettings;
+  /** The player asked for (GameFeed id); absent: the weakest neighbour. */
+  target?: number | undefined;
+}) {
+  const incomes = new Map(a.estimates.map((e) => [e.playerId, { estimate: e.estimate, ...(e.thinEvidence ? { high: e.thinEvidence.upper } : {}) }]));
+  const weakest = weakestNeighbours({ graph: a.graph, board: a.board, me: a.me, friends: a.friends, income: a.income, incomes });
+  const target = a.target ?? weakest[0]?.player;
+  const route =
+    target === undefined
+      ? undefined
+      : eliminationRoute({
+          graph: a.graph,
+          board: a.board,
+          me: a.me,
+          target,
+          friends: a.friends,
+          income: a.income,
+          targetIncome: incomes.get(target)?.estimate ?? 0,
+          settings: a.settings,
+        });
+  return {
+    weakest: weakest.map((w) => ({ player: w.player, ratio: w.ratio, armies: w.armies, income: w.income })),
+    ...(route
+      ? { elimination: eliminationView(route, incomes.has(route.target)) }
+      : target !== undefined
+        ? { elimination: { player: target, inView: false as const } }
+        : {}),
+  };
+}
+
+/** {@link eliminationOf}'s fields as the answer carries them: `weakest` only when some neighbour is, `elimination` only with a target. */
+export function eliminationFields(e: ReturnType<typeof eliminationOf> | undefined) {
+  if (!e) return {};
+  return { ...(e.weakest.length ? { weakest: e.weakest } : {}), ...('elimination' in e ? { elimination: e.elimination } : {}) };
+}
+
+function eliminationView(r: EliminationRoute, incomeKnown: boolean) {
+  return {
+    player: r.target,
+    territories: r.territories,
+    armies: r.armies,
+    ...(r.fogged.length ? { fogged: r.fogged } : {}),
+    ...(r.mayHoldMore ? { mayHoldMore: r.mayHoldMore } : {}),
+    wholeInView: r.wholeInView,
+    income: { mine: r.income.mine, theirs: r.income.theirs, ...(incomeKnown ? {} : { theirsUnknown: true }) },
+    eliminatedOn: r.eliminatedOn,
+    attackers: r.attackers,
+    incomeSpent: r.incomeSpent,
+    incomeElsewhere: r.incomeElsewhere,
+    // Per turn, each capture as [territory, defenders, attackers, from, deploy]; the deploy spent; staging [territory, armies]; its land left.
+    turns: r.turns.map((t) => ({
+      turn: t.turn,
+      takes: t.takes.map((k) => [k.territory, k.defenders, k.attackers, k.from, k.deploy]),
+      deploy: t.deploy,
+      ...(t.staged ? { staged: [t.staged.territory, t.staged.armies] } : {}),
+      left: t.left,
+    })),
+    firstStep: [
+      ...r.firstStep.deploys.map((d) => ({ kind: 'deploy' as const, territory: d.territoryId, armies: d.armies })),
+      ...r.firstStep.moves.map((m) => ({ kind: 'move' as const, from: m.from, to: m.to, armies: m.armies })),
+    ],
+  };
 }

@@ -61,7 +61,7 @@ const input = (o: Opts = {}): PlanInput => ({
   settings,
   game: { players: [{ id: ME }, { id: HIM }, ...(o.players === 3 ? [{ id: 30 }] : [])], turn: o.turn ?? 8 },
   turn: o.turn ?? 8,
-  options: { adapt: true },
+  options: { adapt: true, sureStrikes: false },
   ...(o.dropped ? { bonusPush: { allIn: new Set<number>(), dropped: new Set([900]) } } : {}),
   // #240: two failed attacks on T2, its owner putting 4 there each time.
   ...(o.repulsed

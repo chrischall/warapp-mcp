@@ -149,3 +149,6 @@ export function phaseWarnings(warnings: readonly string[]): string[] {
     i++;
   return warnings.slice(i);
 }
+
+/** #813: `input` with the sure strikes off (tests of the phases' order compare one pass's lines with planTurn's). */
+export const noSureStrikes = <T extends { options?: object }>(input: T): T => ({ ...input, options: { ...input.options, sureStrikes: false } });

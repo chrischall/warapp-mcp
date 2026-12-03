@@ -1,5 +1,6 @@
 // #815: strike options against enemy stacks, as data for a model deciding its own turn. Pure and deterministic
-// (ties on ascending ids); report only — no planner decision reads it, so the golden corpus is unchanged.
+// (ties on ascending ids). The planner's sure strikes (#813, plan/sure-strikes.ts) take the options that win at the
+// reinforced size from this list; everything else here is report only.
 //
 // Every enemy territory in view beside mine (armies shown; a teammate's never) that a stack of mine beside it, or
 // the two most movable together, reaches with a deploy within my income. For each:

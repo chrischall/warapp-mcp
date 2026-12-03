@@ -13,7 +13,7 @@ import { newPlanState } from '../../src/analysis/plan/state.js';
 import { targetsPhase } from '../../src/analysis/plan/targets.js';
 import { threatsPhase } from '../../src/analysis/plan/threats.js';
 import { syntheticInput } from './golden/corpus.js';
-import { phaseWarnings } from './helpers.js';
+import { noSureStrikes, phaseWarnings } from './helpers.js';
 
 // These tests loop over hundreds of synthetic boards: v8 coverage (CI runs `npm run test:coverage`)
 // slows them about 6x, past vitest's default 5 s.
@@ -33,7 +33,7 @@ const noPass = (): planner.TwoStepPass => ({
 
 /** The phases up to the capture passes, on synthetic board `i` (undefined when I hold nothing). */
 function upToCaptures(i: number) {
-  const input = planner.planningInput(syntheticInput(i)); // #270: planTurn's first step
+  const input = planner.planningInput(noSureStrikes(syntheticInput(i))); // #270: planTurn's first step
   const ctx = planContext(input);
   const state = newPlanState();
   noteEstimates(ctx, state);

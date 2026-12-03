@@ -49,7 +49,7 @@ describe('teammates are allies (#128)', () => {
   ];
   it("a teammate's stack next to my held bonus is no threat: nothing is conceded or withdrawn", () => {
     const b = board([mine(1, 3), mine(2, 3), player(3, 20, TEAMMATE), player(4, 2, TEAMMATE), neutral(5, 2), neutral(6, 2), player(7, 3, 20)]);
-    const plan = planTurn({ graph: g, board: b, me: ME, income: 9, settings: STD, game: { players, turn: 8 }, options: { adapt: true } });
+    const plan = planTurn({ graph: g, board: b, me: ME, income: 9, settings: STD, game: { players, turn: 8 }, options: { adapt: true, sureStrikes: false } });
     expect(plan.conceded).toEqual([]);
     // Nothing withdraws from 2. Its idle armies may walk toward the neutral front past 1 (PLAN-TEAMS
     // C3: a border that faces only a teammate is no front).
@@ -63,7 +63,7 @@ describe('teammates are allies (#128)', () => {
   });
   it('a weak teammate in reach of a big stack is never attacked', () => {
     const b = board([mine(1, 3), mine(2, 30), player(3, 2, TEAMMATE), player(4, 1, TEAMMATE), neutral(5, 2), neutral(6, 2), player(7, 3, 20)]);
-    const plan = planTurn({ graph: g, board: b, me: ME, income: 9, settings: STD, game: { players, turn: 8 }, options: { adapt: true } });
+    const plan = planTurn({ graph: g, board: b, me: ME, income: 9, settings: STD, game: { players, turn: 8 }, options: { adapt: true, sureStrikes: false } });
     expect(attacksOn(plan, 3)).toEqual([]);
     expect(attacksOn(plan, 4)).toEqual([]);
     expect(plan.expected.captures).not.toContain(3);
@@ -71,7 +71,7 @@ describe('teammates are allies (#128)', () => {
   });
   it('without the team list the same player is an opponent (unchanged)', () => {
     const b = board([mine(1, 3), mine(2, 30), player(3, 2, TEAMMATE), player(4, 1, TEAMMATE), neutral(5, 2), neutral(6, 2), player(7, 3, 20)]);
-    const plan = planTurn({ graph: g, board: b, me: ME, income: 9, settings: STD, options: { adapt: true } });
+    const plan = planTurn({ graph: g, board: b, me: ME, income: 9, settings: STD, options: { adapt: true, sureStrikes: false } });
     expect(attacksOn(plan, 3).length + attacksOn(plan, 4).length).toBeGreaterThan(0);
   });
 });
@@ -182,7 +182,7 @@ describe('a hold deferred for the expansion share is not then conceded (#128)', 
   const b = board([mine(1, 30), mine(2, 1), player(3, 51, 20), neutral(5, 2), neutral(6, 2), neutral(7, 2), player(8, 3, 30)]);
   const players = [{ id: ME }, { id: 20 }, { id: 30 }];
   it('holds the 30-stack rather than advancing and withdrawing it', () => {
-    const plan = planTurn({ graph: g, board: b, me: ME, income: 5, settings: STD, game: { players, turn: 9 }, options: { adapt: true, holdCap: false } });
+    const plan = planTurn({ graph: g, board: b, me: ME, income: 5, settings: STD, game: { players, turn: 9 }, options: { adapt: true, sureStrikes: false, holdCap: false } });
     expect(plan.conceded).toEqual([]);
     expect(deployedTo(plan, 1)).toBeGreaterThanOrEqual(4);
     expect(plan.moves.filter((m) => m.from === 1)).toEqual([]);
@@ -202,7 +202,7 @@ describe('a hold deferred for the expansion share is not then conceded (#128)', 
       mine(1, 30), mine(2, 1), player(3, 51, 20), neutral(5, 2), neutral(6, 2), neutral(7, 2), player(8, 3, 30),
       mine(21, 30), player(23, 51, 20), mine(31, 30), player(33, 54, 20),
     ]);
-    const plan = planTurn({ graph: g2, board: b2, me: ME, income: 14, settings: STD, game: { players, turn: 9 }, options: { adapt: true, holdCap: false } });
+    const plan = planTurn({ graph: g2, board: b2, me: ME, income: 14, settings: STD, game: { players, turn: 9 }, options: { adapt: true, sureStrikes: false, holdCap: false } });
     expect(plan.conceded).toEqual([]);
     expect(deployedTo(plan, 1)).toBeGreaterThanOrEqual(4);
     expect(deployedTo(plan, 21)).toBeGreaterThanOrEqual(4);
@@ -282,7 +282,7 @@ describe('a territory interior only once a capture lands keeps a hold until then
   );
   const b = board([mine(1, 30), player(2, 1, 20), mine(3, 15), player(4, 10, 20), player(5, 1, 20), neutral(6, 2)]);
   it('the +12 bonus is not left on 1 army beside the attack', () => {
-    const plan = planTurn({ graph: g, board: b, me: ME, income: 12, settings: STD, game: { players: [{ id: ME }, { id: 20 }], turn: 6 }, options: { adapt: true } });
+    const plan = planTurn({ graph: g, board: b, me: ME, income: 12, settings: STD, game: { players: [{ id: ME }, { id: 20 }], turn: 6 }, options: { adapt: true, sureStrikes: false } });
     expect(attacksOn(plan, 2).length).toBe(1);
     const left = 30 + deployedTo(plan, 1) - plan.moves.filter((m) => m.from === 1).reduce((n, m) => n + m.armies, 0);
     // The threat if the capture fails: player 20's ~8 deploy on 2 (its 1 army cannot move): 6 hold it.
@@ -298,7 +298,7 @@ describe('under No-Split a territory interior only once a capture lands sends no
   const g = buildGraph(makeMap([1, 2, 3, 4, 6, 7], [[1, 2], [1, 3], [3, 4], [3, 6], [2, 7]], [[101, 12, [1]]]));
   const b = board([mine(1, 8), player(2, 1, 20), mine(3, 15), player(4, 10, 30), neutral(6, 2), mine(7, 15)]);
   const at = (noSplit: boolean) =>
-    planTurn({ graph: g, board: b, me: ME, income: 5, settings: { ...STD, noSplit }, game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 6 }, options: { adapt: true } });
+    planTurn({ graph: g, board: b, me: ME, income: 5, settings: { ...STD, noSplit }, game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 6 }, options: { adapt: true, sureStrikes: false } });
   it('without No-Split only the armies beyond the hold leave', () => {
     const p = at(false);
     expect(p.moves.filter((m) => m.from === 1)).toEqual([expect.objectContaining({ to: 3, armies: 4, kind: 'transfer' })]);

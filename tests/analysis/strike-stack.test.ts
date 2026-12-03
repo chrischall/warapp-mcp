@@ -125,7 +125,7 @@ describe('the strike stack attacks what it can take (#102)', () => {
     settings: STD,
     tracks: [track(ENEMY, 56)],
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
     ...over,
   });
 
@@ -202,7 +202,7 @@ describe('the strike stack grows when nothing in reach is worth taking', () => {
     settings: STD,
     tracks: [track(ENEMY, 20)],
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   };
 
   it('deploys to the stack, attacks nothing, and says why', () => {
@@ -230,7 +230,7 @@ describe('the strike stack keeps its hold', () => {
     settings: STD,
     tracks: [track(ENEMY, 20)],
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   };
 
   it('does not attack a target that would leave the stack below its hold', () => {
@@ -280,7 +280,7 @@ describe('the strike stack never lowers income, even jointly', () => {
     settings: STD,
     tracks: [track(ENEMY, 40)],
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   };
 
   it('takes one member and refuses the one that would complete the negative bonus', () => {
@@ -310,7 +310,7 @@ describe('a strike stack with no deploys this turn is still spent', () => {
     settings: { ...STD, localDeployments: true },
     tracks: [track(ENEMY, 6)],
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   };
 
   it('attacks from the stack and reports its entry with cost 0', () => {
@@ -336,7 +336,7 @@ describe('strike effect labels do not overstate', () => {
     settings: STD,
     tracks: [track(ENEMY, 40)],
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   };
 
   it('only the first member taken breaks the bonus', () => {
@@ -382,7 +382,7 @@ describe('a strike stack is spent even when holds take all the income', () => {
     settings: STD,
     tracks: [track(ENEMY, income)],
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   });
 
   it('attacks T2 from the stack at 8 income as at 11', () => {
@@ -448,7 +448,7 @@ describe('a strike stack the strike leaves interior keeps its armies', () => {
     settings: { ...STD, localDeployments: true },
     tracks: [track(ENEMY, 5)],
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   };
 
   it('attacks from the stack and transfers nothing out of it', () => {

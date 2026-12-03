@@ -139,7 +139,7 @@ const ffa = (over: Partial<PlanInput> = {}): PlanInput => ({
   settings: STD,
   turn: 12,
   game: { players, turn: 12, symmetricStart: true },
-  options: { adapt: true },
+  options: { adapt: true, sureStrikes: false },
   ...over,
 });
 const est = (over: Parameters<typeof planEnemyEstimates>[0]['game'], extra: Partial<Parameters<typeof planEnemyEstimates>[0]> = {}) =>
@@ -301,7 +301,7 @@ describe('(3) a known per-player income overrides the estimate', () => {
   });
 
   it('enemyDeploy, a what-if for every opponent, wins over it', () => {
-    const p = planTurn(ffa({ knownIncome: [{ player: A, income: 40 }], options: { adapt: true, enemyDeploy: 12 } }));
+    const p = planTurn(ffa({ knownIncome: [{ player: A, income: 40 }], options: { adapt: true, sureStrikes: false, enemyDeploy: 12 } }));
     expect(p.enemyDeploy).toBe(12);
   });
 });

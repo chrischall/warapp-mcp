@@ -19,7 +19,26 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   one (`unknown` the union), reads `holdable: null` unless what is seen already does not fit (`false` whatever the fog
   hides) — before, a bonus bordered only by fog or owner-only land read `holdable: true` at cost 0. The tool passes the
   Reinforcement card armies the plan plays this turn (`BriefArgs.cardArmies`, #808 item 5) into the income it judges.
-- **Strike options (#815, `src/analysis/strikes.ts`, pure, report only: no plan reads it, golden unchanged).**
+- **The elimination route (#818, `src/analysis/elimination-route.ts`, pure, report only: golden unchanged).**
+  `eliminationRoute`: for one opponent, up to `ELIMINATION_HORIZON` (4) turns, it deploys its whole estimate each turn
+  on its biggest stack beside my land (before my attacks); I take its territories beside my land cheapest first, each
+  sized as the brief's free captures (`armiesForChance` at `captureChance`, `combatOf` shared with `turn-brief.ts`), one
+  attack from my stack beside it with the most movable (armies less the guard; special units neither attack nor are
+  counted on my side) plus a deploy on that stack from the income; survivors (attackers less `straightKills` of the
+  defenders) attack from the captured territory next turn. Income a turn could not spend because something in reach was
+  unaffordable is staged on the stack beside the cheapest such territory; else it is `incomeElsewhere`. Assumptions,
+  all erring long or blind: its income never falls with its losses, its stacks never strike back, my rear stacks and
+  other players never move, a territory of its with hidden armies is sized at its mean visible stack (`fogged`), and fog
+  beside its land is counted (`mayHoldMore`), never taken: `eliminatedOn` is "out of view", not out of the game.
+  `weakestNeighbours`: players beside my land my (armies in view + income) beats by `OUTLOOK_RATIO` at their (armies in
+  view + likely high income). #815's strike sizing shares the same primitives (`armiesForChance`); no second model.
+  `wholeInView` (no hidden armies, no fog beside its land) marks the routes to trust. Arena (#818, the default planner on
+  every seat, fog on, true incomes as the estimates, 20 seeds each): of the routes predicting elimination within 4 turns,
+  the target was out by the predicted turn 15 of 237 (2-player) and 14 of 527 (3-player) times, every one of them a
+  route wholly in view (15 of 23 and 14 of 46 such routes); 0 of 214 and 0 of 481 routes under fog came true on time.
+  "Not within 4 turns" was wrong 0 of 955 and 19 of 3247 times. The planner does not pursue the route, so this measures
+  the projection against play that ignores it.
+- **Strike options (#815, `src/analysis/strikes.ts`, pure; report only except the sure strikes below, #813).**
   `strikeOptions` (the brief's input): each enemy territory in view beside mine (armies shown; a teammate's never) that
   my most movable stack beside it, or my two most movable together (`converging`), takes with a deploy within my income.
   Per strike: `defenders` (a commander as 7); what its owner adds before my attack lands — `gather`, its stacks beside it
@@ -33,6 +52,32 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   the reinforced size when an option reaches it, else the seen size. Ranked: an elimination first, then
   `valuePerArmy` ((incomeDenied + killed) / risked). Not tried: the owner's teammates, two opponents, cards, chains,
   Local Deployment.
+- **Sure strikes (#813, owner approval 2026-12-03, `src/analysis/plan/sure-strikes.ts`, `planSure` in `planner.ts`, the
+  outermost layer after #270's static seats).** Adapting only (`adapt`, as warapp_plan_turn and the arena plan): the
+  strike options above that win at `needIfReinforced` (seen + gather + deploy share, the planner's win chance) are
+  struck, each from one source (its most movable stack whose deploy fits; never my commander's territory, one with
+  special units, or a source used twice), the best first by strikes.ts's ranking. **Precedence:** my commander's hold and
+  my held bonuses' holds, then the strikes, then everything else. The budget is the income less what the plan without
+  them deploys on my commander's territory (and its step) and on the members of positive bonuses I hold in full at the
+  start; the rest is planned by the unchanged planner on the board the strikes leave (each source on what it keeps, each
+  target avoided and read as a 0-army neutral, the income less the strikes' deploys — `PlanInput.committed` keeps them
+  earned for the prior, the standing and next income), and a set whose plan newly concedes a held bonus (unless the
+  strikes eliminate a player or break more income) or deploys less on my commander is cut from its last strike.
+  **Counter-risk:** a source the opponent beside it then takes within its deploy estimate, costing a held bonus
+  (`counter.falls`), is not used unless the strike eliminates or breaks more. Never: a truce-covered or avoided target
+  (`truce.noTarget`), a teammate's or at-peace player's, a target a teammate's entered orders attack (C3.6), one whose
+  capture lowers my income, a target the plan already attacks at the reinforced size, nor in a team game a target
+  another opponent's stack borders. Not tried: Local Deployment, No-Split, a possible Bomb (an opponent's Reinforcement
+  card is in `deployOf`), nor a free-for-all under fog (`sureStrikesFit`: the board hides land or the game is not
+  `NoFog`) — there the arena measured my eliminations 28 → 39 of 180 games for wins 60 → 68 (both seed halves), and a
+  stricter counter-risk (any source the counter takes) did not help (40 lost). Strikes go after the protected and
+  early orders, as `sure`; a "Sure strike (#813)" line each. `PlanOptions.sureStrikes: false` turns it off (tests of
+  other rules); `experiments: ['legacy-no-sure-strikes']` for the arena. Arena (`plannerBot`, paired seeds × every
+  seat, new vs legacy, opponents today's planner or the spreader): 1v1 against the planner wins 100 → 127 (fog) and
+  100 → 126 (no fog) of 200, lost 76 → 60 and 82 → 59, median turn to win 30 → 21; against the spreader 187 → 198
+  and 189 → 197, median turn 29 → 17 and 27 → 16; 3-player FFA without fog wins 20 → 28 of 60, opponents left alive
+  105 → 70, lost 8 → 9. Golden: 102 of 6253 plans changed, all in their orders (112 strikes): captures more in 58,
+  fewer in 10; next income up 13, down 9; concessions more 12, fewer 15.
 - **Staging for next turn (#791 item 9, `src/analysis/staging.ts`, pure, report only: golden unchanged).** `stagingReport`
   on a board after the orders (a `SimTerritory` map; `stressPlan` exposes its baseline as `baseline.after`): each positive
   bonus not held, no member a teammate's, every missing member within two steps of my land; for each member two away one
@@ -1802,4 +1847,4 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   byte-identical without them): `legacy-topup` (the #420 top-up on every non-primary border), `legacy-alone` (#773:
   an FFA's non-primary borders at the stacks alone, without the deploy share), `legacy-frontier`
   (rule 4d's total sums every border's full need) and `legacy-contact-holds` (#789: a 1v1 in contact spreads what is
-  left over floored borders even when that saves nothing). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
+  left over floored borders even when that saves nothing) and `legacy-no-sure-strikes` (#813: no sure strikes). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
