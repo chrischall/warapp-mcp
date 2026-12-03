@@ -97,11 +97,11 @@ describe('briefGameLine: unread chat from the game list flags', () => {
 
   it('appends unread private first, then the other unread channels; nothing when clear or unknown', () => {
     expect(briefGameLine(game({ unreadChat: flags({ private: true, toMe: true, public: true, team: true }) }))).toBe(
-      'G — turn 3 — waiting on others — unread private — unread public, team',
+      '1 — G — turn 3 — waiting on others — unread private — unread public, team',
     );
-    expect(briefGameLine(game({ unreadChat: flags({ group: true }) }))).toBe('G — turn 3 — waiting on others — unread group');
-    expect(briefGameLine(game({ unreadChat: flags() }))).toBe('G — turn 3 — waiting on others');
-    expect(briefGameLine(game({ unreadChat: null }))).toBe('G — turn 3 — waiting on others');
+    expect(briefGameLine(game({ unreadChat: flags({ group: true }) }))).toBe('1 — G — turn 3 — waiting on others — unread group');
+    expect(briefGameLine(game({ unreadChat: flags() }))).toBe('1 — G — turn 3 — waiting on others');
+    expect(briefGameLine(game({ unreadChat: null }))).toBe('1 — G — turn 3 — waiting on others');
   });
 
   it('still fits 120 characters, shortening the name and keeping the unread tail', () => {
@@ -127,10 +127,10 @@ describe('warapp_my_games: unread chat per game', () => {
 
     const brief = payload<{ data: string[] }>(await h.call('warapp_my_games', { view: 'brief' })).data;
     expect(brief).toEqual([
-      'Game 201 — turn 3 — waiting on you',
-      'Game 202 — turn 3 — waiting on others — unread private',
-      'Game 203 — turn 3 — waiting on others',
-      'Game 204 — turn 3 — waiting on others — unread public',
+      '201 — Game 201 — turn 3 — waiting on you',
+      '202 — Game 202 — turn 3 — waiting on others — unread private',
+      '203 — Game 203 — turn 3 — waiting on others',
+      '204 — Game 204 — turn 3 — waiting on others — unread public',
     ]);
   });
 });

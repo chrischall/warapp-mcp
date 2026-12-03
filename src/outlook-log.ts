@@ -166,6 +166,14 @@ export async function recordOutlook(dir: string, gameId: number, playerId: numbe
   }
 }
 
+/**
+ * #852: the log one outlook alone makes (pure): what {@link recordOutlook} would add for it, so a caller can read the
+ * outlook it just made exactly as a reader of the log reads it.
+ */
+export function outlookLogFrom(gameId: number, playerId: number, outlook: GameOutlook): OutlookLog {
+  return withOutlook({ gameId, playerId, turns: {} }, outlook);
+}
+
 /** `log` with the outlook's turns added and made the latest (changed in place). */
 function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
   for (const t of outlook.turns)

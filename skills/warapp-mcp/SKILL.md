@@ -1332,7 +1332,7 @@ with intent **lookup** (but `warapp_wait_for_turn`, `warapp_chat_inbox`, `warapp
   aliases ("warzone game", "whose turn is it", "best bonuses", "chokepoints", "analyze my
   board", "what should i attack", "warzone route", "warzone strategy", "scout player", "head to head", …).
 - **`warapp_my_games` is the canonical "what's new" read**: which games are waiting on the
-  user. It accepts `view: "brief"` — one line per game, `name — turn N (or the state) —
+  user. It accepts `view: "brief"` — one line per game, `id — name — turn N (or the state) —
   waiting on you | waiting on others`. warapp answers neither "what's due" nor "what's on".
 - `warapp_wait_for_turn` answers "is it my turn" ("whats-new", not canonical) for the games it
   is given (or all of the user's games in play), reached by its aliases ("is it my turn", "wait for my turn", …).

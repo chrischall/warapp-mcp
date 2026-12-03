@@ -3,6 +3,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
+import { readOutlookLog } from '../src/outlook-log.js';
+import { compactOutlookOf } from '../src/tools/my-games.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
@@ -103,6 +105,15 @@ describe('warapp_plan_turn structured (#791)', () => {
     const sizes = { compact: textOf(await plan()).length, full: textOf(await plan({ view: 'full' })).length, structured: textOf(await plan({ structured: true })).length };
     expect(sizes.structured).toBeLessThan(sizes.compact);
     expect(sizes.structured).toBeLessThan(sizes.full);
+  });
+
+  it('carries the compact outlook exactly as warapp_turn_queue builds it from the logged outlook (#852)', async () => {
+    h = await harness();
+    const s = payload<Structured & { outlook?: Record<string, unknown> }>(await plan({ structured: true }));
+    expect(s.outlook).toBeDefined();
+    expect(s.outlook).toHaveProperty('state');
+    const log = await readOutlookLog(h.dataDir, GAME, Number(ANN.feed));
+    expect(s.outlook).toEqual(compactOutlookOf(log));
   });
 
   it('lists strike options against enemy stacks (#815), structured only, with names and the same orders', async () => {

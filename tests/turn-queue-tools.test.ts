@@ -274,6 +274,14 @@ describe('warapp_turn_queue (#816)', () => {
     expect((q.games[0]!.plan as { orders: unknown[] }).orders).toEqual(planned.orders);
   });
 
+  it("the brief's outlook is warapp_plan_turn structured's, built by one function (#852)", async () => {
+    h = await harness(tmp());
+    const q = await queue({ game_ids: [GAME] });
+    const planned = payload<{ outlook?: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, structured: true }));
+    expect(q.games[0]!.outlook).toBeDefined();
+    expect(planned.outlook).toEqual(q.games[0]!.outlook);
+  });
+
   it('max_games bounds the plans; the rest are named in `more`, to ask for with game_ids', async () => {
     h = await harness(tmp());
     const q = await queue({ max_games: 1 });

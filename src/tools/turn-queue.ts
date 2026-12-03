@@ -25,7 +25,7 @@ import { readAnnotations, respond, untrustedDescription, untrustedText } from '.
 import { mintMeta } from './hints.js';
 import type { LiveContext } from './live-context.js';
 import { BRIDGE_NOTE } from './live.js';
-import { fetchMyGames, storedPlanOf } from './my-games.js';
+import { compactOutlookOf, fetchMyGames } from './my-games.js';
 import { runPlanTurn } from './turn.js';
 import { chatMe, chatUnread, readChat, shown } from './chat.js';
 
@@ -494,16 +494,8 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
         }
         if (planResult.isError || !structured)
           return fitBrief({ ...base, status: 'failed', reason: reasonOf(text ?? 'warapp_plan_turn gave no answer') });
-        const log = ctx.dataDir && token !== undefined ? await readOutlookLog(ctx.dataDir, g.id, token) : undefined;
-        const stored = storedPlanOf(log);
-        const latest = log?.latest;
-        const outlook =
-          latest || stored
-            ? {
-                ...(latest ? { state: latest.state, ...(latest.lean ? { lean: latest.lean } : {}) } : {}),
-                ...(stored ?? {}),
-              }
-            : undefined;
+        // #852: the same compact outlook warapp_plan_turn's structured answer carries (one function).
+        const outlook = compactOutlookOf(ctx.dataDir && token !== undefined ? await readOutlookLog(ctx.dataDir, g.id, token) : undefined);
         return fitBrief({
           ...base,
           status: 'planned',

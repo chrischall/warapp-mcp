@@ -346,11 +346,11 @@ describe('warapp_my_games', () => {
     expect(body.untrusted_content).toBe(true);
     expect(body.note).toMatch(/war\.app players/);
     expect(body.data).toEqual([
-      'My move — turn 2 — waiting on you',
-      'Picking — DistributingTerritories — waiting on you',
-      'Committed already — turn 5 — waiting on others',
-      'Lobby — WaitingForPlayers — waiting on others',
-      'Out of it — turn 10 — waiting on others',
+      '1002 — My move — turn 2 — waiting on you',
+      '1004 — Picking — DistributingTerritories — waiting on you',
+      '1001 — Committed already — turn 5 — waiting on others',
+      '1003 — Lobby — WaitingForPlayers — waiting on others',
+      '1005 — Out of it — turn 10 — waiting on others',
     ]);
   });
 
@@ -539,19 +539,29 @@ describe('briefGameLine', () => {
     ...over,
   });
 
-  it('flattens whitespace, escapes a note-like name and fits 120 characters', () => {
-    expect(briefGameLine(game({ name: 'a\n  b' }))).toBe('a b — turn 3 — waiting on others');
-    expect(briefGameLine(game({ name: '-- none' }))).toBe('\\-- none — turn 3 — waiting on others');
-    expect(briefGameLine(game({ name: '\\x' }))).toBe('\\\\x — turn 3 — waiting on others');
-    expect(briefGameLine(game({ name: '  ' }))).toBe('(untitled) — turn 3 — waiting on others');
+  it('starts with the game id (#852), flattens whitespace and fits 120 characters', () => {
+    expect(briefGameLine(game({ name: 'a\n  b' }))).toBe('1 — a b — turn 3 — waiting on others');
+    expect(briefGameLine(game({ name: '-- none' }))).toBe('1 — -- none — turn 3 — waiting on others');
+    expect(briefGameLine(game({ name: '\\x' }))).toBe('1 — \\x — turn 3 — waiting on others');
+    expect(briefGameLine(game({ name: '  ' }))).toBe('1 — (untitled) — turn 3 — waiting on others');
     const long = briefGameLine(game({ name: 'Y'.repeat(300), waitingOnYou: true }));
     expect(long.length).toBeLessThanOrEqual(120);
     expect(long.endsWith('… — turn 3 — waiting on you')).toBe(true);
   });
 
+  it('tells two games of one name apart by their ids (#852)', () => {
+    const a = briefGameLine(game({ id: 45000001, name: 'Same name', waitingOnYou: true }));
+    const b = briefGameLine(game({ id: 45000002, name: 'Same name' }));
+    expect(a).toBe('45000001 — Same name — turn 3 — waiting on you');
+    expect(b).toBe('45000002 — Same name — turn 3 — waiting on others');
+    const long = briefGameLine(game({ id: 45000003, name: 'Y'.repeat(300) }));
+    expect(long.startsWith('45000003 — Y')).toBe(true);
+    expect(long.length).toBeLessThanOrEqual(120);
+  });
+
   it('shows the state when the game has no turn yet or is not being played', () => {
-    expect(briefGameLine(game({ state: 'Finished', turn: 12 }))).toBe('G — Finished — waiting on others');
-    expect(briefGameLine(game({ turn: null }))).toBe('G — Playing — waiting on others');
+    expect(briefGameLine(game({ state: 'Finished', turn: 12 }))).toBe('1 — G — Finished — waiting on others');
+    expect(briefGameLine(game({ turn: null }))).toBe('1 — G — Playing — waiting on others');
   });
 });
 
@@ -770,7 +780,7 @@ describe('pace: the boot clock', () => {
 
   it('brief names a boot under six hours away', () => {
     const g: MyGame = { id: 1, name: 'G', state: 'Playing', turn: 3, waitingOnYou: true, players: [], boot: bootView(clock({ turnForMs: 40 * H }), true)! };
-    expect(briefGameLine(g)).toBe('G — turn 3 — waiting on you — boot in 4h');
+    expect(briefGameLine(g)).toBe('1 — G — turn 3 — waiting on you — boot in 4h');
     expect(minutesText(2640)).toBe('1d 20h');
     expect(minutesText(45)).toBe('45m');
   });
@@ -829,8 +839,8 @@ describe('#504: an opening turn close to a boot', () => {
     // Game 1 (turn 10, 2 h left) is close to a boot but not an opening turn: it keeps its place after the openings.
     expect(out.map((g) => g.id)).toEqual([4, 2, 1, 3]);
     expect(out.map((g) => g.boot?.openingSoon === true)).toEqual([true, true, false, false]);
-    expect(briefGameLine(out[0]!)).toBe('G4 — turn 3 — waiting on you — opening turn, boot in 6h');
-    expect(briefGameLine(out[2]!)).toBe('G1 — turn 10 — waiting on you — boot in 2h');
+    expect(briefGameLine(out[0]!)).toBe('4 — G4 — turn 3 — waiting on you — opening turn, boot in 6h');
+    expect(briefGameLine(out[2]!)).toBe('1 — G1 — turn 10 — waiting on you — boot in 2h');
   });
 });
 
