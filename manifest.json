@@ -500,6 +500,10 @@
       "description": "A game turn by turn as you saw it: the board, every player's visible orders, the plan, the orders sent and the outcome"
     },
     {
+      "name": "warapp_turn_queue",
+      "description": "Every game waiting on your turn in one call, boot-soonest first, each a compact brief: your strategy note, the plan as data, the outlook and unread diplomacy"
+    },
+    {
       "name": "warapp_wait_for_turn",
       "description": "Wait until one of your games is waiting on you, woken by war.app's push notifications"
     },

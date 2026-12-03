@@ -1279,6 +1279,27 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   views add `gameNoteNote`); the triage rows carry `note` (`notePreview`, one line, 80 characters). The note is read
   after the plan's inputs and never passed to the planner (asserted: the same orders with and without one). The state
   bundle carries notes of games still in play (`gameNotes`).
+- **The turn queue (#816, `src/tools/turn-queue.ts`, `warapp_turn_queue`; read-only on war.app).** One call for a play loop:
+  the games `fetchMyGames` lists waiting on me (`waitingOnYou`; `game_ids` narrows it, ids not waiting are `notWaiting`),
+  ordered by `queueOrder` — the least `boot.leftMinutes` first (unknown last), then opening turns, then id. Each game gets
+  a brief: id, name (`untrustedText`), `format` (from the list's seats and teams), turn, `bootMinutes`/`bootSoon`,
+  `opening`, `realTime`, `left`, the flagged `unread` channels, my strategy note (`QUEUE_NOTE_MAX` 600 code points, `cut`
+  counted), then `status`. A picking game is `picks` (pointer to warapp_plan_picks, no plan, not counted toward
+  `max_games`). Otherwise `runPlanTurn` (`src/tools/turn.ts`: warapp_plan_turn's handler, extracted so both share it) with
+  `structured: true`, so every side effect of a plan runs (board cache, decision log, outlook log, award, move order, fog
+  history); `compactPlan` keeps figures and ids (`Name (id)` strings for territories and bonuses): income, card armies,
+  nextIncome(+Low), firstMover's `who`, opponents (id, estimate, source, range, coverage), `weakBorders` (the borders whose
+  `holdable` is not true), free captures (+ the bonuses each completes), bonus holds, bonusesAtRisk ids, conceded and
+  warnings counts, and the orders' count (`include_orders`: the orders, outside the size cap). `outlook` is read back from
+  the outlook log the plan just wrote (`latest.state`/`lean` + `storedPlanOf`). Where the list flags private, team or group
+  chat (`diplomacy` default true) one chat read (`readChat` + the cursor's `chatUnread`, never marked seen) gives other
+  players' cursor-new messages off the public channel, newest `MAX_DIPLOMACY_MESSAGES` (3), text through `untrustedText`
+  capped at `DIPLOMACY_TEXT_MAX` (200). Bounds: at most `max_games` (`MAX_QUEUE_GAMES` 10) plans, one game at a time; each
+  game's plan and chat read under `per_game_timeout_seconds` (30), no new game after `time_budget_seconds` (45); the rest
+  are `more` (`outOfTime` when the budget stopped it). A timeout or a refusal is that game's `status: timeout | failed`
+  with a `reason`, never a failed call; a timed-out plan is not cancelled and may still write its logs. `fitBrief` cuts a
+  brief over `MAX_BRIEF_CHARS` (2,048) list by list (`…More` counts) and the note, naming each in `cut`. On the tools'
+  1v1 fixture a planned brief is about 600 characters, against 1.8 KB for the structured plan alone.
 - **The income range (#698, `src/analysis/income-range.ts`, report only; owner decision 2026-12-01).** `expected.nextIncome`
   is the best case (every capture lands, nothing falls): against the income received it was never low and too high on
   45% of 110 turns, 46 of the 49 misses losing a territory. `warapp_plan_turn` adds `nextIncomeLow` and
