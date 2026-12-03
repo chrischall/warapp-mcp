@@ -244,6 +244,44 @@ describe('warapp_diplomacy_board', () => {
     expect((p.games as Record<string, unknown>[]).map((g) => g.id)).toEqual([OTHER_GAME, GAME]);
   });
 
+  it('#837 item 3: pages past MAX_BOARD_GAMES with `next`, passed back as `cursor`', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => 40000001 + i);
+    h = await liveHarness({ pages: SIGNED_IN, feed: ids.map((id) => game(id)), warapp: latest });
+    for (const [i, id] of ids.entries()) {
+      await writeLedger(h.dataDir, {
+        gameId: id,
+        playerId: ME.feed,
+        agreements: [],
+        usage: {},
+        commitments: [{ id: 'c1', sentTurn: 9, kind: 'no-attack', with: FOE.feed, scope: 'all', fromTurn: 9, toTurn: 12 }],
+      });
+      // Newest file first: the lowest id is the newest here.
+      await utimes(relationsPath(h.dataDir, id, ME.feed), 10_000 - i, 10_000 - i);
+    }
+    const p = data(await h.call('warapp_diplomacy_board', { orders: false }));
+    expect((p.games as Record<string, unknown>[]).map((g) => g.id)).toEqual(ids.slice(0, 8));
+    expect(p).toMatchObject({ more: 2, remaining: 2, next: String(ids[7]) });
+    const q = data(await h.call('warapp_diplomacy_board', { orders: false, cursor: p.next }));
+    expect((q.games as Record<string, unknown>[]).map((g) => g.id)).toEqual(ids.slice(8));
+    expect(q).not.toHaveProperty('next');
+    expect(q).not.toHaveProperty('more');
+    // A cursor not in the list starts over, and says so.
+    const r = data(await h.call('warapp_diplomacy_board', { orders: false, cursor: '99999999' }));
+    expect(h.calls.slice(10).map((c) => new URL(c.url).searchParams.get('GameID'))).toEqual(ids.slice(0, 8).map(String));
+    expect(String(r.warnings)).toMatch(/cursor/);
+  });
+
+  it('#837 item 4: a truce due this turn shows who else knows it (knownTo), compactly, with names once in `names`', async () => {
+    h = await liveHarness({ pages: SIGNED_IN, feed: [game()], warapp: latest });
+    await writeLedger(h.dataDir, { gameId: GAME, playerId: ME.feed, agreements: [{ ...truce(), knownTo: [FOE.feed] }], usage: {} });
+    const p = data(await h.call('warapp_diplomacy_board', { game_ids: [GAME], orders: false }));
+    const g = (p.games as Record<string, unknown>[])[0]!;
+    expect((g.due as Record<string, unknown>[])[0]).toMatchObject({ kind: 'truce', agreement: 'a1', knownTo: [FOE.feed] });
+    expect((g.names as { players: Record<string, string> }).players[String(FOE.feed)]).toContain('Foe');
+    expect(String(p.note)).toMatch(/knownTo/);
+    expect(String(p.note)).toMatch(/plain warapp_send_chat never/);
+  });
+
   it('refuses when the signed-in account cannot be read', async () => {
     h = await liveHarness({ feed: [game()], warapp: latest });
     const r = (await h.call('warapp_diplomacy_board', {})) as { isError?: boolean };
