@@ -95,7 +95,7 @@ capture (or re-capture) the token.
   (`ready()` → `{ fetch }` that calls `legs.run((leg) => leg.fetch(init))`, plus
   `bridgeTransport()` / `status()` for the healthcheck). On a direct→bridge fallback it marks the
   stored token stale (so the next call doesn't retry a dead token every time) and emits the
-  standard switch notice (never printing the token).
+  standard switch notice (never printing the token; one line per change, not per call — see CLAUDE.md).
 - **Tests** (stubbed `fetch` + fake bridge, no network): direct leg sets the `Cookie: AuthToken`
   header and the token appears in **no** log/error; mode `direct` / `fetchproxy` / `auto` from the
   env respected; a `SessionExpiredError` on the direct leg falls back to the bridge and marks the
