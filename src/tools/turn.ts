@@ -237,7 +237,7 @@ import { scoutAtFirstContact } from './scout.js';
 import { cardsSeen } from '../card-state.js';
 import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import type { Tripwire } from '../analysis/tripwire.js';
-import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
+import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
 
 const VIEWS = ['compact', 'full'] as const;
 
@@ -3390,7 +3390,20 @@ function planTurnInput() {
               `it \`breaks\`, \`incomeDenied\`, \`killed\`, \`commander\`, \`eliminates\`, \`risked\` and \`valuePerArmy\`; the first ${STRIKES_MAX}); ` +
               "`bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) " +
               `in a Commanders game; and \`orders\` (exactly what warapp_submit_turn takes). Lists past ${BRIEF_LIST_MAX} are counted. ` +
-              'Report only: the plan and its orders are the same as without it. Default false.',
+              'Report only: the plan and its orders are the same as without it. Also `weakest` (the players beside your land your ' +
+              'armies + income beat 2.4×+ even at their likely high) and `elimination` (see `eliminate`). Default false.',
+          ),
+        eliminate: z.coerce
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "With `structured` or view full: the player (GameFeed id) whose elimination route to project; default the weakest neighbour. " +
+              '`elimination`: its territories and armies in view (`fogged`: its territories whose armies are hidden; `mayHoldMore`: fog beside its ' +
+              'land; `wholeInView`: neither, the only routes that came true in the arena), per turn for up to 4 turns the captures [territory, defenders, attackers, from, deploy] at your income plus your stacks ' +
+              'beside it, it deploying its whole estimate on its biggest stack beside you each turn, `eliminatedOn` (null: not within 4 turns), ' +
+              'the attackers and income it takes, `incomeElsewhere`, and `firstStep` (this turn\'s orders for it; an intent, not checked). ' +
+              'Report only: the plan\'s orders do not change.',
           ),
   });
 }
@@ -3402,7 +3415,7 @@ export type PlanTurnArgs = z.infer<ReturnType<typeof planTurnInput>>;
  * One warapp_plan_turn call, answered as the tool answers it (every side effect included): the tool itself, and
  * #816's warapp_turn_queue, which asks it for each game waiting on me.
  */
-export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured }: PlanTurnArgs): Promise<CallToolResult> {
+export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs): Promise<CallToolResult> {
       // The chat comes in the same GameFeed read: the fallback for the unread counts (part A1).
       const feed = await ctx.client.getGame(game_id, { settings: true, chat: true });
       requireTurnPhase(feed);
@@ -3874,6 +3887,19 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
               completing: plan.expected.bonusesCompleted,
             })
           : undefined;
+      // #818: the weakest neighbours and an elimination route, beside the brief (report only: the orders never read it).
+      const elimination = brief
+        ? eliminationOf({
+            graph,
+            board: neutralizeSeats(board, staticSeats(game.players, game.endRules, me.id)),
+            me: me.id,
+            friends: friendsOf(game.players, me),
+            income: myIncome,
+            estimates,
+            settings,
+            target: eliminate,
+          })
+        : undefined;
       const guessOrders = guess ? guessOrdersOf(orders, guess) : undefined;
       // Owner request 2026-11-24: with Airlift cards in hand, the best plan that plays them, ALONGSIDE the plain
       // plan (whose orders never change): candidates scored by the plain plan's own measure (airlift-plan.ts).
@@ -4032,6 +4058,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
           bonusesAtRisk: (plan.expected.bonusesAtRisk ?? []).map((b) => ({ id: b.bonusId, value: b.value, conceded: b.conceded })),
           conceded: plan.conceded,
           ...(guard ? { commander: { territory: guard.territory, safe: guard.killers === 0 && !guard.lostUnanswered, needs: guard.needs } } : {}),
+          ...eliminationFields(elimination),
           warnings: warnings.length,
           orders,
         }));
@@ -4471,7 +4498,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
             ? { guessSkipped: guessSkip }
             : {}),
         // #791: what one stack plus my income takes, and whether each bonus I hold or complete can be held (full only).
-        ...(rung === 'full' && brief ? { ...freeCapturesView(brief.captures, map), bonusHolds: bonusHoldsView(brief.bonuses, map) } : {}),
+        ...(rung === 'full' && brief ? { ...freeCapturesView(brief.captures, map), bonusHolds: bonusHoldsView(brief.bonuses, map), ...eliminationFields(elimination) } : {}),
         ...(rung === 'full'
           ? {
               settings: {
