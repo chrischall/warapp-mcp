@@ -119,6 +119,44 @@ describe('the fallback notice: one line per change, not per call, router or retr
     expect(String(log.mock.calls[2]![0])).toContain(HOST_SIGN_IN_ADVICE);
   });
 
+  it('#844 item 8: walls and recovery are quieted per router, so one connection never masks or re-opens another', async () => {
+    let t = Date.parse('2026-11-17T00:00:00.000Z');
+    const replies: Record<'a' | 'b', DirectFetchResult> = { a: SIGNED_OUT_PAGE, b: SIGNED_OUT_PAGE };
+    const fetchFor =
+      (k: 'a' | 'b'): DirectFetch =>
+      async (url, init) => {
+        if (url === SIGNED_IN_PROBE_URL && init.method === 'GET') return replies[k].status === 200 ? { status: 200, body: 'Your invite token is 1', url } : SIGNED_OUT_PAGE;
+        return replies[k];
+      };
+    const log = vi.fn();
+    const make = (k: 'a' | 'b') =>
+      createDirectFirstBridge({
+        store: { read: async () => null },
+        makeBridge: fakeBridge,
+        env: hostedEnv(),
+        mode: 'auto',
+        directFetch: fetchFor(k),
+        log,
+        now: () => t,
+      });
+    const a = make('a');
+    const b = make('b');
+    // Each connection's first wall is its own news.
+    await (await a.ready()).fetch(page);
+    await (await b.ready()).fetch(page);
+    expect(log).toHaveBeenCalledTimes(2);
+    // A recovers: one line, for A.
+    t += WALL_RETRY_MAX_MS;
+    replies.a = { status: 200, body: OK_FRAME, url: servicesUrl };
+    await (await a.ready()).fetch(servicesPost);
+    expect(log).toHaveBeenCalledTimes(3);
+    expect(String(log.mock.calls[2]![0])).toMatch(/direct transport is back/i);
+    // B's retry walls again for the same reason: nothing new for B, whatever A did meanwhile.
+    await (await b.ready()).fetch(page);
+    expect(b.wall()).toMatchObject({ kind: 'session' });
+    expect(log).toHaveBeenCalledTimes(3);
+  });
+
   it('a wall of another kind logs even straight after one that was quieted', async () => {
     let t = Date.parse('2026-11-17T00:00:00.000Z');
     const state: { reply: DirectFetchResult } = { reply: SIGNED_OUT_PAGE };

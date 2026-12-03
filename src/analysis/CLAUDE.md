@@ -59,7 +59,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   the stack struck (item 8). warapp_plan_turn leaves out the targets the plan would not attack (`strikeScope`, item 6).
   #842 item 3: `sure` means the reinforced size wins for sure, not that a stack already has it; `sureDeploy` is the
   smallest deploy at one source (or the converging pair) that reaches it, and the reports call a strike sure only at 0
-  (`sureWithDeploy` otherwise). The sure strikes below keep reading `sure` as it was: they deploy that shortfall
+  (`sureWithDeploy` otherwise, capped at what can be deployed there this turn, #844 item 7: `sureBeyondDeploy` above it). The sure strikes below keep reading `sure` as it was: they deploy that shortfall
   (golden and the arena unchanged).
 - **Sure strikes (#813, owner approval 2026-12-03, `src/analysis/plan/sure-strikes.ts`, `planSure` in `planner.ts`, the
   outermost layer after #270's static seats).** Adapting only (`adapt`, as warapp_plan_turn and the arena plan): the

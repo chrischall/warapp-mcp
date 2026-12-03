@@ -8,6 +8,7 @@ import type { SimOrder } from '../analysis/turn-sim.js';
 import { eliminationRoute, weakestNeighbours, type EliminationRoute } from '../analysis/elimination-route.js';
 import { borderHolds, bonusHolds, freeCaptures, type BonusHold, type BorderHold, type BriefSettings, type FreeCapture } from '../analysis/turn-brief.js';
 import type { NotTargetWhy, StrikeScope } from '../analysis/strike-scope.js';
+import { deployPools } from '../analysis/local-deploy.js';
 import { strikeOptions, sureDeploy, type StrikeOption } from '../analysis/strikes.js';
 import type { GameMap } from '../normalize.js';
 import { bonusNamer, namer } from './common.js';
@@ -39,6 +40,8 @@ export interface BriefArgs {
    * and whether the game is a 1v1 (the strikes sized for the opponent's whole deploy). Absent: teammates only.
    */
   scope?: StrikeScope;
+  /** #844 item 7: Local Deployment is on, so a held bonus's armies land only on its own territories. */
+  localDeployments?: boolean;
 }
 
 export interface Brief {
@@ -47,6 +50,11 @@ export interface Brief {
   bonuses: BonusHold[];
   /** #815: strike options against enemy stacks (structured answer only). */
   strikes: StrikeOption[];
+  /**
+   * #844 item 7: the most this turn's deploy (card armies in) can put on any of `territories`: the whole of it, or
+   * under Local Deployment the armies that may go anywhere plus the pools of the held bonuses containing one of them.
+   */
+  deployable: (territories: readonly number[]) => number;
 }
 
 /** The tables, worked out once per plan. */
@@ -69,7 +77,19 @@ export function briefOf(a: BriefArgs): Brief {
   const strikes = strikeOptions({ ...input, ...(scope?.oneOpponent ? { oneOpponent: true } : {}) }).filter(
     (r) => !scope || (!scope.excluded.has(r.owner) && !scope.noTarget(r.territory)),
   );
-  return { borders: borderHolds(input), captures: freeCaptures(input), bonuses: bonusHolds(input), strikes };
+  const total = Math.max(0, input.income);
+  const pools = a.localDeployments
+    ? deployPools(
+        a.graph,
+        new Set(a.board.territories.filter((t) => t.owner.kind === 'player' && t.owner.playerId === a.me).map((t) => t.territoryId)),
+        total,
+      )
+    : undefined;
+  const deployable = (territories: readonly number[]) =>
+    pools
+      ? Math.min(total, pools.anywhere + pools.bonuses.filter((b) => territories.some((t) => b.territoryIds.includes(t))).reduce((n, b) => n + b.value, 0))
+      : total;
+  return { borders: borderHolds(input), captures: freeCaptures(input), bonuses: bonusHolds(input), strikes, deployable };
 }
 
 /** The free captures with names, capped (the rest counted). */
@@ -95,10 +115,33 @@ export function freeCapturesView(rows: readonly FreeCapture[], map: GameMap, max
 }
 
 /**
+ * #842 item 3 / #844 item 7: sure as it stands — the reinforced need already reached by a source (or the converging
+ * pair); else `sureWithDeploy`, the smallest deploy at one of them that reaches it and that `deployable` can put there
+ * this turn; when none can, `sureBeyondDeploy`, the smallest such deploy, more than can land there.
+ */
+function sureView(r: StrikeOption, deployable?: (territories: readonly number[]) => number) {
+  const d = sureDeploy(r);
+  if (d === null) return { sure: false };
+  if (d === 0) return { sure: true };
+  const options = [
+    ...r.sources.map((x) => ({ short: x.shortIfReinforced, at: [x.from] })),
+    ...(r.converging ? [{ short: r.converging.shortIfReinforced, at: [...r.converging.from] }] : []),
+  ].filter((o): o is { short: number; at: number[] } => o.short !== null && o.short !== undefined);
+  const fits = options.filter((o) => !deployable || o.short <= deployable(o.at)).map((o) => o.short);
+  return fits.length ? { sure: false, sureWithDeploy: Math.min(...fits) } : { sure: false, sureBeyondDeploy: d };
+}
+
+/**
  * #815: the strike options with names, capped (the rest counted), each naming its most movable sources (the rest
  * counted). Players by id; a field that says nothing (no gather, no bonus broken, no counter) is left out.
+ * `deployable` (the brief's) caps `sureWithDeploy` at what can land at a source this turn (#844 item 7).
  */
-export function strikesView(rows: readonly StrikeOption[], map: GameMap, max = STRIKES_MAX) {
+export function strikesView(
+  rows: readonly StrikeOption[],
+  map: GameMap,
+  max = STRIKES_MAX,
+  deployable?: (territories: readonly number[]) => number,
+) {
   const name = namer(map);
   const bonus = bonusNamer(map);
   return {
@@ -112,11 +155,7 @@ export function strikesView(rows: readonly StrikeOption[], map: GameMap, max = S
       ...(r.wholeDeploy ? { wholeDeploy: true } : {}),
       need: r.need,
       needIfReinforced: r.needIfReinforced,
-      // #842 item 3: sure as it stands — the reinforced need already reached by a source; else the deploy that makes it so.
-      ...(() => {
-        const d = sureDeploy(r);
-        return d === 0 ? { sure: true } : { sure: false, ...(d !== null ? { sureWithDeploy: d } : {}) };
-      })(),
+      ...sureView(r, deployable),
       ...(r.unseen ? { unseen: r.unseen } : {}),
       sources: r.sources.slice(0, STRIKE_SOURCES_MAX).map((x) => ({
         from: name(x.from),

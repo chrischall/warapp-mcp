@@ -18,7 +18,7 @@ import { profileFormatOf } from '../analysis/opponent-profile.js';
 import { handOwners } from './card-advice.js';
 import { fogPaceFor, mapMatchOf, trackCalibrationFor } from './past-games.js';
 import { sanctionMyIncome } from './card-effects.js';
-import { cardTypeByName, cardTypeName, normalizeGuid, readHand, type Card } from '../cards.js';
+import { CARD_REINFORCEMENT, cardRules, cardTypeByName, cardTypeName, normalizeGuid, readHand, reinforcementArmies, type Card } from '../cards.js';
 import { claimedCardUses, claimedCardWarning, teamCardClaims, teamHandLeft, unclaimedFirst } from '../team-cards.js';
 import { boardStateFromLive } from '../live.js';
 import { withTeammateOrders } from '../team-orders.js';
@@ -38,6 +38,7 @@ import {
   boardHistory,
   bordersBelowPlan,
   currentTurn,
+  deployIncome,
   truceRelations,
   foePacts,
   friendsOf,
@@ -575,13 +576,20 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         }
 
         // #842: Local Deployment, by the check warapp_submit_turn refuses on (poolOverspend, as validateTurn reads it): the
-        // pools from the territories I hold at the start and the income (card armies count as free armies, so a deploy
-        // above the income is left to the total's own warning). Refused, only what the pools allow is tried; when the
+        // pools from the territories I hold at the start and the income. #844 item 6: that income is the submit's own
+        // (`deployIncome`: the modelled income plus the armies of the Reinforcement cards the orders play), so a short or
+        // long deploy is judged as the submit judges it. Refused, only what the pools allow is tried; when the
         // pools may be off (overridden bonuses, an army cap) the submit only warns, and the deploys are tried as given.
         const given = deploys.reduce((n, d) => n + d.armies, 0);
         const deployedOn = new Map<number, number>();
         for (const d of deploys) deployedOn.set(d.territoryId, (deployedOn.get(d.territoryId) ?? 0) + d.armies);
-        const ld = settings.localDeployments ? poolOverspend(graph, mine, Math.max(sanction.income, given), deployedOn) : undefined;
+        const rules = cardRules(game.settings);
+        const cardArmies = uses.reduce(
+          (n, u) => n + (u.kind === 'play' && u.card.type === CARD_REINFORCEMENT ? (reinforcementArmies(u.card, rules) ?? 0) : 0),
+          0,
+        );
+        const submitIncome = deployIncome(so.commerce ? so.commerce.armies : sanction.income, cardArmies);
+        const ld = settings.localDeployments ? poolOverspend(graph, mine, submitIncome, deployedOn) : undefined;
         const ldUncertain = ld
           ? [...overrideUncertainties(game.settings), ...[armyCapPoolsUncertainty(so.incomeOnBoard.cap, true)].filter((r): r is string => r !== undefined)]
           : [];

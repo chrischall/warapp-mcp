@@ -170,3 +170,43 @@ describe('the capture and strike views name what a row exposes and breaks', () =
     expect(big).not.toHaveProperty('sureWithDeploy');
   });
 });
+
+describe('#844 item 7: sureWithDeploy is capped at what can be deployed there', () => {
+  // 1 ─ 2 ─ 3   bonus 300 (+3) = {1}. I hold 1 and 2; the foe's 1 on 3, beside 2 only.
+  const POOLED: GameMap = {
+    id: 2,
+    name: 'Pooled',
+    territories: [
+      { id: 1, name: 'T1', connectedTo: [2] },
+      { id: 2, name: 'T2', connectedTo: [1, 3] },
+      { id: 3, name: 'T3', connectedTo: [2] },
+    ],
+    bonuses: [{ id: 300, name: 'B300', value: 3, territoryIds: [1], bonusIds: [] }],
+    distributionModes: [],
+  };
+  const estimate = { playerId: FOE, estimate: 2 } as unknown as BriefArgs['estimates'][number];
+  const pooled = (over: Partial<BriefArgs>) =>
+    args({ graph: buildGraph(POOLED), map: POOLED, board: board([mine(1, 1), mine(2, 3), mine(3, 1, FOE)]), estimates: [estimate], ...over });
+  const strike = (a: BriefArgs) => {
+    const b = briefOf(a);
+    return strikesView(b.strikes, POOLED, undefined, b.deployable).strikes.find((s) => s.territory.id === 3)!;
+  };
+  it('within the income it names the deploy', () => {
+    // 1 + a share of 2 = 3 defenders need 5: T2 moves 2, so 3 short — within an income of 4.
+    expect(strike(pooled({ income: 4 }))).toMatchObject({ sure: false, sureWithDeploy: 3 });
+  });
+  it('above the income it is not offered, and says the deploy is more than can land there', () => {
+    const s = strike(pooled({ income: 2 }));
+    expect(s.sure).toBe(false);
+    expect(s).not.toHaveProperty('sureWithDeploy');
+    expect(s).toMatchObject({ sureBeyondDeploy: 3 });
+  });
+  it('under Local Deployment only the free income reaches a source outside the held bonuses', () => {
+    // Income 4 = +3 bonus 300's own (T1 only) + 1 anywhere: 1 can land on T2.
+    const s = strike(pooled({ income: 4, localDeployments: true }));
+    expect(s).not.toHaveProperty('sureWithDeploy');
+    expect(s).toMatchObject({ sure: false, sureBeyondDeploy: 3 });
+    // A card's armies go anywhere: 1 + 2 = 3 reaches it.
+    expect(strike(pooled({ income: 4, cardArmies: 2, localDeployments: true }))).toMatchObject({ sureWithDeploy: 3 });
+  });
+});

@@ -3404,6 +3404,36 @@ describe('Local Deployment in the turn tools (G2, issue #29)', () => {
     expect(c.compare[1]!.warnings.map((w) => w.code)).not.toContain('ld-pool');
   });
 
+  it('#844 item 6: the "anywhere" pool is the income warapp_submit_turn uses: the modelled income plus the card armies played', async () => {
+    const R = 'aaaabbbbccccddddeeeeffff00001111';
+    h = await liveHarness({
+      feed: [game('Playing', { settings: localSettings() })],
+      pages: ME_PAGE,
+      warapp: routes({
+        [Method.GetLatestGameInfo]: () =>
+          ({ body: (w) => writeLatestGameInfo(w, LOCAL_BOARD, [ANN.inGame], { [ANN.inGame]: [{ id: R, type: 1, armies: 5 }] }) }) satisfies Partial<ReplyFrame>,
+      }),
+    });
+    type Ld = { refused: boolean; excess: number; anywhere: number };
+    // Income 7 (5 anywhere, +2 bonus 118's own) and a Reinforcement card of 5: the submit's pools allow 10 anywhere.
+    // 11 outside the bonus is one too many there, though the deploy is short of the 12 (the total's own warning).
+    const p = payload<{ localDeployment?: Ld }>(
+      await h.call('warapp_check_plan', {
+        game_id: GAME,
+        orders: [
+          { kind: 'card', card: R },
+          { kind: 'deploy', territory: 453745, armies: 11 },
+        ],
+      }),
+    );
+    expect(p.localDeployment).toMatchObject({ refused: true, excess: 1, anywhere: 10 });
+    // Without the card the deploy above the income no longer widens the pool: 8 outside against 5 anywhere.
+    const q = payload<{ localDeployment?: Ld }>(
+      await h.call('warapp_check_plan', { game_id: GAME, orders: [{ kind: 'deploy', territory: 453745, armies: 8 }] }),
+    );
+    expect(q.localDeployment).toMatchObject({ refused: true, excess: 3, anywhere: 5 });
+  });
+
   it('#842: with pools it cannot be sure of, warapp_check_plan warns as warapp_submit_turn does and tries the deploys as given', async () => {
     h = await liveHarness({
       feed: [game('Playing', { settings: { ...localSettings(), OverriddenBonuses: 'not json' } })],

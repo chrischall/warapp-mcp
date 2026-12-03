@@ -86,12 +86,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `inferred`, never verified (it orders moves, never sizes a hold) and never written to the move-order store.
   **The diplomacy board (#817, `warapp_diplomacy_board`, read-only; `src/analysis/diplomacy-board.ts` pure, `src/tools/diplomacy-board.ts`).**
   Games: `game_ids` (#829 item 15: an entry that is not a game id is `skipped` with its reason, the rest are read), else (#829
-  item 11) my games in play from one `fetchMyGames` — waiting on me first, then war.app's unread-chat flags, then those with
-  something open in the ledger, then by id — followed by the ledger's games the list does not name (the ledger files of the
+  item 11) my games in play from one `fetchMyGames` and the ledger's games the list does not name (the ledger files of the
   signed-in account with something open: an agreement or pact not terminal, an open coordination, a no-attack/will-attack
-  promise, newest file first; the ledger's alone, with `warnings`, when the list cannot be read), at most `MAX_BOARD_GAMES`
-  (8) per call (`more`/`remaining` count the rest; #837 item 3: `next` is the last game read, passed back as `cursor` to
-  resume after it in the list as then ordered — a cursor no longer in the list reads from the start with a warning). A game read with nothing to show is listed in `quiet` (ids only). Per game one GameFeed read
+  promise; the ledger's alone, with `warnings`, when the list cannot be read). #844 item 3: pages run in ascending game id
+  (`game_ids` sorted too), at most `MAX_BOARD_GAMES` (8) per call (`more`/`remaining` count the rest), and `next` is the
+  last id read, passed back as `cursor` to read the ids above it — so ranks that change between calls never skip or repeat
+  a game. Within a page the games go waiting on me first, then war.app's unread-chat flags, then something open in the
+  ledger, then by id, each carrying that rank as `priority` (`waiting-on-me` | `unread-chat` | `ledger`; absent otherwise).
+  Bad `game_ids` entries are listed in `skipped` on the first page only. A game read with nothing to show is listed in `quiet` (ids only). Per game one GameFeed read
   with chat and, unless `orders: false` or there is nothing to check (no partner, nothing due, no statement), one
   GetLatestGameInfo (board and my orders, as warapp_get_my_orders); no other request, nothing written (no board cache),
   nothing sent. `openProposals` (agreements and pacts `proposed-by-*` still `proposed`, age from
@@ -1300,8 +1302,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (warapp_submit_turn refuses it unless `break_agreement`).
 - **Local Deployment in the check (#842 item 1).** `warapp_check_plan` runs warapp_submit_turn's own pool check on my
   deploys: `poolOverspend` (`src/analysis/local-deploy.ts`, which `validateTurn` now calls too; the sentence is the
-  shared `localDeployProblem`), on the territories I hold at the start and the larger of the income and the deploys
-  (card armies are free armies; the total has its own warning). When it refuses, the single check says so first
+  shared `localDeployProblem`), on the territories I hold at the start and the income the submit checks against
+  (#844 item 6: `deployIncome` in `src/tools/turn.ts`, shared — the modelled income after Sanctions, or the commerce
+  purchase, plus the armies of the Reinforcement cards the orders play, which go anywhere; the total has its own warning). When it refuses, the single check says so first
   (`warnings[0]`, the summary's head), answers `safe: false` and `localDeployment` (`refused`, `excess`, `anywhere`, per
   territory `deployed`/`simulated`/`pools`, the unspent `pools` by bonus id), and tries only what the pools allow
   (`clipToPools`: the excess cut off the armies no pool absorbed, the largest first); `deployed` stays the orders'
@@ -1313,7 +1316,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   Schemas stay non-strict (a client that adds a field must not fail every call): each tool's plain object schema is
   registered `.loose()` (the listed JSON Schema gains only `additionalProperties: {}`, JSON Schema's default), the
   handler gets the known keys alone, and an answer with unknown top-level keys carries `ignoredArguments` (sorted) and
-  a one-line `ignoredArgumentsNote` at the head of its JSON (a line after any other answer, an error included).
+  a one-line `ignoredArgumentsNote` at the head of its JSON (a line after any other answer, an error included). #844
+  item 1: a refusal names them too — a thrown error from the handler is re-thrown as a copy (same class and fields) with
+  the note appended to an `McpToolError`'s hint, else to its message (`errorWithIgnoredArguments`), and a call the schema
+  itself refuses gets the note as one more issue (`namingUnknownOnFailure`, only when it already fails).
   `REFUSE_UNKNOWN` (warapp_check_plan only) refuses them before reading anything, listing the arguments it takes: its
   answer is a safety verdict, and `plans: [...]` for `alternatives` used to run a single check of `orders` without a
   trace. Refusing on every tool would break any client that sends an extra field; refusing only near-misses needs a
@@ -1342,7 +1348,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   hand over the limit, error 51, the team's as the submit counts it), `truce` (`truceBreaksIn` on the ledger,
   `break_agreement`), `attack-ally` (`attacksOnAllies`, Diplomacy 2 only, `attack_ally`) and `commander-risk` (the
   submit's `commanderCheck` in a Commanders game, `accept_commander_risk`; #837 item 7: at the submit's own income — what
-  my gold buys in a commerce game, else the board's income after the Sanctions on me — which the deploy total uses too). Nothing is ordered differently for them:
+  my gold buys in a commerce game, else the board's income after the Sanctions on me — which the deploy total uses too;
+  #844: warapp_plan_turn's commander block and its Airlift, Bomb and Blockade plans' checks size the replies at that same
+  figure, `setup.submitIncome`, not the board's income before Sanctions). Nothing is ordered differently for them:
   the intents stay the caller's. Territories by id only. #842 item 4: the compact answer lists each `hold` intent in
   `holds` (`holdStates`: `holds` — it stands already, so nothing is ordered for it —, `funded` with its `deploy`, or
   `unfunded`; absent without a hold). Not done: running warapp_check_plan on the
@@ -1368,7 +1376,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (`strikesMore` / `sourcesMore` count the rest), players by id, a field that says nothing left out; each says `sure`
   (false with `unseen`: hidden armies beside it, #829 item 7; #842 item 3: true only when a source or the converging pair
   already reaches `needIfReinforced` — `sureDeploy` in strikes.ts is 0 — else false with `sureWithDeploy`, the deploy at
-  one source that makes it sure, which the turn queue passes on) and, in a 1v1, `wholeDeploy` (sized for the opponent's
+  one source that makes it sure, which the turn queue passes on; #844 item 7: only a deploy that can land there this turn —
+  the brief's `deployable`, the income with card armies, under Local Deployment the free armies plus the pools of the held
+  bonuses containing that source — else `sureBeyondDeploy`, the smallest such deploy, and no `sureWithDeploy`) and, in a 1v1, `wholeDeploy` (sized for the opponent's
   whole deploy, #829 item 8). #829 item 6: the strikes, `weakest` and `elimination` leave out what the plan itself would not
   attack (`strikeScope`, `src/analysis/strike-scope.ts`, read from the plan's own input with `planContext`): a target
   `truce.noTarget` covers (a truce's covered territory, an avoided territory or player's, a skirted neutral), and a player

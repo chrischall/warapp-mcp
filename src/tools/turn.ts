@@ -806,6 +806,15 @@ export function localDeployProblem(over: PoolOverspend, named: boolean): string 
 }
 
 /**
+ * The armies warapp_submit_turn checks the deploys against (and sizes the Local Deployment pools by): the modelled
+ * income (after Sanctions; in a commerce game what the gold buys), or war.app's own figure when `given`, plus the card
+ * armies the orders play. #844 item 6: warapp_check_plan uses the same figure.
+ */
+export function deployIncome(modelled: number, cardArmies: number, given?: number): number {
+  return (given ?? modelled) + cardArmies;
+}
+
+/**
  * Validate resolved orders against the live board and income; throws a clear
  * refusal on the first problem. A deploy total that differs from the income is
  * refused only when the income model is certain: with `incomeUncertain` reasons
@@ -2085,7 +2094,9 @@ export async function livePlanSetup(
   // #332: in a commerce game the income is gold and the deploy is what it buys at the game's army price. The
   // standing's gold already holds what was saved and any Sanctions (war.app pays it); the model is the fallback.
   const commerce = commerceDeployOf(game, me, info, sanction.income);
-  const income = (commerce ? commerce.armies : sanction.income) + cards.extraArmies;
+  // #844 nit: what warapp_submit_turn sizes its commander replies at (after Sanctions, the commerce purchase; card armies out).
+  const submitIncome = commerce ? commerce.armies : sanction.income;
+  const income = submitIncome + cards.extraArmies;
   const trend = history.previous;
   const previousOrders = turn !== null ? history.boards.find((b) => b.turn === turn - 1)?.orders : undefined;
   // The opponents over my board history: one observed over 2+ turns gets its tracked income;
@@ -2315,7 +2326,7 @@ export async function livePlanSetup(
   };
   return {
     graph, seen, award, board, opening, mover, settings, rules, owners, hand, myHand, myCards, teamClaimed, handUnknown, inGame, cards,
-    boardIncome, income, trend, previousOrders, tracks, outlookInput, outlook, picking, opponents, gameContext, truces, input,
+    boardIncome, submitIncome, income, trend, previousOrders, tracks, outlookInput, outlook, picking, opponents, gameContext, truces, input,
     effect, sanction, incomeCap, capUnknown: incomeOnBoard.capUnknown === true, estimates, trip, teams, commerce, statedShifts: shifts,
     // #427: the last turn's Reinforcement plays, for warapp_plan_turn to keep (only when plays show).
     seenPlays: playsShown ? lastPlays : undefined,
@@ -2405,7 +2416,7 @@ async function airliftPlanView(a: {
     turn: a.turn,
     info: a.info,
     hand: a.hand,
-    income: a.setup.boardIncome,
+    income: a.setup.submitIncome,
     tripwires: a.setup.trip.tripwires,
     deploys: best.plan.deploys,
     moves,
@@ -2506,7 +2517,7 @@ async function bombPlanView(a: Parameters<typeof airliftPlanView>[0]): Promise<R
     turn: a.turn,
     info: a.info,
     hand: a.hand,
-    income: a.setup.boardIncome,
+    income: a.setup.submitIncome,
     tripwires: a.setup.trip.tripwires,
     deploys: best.plan.deploys,
     moves: best.plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
@@ -2608,7 +2619,7 @@ async function blockadePlanView(a: Parameters<typeof airliftPlanView>[0]): Promi
     turn: a.turn,
     info: a.info,
     hand: a.hand,
-    income: a.setup.boardIncome,
+    income: a.setup.submitIncome,
     tripwires: a.setup.trip.tripwires,
     deploys: best.plan.deploys,
     moves: best.plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
@@ -3388,7 +3399,7 @@ function planTurnInput() {
               "hidden armies border it); `strikes` (#815: each enemy territory in view that a stack of yours beside it, or two together, takes " +
               'with a deploy within your income, the best value per army first: its `defenders`, what its owner can add first (`gather`, its ' +
               'stacks beside it moving in; `share`, its deploy split over its territories beside yours), the sure size against what is seen ' +
-              '(`need`) and against all of that (`needIfReinforced`), `sure` (true only when a stack already reaches `needIfReinforced` and nothing beside the target is hidden; `sureWithDeploy`: the deploy at one source that makes it sure), per source what a deploy must add, what is `left` and the `counter` ' +
+              '(`need`) and against all of that (`needIfReinforced`), `sure` (true only when a stack already reaches `needIfReinforced` and nothing beside the target is hidden; `sureWithDeploy`: the deploy at one source that makes it sure, within what can land there this turn — the income with card armies, under Local Deployment the free armies plus the held bonus pools containing that source; `sureBeyondDeploy` when no such deploy fits), per source what a deploy must add, what is `left` and the `counter` ' +
               "(the opponent whose smallest deploy, `headroom`, then takes it, and your bonuses that `falls` with it), `converging`, the bonuses " +
               `it \`breaks\`, \`incomeDenied\`, \`killed\`, \`commander\`, \`eliminates\`, \`risked\` and \`valuePerArmy\`; the first ${STRIKES_MAX}); ` +
               "`bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) " +
@@ -3724,7 +3735,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
         turn,
         info,
         hand,
-        income: setup.boardIncome,
+        income: setup.submitIncome,
         tripwires: setup.trip.tripwires,
         deploys: plan.deploys,
         moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
@@ -3762,7 +3773,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
                 rememberedNeutrals: setup.input.options?.rememberedNeutrals,
                 neutralArmies: setup.settings.neutralArmies,
               }),
-              deploy: setup.boardIncome,
+              deploy: setup.submitIncome,
             })
           : undefined;
       const commanderLine = guard
@@ -3795,7 +3806,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
             turn,
             info,
             hand,
-            income: setup.boardIncome,
+            income: setup.submitIncome,
             tripwires: setup.trip.tripwires,
             deploys: plan.deploys,
             moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
@@ -3824,7 +3835,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
           turn,
           info,
           hand,
-          income: setup.boardIncome,
+          income: setup.submitIncome,
           tripwires: setup.trip.tripwires,
           deploys: guess.deploys,
           moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
@@ -3893,6 +3904,8 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
               moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
               completing: plan.expected.bonusesCompleted,
               ...(reportScope ? { scope: reportScope } : {}),
+              // #844 item 7: a strike's sureWithDeploy is capped at what can land at its source.
+              ...(settings.localDeployments ? { localDeployments: true } : {}),
             })
           : undefined;
       // #818: the weakest neighbours and an elimination route, beside the brief (report only: the orders never read it).
@@ -4063,7 +4076,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
           ...freeCapturesView(brief.captures, map),
           bonusHolds: bonusHoldsView(brief.bonuses, map),
           // #815: strike options against enemy stacks (report only).
-          ...strikesView(brief.strikes, map),
+          ...strikesView(brief.strikes, map, undefined, brief.deployable),
           bonusesAtRisk: (plan.expected.bonusesAtRisk ?? []).map((b) => ({ id: b.bonusId, value: b.value, conceded: b.conceded })),
           conceded: plan.conceded,
           ...(guard ? { commander: { territory: guard.territory, safe: guard.killers === 0 && !guard.lostUnanswered, needs: guard.needs } } : {}),
@@ -4924,7 +4937,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const modelled = commerce ? commerce.armies : sanction.income;
         const cardArmies = plays.reduce((sum, p) => sum + p.armies, 0);
         // #130: war.app's own number, given after an error 11, replaces the model for the check.
-        const income = (givenIncome ?? modelled) + cardArmies;
+        const income = deployIncome(modelled, cardArmies, givenIncome);
         const overridden =
           givenIncome !== undefined && givenIncome !== modelled
             ? `income ${givenIncome} given (the game's armies per turn), modelled ${modelled}`
