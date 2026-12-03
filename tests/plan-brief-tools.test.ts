@@ -132,3 +132,39 @@ describe('warapp_plan_turn structured (#791)', () => {
     expect(full).toHaveProperty('bonusHolds');
   });
 });
+
+describe('warapp_plan_turn elimination route (#818)', () => {
+  interface Route {
+    player: number;
+    territories: number;
+    eliminatedOn: number | null;
+    turns: Array<{ turn: number; takes: number[][]; deploy: number; left: number }>;
+    firstStep: Array<{ kind: string }>;
+    income: { mine: number; theirs: number };
+  }
+
+  it('projects the route to knock out the player asked for, the orders unchanged, and only in structured or full', async () => {
+    h = await harness();
+    const plain = payload<{ orders: unknown[] }>(await plan({ structured: true }));
+    const s = payload<{ orders: unknown[]; elimination: Route; weakest?: unknown }>(await plan({ structured: true, eliminate: Number(BOB.feed) }));
+    expect(s.orders).toEqual(plain.orders);
+    // Bob's 7 beside my 9 and his deploy: not 2.4× weaker, so no `weakest` and no route unasked.
+    expect(plain).not.toHaveProperty('weakest');
+    expect(plain).not.toHaveProperty('elimination');
+    expect(s.elimination.player).toBe(Number(BOB.feed));
+    expect(s.elimination.territories).toBe(1);
+    expect(s.elimination.income.mine).toBeGreaterThan(0);
+    expect(s.elimination.turns.length).toBeGreaterThan(0);
+    for (const t of s.elimination.turns) expect(t.deploy).toBeLessThanOrEqual(s.elimination.income.mine);
+    const full = payload<Record<string, unknown>>(await plan({ view: 'full', eliminate: Number(BOB.feed) }));
+    expect(full).toHaveProperty('elimination');
+    const compact = payload<Record<string, unknown>>(await plan({ eliminate: Number(BOB.feed) }));
+    expect(compact).not.toHaveProperty('elimination');
+  });
+
+  it('says a player with nothing in view is not in view', async () => {
+    h = await harness();
+    const s = payload<{ elimination: { player: number; inView: boolean } }>(await plan({ structured: true, eliminate: 424242 }));
+    expect(s.elimination).toEqual({ player: 424242, inView: false });
+  });
+});

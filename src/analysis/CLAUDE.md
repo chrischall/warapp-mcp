@@ -19,6 +19,25 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   one (`unknown` the union), reads `holdable: null` unless what is seen already does not fit (`false` whatever the fog
   hides) — before, a bonus bordered only by fog or owner-only land read `holdable: true` at cost 0. The tool passes the
   Reinforcement card armies the plan plays this turn (`BriefArgs.cardArmies`, #808 item 5) into the income it judges.
+- **The elimination route (#818, `src/analysis/elimination-route.ts`, pure, report only: golden unchanged).**
+  `eliminationRoute`: for one opponent, up to `ELIMINATION_HORIZON` (4) turns, it deploys its whole estimate each turn
+  on its biggest stack beside my land (before my attacks); I take its territories beside my land cheapest first, each
+  sized as the brief's free captures (`armiesForChance` at `captureChance`, `combatOf` shared with `turn-brief.ts`), one
+  attack from my stack beside it with the most movable (armies less the guard; special units neither attack nor are
+  counted on my side) plus a deploy on that stack from the income; survivors (attackers less `straightKills` of the
+  defenders) attack from the captured territory next turn. Income a turn could not spend because something in reach was
+  unaffordable is staged on the stack beside the cheapest such territory; else it is `incomeElsewhere`. Assumptions,
+  all erring long or blind: its income never falls with its losses, its stacks never strike back, my rear stacks and
+  other players never move, a territory of its with hidden armies is sized at its mean visible stack (`fogged`), and fog
+  beside its land is counted (`mayHoldMore`), never taken: `eliminatedOn` is "out of view", not out of the game.
+  `weakestNeighbours`: players beside my land my (armies in view + income) beats by `OUTLOOK_RATIO` at their (armies in
+  view + likely high income). #815's strike sizing shares the same primitives (`armiesForChance`); no second model.
+  `wholeInView` (no hidden armies, no fog beside its land) marks the routes to trust. Arena (#818, the default planner on
+  every seat, fog on, true incomes as the estimates, 20 seeds each): of the routes predicting elimination within 4 turns,
+  the target was out by the predicted turn 15 of 237 (2-player) and 14 of 527 (3-player) times, every one of them a
+  route wholly in view (15 of 23 and 14 of 46 such routes); 0 of 214 and 0 of 481 routes under fog came true on time.
+  "Not within 4 turns" was wrong 0 of 955 and 19 of 3247 times. The planner does not pursue the route, so this measures
+  the projection against play that ignores it.
 - **Strike options (#815, `src/analysis/strikes.ts`, pure, report only: no plan reads it, golden unchanged).**
   `strikeOptions` (the brief's input): each enemy territory in view beside mine (armies shown; a teammate's never) that
   my most movable stack beside it, or my two most movable together (`converging`), takes with a deploy within my income.
