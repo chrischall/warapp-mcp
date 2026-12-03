@@ -94,7 +94,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `cards` (mine or others') apply the client's own card help text, read from the bundle 2026-12-03, NOT verified live:
   Order Priority sorts its players first (more cards first; equal keeps the drawn order); an Order Delay above move d
   holds that player's moves d.. until the others' have run, and both players' delayed moves mix as the snake would have
-  run them (one Delay per player). Any card makes the answer `approximate` with `CARD_NOTE`. One GameFeed read
+  run them (one Delay per player). Any card makes the answer `approximate` with `CARD_NOTE`. `players` filters what is
+  listed only: every opponent still playing is timed, so `slot` is my place among all of them (#793). One GameFeed read
   (`GetMap=false`), no board read; the account is the decision log's, else the signed-in one.
 - **Chat has channels (part A1 of `docs/PLAN-TEAMS.md`).** The `GameRefresh` read of **public** messages is
   VERIFIED LIVE 2026-11-14 (count, time, turn, sender and channel matched GameFeed `GetChat=true`); team and
@@ -1234,6 +1235,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   exposedNextTurn, `nextIncome` by `nextIncomeAfter` — base, per-territory and every bonus held after the orders, nobody
   answering, card armies and Sanctions out — and `nextIncomeIfWorst`, belowPlan count, commander), with `compareNote`; only
   `orders` goes into the decision log. Without it the answer is the single check, unchanged.
+- **What the orders stage for next turn (#791 item 9; report only, `src/analysis/staging.ts`).** `warapp_check_plan` adds
+  `staging` (absent when empty) and `stagingNote` (`STAGING_NOTE`): up to `MAX_STAGING` (5) bonuses within two steps on the
+  stress test's baseline board (`report.baseline.after`: every capture landing, nobody answering), each by `stagingView` —
+  the bonus, `steps`, two steps' `capturesNow`/`costNow`, `missing`/`need` next turn, `standing`, `threat` (player id,
+  stacks, deploy from the same `opponents` the stress test tries), `fogged`; territories and players by id only. Each
+  `compare` row carries a short `staging` (bonus id, steps, costNow, need) and the answer one `stagingNote`. No
+  fundable/doable verdict, by design: research found one wrong most of the time.
 - **The plan as data (#791 items 2–4; report only).** `warapp_plan_turn` `structured: true`
   answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
   (+ `nextIncomeLow`), `opponents` (estimate, source, visible and tracked income, thin evidence's `range`, coverage),

@@ -789,3 +789,60 @@ describe('warapp_check_plan alternatives (#791 item 5)', () => {
     expect((r as { isError?: boolean }).isError).toBe(true);
   });
 });
+
+describe('warapp_check_plan staging (#791 item 9)', () => {
+  interface Staged {
+    bonus: { id: number; name: string; value: number };
+    steps: 1 | 2;
+    capturesNow?: number[];
+    costNow?: number | null;
+    missing: number[];
+    need: number | null;
+    standing: number;
+    threat: { player: number; armies: number; deploy: number } | null;
+    fogged?: true;
+  }
+  const hold = [{ kind: 'deploy', territory: 159, armies: 5 }];
+  const take = [
+    { kind: 'deploy', territory: 161, armies: 5 },
+    { kind: 'move', from: 161, to: 157, armies: 7 },
+  ];
+  const call = (args: Record<string, unknown>) => h!.call('warapp_check_plan', { game_id: GAME, player: 'Ann', ...args });
+
+  it('names the bonuses the orders leave one or two steps away, what each still needs and the threat beside it', async () => {
+    h = await live(at(20, 20, 3));
+    const p = payload<CheckPayload & { staging: Staged[]; stagingNote: string }>(await call({ orders: hold }));
+    const b = p.staging.find((s) => s.bonus.id === 118)!;
+    expect(b.bonus.value).toBe(2);
+    expect(b.steps).toBe(1);
+    expect(b.missing).toEqual([157]);
+    expect(b.need).toBeGreaterThan(0);
+    // 161 alone borders 157: its 20 less the guard (the deploy on 159 stands one step back).
+    expect(b.standing).toBe(19);
+    const bob = p.enemyDeploy.find((e) => e.player.id === Number(BOB.feed))!;
+    expect(b.threat).toEqual({ player: Number(BOB.feed), armies: 2, deploy: bob.deploy });
+    expect(b).not.toHaveProperty('fundable');
+    expect(p.staging.length).toBeLessThanOrEqual(5);
+    expect(p.stagingNote).toMatch(/every capture lands/);
+    expect(p.stagingNote).toMatch(/not a forecast/i);
+  });
+
+  it('leaves out a bonus the orders complete', async () => {
+    h = await live(at(20, 20, 3));
+    const p = payload<{ staging?: Staged[] }>(await call({ orders: take }));
+    expect((p.staging ?? []).map((s) => s.bonus.id)).not.toContain(118);
+  });
+
+  it('gives each compare row a short staging list: bonus ids and needs', async () => {
+    h = await live(at(20, 20, 3));
+    const p = payload<{ compare: Array<{ staging: Array<{ bonus: number; steps: number; need: number | null }> }>; stagingNote: string }>(
+      await call({ orders: hold, alternatives: [take] }),
+    );
+    const [a, b] = p.compare;
+    const held = a!.staging.find((s) => s.bonus === 118)!;
+    expect(held).toMatchObject({ steps: 1 });
+    expect(held.need).toBeGreaterThan(0);
+    expect(b!.staging.map((s) => s.bonus)).not.toContain(118);
+    expect(p.stagingNote).toMatch(/not a forecast/i);
+  });
+});

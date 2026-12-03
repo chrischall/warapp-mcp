@@ -13,6 +13,15 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   positive bonus held (this turn's income) or completed by the plan (the board after its orders unanswered, next turn's
   income), its borders' summed `shortVsDeploy` against the income: `holdable: false` when it does not fit. #789 (acting on
   it) is separate.
+- **Staging for next turn (#791 item 9, `src/analysis/staging.ts`, pure, report only: golden unchanged).** `stagingReport`
+  on a board after the orders (a `SimTerritory` map; `stressPlan` exposes its baseline as `baseline.after`): each positive
+  bonus not held, no member a teammate's, every missing member within two steps of my land; for each member two away one
+  step one away beside it (a member first, else the cheapest), `costNow`, then `missing`/`need` (`armiesToTake` at the
+  game's kill rates, defenders standing now), `standing` (my stacks beside a missing member, guards out) and `threat` (the
+  one enemy with the most stacks beside the bonus plus its deploy; guards out, a commander as 7); a fogged or unlisted
+  member or step makes the need `null` and the entry `fogged`. Ranked by value per army (now + next turn), fogged last,
+  capped at `MAX_STAGING` (5). No verdict: research for #791 found a planner term on it no help in the arena and a
+  "fundable and holdable" call wrong most of the time (completed next turn 12% of the time in 1v1).
 - **The plan stress test is `warapp_check_plan`** (read-only; it writes nothing but its verdict to the decision log
   (#437), not the board cache either). `src/analysis/turn-sim.ts` resolves one turn from every player's orders by the wiki's rules
   (`docs/STRATEGY.md` "Turn resolution" links each page: deploys first, then attacks and transfers

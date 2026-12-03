@@ -86,7 +86,7 @@ export function registerMoveTimingTool(
           .optional()
           .describe("This turn's move order before any card, first mover first, as GameFeed ids, me included (e.g. read from the game's Move Order, or stated by a player)."),
         cards: z.array(cardArg).max(40).optional().describe('Order Priority / Order Delay plays this turn, mine or (when known or stated) others\'.'),
-        players: z.array(z.number().int()).max(200).optional().describe('Only these players (GameFeed ids); default every other player still playing.'),
+        players: z.array(z.number().int()).max(200).optional().describe('List only these players (GameFeed ids); default every other player still playing. `slot` always counts every opponent still playing.'),
       }),
     },
     async ({ game_id, moves, move_order, cards, players: only }) => {
@@ -118,7 +118,8 @@ export function registerMoveTimingTool(
           .map((c) => c.before!);
         return at.length ? Math.min(...at) : undefined;
       };
-      const timingPlayers: TimingPlayer[] = shown.map((b) => {
+      // #793: the slot is my place among every opponent still playing, so every one is timed; `players` filters the output only.
+      const timingPlayers: TimingPlayer[] = basis.map((b) => {
         const priority = priorityOf(b.player);
         const delayBefore = delayOf(b.player);
         return { player: b.player, relation: b.relation, ...(priority ? { priority } : {}), ...(delayBefore !== undefined ? { delayBefore } : {}) };
@@ -137,7 +138,7 @@ export function registerMoveTimingTool(
         me,
         approximate: result.approximate,
         basis: shown,
-        moves: result.moves,
+        moves: only ? result.moves.map((m) => ({ ...m, players: m.players.filter((x) => only.includes(x.player)) })) : result.moves,
         notes,
       }));
     },

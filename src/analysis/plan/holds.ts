@@ -1295,19 +1295,6 @@ export function floorTier(
     }
   };
   /**
-   * `wholeOnly` (#215, rule 0p.1: a 1v1 in contact, before the first advance): only hold each
-   * contested unit whole that pays back within PAYBACK_TURNS (one CONCEDE_FACTOR made contested)
-   * and that what is left covers (best worth per army first, never weighed against spreading) — no
-   * concession, no spread — leaving the rest contested for the call after the captures.
-   * `'untrusted'` (#275 b): the same, before any capture, for each contested unit a border of which faces
-   * an opponent whose estimate a tripwire broke (sized for its untrusted figure), whether or not it pays
-   * back: while the estimate is untrusted the gate is held before expansion, never left to what it leaves.
-   * `'floored'` (rule 0p.1, a 1v1 in contact, after the whole holds and before the first advance): the
-   * floored units only, whole where what is left covers them, else the rest spread over their borders —
-   * an advance that completes nothing this turn never takes the armies a floored home bonus could use.
-   * The other contested units, and the warnings, wait for the call after the captures.
-   */
-  /**
    * #789 (owner request 2026-12-03): in a 1v1 in contact under `balanced` (rule 0p.1), floored units whose spread
    * saves nothing are not paid for past their floor. `experiments: ['legacy-contact-holds']` restores the spread
    * (research).
@@ -1348,6 +1335,19 @@ export function floorTier(
     const short = (h: ReadonlyMap<Threatened, number>) => (m: Threatened) => h.get(m)! - m.have < m.holdCost;
     return bestResponseLoss(us, have, short(have)) >= bestResponseLoss(us, now, short(now));
   };
+  /**
+   * `wholeOnly` (#215, rule 0p.1: a 1v1 in contact, before the first advance): only hold each
+   * contested unit whole that pays back within PAYBACK_TURNS (one CONCEDE_FACTOR made contested)
+   * and that what is left covers (best worth per army first, never weighed against spreading) — no
+   * concession, no spread — leaving the rest contested for the call after the captures.
+   * `'untrusted'` (#275 b): the same, before any capture, for each contested unit a border of which faces
+   * an opponent whose estimate a tripwire broke (sized for its untrusted figure), whether or not it pays
+   * back: while the estimate is untrusted the gate is held before expansion, never left to what it leaves.
+   * `'floored'` (rule 0p.1, a 1v1 in contact, after the whole holds and before the first advance): the
+   * floored units only, whole where what is left covers them, else the rest spread over their borders —
+   * an advance that completes nothing this turn never takes the armies a floored home bonus could use.
+   * The other contested units, and the warnings, wait for the call after the captures.
+   */
   const settleContested = (mode: boolean | 'untrusted' | 'floored' = false) => {
     const wholeOnly = mode === true || mode === 'untrusted';
     const flooredOnly = mode === 'floored';
