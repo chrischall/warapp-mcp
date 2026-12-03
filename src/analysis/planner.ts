@@ -77,6 +77,9 @@
 //          more than CONCEDE_FACTOR × its worth, so the captures go first) is held whole before the
 //          first advance when what is left covers it (best worth per army first, never weighed
 //          against spreading: `settleContested(true)`); the rest stays contested as before.
+//          #789: floored units none of which can be held whole, over whose borders spreading what is left
+//          saves nothing against the opponent's one deploy, keep only their floors; the rest goes to
+//          expansion, and idle armies on an uncontested front stay there (plan/holds.ts, plan/transfers.ts).
 //          #417, the race for vacated land: while a static seat's land is untaken, its captures
 //          costing at most VACATED_MAX_COST (`raceTargets`, the 2-defender price of its fogged land
 //          included) rank ahead of that rule — after the held-bonus units and my commander's hold,

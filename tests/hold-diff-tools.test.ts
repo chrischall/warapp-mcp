@@ -147,8 +147,9 @@ const planOf = async (hh: Harness) => payload<PlanOut>(await hh.call('warapp_pla
 const SALT = '1'.repeat(32);
 
 describe('the plans warapp_plan_turn offers are never below the default plan (#275 pattern 3 review)', () => {
-  // Bonus 118 (+2) is mine, 4 on each of 159, 161 and 157, all beside Bob's 6 on 158: the plan splits
-  // 3/2/2 and holds them all against Bob's stack, and offers a guess against his deploy.
+  // Bonus 118 (+2) is mine, 4 on each of 159, 161 and 157, all beside Bob's 6 on 158: the plan holds them all
+  // against Bob's stack (4/3 since #789; the even split saved nothing against his deploy), and offers a guess
+  // against his deploy.
   const guessBoard: SyntheticTerritory[] = [
     { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 4 },
     { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 4 },
@@ -163,10 +164,11 @@ describe('the plans warapp_plan_turn offers are never below the default plan (#2
     writeFileSync(join(dir, 'guess-salt'), SALT);
     h = await duel(guessBoard, 3, dir);
     const p = await planOf(h);
+    // #789: a 1v1 in contact no longer spreads the deploy over borders when that saves nothing against Bob's one deploy;
+    // the floors stay and the leftover goes to the strike stack's side (was 3/2/2).
     expect(p.orders).toEqual([
-      { kind: 'deploy', territory: 157, armies: 3 },
-      { kind: 'deploy', territory: 159, armies: 2 },
-      { kind: 'deploy', territory: 161, armies: 2 },
+      { kind: 'deploy', territory: 157, armies: 4 },
+      { kind: 'deploy', territory: 159, armies: 3 },
     ]);
     // This salt's draw: nothing on Hornwood, which the comparison with the fixed split read as 2 short.
     const go = p.guessOrders!;

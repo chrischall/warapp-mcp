@@ -1307,6 +1307,47 @@ export function floorTier(
    * an advance that completes nothing this turn never takes the armies a floored home bonus could use.
    * The other contested units, and the warnings, wait for the call after the captures.
    */
+  /**
+   * #789 (owner request 2026-12-03): in a 1v1 in contact under `balanced` (rule 0p.1), floored units whose spread
+   * saves nothing are not paid for past their floor. `experiments: ['legacy-contact-holds']` restores the spread
+   * (research).
+   */
+  const unholdableCap =
+    pc.auto && balanced && pc.profile.format === '1v1' && threats.facing.size > 0 && pc.opts.experiments?.includes('legacy-contact-holds') !== true;
+  /** #789: the floored units judged to fall anyway this turn (their borders keep their floor, nothing more). */
+  const unholdable = new Set<Unit>();
+  /**
+   * #789: would spreading every army left over the short borders of `us` (one at a time to the one the deploy breaks
+   * most cheaply, each up to its hold and its room) save nothing in the opponents' best response — the same bonus
+   * value falls as with their floors alone? Optimistic for the spread: every idle army on a territory of mine beside
+   * a short border (not itself threatened) is counted there too, as if rule 6 moved it in and it landed in time.
+   */
+  const spreadSavesNothing = (us: readonly Unit[]) => {
+    const members = [...new Set(us.flatMap((u) => u.members))].filter((m) => !heldBorders.has(m.id));
+    const borderIds = new Set(threatened.map((t) => t.id));
+    const now = new Map(members.map((m) => [m, m.have] as const));
+    const have = new Map(
+      members.map((m) => {
+        const idle = neighborsOf(g, m.id)
+          .filter((x) => mineSet.has(x) && !borderIds.has(x))
+          .reduce((n, x) => n + Math.max(0, avail.get(x) ?? 0), 0);
+        return [m, m.have + idle] as const;
+      }),
+    );
+    const left = new Map(members.map((m) => [m, Math.max(0, Math.min(m.holdCost - (have.get(m)! - m.have), roomAt(m.id)))] as const));
+    let b = ps.budget;
+    while (b > 0) {
+      const next = members
+        .filter((m) => left.get(m)! > 0)
+        .sort((x, y) => breakCostWith(x, have.get(x)!) - breakCostWith(y, have.get(y)!) || x.id - y.id)[0];
+      if (!next) break;
+      have.set(next, have.get(next)! + 1);
+      left.set(next, left.get(next)! - 1);
+      b--;
+    }
+    const short = (h: ReadonlyMap<Threatened, number>) => (m: Threatened) => h.get(m)! - m.have < m.holdCost;
+    return bestResponseLoss(us, have, short(have)) >= bestResponseLoss(us, now, short(now));
+  };
   const settleContested = (mode: boolean | 'untrusted' | 'floored' = false) => {
     const wholeOnly = mode === true || mode === 'untrusted';
     const flooredOnly = mode === 'floored';
@@ -1326,6 +1367,23 @@ export function floorTier(
       return;
     }
     const need = (u: Unit) => u.members.filter((m) => !heldBorders.has(m.id)).reduce((n, m) => n + m.holdCost, 0);
+    // #789: in a 1v1 in contact, floored units that no unit of which can be held whole, and over whose borders
+    // spreading what is left saves nothing against the opponent's one deploy, keep only their floors (their borders
+    // beat the stacks beside them); the rest goes to expansion.
+    if (!wholeOnly && unholdableCap) {
+      for (const u of [...open]) if (unholdable.has(u)) open.splice(open.indexOf(u), 1);
+      const floored = open.filter((u) => u.floored);
+      if (floored.length && floored.every((u) => need(u) > ps.budget) && spreadSavesNothing(floored)) {
+        for (const u of floored) {
+          unholdable.add(u);
+          open.splice(open.indexOf(u), 1);
+        }
+        const names = floored.map((u) => `${bonusName(u.bonusId)} (+${u.value})`);
+        rationale.push(
+          `1v1 in contact (#789): the opponent's one deploy breaks ${names.length > 1 ? `bonuses ${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : `bonus ${names[0]}`} as surely with all ${ps.budget} armies left spread over ${floored.length > 1 ? 'their' : 'its'} borders as without them, so the borders keep only their floor against the stacks beside them and the rest goes to expansion.`,
+        );
+      }
+    }
     const ratio = (u: Unit) => u.worth / Math.max(1, need(u));
     const order = [...open].sort((a, b) => ratio(b) - ratio(a) || a.members[0]!.id - b.members[0]!.id);
     // Holding one floored unit whole can leave the others thinner than spreading the same
@@ -1411,7 +1469,7 @@ export function floorTier(
     if (mode === 'untrusted') fillUntrustedGates(open.filter((u) => u.contested));
     if (wholeOnly) return;
     const short = units
-      .filter((u) => u.contested && !u.conceded && (!flooredOnly || u.floored))
+      .filter((u) => u.contested && !u.conceded && (!flooredOnly || u.floored) && !unholdable.has(u))
       .flatMap((u) => u.members.filter((m) => !heldBorders.has(m.id)).map((m) => ({ m, u })));
     const value = (m: Threatened) => Math.max(...short.filter((x) => x.m === m).map((x) => x.u.value));
     const members = [...new Set(short.map((x) => x.m))];
@@ -1584,7 +1642,7 @@ export function floorTier(
       if (!fundUnit(it.unit) && !fundNearMiss(it.unit)) floorOrConcede(it.unit, leftFor(it.unit), single);
     }
   };
-  return { keptShort, floorOrConcede, settleContested, triage, mayComplete };
+  return { keptShort, floorOrConcede, settleContested, triage, mayComplete, unholdable: unholdable as ReadonlySet<Unit> };
 }
 
 export * from './withdraw.js';

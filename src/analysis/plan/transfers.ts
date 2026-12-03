@@ -16,6 +16,8 @@
 // When those steps together make the border hold, it is held after all, never left reported conceded.
 // #367: heading for an enemy front, a step must also bring the stack strictly nearer it measured through
 // the conceded borders, so a stack behind one waits where the front will be instead of walking away and back.
+// #789: in a 1v1 in contact, a stack on an uncontested expansion front (a neutral beside it it could take, no enemy)
+// never steps into a bonus whose floored borders the holds left at their floor because spreading saved nothing.
 import { bfsDistances, neighborsOf } from '../graph.js';
 import type { Captures } from './captures.js';
 import type { Holds } from './holds.js';
@@ -36,11 +38,11 @@ export function transfers(
   caps: Captures,
   staging: Staging | undefined,
 ): void {
-  const { g, me, s, foe, territories: state, label, bonusName, mine, mineSet, unitsAt, toTake, noSplit, myCommanders } = pc;
+  const { g, me, s, foe, territories: state, label, bonusName, bonusTs, mine, mineSet, unitsAt, toTake, noSplit, myCommanders } = pc;
   const { warnings, rationale, avail, locked, coverKeep, centralKeep, captured, moves } = ps;
   const { guardAt, coverOf, orderOf, warnSplit } = book;
   const { holdArmies, borderAt, ownerOf, borders } = threats;
-  const { arrived, conceded, threatened, stayAt, twoStepCite, twoStepHold, twoStepKeep } = hd;
+  const { arrived, conceded, threatened, stayAt, twoStepCite, twoStepHold, twoStepKeep, unholdable } = hd;
   const { strikes, worstCase } = caps;
   /**
    * #257: a transfer from `from` to `to`, added to one already planned between them (a territory
@@ -216,6 +218,18 @@ export function transfers(
     // the enemy instead: never into one (the plan gives it up), and one already beside one waits there (#367).
     const behind = [...conceded].filter((c) => held.has(c) && distEnemyThrough.has(c));
     const distBehind = bfsDistances(g, behind, { passable });
+    /** #789: the members of the bonuses judged to fall anyway this turn (a 1v1 in contact only). */
+    const unholdableAt = new Set([...unholdable].flatMap((u) => bonusTs.get(u.bonusId) ?? []));
+    /**
+     * #789: `t` is an uncontested expansion front: no visible enemy beside it, and a neutral beside it that its `n`
+     * idle armies could take.
+     */
+    const expansionFront = (t: number, n: number) =>
+      !neighborsOf(g, t).some((x) => isEnemy(x)) &&
+      neighborsOf(g, t).some((x) => {
+        const st = state.get(x);
+        return !held.has(x) && st?.owner.kind === 'neutral' && st.armies !== null && (toTake(st.armies) ?? Infinity) <= n;
+      });
     // #125: staging. Idle armies on a territory facing no visible enemy — a border beside neutrals
     // included — walk one step toward the source of the capture the leftover saved toward, when
     // it is no farther than the enemy front; once there they help take it.
@@ -328,6 +342,17 @@ export function transfers(
       // another target: both as before).
       const through = !via && dist === distEnemy ? distEnemyThrough.get(t) : undefined;
       const step = steps.find((x) => through === undefined || (distEnemyThrough.get(x) ?? Infinity) < through);
+      // #789: in a 1v1 in contact, idle armies on an uncontested expansion front (a neutral beside them, no enemy)
+      // do not walk into a bonus whose borders fall to the opponent's one deploy whatever goes there (holds.ts).
+      if (step !== undefined && unholdableAt.has(step) && expansionFront(t, n)) {
+        rationale.push(
+          `Keep the ${n} idle armies on ${label(t)}: it faces open neutrals and no enemy, and ${label(step)} is in bonus ${[...unholdable]
+            .filter((u) => bonusTs.get(u.bonusId)?.includes(step))
+            .map((u) => `${bonusName(u.bonusId)} (+${u.value})`)
+            .join(', ')}, which the opponent's one deploy breaks whatever goes there (#789).`,
+        );
+        continue;
+      }
       if (step === undefined) {
         const past = steps.length ? pastConceded(t) : undefined;
         if (past) {

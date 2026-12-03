@@ -1442,6 +1442,27 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     of …" line); the other contested units wait for the call after the captures, as before. Golden: 3 of 6253
     plans changed, 1 in its orders (an advance 42 armies from done dropped; the break of the opponent's bonus
     then takes 11 of its ~14 deploy instead of 3).
+    **Not when the spread saves nothing (#789, owner request 2026-12-03, "I don't like that contact strategy"):** live, all
+    18 armies went onto the two borders of a +4 that the opponent's ~26 deploy broke through either border anyway, and
+    3 idle armies left an uncontested front for them, while five 2-army neutrals sat beside that front. In a 1v1 in
+    contact under `balanced`, `settleContested` (the `'floored'` call and the one after the captures) first asks
+    `spreadSavesNothing` (`plan/holds.ts`, over the floor tier's own `bestResponse` knapsack): when no floored unit
+    can be held whole and spreading every army left over their short borders — counting, optimistically, every idle
+    army on a territory of mine beside such a border as if rule 6 moved it in — leaves the opponents' best response
+    taking as much bonus value as the floors alone, those units are `unholdable`: their borders keep only their floor
+    (they beat the stacks beside them), they stay kept and contested (no concession; the "not safe" and "can still
+    break" warnings stand), and what is left goes to the captures (a "1v1 in contact (#789): the opponent's one deploy
+    breaks bonus … as surely with all N armies left spread over its borders as without them" line). Where the spread
+    saves a bonus (the 2026-11-27 board at income 22, or a border that idle interior armies make hold) it runs as
+    before. Rule 6 (`plan/transfers.ts`) then keeps idle armies on an uncontested expansion front (no enemy beside
+    them, a neutral beside them they could take) instead of stepping into an `unholdable` bonus ("Keep the N idle
+    armies on … (#789)"). `experiments: ['legacy-contact-holds']` restores the spread and the transfer. Golden: 5 of
+    6253 plans changed (3 synthetic, 2 suite), each a floored 1v1 border losing its spread to an advance, the
+    leftover or a strike stack. Arena (fogged 1v1, 100 seeds × both seats, paired against `legacy-contact-holds`):
+    against the default planner, wins 96 → 100 (by elimination 73 → 76), losses 82 → 76, opponents left alive
+    127 → 124, mean income at turn 20 28.7 → 29.6; against the spreader, wins 189 → 187 (by elimination 166 → 164;
+    6 flips, 4 its way), turns to win faster 19 / slower 13, median 29 both; 3-player FFA (20 seeds × 3 seats):
+    identical.
   - **The 1v1 race for vacated land (#417, owner decision of 2026-11-20).** In a 1v1 in contact, while a static
     seat's (#270) land is still untaken, its capture targets costing at most `VACATED_MAX_COST` (neutral, or
     hidden at the 2-defender price; never a negative bonus's member: `raceTargets` in `plan/vacated.ts`) are
@@ -1742,5 +1763,6 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   is a plain greedy expander. A game ends by elimination or at `maxTurns` on points (income, armies, territories).
   Pure and deterministic. `PlanOptions.experiments` names research-only rule switches (off by default, every plan
   byte-identical without them): `legacy-topup` (the #420 top-up on every non-primary border), `legacy-alone` (#773:
-  an FFA's non-primary borders at the stacks alone, without the deploy share) and `legacy-frontier`
-  (rule 4d's total sums every border's full need). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
+  an FFA's non-primary borders at the stacks alone, without the deploy share), `legacy-frontier`
+  (rule 4d's total sums every border's full need) and `legacy-contact-holds` (#789: a 1v1 in contact spreads what is
+  left over floored borders even when that saves nothing). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
