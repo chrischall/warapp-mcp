@@ -99,7 +99,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `due` carries it too, and its ids get names; `BOARD_NOTE` says a plain warapp_send_chat never updates it, by design); `dueThisTurn` (the `ledgerTruces` active or in notice — a pact as its pairwise truces — with their
   exceptions in force and caps, `no-attack` promises running, `will-attack` for this turn, `coordinationDue`); `partnerStatements`: lines from
   the players those name — then (#829 item 11) every other seat's, `partner: false`, after the partners' — sent this turn or the last
-  (GameFeed's chat turn + 1, as chat-blocks reads it, UNVERIFIED numbering; no turn: the newest), with a timing (`timingsIn`; #837 item 6: a move told in the past tense — "the last move I made", "my last move was" — is none; #829 item 2:
+  (GameFeed's chat turn + 1, as chat-blocks reads it, UNVERIFIED numbering; no turn: the newest), with a timing (`timingsIn`; #837 item 6: a move told in the past tense — "the last move I made", "my last move was", and (#844) with a comma first, "my last move, which I made, hit X" — is none; #829 item 2:
   a move number only in timing phrasing — "by/after/on/before (my) move N", "move N or earlier/later", "move #N" — never "move"/"order"
   as a verb, so a number followed by armies/troops/units is no move number and a bare "move 4" is none; ordinals "my 2nd move", "the
   third order" (one past the first needs an owner or a preposition), first/last move; every timing on the line, each once; this/next
@@ -245,9 +245,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   pact between others only beside a deal word); #837 item 5: a party named with no deal word (the parties' own names
   aside, so a player called "Peace" is no deal word) and no covered territory or bonus is `level: 'low'` ("gg charlie",
   an everyday-word name such as "Ace"), listed after every other warning, else `level: 'high'`; `numbers` — a
-  first-person sentence with a number beside an army word ("bonus" is none, and a "+N bonus" value is public); `plans` —
-  a first-person intent + attack verb sentence ("break" only before a bonus, a territory, a link token or a player's
-  possessive: not "a short break") whose named target is a reader or a reader's recorded partner, or any such sentence
+  first-person sentence with a number beside an army word ("bonus" is none, and a "+N bonus" value is public), or (#844)
+  a number on/at/in a territory or bonus named ("I have 40 on Alaska"; never after "turn"/"move"); `plans` —
+  a first-person intent + attack verb sentence where (#844) a target follows the verb, after an optional particle
+  ("through", "into", "out") and determiner: a link token, a territory or bonus name, a player's name (bare or
+  possessive), a player pronoun, or a game noun ("bonus", "stack", a direction) — so "take a short break" and "break
+  for lunch" are none, "break through Alaska" and "break Bob" are — whose named target is a reader or a reader's recorded partner, or any such sentence
   posted publicly; `quote` — 6+ consecutive words (or 60% of the trigrams) of a private, team or group line — another
   player's or (#837 item 8) my own — that a reader did not read (the excerpt through `untrustedText`). The preview's own
   fields lead with `disclosures` (`count`, `lowWeight` when any, `note`, `items` each with a `warning` naming ids only)
