@@ -138,7 +138,11 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   hosted child on the (usually unpaired) bridge until the process restarted. `wall()` (kind, reason, since,
   `retryAt`, `null` locally) shows in `warapp_session_status` and the healthcheck; `checkSession()` probes
   the session and, signed in, lifts any wall at once. A relink (`warapp_link_session`, or a new `capturedAt` on disk) clears the stale flag
-  and returns `auto` to the direct leg. **Hosted, the direct leg and `warapp_sign_in` go through mcp-host's egress proxy**
+  and returns `auto` to the direct leg. **The switch notice is one line per change** (stderr, never the token;
+  mcp-utils prints none of its own when given `onFallback`): "no session is linked" is a short info line at most once
+  per process, a wall with the same reason as the last one logged (a hosted retry walling again, another connection's
+  router) is not logged again, a new reason is, and a direct 200 after a logged wall says once that the direct leg is back.
+  **Hosted, the direct leg and `warapp_sign_in` go through mcp-host's egress proxy**
   (`src/direct/egress.ts`): with `HTTPS_PROXY` set they send through an undici `ProxyAgent` for it instead of
   netguard's public-only dispatcher (which ignores the proxy, and a direct socket is dropped there), the war.app-only
   check kept in our code; an unusable proxy URL is refused, never a direct connection; and the push stays on
