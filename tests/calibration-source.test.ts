@@ -176,7 +176,8 @@ describe('calibrationSources (#318)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-calsrc-'));
     const salt = (await playerSaltForWrite(dir))!;
     await writeStoredMap(dir, MAP);
-    for (const id of [531, 532]) {
+    // Ids too long to turn up by chance in a duration or a count.
+    for (const id of [8_800_531, 8_800_532]) {
       await writeGameRecord(dir, game(id));
       await keep(dir, salt, id);
     }
@@ -193,8 +194,9 @@ describe('calibrationSources (#318)', () => {
       expect(existsSync(harnessResultPath(dir))).toBe(true);
       // Kept: the next call returns it as it was.
       expect((await call({ harness: true })).finishedAt).toBe(first.finishedAt);
-      const text = readFileSync(harnessResultPath(dir), 'utf8');
-      for (const id of ['531', '532', String(ANN), String(BOB), 'Ann', 'Bob', 'Secret']) expect(text).not.toContain(id);
+      // Timestamps are dropped first: their digits are not a game id (a `.532` millisecond field once failed this).
+      const text = readFileSync(harnessResultPath(dir), 'utf8').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '');
+      for (const id of ['8800531', '8800532', String(ANN), String(BOB), 'Ann', 'Bob', 'Secret']) expect(text).not.toContain(id);
       expect(h.calls).toHaveLength(0);
     } finally {
       await h.harness.close();
