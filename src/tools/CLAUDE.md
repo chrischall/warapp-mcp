@@ -84,6 +84,23 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   still playing agrees. `warapp_get_game` reports it as `turnOrder` (the decision log's account; no request) and
   `warapp_plan_turn`'s full view too; when no other source gives a first mover, the plan takes that `firstMover` as
   `inferred`, never verified (it orders moves, never sizes a hold) and never written to the move-order store.
+  **The diplomacy board (#817, `warapp_diplomacy_board`, read-only; `src/analysis/diplomacy-board.ts` pure, `src/tools/diplomacy-board.ts`).**
+  Games: `game_ids`, else the ledger files of the signed-in account with something open (an agreement or pact not terminal, an open
+  coordination, a no-attack/will-attack promise), newest file first, at most `MAX_BOARD_GAMES` (8; `more` counts the rest). Per game one
+  GameFeed read with chat and, unless `orders: false`, one GetLatestGameInfo (board and my orders, as warapp_get_my_orders); no other
+  request, nothing written (no board cache), nothing sent. `openProposals` (agreements and pacts `proposed-by-*` still `proposed`, age from
+  the last history entry in that status); `dueThisTurn` (the `ledgerTruces` active or in notice — a pact as its pairwise truces — with their
+  exceptions in force and caps, `no-attack` promises running, `will-attack` for this turn, `coordinationDue`); `partnerStatements`: lines from
+  the players those name, sent this turn or the last (GameFeed's chat turn + 1, as chat-blocks reads it, UNVERIFIED numbering; no turn: the
+  newest), with a timing (`timingsIn`: "move 4", "by/after move N", "N or earlier", first/last move, this/next turn, turn N), not about a past
+  turn, at most `MAX_STATEMENTS` (5), territories from `classifyMessage`'s mentions, text through `untrustedText` (160, compact) /
+  `untrustedBody` (full), marked `unverified`; `alliesLastTurn`: my cached board of turn − 1 against the live board — territories each partner
+  took from me (a `theirs` exception in force apart, `allowedBy`), and a coordination due that turn's `theirs` targets kept, not taken, or
+  unseen (a failed attack leaves no trace); `orderChecks`: `truceBreaksIn` and `commitmentWarnings` on my orders (Bombs included) give each
+  truce, promise and coordination `honours` / `breaks` / `missing` / `unchecked`, my moves by position among my move orders (1-based); a
+  statement with a move number and territories gives where each of my attacks into them runs (`before` / `same-round` / `after`, the
+  verified snake: my k-th move against their N-th; card plays not counted). Caps are listed, not checked (warapp_check_plan does). Ids in
+  each entry, names once in `names` (through `untrustedText`). ~2.2 KB of data on the test fixture (one game, 4 items, one statement).
   **Where my k-th move falls (#791 item 7, `warapp_move_order`, read-only; `src/analysis/move-timing.ts` pure,
   `src/tools/move-timing.ts`).** From the snake (verified): a player's j-th move runs in round j, so against my k-th its
   moves 1..k-1 run before, its k-th before when it is before me this turn and k is odd (after me and k even), the rest

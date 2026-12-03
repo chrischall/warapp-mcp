@@ -224,6 +224,10 @@
       "description": "Shortest path between two territories on a game's map"
     },
     {
+      "name": "warapp_diplomacy_board",
+      "description": "Diplomacy across my games: open proposals, promises due this turn, partners' timing statements and last moves, my orders checked"
+    },
+    {
       "name": "warapp_move_order",
       "description": "Where each of my orders falls in this turn's move order against every other player's moves"
     },

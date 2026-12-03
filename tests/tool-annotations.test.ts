@@ -94,6 +94,7 @@ describe('tool annotations', () => {
       'warapp_decline_tournament',
       'warapp_delete_mail',
       'warapp_delete_notification',
+      'warapp_diplomacy_board',
       'warapp_dismiss_notification',
       'warapp_forum_threads',
       'warapp_get_chat',
