@@ -63,7 +63,7 @@ export interface Harness {
 }
 
 /** A fake war.app reply to one web-client request. */
-export type WarappReply = (req: DecodedRequest, n: number) => Partial<ReplyFrame>;
+export type WarappReply = (req: DecodedRequest, n: number) => Partial<ReplyFrame> | Promise<Partial<ReplyFrame>>;
 
 /** The default fake war.app: every call answers "no result". */
 const NO_RESULT: WarappReply = () => ({ body: (w) => w.bool(false) });

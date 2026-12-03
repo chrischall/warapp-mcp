@@ -53,6 +53,34 @@ describe('timingsIn', () => {
   it('names "first move" once however often a line says it', () => {
     expect(timingsIn('first move, I repeat: my 1st move')).toEqual([{ kind: 'move', move: 1 }]);
   });
+  // #829 item 2: "move" and "order" are verbs too; a number of armies is never a move number.
+  it('never reads "move"/"order" used as a verb with a number of armies as a move number', () => {
+    expect(timingsIn("I'll move 10 armies into Mexico")).toEqual([]);
+    expect(timingsIn('order 5 armies to X')).toEqual([]);
+    expect(timingsIn('I will move 3 troops there, then order 2 units on')).toEqual([]);
+    expect(timingsIn('I move 4 to Peru')).toEqual([]);
+    expect(timingsIn('after I move 6 armies in')).toEqual([]);
+    expect(timingsIn('on move 5 armies go')).toEqual([]);
+  });
+  it('reads a move number only in timing phrasing: by/after/on/before move N, move N or earlier/later, move #N', () => {
+    expect(timingsIn('I attack on move 3')).toEqual([{ kind: 'move', move: 3 }]);
+    expect(timingsIn('out by my move 5')).toEqual([{ kind: 'move', move: 5, bound: 'by' }]);
+    expect(timingsIn('before order 2')).toEqual([{ kind: 'move', move: 2, bound: 'before' }]);
+    expect(timingsIn('move 6 or later')).toEqual([{ kind: 'move', move: 6, bound: 'after' }]);
+    expect(timingsIn('it is move #7')).toEqual([{ kind: 'move', move: 7 }]);
+  });
+  it('reads ordinals ("2nd move", "my third order") and every timing on a line (#829 item 15)', () => {
+    expect(timingsIn('my 2nd move hits Tyrosh')).toEqual([{ kind: 'move', move: 2 }]);
+    expect(timingsIn('by my third order I leave')).toEqual([{ kind: 'move', move: 3, bound: 'by' }]);
+    expect(timingsIn('after the 4th move')).toEqual([{ kind: 'move', move: 4, bound: 'after' }]);
+    // An ordinal with no owner or bound ("a second move") is not a position.
+    expect(timingsIn('I need a second move to finish it')).toEqual([]);
+    expect(timingsIn('I leave X by move 2 and hit Y on move 5, then my 7th move')).toEqual([
+      { kind: 'move', move: 2, bound: 'by' },
+      { kind: 'move', move: 5 },
+      { kind: 'move', move: 7 },
+    ]);
+  });
 });
 
 describe('openProposals', () => {
@@ -125,7 +153,7 @@ describe('partnerStatements', () => {
       [
         { sender: 2, text: 'I will leave Tyrosh this turn, move 4 or earlier', turn: 7, channel: 'unknown' },
         { sender: 2, text: 'hello', turn: 7, channel: 'unknown' },
-        { sender: 3, text: 'move 2 next turn', turn: 7, channel: 'unknown' },
+        { sender: 3, text: 'on move 2 next turn', turn: 7, channel: 'unknown' },
         { sender: 2, text: 'attack next turn', turn: 5, channel: 'unknown' },
         { sender: 2, text: 'attack Tyrosh next turn', turn: 6, channel: 'unknown' },
       ],
@@ -133,12 +161,28 @@ describe('partnerStatements', () => {
     );
     // Newest first; the other player's line, the old one and the one without timing are left out.
     expect(got).toEqual([
-      { from: P, sentTurn: 7, forTurn: 8, timings: [{ kind: 'turn', offset: 1 }], territories: [5], line: 4 },
-      { from: P, sentTurn: 8, forTurn: 8, timings: [{ kind: 'move', move: 4, bound: 'by' }, { kind: 'turn', offset: 0 }], territories: [5], line: 0 },
+      { from: P, partner: true, sentTurn: 7, forTurn: 8, timings: [{ kind: 'turn', offset: 1 }], territories: [5], line: 4 },
+      { from: P, partner: true, sentTurn: 8, forTurn: 8, timings: [{ kind: 'move', move: 4, bound: 'by' }, { kind: 'turn', offset: 0 }], territories: [5], line: 0 },
     ]);
   });
+  it('#829 item 11: reads other players too (`others`), after every partner line, still at most `max`', () => {
+    const lines = [
+      { sender: 3, text: 'I hit Tyrosh on move 2', turn: 7, channel: 'unknown' as const },
+      { sender: 2, text: 'by move 3', turn: 7, channel: 'unknown' as const },
+      { sender: 3, text: 'after move 5', turn: 7, channel: 'unknown' as const },
+    ];
+    const got = partnerStatements(lines, { ...ctx, others: new Set([Q]) });
+    expect(got.map((s) => [s.from, s.partner, s.line])).toEqual([
+      [P, true, 1],
+      [Q, false, 2],
+      [Q, false, 0],
+    ]);
+    expect(partnerStatements(lines, { ...ctx, others: new Set([Q]), max: 2 }).map((s) => s.line)).toEqual([1, 2]);
+    // A game with no partner at all still shows the others' timings.
+    expect(partnerStatements(lines, { ...ctx, partners: new Set(), others: new Set([Q]) }).map((s) => s.line)).toEqual([2, 0]);
+  });
   it('keeps the newest few when the feed gives no turn', () => {
-    const lines = Array.from({ length: 9 }, (_, i) => ({ sender: 2, text: `move ${i + 1}`, turn: null, channel: 'unknown' as const }));
+    const lines = Array.from({ length: 9 }, (_, i) => ({ sender: 2, text: `by move ${i + 1}`, turn: null, channel: 'unknown' as const }));
     const got = partnerStatements(lines, { ...ctx, max: 3 });
     expect(got.map((s) => s.line)).toEqual([8, 7, 6]);
     expect(got[0]).toMatchObject({ sentTurn: null, forTurn: null });
@@ -237,6 +281,20 @@ describe('orderChecks', () => {
       statements: [{ from: P, sentTurn: 8, forTurn: 8, timings: [{ kind: 'move', move: 'last' }, { kind: 'move', move: 2 }], territories: [2, 5], line: 1 }],
     });
     expect(got).toEqual([{ item: 'line 1', verdict: 'timing', orders: [1, 2, 3], theirMove: 2, runs: ['before', 'same-round', 'after'] }]);
+  });
+  it('checks every move number a statement names, not only the first (#829 item 15)', () => {
+    const got = orderChecks({
+      turn: 8,
+      due: [],
+      moves: [{ from: 1, to: 2 }, { from: 1, to: 5 }],
+      breaks: [],
+      warnings: [],
+      statements: [{ from: P, sentTurn: 8, forTurn: 8, timings: [{ kind: 'move', move: 1, bound: 'by' }, { kind: 'move', move: 3 }], territories: [2, 5], line: 0 }],
+    });
+    expect(got).toEqual([
+      { item: 'line 0', verdict: 'timing', orders: [1, 2], theirMove: 1, runs: ['same-round', 'after'] },
+      { item: 'line 0', verdict: 'timing', orders: [1, 2], theirMove: 3, runs: ['before', 'before'] },
+    ]);
   });
   it('checks only statements for this turn: "move 2 next turn" is not held against this turn\'s orders (#821)', () => {
     const at = (forTurn: number | null, line: number) => ({ from: P, sentTurn: 8, forTurn, timings: [{ kind: 'move' as const, move: 2 }], territories: [2], line });

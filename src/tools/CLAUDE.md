@@ -85,22 +85,30 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `warapp_plan_turn`'s full view too; when no other source gives a first mover, the plan takes that `firstMover` as
   `inferred`, never verified (it orders moves, never sizes a hold) and never written to the move-order store.
   **The diplomacy board (#817, `warapp_diplomacy_board`, read-only; `src/analysis/diplomacy-board.ts` pure, `src/tools/diplomacy-board.ts`).**
-  Games: `game_ids`, else the ledger files of the signed-in account with something open (an agreement or pact not terminal, an open
-  coordination, a no-attack/will-attack promise), newest file first, at most `MAX_BOARD_GAMES` (8; `more` counts the rest). Per game one
-  GameFeed read with chat and, unless `orders: false`, one GetLatestGameInfo (board and my orders, as warapp_get_my_orders); no other
-  request, nothing written (no board cache), nothing sent. `openProposals` (agreements and pacts `proposed-by-*` still `proposed`, age from
+  Games: `game_ids` (#829 item 15: an entry that is not a game id is `skipped` with its reason, the rest are read), else (#829
+  item 11) my games in play from one `fetchMyGames` — waiting on me first, then war.app's unread-chat flags, then those with
+  something open in the ledger, then by id — followed by the ledger's games the list does not name (the ledger files of the
+  signed-in account with something open: an agreement or pact not terminal, an open coordination, a no-attack/will-attack
+  promise, newest file first; the ledger's alone, with `warnings`, when the list cannot be read), at most `MAX_BOARD_GAMES`
+  (8; `more` counts the rest). A game read with nothing to show is listed in `quiet` (ids only). Per game one GameFeed read
+  with chat and, unless `orders: false` or there is nothing to check (no partner, nothing due, no statement), one
+  GetLatestGameInfo (board and my orders, as warapp_get_my_orders); no other request, nothing written (no board cache),
+  nothing sent. `openProposals` (agreements and pacts `proposed-by-*` still `proposed`, age from
   the last history entry in that status); `dueThisTurn` (the `ledgerTruces` active or in notice — a pact as its pairwise truces — with their
   exceptions in force and caps, `no-attack` promises running, `will-attack` for this turn, `coordinationDue`); `partnerStatements`: lines from
-  the players those name, sent this turn or the last (GameFeed's chat turn + 1, as chat-blocks reads it, UNVERIFIED numbering; no turn: the
-  newest), with a timing (`timingsIn`: "move 4", "by/after move N", "N or earlier", first/last move, this/next turn, turn N), not about a past
-  turn, at most `MAX_STATEMENTS` (5), territories from `classifyMessage`'s mentions, text through `untrustedText` (160, compact) /
+  the players those name — then (#829 item 11) every other seat's, `partner: false`, after the partners' — sent this turn or the last
+  (GameFeed's chat turn + 1, as chat-blocks reads it, UNVERIFIED numbering; no turn: the newest), with a timing (`timingsIn`, #829 item 2:
+  a move number only in timing phrasing — "by/after/on/before (my) move N", "move N or earlier/later", "move #N" — never "move"/"order"
+  as a verb, so a number followed by armies/troops/units is no move number and a bare "move 4" is none; ordinals "my 2nd move", "the
+  third order" (one past the first needs an owner or a preposition), first/last move; every timing on the line, each once; this/next
+  turn, turn N), not about a past turn, at most `MAX_STATEMENTS` (5), territories from `classifyMessage`'s mentions, text through `untrustedText` (160, compact) /
   `untrustedBody` (full), marked `unverified`; `alliesLastTurn`: my cached board of turn − 1 against the live board — territories each partner
   took from me (a `theirs` exception in force apart, `allowedBy`), and a coordination due that turn's `theirs` targets kept, not taken, or
   unseen (a failed attack leaves no trace); `orderChecks`: `truceBreaksIn` and `commitmentWarnings` on my orders (Bombs included) give each
   truce, promise and coordination `honours` / `breaks` / `missing` / `unchecked`, my moves by position among my move orders (1-based); a
-  statement for this turn (#821: one about another turn is skipped) with a move number and territories gives where each of my attacks into them runs (`before` / `same-round` / `after`, the
+  statement for this turn (#821: one about another turn is skipped) with move numbers and territories gives, per move number it states (#829 item 15), where each of my attacks into them runs (`before` / `same-round` / `after`, the
   verified snake: my k-th move against their N-th; card plays not counted). Caps are listed, not checked (warapp_check_plan does). Ids in
-  each entry, names once in `names` (through `untrustedText`). ~2.2 KB of data on the test fixture (one game, 4 items, one statement).
+  each entry, names once in `names` (through `untrustedText`). ~2.6 KB of data on the test fixture (one game, 4 items, two statements: a partner's and another player's).
   **Where my k-th move falls (#791 item 7, `warapp_move_order`, read-only; `src/analysis/move-timing.ts` pure,
   `src/tools/move-timing.ts`).** From the snake (verified): a player's j-th move runs in round j, so against my k-th its
   moves 1..k-1 run before, its k-th before when it is before me this turn and k is odd (after me and k even), the rest
@@ -1345,16 +1353,26 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   history); `compactPlan` keeps figures and ids (`Name (id)` strings for territories and bonuses): income, card armies,
   nextIncome(+Low), firstMover's `who`, opponents (id, estimate, source, range, coverage), `weakBorders` (the borders whose
   `holdable` is not true), free captures (+ the bonuses each completes), bonus holds, bonusesAtRisk ids, conceded and
-  warnings counts, and the orders' count (`include_orders`: the orders, outside the size cap). `outlook` is read back from
+  warnings counts, `strikes` (#829 item 9: the #815 strike options, `QUEUE_STRIKES_MAX` (3) — territory, owner, need,
+  needIfReinforced, valuePerArmy, eliminates — `strikesMore` counting the rest) and the orders' count (`include_orders`: the orders, outside the size cap). `outlook` is read back from
   the outlook log the plan just wrote (`latest.state`/`lean` + `storedPlanOf`). Where the list flags private, team or group
-  chat (`diplomacy` default true) one chat read (`readChat` + the cursor's `chatUnread`, never marked seen) gives other
+  chat (`diplomacy` default true) one chat read (`readChat` + the cursor's `chatUnread`, never marked seen; "unread" is THIS
+  machine's chat cursor, not war.app's read marks, #829 item 14) gives other
   players' cursor-new messages off the public channel, newest `MAX_DIPLOMACY_MESSAGES` (3), text through `untrustedText`
   capped at `DIPLOMACY_TEXT_MAX` (200). Bounds: at most `max_games` (`MAX_QUEUE_GAMES` 10) plans, one game at a time; each
-  game's plan and chat read under `per_game_timeout_seconds` (30), no new game after `time_budget_seconds` (45); the rest
+  game's plan under `per_game_timeout_seconds` (30) and its chat read, side by side, under its own `QUEUE_CHAT_TIMEOUT_S`
+  (15, never past the plan's), so a slow chat read is `diplomacy: { unread: 'unreadable', reason }` beside a finished plan
+  (#829 item 10); no new game after `time_budget_seconds` (45), and the game list (`fetchMyGames`) and the account read
+  are bounded by what is left of it too (item 14: a list that does not answer is a refusal; an account read that does not,
+  `accountWarning`, no notes or outlooks; `turnQueueTiming.minReadMs`, 10 s, is their floor). The rest
   are `more` (`outOfTime` when the budget stopped it). A timeout or a refusal is that game's `status: timeout | failed`
-  with a `reason`, never a failed call; a timed-out plan is not cancelled and may still write its logs. `fitBrief` cuts a
+  with a `reason`, never a failed call. **A timed-out plan is stopped (#829 item 10):** `runPlanTurn` takes no AbortSignal,
+  so each plan, chat read and list read runs on `abandonableContext(ctx, signal)` — `client.getGame`/`getGameIds`/
+  `probeAuth`/`keepModeTerritories`, `rpc.call`, `fetchPage`, `bundle` and the account reads reject once the queue aborts
+  it — so it starts no further war.app request; one already sent finishes, and the local work up to its next request (a
+  log written there included) still runs. `fitBrief` cuts a
   brief over `MAX_BRIEF_CHARS` (2,048) list by list (`…More` counts) and the note, naming each in `cut`. On the tools'
-  1v1 fixture a planned brief is about 600 characters, against 1.8 KB for the structured plan alone.
+  1v1 fixture a planned brief is about 700–860 characters (one strike option included), against 1.8 KB for the structured plan alone.
 - **The income range (#698, `src/analysis/income-range.ts`, report only; owner decision 2026-12-01).** `expected.nextIncome`
   is the best case (every capture lands, nothing falls): against the income received it was never low and too high on
   45% of 110 turns, 46 of the 49 misses losing a territory. `warapp_plan_turn` adds `nextIncomeLow` and

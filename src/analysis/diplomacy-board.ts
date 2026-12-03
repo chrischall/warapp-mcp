@@ -109,36 +109,74 @@ export function dueThisTurn(input: {
 export type Timing = { kind: 'move'; move: number | 'last'; bound?: 'by' | 'after' | 'before' } | { kind: 'turn'; turn?: number; offset?: number };
 
 const WORD_NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+const ORDINAL_WORDS: Record<string, number> = {
+  second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
+};
+/** A preposition that makes "move N" a timing ("by move 4"), not a verb ("I'll move 4 armies"). */
+const PREP = '(by|before|after|on|at|in|until|till)';
+const OWNER = '(?:(my|our|your|his|her|their|the)\\s+)?';
+/** A count of armies after the number: "move 10 armies" is a verb with an amount, never a move number (#829 item 2). */
+const AMOUNT = '(?!\\s*(?:armies|army|troops?|units?|men|soldiers|stacks?|guys)\\b)';
+const POST = '(?:\\s*or\\s*(earlier|sooner|before|later|after))?';
+const NUMBERED = new RegExp(`\\b(?:${PREP}\\s+)?${OWNER}(?:move|order)\\s*(#\\s*|no\\.?\\s*|number\\s*)?(\\d{1,3})\\b${AMOUNT}${POST}`, 'g');
+const ORDINAL = new RegExp(
+  `\\b(?:${PREP}\\s+)?${OWNER}(first|1st|last|final|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|(\\d{1,2})(?:st|nd|rd|th))\\s+(?:move|order)s?\\b${POST}`,
+  'g',
+);
 
-/** The timings `text` states, move numbers first (in the order written), then first/last move, then turns. Never throws. */
+function boundOf(pre: string | undefined, post: string | undefined): 'by' | 'after' | 'before' | undefined {
+  if (pre === 'by' || pre === 'until' || pre === 'till' || post === 'earlier' || post === 'sooner' || post === 'before') return 'by';
+  if (pre === 'after' || post === 'later' || post === 'after') return 'after';
+  return pre === 'before' ? 'before' : undefined;
+}
+
+/**
+ * The timings `text` states, move numbers first (in the order written), then first/last move, then turns. Never throws.
+ * #829 item 2: "move" and "order" are verbs too, so a number is a move number only in timing phrasing — after a
+ * preposition ("by/after/on/before move N", "on my move N"), before "or earlier/later", or marked ("move #N") — and
+ * never when armies follow it ("I'll move 10 armies", "order 5 troops"). Ordinals count ("my 2nd move", "the third
+ * order"; "first"/"last" alone as before), one past the first only with an owner or a preposition ("a second move" is
+ * no position). Every timing on the line is kept, each once (item 15).
+ */
 export function timingsIn(text: string): Timing[] {
   const s = ` ${String(text).toLowerCase().replace(/\s+/g, ' ')} `;
-  const moves: Timing[] = [];
-  const re = /\b(by|before|after|on|at|in)?\s*(?:move|order)\s*(?:#|no\.?\s*|number\s*)?(\d{1,3})\b(?:\s*or\s*(earlier|sooner|before|later|after))?/g;
-  for (const m of s.matchAll(re)) {
-    const pre = m[1];
-    const post = m[3];
-    const bound =
-      pre === 'by' || post === 'earlier' || post === 'sooner' || post === 'before' ? 'by' : pre === 'after' || post === 'later' || post === 'after' ? 'after' : pre === 'before' ? 'before' : undefined;
-    moves.push({ kind: 'move', move: Number(m[2]), ...(bound ? { bound } : {}) });
-  }
+  const numbered: { at: number; t: Timing }[] = [];
   const ends: Timing[] = [];
-  for (const m of s.matchAll(/\b(first|1st|last|final)\s+(?:move|order)s?\b/g)) {
-    const t: Timing = m[1] === 'last' || m[1] === 'final' ? { kind: 'move', move: 'last' } : { kind: 'move', move: 1 };
-    if (!ends.some((e) => e.kind === 'move' && t.kind === 'move' && e.move === t.move)) ends.push(t);
+  const add = (list: { at: number; t: Timing }[] | Timing[], at: number, t: Timing) => {
+    const all = [...numbered.map((x) => x.t), ...ends];
+    if (all.some((e) => e.kind === 'move' && t.kind === 'move' && e.move === t.move && e.bound === t.bound)) return;
+    if (list === ends) ends.push(t);
+    else numbered.push({ at, t });
+  };
+  for (const m of s.matchAll(NUMBERED)) {
+    const [, pre, , marker, n, post] = m;
+    if (!pre && !marker && !post) continue;
+    const bound = boundOf(pre, post);
+    add(numbered, m.index, { kind: 'move', move: Number(n), ...(bound ? { bound } : {}) });
+  }
+  for (const m of s.matchAll(ORDINAL)) {
+    const [, pre, owner, word, digits, post] = m;
+    const n = word === 'first' || word === '1st' ? 1 : word === 'last' || word === 'final' ? 'last' : digits !== undefined ? Number(digits) : ORDINAL_WORDS[word!];
+    if (n === undefined) continue;
+    const bound = boundOf(pre, post);
+    const t: Timing = { kind: 'move', move: n, ...(bound ? { bound } : {}) };
+    if (n === 1 || n === 'last') add(ends, m.index, t);
+    else if (pre || owner) add(numbered, m.index, t);
   }
   const turns: Timing[] = [];
   if (/\bthis turn\b/.test(s)) turns.push({ kind: 'turn', offset: 0 });
   if (/\bnext turn\b/.test(s)) turns.push({ kind: 'turn', offset: 1 });
   for (const m of s.matchAll(/\bin (\d|one|two|three|four|five) turns?\b/g)) turns.push({ kind: 'turn', offset: WORD_NUMBERS[m[1]!] ?? Number(m[1]) });
   for (const m of s.matchAll(/\bturn (\d{1,4})\b/g)) turns.push({ kind: 'turn', turn: Number(m[1]) });
-  return [...moves, ...ends, ...turns];
+  return [...numbered.sort((a, b) => a.at - b.at).map((x) => x.t), ...ends, ...turns];
 }
 
 /** A partner's chat line that states a timing: unverified text. */
 export interface Statement {
   /** The sender (GameFeed id). */
   from: number;
+  /** Whether the sender is a partner (the ledger names it); else another player (#829 item 11). */
+  partner: boolean;
   /** The turn being played when it was sent (GameFeed's chat turn + 1, UNVERIFIED numbering); null when not given. */
   sentTurn: number | null;
   /** The turn its first turn timing names, else the turn sent; null when unknown. */
@@ -151,9 +189,10 @@ export interface Statement {
 }
 
 /**
- * The partners' chat lines (`partners`, GameFeed ids) that state a timing, newest first, at most `max`
- * ({@link MAX_STATEMENTS}): sent this turn or the last when the feed gives a turn (and not about a turn already past),
- * else the newest lines. Never throws on a strange line.
+ * The partners' chat lines (`partners`, GameFeed ids) that state a timing, newest first, then (#829 item 11) those of
+ * `others` (the other players, so a timing stated in a game with nothing recorded shows), newest first; at most `max`
+ * ({@link MAX_STATEMENTS}) in all, partners' first: sent this turn or the last when the feed gives a turn (and not
+ * about a turn already past), else the newest lines. Never throws on a strange line.
  */
 export function partnerStatements(
   lines: readonly ChatLine[],
@@ -164,16 +203,22 @@ export function partnerStatements(
     turn: number;
     players: readonly ChatIntentPlayer[];
     territories: readonly { id: number; name: string }[];
+    /** Other players whose lines are read after the partners' (GameFeed ids). */
+    others?: ReadonlySet<number>;
     max?: number;
   },
 ): Statement[] {
   const out: Statement[] = [];
   const max = ctx.max ?? MAX_STATEMENTS;
-  for (let i = lines.length - 1; i >= 0 && out.length < max; i--) {
+  let partnerCount = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i]!;
     if (l.sender === null) continue;
     const from = ctx.feedIdOf(l.sender);
-    if (from === undefined || !ctx.partners.has(from)) continue;
+    if (from === undefined) continue;
+    const partner = ctx.partners.has(from);
+    if (!partner && !ctx.others?.has(from)) continue;
+    if (partner ? partnerCount >= max : out.length - partnerCount >= max) continue;
     const sentTurn = l.turn === null ? null : l.turn + 1;
     if (sentTurn !== null && sentTurn < ctx.turn - (STATEMENT_TURNS - 1)) continue;
     const timings = timingsIn(l.text);
@@ -182,9 +227,11 @@ export function partnerStatements(
     const forTurn = t?.turn ?? (t?.offset !== undefined ? (sentTurn === null ? null : sentTurn + t.offset) : sentTurn);
     if (forTurn !== null && forTurn < ctx.turn) continue;
     const territories = classifyMessage(l.text, { players: ctx.players, territories: ctx.territories }).mentions.territories;
-    out.push({ from, sentTurn, forTurn, timings, territories, line: i });
+    out.push({ from, partner, sentTurn, forTurn, timings, territories, line: i });
+    if (partner) partnerCount++;
   }
-  return out;
+  // Partners' lines first, each group newest first (the order read), cut to `max`.
+  return [...out.filter((x) => x.partner), ...out.filter((x) => !x.partner)].slice(0, max);
 }
 
 /** What a partner did on the turn just played, read from my board before it and the board after. */
@@ -276,7 +323,7 @@ export function orderChecks(input: {
   moves: readonly { from: number; to: number; mode?: string }[];
   breaks: readonly TruceBreak[];
   warnings: readonly CommitmentWarning[];
-  statements: readonly Statement[];
+  statements: readonly (Omit<Statement, 'partner'> & { partner?: boolean })[];
 }): OrderCheck[] {
   const attacks = (targets: ReadonlySet<number>) =>
     input.moves.flatMap((m, i) => (m.mode !== 'transfer-only' && targets.has(m.to) ? [i + 1] : []));
@@ -299,18 +346,20 @@ export function orderChecks(input: {
     }
   }
   for (const s of input.statements) {
-    const n = s.timings.find((t): t is Extract<Timing, { kind: 'move' }> & { move: number } => t.kind === 'move' && typeof t.move === 'number');
-    if (!n || !s.territories.length) continue;
+    if (!s.territories.length) continue;
     if (s.forTurn !== null && s.forTurn !== input.turn) continue;
     const orders = attacks(new Set(s.territories));
     if (!orders.length) continue;
-    out.push({
-      item: `line ${s.line}`,
-      verdict: 'timing',
-      orders,
-      theirMove: n.move,
-      runs: orders.map((k) => (k < n.move ? 'before' : k === n.move ? 'same-round' : 'after')),
-    });
+    // #829 item 15: every move number the line states, each once.
+    const numbers = [...new Set(s.timings.flatMap((t) => (t.kind === 'move' && typeof t.move === 'number' ? [t.move] : [])))];
+    for (const n of numbers)
+      out.push({
+        item: `line ${s.line}`,
+        verdict: 'timing',
+        orders,
+        theirMove: n,
+        runs: orders.map((k) => (k < n ? 'before' : k === n ? 'same-round' : 'after')),
+      });
   }
   return out;
 }
