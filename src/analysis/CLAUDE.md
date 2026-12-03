@@ -19,6 +19,20 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   one (`unknown` the union), reads `holdable: null` unless what is seen already does not fit (`false` whatever the fog
   hides) — before, a bonus bordered only by fog or owner-only land read `holdable: true` at cost 0. The tool passes the
   Reinforcement card armies the plan plays this turn (`BriefArgs.cardArmies`, #808 item 5) into the income it judges.
+- **Strike options (#815, `src/analysis/strikes.ts`, pure, report only: no plan reads it, golden unchanged).**
+  `strikeOptions` (the brief's input): each enemy territory in view beside mine (armies shown; a teammate's never) that
+  my most movable stack beside it, or my two most movable together (`converging`), takes with a deploy within my income.
+  Per strike: `defenders` (a commander as 7); what its owner adds before my attack lands — `gather`, its stacks beside it
+  moving in first (#593's bait, each less its guard, in view only) and `share`, its deploy estimate over its territories
+  beside mine (`fronts`, #774's `leadDeployAt` model); `need` (sure against what is seen) and `needIfReinforced` (seen +
+  gather + share), at the brief's win chance, kill rates and rounding; per source `short`/`shortIfReinforced`, what it
+  keeps (`left`, sending `risked` and deploying what it lacks within the income) and `counter`: the opponent beside it
+  (the target left out) whose smallest deploy then takes it (`headroom`) and my bonuses that `falls` with it;
+  `breaks` (the owner's bonuses held in full in view), `incomeDenied`, `killed` (the defenders), `commander`,
+  `eliminates` (a commander on it, or its owner's only territory in view; `null` when the fog hides land). `risked` is
+  the reinforced size when an option reaches it, else the seen size. Ranked: an elimination first, then
+  `valuePerArmy` ((incomeDenied + killed) / risked). Not tried: the owner's teammates, two opponents, cards, chains,
+  Local Deployment.
 - **Staging for next turn (#791 item 9, `src/analysis/staging.ts`, pure, report only: golden unchanged).** `stagingReport`
   on a board after the orders (a `SimTerritory` map; `stressPlan` exposes its baseline as `baseline.after`): each positive
   bonus not held, no member a teammate's, every missing member within two steps of my land; for each member two away one
