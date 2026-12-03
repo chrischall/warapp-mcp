@@ -1,0 +1,211 @@
+// #814: warapp_build_orders — the orders warapp_submit_turn accepts, built from intents (take / hold / strike / move /
+// deploy, cards to play, moves to send late). The pure part is src/analysis/build-orders.ts; this reads the game as
+// warapp_plan_turn does (livePlanSetup, award not read or written: the same board, income, card armies and estimates),
+// plays the cards, builds the orders and runs warapp_submit_turn's own validator (`validateTurn`) on them.
+// Read-only: it writes nothing (no board cache, award, outlook or decision log).
+import { McpToolError } from '@chrischall/mcp-utils';
+import type { McpServer } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import { buildOrders, type BuildIntent } from '../analysis/build-orders.js';
+import { neutralizeSeats, staticSeats } from '../analysis/static-seats.js';
+import { CARD_ORDER_PRIORITY, CARD_REINFORCEMENT, cardsToShed, cardTypeByName, cardTypeName, normalizeGuid, reinforcementArmies, type Card } from '../cards.js';
+import { inGameOf } from '../live.js';
+import { gameIdArg, readAnnotations, respond, untrustedDescription, viewArg } from './common.js';
+import { lookupMeta } from './hints.js';
+import { loadLiveGame, type LiveContext } from './live-context.js';
+import { BRIDGE_NOTE, resolveMe } from './live.js';
+import { mapOf } from './map.js';
+import { resolveTerritory } from './resolve.js';
+import { resolveTeamsFor } from './team-source.js';
+import { boardHistory, currentTurn, friendsOf, livePlanSetup, requirePlayingSeat, requireTurnPhase, validateTurn } from './turn.js';
+
+const VIEWS = ['compact', 'full'] as const;
+/** The most intents one call takes. */
+export const MAX_INTENTS = 60;
+/** Cards this tool plays by name: the ones with no target. */
+const UNTARGETED = new Set([CARD_REINFORCEMENT, CARD_ORDER_PRIORITY]);
+
+const ref = z.union([z.number(), z.string().min(1).max(200)]);
+const chanceArg = z.number().min(0.01).max(1);
+const intentArg = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('take'),
+    territory: ref.describe('Territory to capture (neutral or enemy): id or name.'),
+    armies: z.coerce.number().int().min(1).optional().describe('Attackers to send; default the fewest that win at `win_chance`.'),
+    win_chance: chanceArg.optional().describe("Size for this chance (0–1); default the planner's: certain without luck, 0.95 with it."),
+    from: ref.optional().describe('Your territory to attack from; default the stack beside it with the most armies free.'),
+  }),
+  z.object({
+    kind: z.literal('strike'),
+    territory: ref.describe("An enemy territory: sized to take it even if its owner deploys its whole estimate there first."),
+    win_chance: chanceArg.optional(),
+    from: ref.optional(),
+  }),
+  z.object({
+    kind: z.literal('hold'),
+    territory: ref.describe('Your territory to hold.'),
+    against: z
+      .union([z.enum(['stacks', 'deploy']), z.coerce.number().int().min(0)])
+      .optional()
+      .describe('"deploy" (default): the strongest opponent\'s stacks beside it plus its whole deploy estimate; "stacks": its stacks alone; a number: that many attackers.'),
+  }),
+  z.object({
+    kind: z.literal('move'),
+    from: ref,
+    to: ref.describe('A neighbour: yours (a transfer) or not (an attack, sent as given).'),
+    armies: z.union([z.coerce.number().int().min(1), z.literal('all')]).describe('Armies, or "all" free to move (its own and deploys, less the guard and any hold).'),
+  }),
+  z.object({
+    kind: z.literal('deploy'),
+    territory: ref,
+    armies: z.coerce.number().int().min(1),
+  }),
+]);
+
+type IntentArg = z.infer<typeof intentArg>;
+
+export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): void {
+  server.registerTool(
+    'warapp_build_orders',
+    {
+      title: 'Build valid orders from intents in a war.app game',
+      description: untrustedDescription(
+        'Turn what you want this turn into the `orders` warapp_submit_turn (and warapp_check_plan) take, in an in-progress ' +
+          'war.app (Warzone) game, keeping the rules hand-built orders trip on. `intents`, funded in the order given (explicit ' +
+          'deploys first): `take` (sized at the game\'s kill rates, luck and rounding — the fewest attackers that win at ' +
+          '`win_chance`, certain without luck — from the stack beside it with the most armies free, the shortfall deployed ' +
+          'there), `strike` (an enemy territory, sized to land even if its owner deploys its whole estimate there first), ' +
+          '`hold` (deploys until it stands against the strongest opponent\'s stacks beside it plus its deploy, or `against`), ' +
+          '`move` (a transfer or attack as given; "all" = what is free to move), `deploy`. Deploys stay within the income ' +
+          '(the card armies played included) and, under Local Deployment, within each held bonus\'s pool; one army stays as ' +
+          'the guard; without Multi-Attack armies that moved in this turn never move on; under No-Split one order per ' +
+          'territory. Moves are ordered: transfers, sure captures, neutrals, attacks into stacks, then `late` territories\' ' +
+          'moves last. `cards` plays Reinforcement / Order Priority cards by name or id (default: what warapp_plan_turn plays, ' +
+          'forced discards included); targeted cards go into the orders by hand. Every army of the income is deployed ' +
+          '(`leftover`: inside each pool, then on `leftover_to`, else your busiest deploy). Returns `orders`, `unfunded` ' +
+          '(each intent not ordered: what it needs, the most it could have, the shortfall, why — nothing is spent on it), ' +
+          '`leftover`, and `valid` from warapp_submit_turn\'s own validator (`refusal` when it would refuse). Read-only. ' +
+          BRIDGE_NOTE,
+      ),
+      _meta: lookupMeta(['build orders', 'make orders', 'orders from intents', 'size my attacks', 'valid orders']),
+      annotations: readAnnotations('Build war.app orders from intents'),
+      inputSchema: z.object({
+        game_id: gameIdArg,
+        intents: z.array(intentArg).min(1).max(MAX_INTENTS),
+        cards: z.array(z.string().min(1).max(64)).max(10).optional().describe('Cards to play (Reinforcement, Order Priority), by type name or id. Default: as warapp_plan_turn.'),
+        late: z.array(ref).max(MAX_INTENTS).optional().describe('Territories whose moves (into or out of them) go after every other move.'),
+        leftover_to: ref.optional().describe('Your territory for armies no intent uses (after each Local Deployment pool\'s own).'),
+        view: viewArg(VIEWS, 'compact (default): orders, unfunded intents, leftover, validity; "full" adds one row per intent.'),
+      }),
+    },
+    async ({ game_id, intents, cards: cardRefs, late, leftover_to, view }) => {
+      const feed = await ctx.client.getGame(game_id, { settings: true });
+      requireTurnPhase(feed);
+      const map = mapOf(feed);
+      const seat = await resolveMe(ctx, feed.players, undefined);
+      requirePlayingSeat(feed, seat);
+      const { game, me, known: teamsKnown } = await resolveTeamsFor(ctx, feed, seat);
+      const turn = currentTurn(game);
+      const [{ territories, info }, history] = await Promise.all([loadLiveGame(ctx, game), boardHistory(ctx, game, me, turn)]);
+      const setup = await livePlanSetup(ctx, { game, map, me, turn, territories, info, history, award: false, teamsKnown });
+      const tid = (r: string | number) => resolveTerritory(map, r).id;
+      const named = (id: number) => ({ id, name: map.territories.find((t) => t.id === id)?.name ?? String(id) });
+
+      // The cards: as warapp_plan_turn plays them, or the ones named.
+      const warnings: string[] = [];
+      const base = setup.income - setup.cards.extraArmies;
+      let plays: Card[] = setup.cards.plays;
+      let discards: Card[] = setup.cards.discards;
+      if (cardRefs) {
+        plays = [];
+        discards = [];
+        for (const r of cardRefs) {
+          const guid = normalizeGuid(r.trim());
+          const type = guid === undefined ? cardTypeByName(r) : undefined;
+          const card = setup.myCards.find((c) => (guid !== undefined ? c.id === guid : c.type === type) && !plays.includes(c));
+          if (!card) throw new McpToolError(`No card "${r}" left in your hand to play.`, { hint: 'warapp_plan_turn lists your hand under `cards`.' });
+          if (!UNTARGETED.has(card.type))
+            throw new McpToolError(`${cardTypeName(card.type)} needs a target: add its play to the orders by hand.`, {
+              hint: 'warapp_submit_turn takes targeted card plays (card, target, player, from/to).',
+            });
+          plays.push(card);
+        }
+        const shed = cardsToShed(setup.myHand, setup.rules);
+        if (plays.length < shed)
+          warnings.push(`Your hand is over the card limit: play or discard ${shed - plays.length} more (warapp_submit_turn refuses otherwise, error 51).`);
+      }
+      const cardArmies = plays.reduce((s, c) => s + (c.type === CARD_REINFORCEMENT ? (reinforcementArmies(c, setup.rules) ?? 0) : 0), 0);
+      const income = base + cardArmies;
+
+      const toIntent = (a: IntentArg): BuildIntent => {
+        switch (a.kind) {
+          case 'take':
+            return { kind: 'take', territory: tid(a.territory), ...(a.armies !== undefined ? { armies: a.armies } : {}), ...(a.win_chance !== undefined ? { winChance: a.win_chance } : {}), ...(a.from !== undefined ? { from: tid(a.from) } : {}) };
+          case 'strike':
+            return { kind: 'strike', territory: tid(a.territory), ...(a.win_chance !== undefined ? { winChance: a.win_chance } : {}), ...(a.from !== undefined ? { from: tid(a.from) } : {}) };
+          case 'hold':
+            return { kind: 'hold', territory: tid(a.territory), ...(a.against !== undefined ? { against: a.against } : {}) };
+          case 'move':
+            return { kind: 'move', from: tid(a.from), to: tid(a.to), armies: a.armies };
+          case 'deploy':
+            return { kind: 'deploy', territory: tid(a.territory), armies: a.armies };
+        }
+      };
+      const board = neutralizeSeats(setup.board, staticSeats(game.players, game.endRules, me.id));
+      const built = buildOrders({
+        graph: setup.graph,
+        board,
+        me: me.id,
+        friends: friendsOf(game.players, me),
+        income,
+        estimateOf: (p) => setup.estimates.find((e) => e.playerId === p)?.estimate,
+        settings: setup.settings,
+        intents: intents.map(toIntent),
+        ...(late?.length ? { late: late.map(tid) } : {}),
+        ...(leftover_to !== undefined ? { leftover: tid(leftover_to) } : {}),
+      });
+
+      const orders = [
+        ...discards.map((c) => ({ kind: 'discard' as const, card: c.id })),
+        ...plays.map((c) => ({ kind: 'card' as const, card: c.id })),
+        ...built.deploys.map((d) => ({ kind: 'deploy' as const, territory: d.territory, armies: d.armies })),
+        ...built.moves.map((m) => ({ kind: 'move' as const, from: m.from, to: m.to, armies: m.armies })),
+      ];
+      // warapp_submit_turn's own validator on the result (its deploy total, pools, sources, guard, No-Split).
+      let refusal: string | undefined;
+      const myInGameId = inGameOf(me);
+      if (myInGameId !== undefined) {
+        try {
+          const v = validateTurn({
+            map,
+            board: territories,
+            myInGameId,
+            income,
+            guard: game.settings?.oneArmyStandsGuard ?? true,
+            deploys: built.deploys.map((d) => ({ territory: named(d.territory), armies: d.armies })),
+            moves: built.moves.map((m) => ({ from: named(m.from), to: named(m.to), armies: m.armies })),
+            localDeployments: game.settings?.localDeployments ?? false,
+            noSplit: game.settings?.noSplit ?? false,
+            multiAttack: game.settings?.multiAttack ?? false,
+          });
+          warnings.push(...v.warnings);
+        } catch (e) {
+          refusal = e instanceof Error ? e.message : String(e);
+        }
+      }
+      return respond(view, VIEWS, (v) => ({
+        game: { id: game.id },
+        ...(turn !== null ? { turn } : {}),
+        income,
+        ...(cardArmies ? { cardArmies } : {}),
+        orders,
+        unfunded: built.unfunded.map(({ status: _s, ...u }) => u),
+        ...(built.leftover.length ? { leftover: built.leftover } : {}),
+        valid: myInGameId === undefined ? null : refusal === undefined,
+        ...(refusal !== undefined ? { refusal } : {}),
+        ...(warnings.length ? { warnings } : {}),
+        ...(v === 'full' ? { intents: built.rows } : {}),
+      }));
+    },
+  );
+}

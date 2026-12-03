@@ -1244,6 +1244,23 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `refused` (option codes), `bait` (the `gather` replies' failed or retaken captures), `claimed-card` (a count),
   `deploy-mismatch` (deployed and income)) and, plainly, `breaksTruce: true` on a set that breaks a recorded truce. The
   single check also warns of such an attack (warapp_submit_turn refuses it unless `break_agreement`).
+- **Orders from intents (#814, `warapp_build_orders`, read-only; `src/analysis/build-orders.ts` pure, `src/tools/build-orders.ts`).**
+  The game is read as warapp_plan_turn reads it (`livePlanSetup`, `award: false`: board, income, card armies, estimates;
+  nothing written) and `intents` are funded in the order given, explicit `deploy`s first: `take` sized by `armiesForChance`
+  at the turn brief's capture chance (`captureChance`: certain without luck, `LUCK_WIN_CHANCE` with it) and the game's
+  rates, luck and rounding (`combatOf`), a commander as 7; `strike` (an enemy's only) the same against the defenders plus
+  the owner's estimate; the source the named one or the stack beside it with the most armies free (its own and deploys,
+  less what left, the guard and any `hold`'s reserve; Multi-Attack adds armies transferred in earlier), the shortfall
+  deployed there if the income and the Local Deployment pools (`deployPools`/`chargeDeploys`) allow; `hold` deploys up to
+  `holdAgainst` the strongest opponent's stacks beside it (+ its estimate by default, or `against`) and reserves it;
+  `move` as given (`all` = free). An intent not funded in full is not ordered (no partial attack, nothing deployed) and is
+  in `unfunded` (`need`, `have`, `short`, `reason`: `income` or `local-deployment` among others). No-Split: one order per
+  source. Moves by `scheduleMoves` (transfers, strikes, neutrals, attacks into stacks), `late` territories' moves after
+  all. Every army is deployed (`leftover`: each pool's rest inside it, then `leftover_to`, else the busiest deploy).
+  `cards` plays Reinforcement/Order Priority by name or id (default: warapp_plan_turn's plays and forced discards; a
+  targeted card is refused, to be added by hand; a hand left over the limit is a warning). The result is checked by the
+  submit's own `validateTurn` (`valid`, `refusal`). Territories by id only. Not done: running warapp_check_plan on the
+  result (pass `orders` to it), multi-source captures, captures counted as Multi-Attack sources.
 - **What the orders stage for next turn (#791 item 9; report only, `src/analysis/staging.ts`).** With `staging: true`
   (#808 item 10: off by default, ~1 KB a call otherwise; not even computed without it) `warapp_check_plan` adds
   `staging` (absent when empty) and `stagingNote` (`STAGING_NOTE`): up to `MAX_STAGING` (5) bonuses within two steps on the
@@ -1256,13 +1273,15 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **The plan as data (#791 items 2–4; report only).** `warapp_plan_turn` `structured: true`
   answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
   (+ `nextIncomeLow`), `opponents` (estimate, source, visible and tracked income, thin evidence's `range`, coverage),
-  `borders`, `freeCaptures`, `bonusHolds` (the pure `src/analysis/turn-brief.ts`), `bonusesAtRisk`, `conceded`, `commander`,
+  `borders`, `freeCaptures`, `bonusHolds` (the pure `src/analysis/turn-brief.ts`), `strikes`, `bonusesAtRisk`, `conceded`, `commander`,
   a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. #808: a border or bonus beside
   armies the board hides reads `holdable: null` with `unknown` (`reason`, the hidden territories named), and the brief's
   income counts the Reinforcement card armies the plan plays this turn (`cardArmies`; the answer's `income` stays card
-  armies out). Every side effect of a plan runs
+  armies out). #815: `strikes` (`strikesView`, the pure `src/analysis/strikes.ts`), structured only: the first
+  `STRIKES_MAX` (8) strike options against enemy stacks, each with its first `STRIKE_SOURCES_MAX` (2) sources
+  (`strikesMore` / `sourcesMore` count the rest), players by id, a field that says nothing left out. Every side effect of a plan runs
   as for any view; the full view adds `freeCaptures` and `bonusHolds`; the default compact view is unchanged. On the
-  tools' fixture: compact 13.4 KB, full 21.8 KB, structured 1.6 KB.
+  tools' fixture: compact 13.4 KB, full 21.8 KB, structured 2.2 KB (one strike, 0.5 KB).
 - **A per-game strategy note (#791 item 8, `src/game-note-store.ts`, `src/tools/game-note.ts`; report only).**
   `warapp_set_game_note` (game id, note; empty clears) keeps the model's own running intent for a game at
   `<dataDir>/game-notes/<gameId>-<playerId>.json` (`{ version: 1, gameId, playerId, text, turn, updatedAt }`; the
