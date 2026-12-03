@@ -152,4 +152,21 @@ describe('the capture and strike views name what a row exposes and breaks', () =
       { id: 300, name: 'B300', value: 3 },
     ]);
   });
+  it('#842 item 3: a strike reads `sure` only when a source already reaches the reinforced need; else it names the deploy that makes it sure', () => {
+    const settings = { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true };
+    const at = (stack: number) =>
+      strikeOptions({ graph: buildGraph(LINE), board: board([neutral(1, 2), mine(2, stack), mine(3, 1, FOE)]), me: ME, income: 5, estimateOf: () => 2, settings });
+    // 2 movable against 1 + a deploy of 2: the reinforced need is beyond the stack, within the income.
+    const short = at(3)[0]!;
+    expect(short.sure).toBe(true);
+    const lacking = short.sources[0]!.shortIfReinforced!;
+    expect(lacking).toBeGreaterThan(0);
+    const v = strikesView([short], LINE).strikes[0]!;
+    expect(v.sure).toBe(false);
+    expect(v.sureWithDeploy).toBe(lacking);
+    // A stack that already reaches it: sure, nothing to add.
+    const big = strikesView(at(12), LINE).strikes[0]!;
+    expect(big.sure).toBe(true);
+    expect(big).not.toHaveProperty('sureWithDeploy');
+  });
 });

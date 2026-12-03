@@ -1292,8 +1292,29 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and agreements (`truceAttacks`: a move that is not Transfer Only, or a Bomb, onto a territory a recorded truce in force
   covers, `coveredTheirs`; card and mod relations without an agreement left out), `cap-over`, `avoided`, `attacks-ally`,
   `refused` (option codes), `bait` (the `gather` replies' failed or retaken captures), `claimed-card` (a count),
-  `deploy-mismatch` (deployed and income)) and, plainly, `breaksTruce: true` on a set that breaks a recorded truce. The
-  single check also warns of such an attack (warapp_submit_turn refuses it unless `break_agreement`).
+  `deploy-mismatch` (deployed and income), `ld-pool` (#842: `territories`, `bonuses`, `excess`, `uncertain`)) and, plainly,
+  `breaksTruce: true` on a set that breaks a recorded truce. The single check also warns of such an attack
+  (warapp_submit_turn refuses it unless `break_agreement`).
+- **Local Deployment in the check (#842 item 1).** `warapp_check_plan` runs warapp_submit_turn's own pool check on my
+  deploys: `poolOverspend` (`src/analysis/local-deploy.ts`, which `validateTurn` now calls too; the sentence is the
+  shared `localDeployProblem`), on the territories I hold at the start and the larger of the income and the deploys
+  (card armies are free armies; the total has its own warning). When it refuses, the single check says so first
+  (`warnings[0]`, the summary's head), answers `safe: false` and `localDeployment` (`refused`, `excess`, `anywhere`, per
+  territory `deployed`/`simulated`/`pools`, the unspent `pools` by bonus id), and tries only what the pools allow
+  (`clipToPools`: the excess cut off the armies no pool absorbed, the largest first); `deployed` stays the orders'
+  total. A compare row gets `ld-pool` and `safe: false`. When the pools may be off (overridden bonuses, an army cap:
+  the submit only warns) it is the same warning and field with `refused: false` / `uncertain`, the deploys tried as given
+  and `safe` the stress test's.
+- **Unknown arguments (#842 item 2, `src/tools/argument-report.ts`, applied in `registerAllTools` like `withLocalTimes`).**
+  zod strips keys a schema does not name before the handler runs, so a misspelt option silently changed an answer.
+  Schemas stay non-strict (a client that adds a field must not fail every call): each tool's plain object schema is
+  registered `.loose()` (the listed JSON Schema gains only `additionalProperties: {}`, JSON Schema's default), the
+  handler gets the known keys alone, and an answer with unknown top-level keys carries `ignoredArguments` (sorted) and
+  a one-line `ignoredArgumentsNote` at the head of its JSON (a line after any other answer, an error included).
+  `REFUSE_UNKNOWN` (warapp_check_plan only) refuses them before reading anything, listing the arguments it takes: its
+  answer is a safety verdict, and `plans: [...]` for `alternatives` used to run a single check of `orders` without a
+  trace. Refusing on every tool would break any client that sends an extra field; refusing only near-misses needs a
+  guess at what is near (`plans` is not near `alternatives` by spelling), so the one tool refuses them all.
 - **Orders from intents (#814, `warapp_build_orders`, read-only; `src/analysis/build-orders.ts` pure, `src/tools/build-orders.ts`).**
   The game is read as warapp_plan_turn reads it (`livePlanSetup`, `award: false`: board, income, card armies, estimates;
   nothing written) and `intents` are funded in the order given, explicit `deploy`s first: `take` sized by `armiesForChance`
@@ -1319,7 +1340,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `break_agreement`), `attack-ally` (`attacksOnAllies`, Diplomacy 2 only, `attack_ally`) and `commander-risk` (the
   submit's `commanderCheck` in a Commanders game, `accept_commander_risk`; #837 item 7: at the submit's own income — what
   my gold buys in a commerce game, else the board's income after the Sanctions on me — which the deploy total uses too). Nothing is ordered differently for them:
-  the intents stay the caller's. Territories by id only. Not done: running warapp_check_plan on the
+  the intents stay the caller's. Territories by id only. #842 item 4: the compact answer lists each `hold` intent in
+  `holds` (`holdStates`: `holds` — it stands already, so nothing is ordered for it —, `funded` with its `deploy`, or
+  `unfunded`; absent without a hold). Not done: running warapp_check_plan on the
   result (pass `orders` to it), multi-source captures, captures counted as Multi-Attack sources.
 - **What the orders stage for next turn (#791 item 9; report only, `src/analysis/staging.ts`).** With `staging: true`
   (#808 item 10: off by default, ~1 KB a call otherwise; not even computed without it) `warapp_check_plan` adds
@@ -1340,8 +1363,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   armies out). #815: `strikes` (`strikesView`, the pure `src/analysis/strikes.ts`), structured only: the first
   `STRIKES_MAX` (8) strike options against enemy stacks, each with its first `STRIKE_SOURCES_MAX` (2) sources
   (`strikesMore` / `sourcesMore` count the rest), players by id, a field that says nothing left out; each says `sure`
-  (false with `unseen`: hidden armies beside it, #829 item 7) and, in a 1v1, `wholeDeploy` (sized for the opponent's whole
-  deploy, #829 item 8). #829 item 6: the strikes, `weakest` and `elimination` leave out what the plan itself would not
+  (false with `unseen`: hidden armies beside it, #829 item 7; #842 item 3: true only when a source or the converging pair
+  already reaches `needIfReinforced` — `sureDeploy` in strikes.ts is 0 — else false with `sureWithDeploy`, the deploy at
+  one source that makes it sure, which the turn queue passes on) and, in a 1v1, `wholeDeploy` (sized for the opponent's
+  whole deploy, #829 item 8). #829 item 6: the strikes, `weakest` and `elimination` leave out what the plan itself would not
   attack (`strikeScope`, `src/analysis/strike-scope.ts`, read from the plan's own input with `planContext`): a target
   `truce.noTarget` covers (a truce's covered territory, an avoided territory or player's, a skirted neutral), and a player
   that is no foe (a teammate, a Diplomacy card or enforced truce: `at-peace`), held by a binding truce (`truce`) or avoided

@@ -210,6 +210,12 @@ describe('compactPlan (#816)', () => {
     ]);
   });
 
+  it('#842 item 3: keeps the deploy that makes a strike sure', () => {
+    const base = { owner: 7, need: 6, needIfReinforced: 9, valuePerArmy: 0.5 };
+    const c = compactPlan({ ...structured, strikes: [{ ...base, territory: t(30), sure: false, sureWithDeploy: 1 }] }, false);
+    expect(c.strikes).toEqual([{ territory: 'T30 (30)', ...base, sure: false, sureWithDeploy: 1 }]);
+  });
+
   it('reads a sparse answer without throwing', () => {
     expect(compactPlan({ income: 5 }, false)).toMatchObject({ income: 5, opponents: [], weakBorders: [], freeCaptures: [], conceded: 0, orders: 0 });
   });

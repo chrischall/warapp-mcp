@@ -101,6 +101,18 @@ export interface StrikeOption {
 
 const byNum = (a: number, b: number) => a - b;
 
+/**
+ * #842 item 3: the smallest deploy at one source (or on the converging pair) that brings a strike to
+ * `needIfReinforced` — 0 when a stack already reaches it; `null` when the strike is not sure at all. `sure` means the
+ * reinforced size wins for sure (the planner's sure strikes deploy this shortfall, #813); a report says a strike is sure
+ * as it stands only when this is 0.
+ */
+export function sureDeploy(r: StrikeOption): number | null {
+  if (!r.sure) return null;
+  const shorts = [...r.sources.map((s) => s.shortIfReinforced), r.converging?.shortIfReinforced].filter((n): n is number => n !== null && n !== undefined);
+  return shorts.length ? Math.min(...shorts) : null;
+}
+
 /** Every strike on an enemy territory beside mine that a deploy within the income reaches, the best first. */
 export function strikeOptions(input: StrikeInput): StrikeOption[] {
   const { graph, me } = input;

@@ -57,6 +57,10 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   hides, or a neighbour whose owner the fog hides, is listed in `unseen`, never counted as 0 (item 7); with
   `oneOpponent` (a 1v1) the share is the owner's whole deploy (`wholeDeploy`), since one opponent can put all of it on
   the stack struck (item 8). warapp_plan_turn leaves out the targets the plan would not attack (`strikeScope`, item 6).
+  #842 item 3: `sure` means the reinforced size wins for sure, not that a stack already has it; `sureDeploy` is the
+  smallest deploy at one source (or the converging pair) that reaches it, and the reports call a strike sure only at 0
+  (`sureWithDeploy` otherwise). The sure strikes below keep reading `sure` as it was: they deploy that shortfall
+  (golden and the arena unchanged).
 - **Sure strikes (#813, owner approval 2026-12-03, `src/analysis/plan/sure-strikes.ts`, `planSure` in `planner.ts`, the
   outermost layer after #270's static seats).** Adapting only (`adapt`, as warapp_plan_turn and the arena plan): the
   strike options above that win at `needIfReinforced` (seen + gather + deploy share, the planner's win chance) are

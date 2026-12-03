@@ -58,6 +58,8 @@ interface PoolCharge {
   anywhereUsed: number;
   /** Armies each bonus pool absorbed, by bonus id. */
   used: Map<number, number>;
+  /** #842: per deployed territory, the armies no pool absorbed (they sum to `anywhereUsed`); absent when 0. */
+  outside: Map<number, number>;
 }
 
 /**
@@ -141,8 +143,77 @@ export function chargeDeploys(pools: DeployPools, deploys: ReadonlyMap<number, n
   const used = new Map<number, number>();
   ps.forEach((p, i) => used.set(p.bonusId, p.value - room[i]!));
   let anywhereUsed = 0;
-  for (const n of left.values()) anywhereUsed += n;
-  return { anywhereUsed, used };
+  const outside = new Map<number, number>();
+  for (const [t, n] of left) {
+    anywhereUsed += n;
+    if (n > 0) outside.set(t, n);
+  }
+  return { anywhereUsed, used, outside };
+}
+
+/** #842: deploys that spend more outside the held bonuses' pools than may go anywhere ({@link poolOverspend}). */
+export interface PoolOverspend {
+  /** Armies that may go anywhere this turn, and how many the deploys draw on it. */
+  anywhere: number;
+  anywhereUsed: number;
+  /** `anywhereUsed − anywhere`: the armies war.app refuses. */
+  excess: number;
+  /** The held pools not spent in full: their bonus, armies earned (`value`) and deployed inside (`used`). */
+  short: { bonusId: number; name: string; value: number; used: number }[];
+  /** Each deployed territory that draws on the anywhere pool: its deploy, the part no pool absorbed, its held pools. */
+  territories: { territoryId: number; deployed: number; outside: number; bonuses: { bonusId: number; value: number }[] }[];
+}
+
+/**
+ * #842: the Local Deployment check warapp_submit_turn refuses on (validateTurn) and warapp_check_plan warns of: the
+ * deploys (armies by territory) of a player holding `held` with `income` draw more on the free armies than the
+ * income leaves after its pools. `undefined` when they are allowed.
+ */
+export function poolOverspend(
+  g: MapGraph,
+  held: ReadonlySet<number>,
+  income: number,
+  deploys: ReadonlyMap<number, number>,
+): PoolOverspend | undefined {
+  const pools = deployPools(g, held, income);
+  const use = chargeDeploys(pools, deploys);
+  if (use.anywhereUsed <= pools.anywhere) return undefined;
+  return {
+    anywhere: pools.anywhere,
+    anywhereUsed: use.anywhereUsed,
+    excess: use.anywhereUsed - pools.anywhere,
+    short: pools.bonuses
+      .map((p) => ({ bonusId: p.bonusId, name: p.name, value: p.value, used: use.used.get(p.bonusId) ?? 0 }))
+      .filter((p) => p.used < p.value),
+    territories: [...use.outside]
+      .sort(([a], [b]) => a - b)
+      .map(([t, n]) => ({
+        territoryId: t,
+        deployed: deploys.get(t) ?? 0,
+        outside: n,
+        bonuses: pools.bonuses.filter((p) => p.territoryIds.includes(t)).map((p) => ({ bonusId: p.bonusId, value: p.value })),
+      })),
+  };
+}
+
+/**
+ * #842: `deploys` cut to what the pools allow: the `excess` taken off the armies no pool absorbed, the largest such
+ * part first (ties: the lower territory id). An army no pool absorbs only draws on the free armies, so each one cut
+ * lowers the overspend by one. A territory cut to 0 is left out.
+ */
+export function clipToPools(deploys: ReadonlyMap<number, number>, over: PoolOverspend): Map<number, number> {
+  const out = new Map(deploys);
+  let cut = over.excess;
+  const order = [...over.territories].sort((a, b) => b.outside - a.outside || a.territoryId - b.territoryId);
+  for (const t of order) {
+    if (cut <= 0) break;
+    const n = Math.min(cut, t.outside);
+    const left = (out.get(t.territoryId) ?? 0) - n;
+    if (left > 0) out.set(t.territoryId, left);
+    else out.delete(t.territoryId);
+    cut -= n;
+  }
+  return out;
 }
 
 /**

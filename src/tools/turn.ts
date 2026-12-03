@@ -27,9 +27,7 @@ import {
   type CardRules,
 } from '../cards.js';
 import {
-  chargeDeploys,
   DEFAULT_OFFENSIVE_KILL_RATE,
-  deployPools,
   expectedKills,
   specialUnitStrength,
   winChance,
@@ -61,6 +59,7 @@ import {
   type PlanRelation,
   type PlanInput,
 } from '../analysis/index.js';
+import { poolOverspend, type PoolOverspend } from '../analysis/local-deploy.js';
 import { statedShifts, statedShiftWarning } from '../analysis/plan/estimates.js';
 import { trackCalibrationDampingFor, trackCalibrationLeadGateFor } from '../analysis/plan/deploy-estimates.js';
 import { parseGameId } from '../client.js';
@@ -786,6 +785,26 @@ function unplayedHint(surplus: number, unplayed: ReadonlyArray<{ id: string; arm
   );
 }
 
+/** What warapp_submit_turn says of a Local Deployment refusal, and warapp_check_plan of the same deploys (#842). */
+export const LOCAL_DEPLOY_HINT =
+  "This game uses Local Deployment: deploy each held bonus's armies on that bonus's own territories; only " +
+  'the rest of your income may go anywhere: the base income — MinimumArmyBonus, or territories ÷ BonusArmyPer when that is on and larger — ' +
+  'and card armies. A 0-value bonus has no pool, so its territories take free armies only.';
+
+/**
+ * The Local Deployment problem in a sentence: the overspend, then each pool left unspent (`named`: its name,
+ * delimited, before its id; else by id only). warapp_submit_turn refuses with it; warapp_check_plan warns with it.
+ */
+export function localDeployProblem(over: PoolOverspend, named: boolean): string {
+  const shortfall = over.short
+    .map((p) => `${named ? `${untrustedText(p.name)} ` : ''}(bonus ${p.bonusId}): +${p.value} earned, only ${p.used} deployed inside it`)
+    .join('; ');
+  return (
+    `Local Deployment: these orders deploy ${over.anywhereUsed} armies outside the held bonuses' own pools, but only ` +
+    `${over.anywhere} may go anywhere this turn (${over.excess} too many). ${shortfall}.`
+  );
+}
+
 /**
  * Validate resolved orders against the live board and income; throws a clear
  * refusal on the first problem. A deploy total that differs from the income is
@@ -962,34 +981,17 @@ export function validateTurn(args: {
   const atMoves = (id: number) => (standing.get(id)?.armies ?? 0) + (deployedOn.get(id) ?? 0) + (airlifted.get(id) ?? 0);
   if (args.localDeployments) {
     const held = new Set(board.filter((t) => mine(t.territoryId)).map((t) => t.territoryId));
-    const pools = deployPools(graph, held, income);
-    const use = chargeDeploys(pools, deployedOn);
-    if (use.anywhereUsed > pools.anywhere) {
-      const short = pools.bonuses
-        .map((p) => ({ p, used: use.used.get(p.bonusId) ?? 0 }))
-        .filter(({ p, used }) => used < p.value);
+    const over = poolOverspend(graph, held, income, deployedOn);
+    if (over) {
       // The refusal names each bonus (delimited); the preview warning, which sits beside
       // the confirmToken, names bonuses by id only.
-      const shortfall = (named: boolean) =>
-        short
-          .map(({ p, used }) => `${named ? `${untrustedText(p.name)} ` : ''}(bonus ${p.bonusId}): +${p.value} earned, only ${used} deployed inside it`)
-          .join('; ');
-      const overspend =
-        `Local Deployment: these orders deploy ${use.anywhereUsed} armies outside the held bonuses' own pools, but only ` +
-        `${pools.anywhere} may go anywhere this turn (${use.anywhereUsed - pools.anywhere} too many).`;
-      const problem = `${overspend} ${shortfall(true)}.`;
       if (args.poolsUncertain?.length) {
         warnings.push(
-          `${overspend} ${shortfall(false)}. The modelled pools may be off (${args.poolsUncertain.join(' ')}), so they are not refused here: ` +
+          `${localDeployProblem(over, false)} The modelled pools may be off (${args.poolsUncertain.join(' ')}), so they are not refused here: ` +
             "check the game's deploy panel — war.app refuses deploys outside a bonus's own pool.",
         );
       } else {
-        throw new McpToolError(problem, {
-          hint:
-            "This game uses Local Deployment: deploy each held bonus's armies on that bonus's own territories; only " +
-            'the rest of your income may go anywhere: the base income — MinimumArmyBonus, or territories ÷ BonusArmyPer when that is on and larger — ' +
-            'and card armies. A 0-value bonus has no pool, so its territories take free armies only.',
-        });
+        throw new McpToolError(localDeployProblem(over, true), { hint: LOCAL_DEPLOY_HINT });
       }
     }
   }
@@ -3386,7 +3388,7 @@ function planTurnInput() {
               "hidden armies border it); `strikes` (#815: each enemy territory in view that a stack of yours beside it, or two together, takes " +
               'with a deploy within your income, the best value per army first: its `defenders`, what its owner can add first (`gather`, its ' +
               'stacks beside it moving in; `share`, its deploy split over its territories beside yours), the sure size against what is seen ' +
-              '(`need`) and against all of that (`needIfReinforced`), per source what a deploy must add, what is `left` and the `counter` ' +
+              '(`need`) and against all of that (`needIfReinforced`), `sure` (true only when a stack already reaches `needIfReinforced` and nothing beside the target is hidden; `sureWithDeploy`: the deploy at one source that makes it sure), per source what a deploy must add, what is `left` and the `counter` ' +
               "(the opponent whose smallest deploy, `headroom`, then takes it, and your bonuses that `falls` with it), `converging`, the bonuses " +
               `it \`breaks\`, \`incomeDenied\`, \`killed\`, \`commander\`, \`eliminates\`, \`risked\` and \`valuePerArmy\`; the first ${STRIKES_MAX}); ` +
               "`bonusesAtRisk` (the plan's conceded ones); `conceded`; `commander` (safe, needs) " +

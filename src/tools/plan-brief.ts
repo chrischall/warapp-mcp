@@ -8,7 +8,7 @@ import type { SimOrder } from '../analysis/turn-sim.js';
 import { eliminationRoute, weakestNeighbours, type EliminationRoute } from '../analysis/elimination-route.js';
 import { borderHolds, bonusHolds, freeCaptures, type BonusHold, type BorderHold, type BriefSettings, type FreeCapture } from '../analysis/turn-brief.js';
 import type { NotTargetWhy, StrikeScope } from '../analysis/strike-scope.js';
-import { strikeOptions, type StrikeOption } from '../analysis/strikes.js';
+import { strikeOptions, sureDeploy, type StrikeOption } from '../analysis/strikes.js';
 import type { GameMap } from '../normalize.js';
 import { bonusNamer, namer } from './common.js';
 
@@ -112,7 +112,11 @@ export function strikesView(rows: readonly StrikeOption[], map: GameMap, max = S
       ...(r.wholeDeploy ? { wholeDeploy: true } : {}),
       need: r.need,
       needIfReinforced: r.needIfReinforced,
-      sure: r.sure,
+      // #842 item 3: sure as it stands — the reinforced need already reached by a source; else the deploy that makes it so.
+      ...(() => {
+        const d = sureDeploy(r);
+        return d === 0 ? { sure: true } : { sure: false, ...(d !== null ? { sureWithDeploy: d } : {}) };
+      })(),
       ...(r.unseen ? { unseen: r.unseen } : {}),
       sources: r.sources.slice(0, STRIKE_SOURCES_MAX).map((x) => ({
         from: name(x.from),

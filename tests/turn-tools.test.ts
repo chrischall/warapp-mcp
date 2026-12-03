@@ -3356,6 +3356,73 @@ describe('Local Deployment in the turn tools (G2, issue #29)', () => {
     );
   });
 
+  it('#842: warapp_check_plan flags a deploy the pools refuse, tries only what they allow, and marks the compare row', async () => {
+    h = await liveHarness({
+      feed: [game('Playing', { settings: localSettings() })],
+      pages: ME_PAGE,
+      warapp: routes({ [Method.GetLatestGameInfo]: board(LOCAL_BOARD) }),
+    });
+    type Ld = {
+      refused: boolean;
+      excess: number;
+      anywhere: number;
+      territories: Array<{ territory: number; deployed: number; simulated: number; pools: number[] }>;
+      pools: Array<{ bonus: number; earned: number; deployed: number }>;
+    };
+    const bad = [{ kind: 'deploy', territory: 453745, armies: 7 }];
+    const good = [
+      { kind: 'deploy', territory: 453745, armies: 5 },
+      { kind: 'deploy', territory: 161, armies: 2 },
+    ];
+    const p = payload<{ safe: boolean | null; summary: string; deployed: number; warnings: string[]; localDeployment?: Ld }>(
+      await h.call('warapp_check_plan', { game_id: GAME, orders: bad }),
+    );
+    // warapp_submit_turn refuses these deploys: the check never calls them safe.
+    expect(p.safe).toBe(false);
+    expect(p.deployed).toBe(7);
+    expect(p.localDeployment).toEqual({
+      refused: true,
+      excess: 2,
+      anywhere: 5,
+      territories: [{ territory: 453745, deployed: 7, simulated: 5, pools: [] }],
+      pools: [{ bonus: 118, earned: 2, deployed: 0 }],
+    });
+    expect(p.summary).toMatch(/^Local Deployment/);
+    expect(p.warnings.join('\n')).toMatch(
+      /Local Deployment: these orders deploy 7 armies outside the held bonuses' own pools, but only 5 may go anywhere this turn \(2 too many\)\. \(bonus 118\): \+2 earned, only 0 deployed inside it\. warapp_submit_turn refuses them; the test tried only what the pools allow: 5 on 453745\./,
+    );
+    // The split the pools allow: no such field, no such warning.
+    const ok = payload<{ warnings: string[]; localDeployment?: Ld }>(await h.call('warapp_check_plan', { game_id: GAME, orders: good }));
+    expect(ok.localDeployment).toBeUndefined();
+    expect(ok.warnings.join('\n')).not.toMatch(/Local Deployment/);
+    // Compare: the refused set's row says so by code, the other does not.
+    const c = payload<{ compare: Array<{ safe: boolean | null; warnings: Array<Record<string, unknown>> }> }>(
+      await h.call('warapp_check_plan', { game_id: GAME, orders: bad, alternatives: [good] }),
+    );
+    expect(c.compare[0]!.safe).toBe(false);
+    expect(c.compare[0]!.warnings).toContainEqual({ code: 'ld-pool', territories: [453745], bonuses: [118], excess: 2 });
+    expect(c.compare[1]!.warnings.map((w) => w.code)).not.toContain('ld-pool');
+  });
+
+  it('#842: with pools it cannot be sure of, warapp_check_plan warns as warapp_submit_turn does and tries the deploys as given', async () => {
+    h = await liveHarness({
+      feed: [game('Playing', { settings: { ...localSettings(), OverriddenBonuses: 'not json' } })],
+      pages: ME_PAGE,
+      warapp: routes({ [Method.GetLatestGameInfo]: board(LOCAL_BOARD) }),
+    });
+    const orders = [{ kind: 'deploy', territory: 453745, armies: 7 }];
+    const p = payload<{ summary: string; warnings: string[]; localDeployment?: { refused: boolean; territories: Array<{ simulated: number }> } }>(
+      await h.call('warapp_check_plan', { game_id: GAME, orders }),
+    );
+    expect(p.localDeployment).toMatchObject({ refused: false, excess: 2, territories: [{ territory: 453745, deployed: 7, simulated: 7 }] });
+    expect(p.summary).not.toMatch(/^Local Deployment/);
+    expect(p.warnings[0]).toMatch(/2 too many.*The modelled pools may be off .*so warapp_submit_turn only warns of it; the test tried the deploys as given\./);
+    const c = payload<{ compare: Array<{ warnings: Array<Record<string, unknown>> }> }>(
+      await h.call('warapp_check_plan', { game_id: GAME, orders, alternatives: [orders] }),
+    );
+    expect(c.compare[0]!.warnings).toContainEqual({ code: 'ld-pool', territories: [453745], bonuses: [118], excess: 2, uncertain: true });
+  });
+
   it('(e) warapp_submit_turn refuses bonus armies deployed outside the bonus, sending nothing', async () => {
     const sent: unknown[] = [];
     const warapp = routes({
