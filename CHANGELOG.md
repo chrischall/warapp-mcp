@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.33.0](https://github.com/chrischall/warapp-mcp/compare/v0.32.0...v0.33.0) (2026-12-03)
+
+
+### Features
+
+* **check-plan:** compare two or three order sets side by side in one call ([#798](https://github.com/chrischall/warapp-mcp/issues/798)) ([2f7a2bc](https://github.com/chrischall/warapp-mcp/commit/2f7a2bcc914d436200844be04aad8c5dc1cf5dc8))
+* **check-plan:** report which bonuses the checked orders stage for next turn, and what each still needs ([#807](https://github.com/chrischall/warapp-mcp/issues/807)) ([89baca1](https://github.com/chrischall/warapp-mcp/commit/89baca1d95d12003410ad85b31a385852df9bdc1))
+* **plan:** a compact structured plan view with free captures and hold feasibility ([#794](https://github.com/chrischall/warapp-mcp/issues/794)) ([6cc2369](https://github.com/chrischall/warapp-mcp/commit/6cc23697546080a6a6d203b159bcbe67fb0d89a2))
+* **tools:** a compact, filterable my-games triage view and a territory neighbours query ([#795](https://github.com/chrischall/warapp-mcp/issues/795)) ([cae2fb6](https://github.com/chrischall/warapp-mcp/commit/cae2fb6e973095c91092f8e17c8f4dba3de1c9dc))
+* **tools:** keep a per-game strategy note and show it at the top of the plan ([#803](https://github.com/chrischall/warapp-mcp/issues/803)) ([ea91351](https://github.com/chrischall/warapp-mcp/commit/ea91351591ab86aa9eb6dc5b0a2bf71856d5451b))
+* **tools:** mark chat read and dismiss notifications without a confirm step, several at once ([#796](https://github.com/chrischall/warapp-mcp/issues/796)) ([302d877](https://github.com/chrischall/warapp-mcp/commit/302d87781731314e612f3d9836597091ba373550))
+* **tools:** say where each of my orders falls in the turn's move order ([#792](https://github.com/chrischall/warapp-mcp/issues/792)) ([d38115e](https://github.com/chrischall/warapp-mcp/commit/d38115e9137ec1c7cb03a5252422ad2a2f15877b))
+
+
+### Bug Fixes
+
+* **deps:** bump undici from 8.13.1 to 8.14.0 in the production-dependencies group ([#806](https://github.com/chrischall/warapp-mcp/issues/806)) ([154f42d](https://github.com/chrischall/warapp-mcp/commit/154f42d91f5239be4fe1ee4d25af9b17be7cc36e))
+* **diplomacy:** say when a game turns private messages off, and stop drafting private proposals there ([#799](https://github.com/chrischall/warapp-mcp/issues/799)) ([3edfe42](https://github.com/chrischall/warapp-mcp/commit/3edfe42ad52245571ed496d0c3f294533b82b6be))
+* **planner:** in a 1v1 in contact, stop paying for holds that can't stop one deploy and expand into open neutrals instead ([#801](https://github.com/chrischall/warapp-mcp/issues/801)) ([dbc86c5](https://github.com/chrischall/warapp-mcp/commit/dbc86c572bed5be433fd36c294c0abf988366c03))
+* **plan:** say holdable is unknown under fog, and stop marking bonuses unholdable after the plan paid to hold them ([#809](https://github.com/chrischall/warapp-mcp/issues/809)) ([bf553ff](https://github.com/chrischall/warapp-mcp/commit/bf553ffa6fbc2ef0b2c02e773bfb43d46ee16fa1))
+* **tools:** warn per plan in check_plan's compare, make staging opt-in, and say when private messaging is unread ([#810](https://github.com/chrischall/warapp-mcp/issues/810)) ([db20c6e](https://github.com/chrischall/warapp-mcp/commit/db20c6e874ec358457ca9ddffdeeed622b6e7963))
+
 ## [0.32.0](https://github.com/chrischall/warapp-mcp/compare/v0.31.0...v0.32.0) (2026-12-02)
 
 
