@@ -65,8 +65,18 @@ describe('holdAgainst (#791)', () => {
 describe('borderHolds (#791 item 2)', () => {
   it('gives each border its hold against the stacks alone and against the stacks plus the whole deploy', () => {
     // 3 sends 5 (6 less the guard): 4 hold; with its deploy of 4, 9 attack: 6 hold. 3 stand there.
-    expect(borderHolds(input())).toEqual([
+    // 6 a neutral in view: nothing beside 2 is hidden.
+    const seen = [...ENTRIES.slice(0, 5), neutral(6, 2)];
+    expect(borderHolds(input({}, seen))).toEqual([
       { territory: 2, armies: 3, opponent: FOE, from: [3], attackers: 5, deploy: 4, vsStacks: 4, vsDeploy: 6, shortVsStacks: 1, shortVsDeploy: 3, holdable: true },
+    ]);
+    // #808: with 6 in the fog the same figures are what is seen only, and the hold is unknown.
+    expect(borderHolds(input())).toEqual([
+      {
+        territory: 2, armies: 3, opponent: FOE, from: [3], attackers: 5, deploy: 4, vsStacks: 4, vsDeploy: 6, shortVsStacks: 1, shortVsDeploy: 3,
+        holdable: null,
+        unknown: { reason: 'armies hidden', territories: [6] },
+      },
     ]);
   });
 
@@ -75,7 +85,7 @@ describe('borderHolds (#791 item 2)', () => {
   });
 
   it('never counts a teammate as an enemy', () => {
-    const entries = [mine(1, 5), mine(2, 3), foe(3, 6, MATE), neutral(4, 2), foe(5, 1), fogged(6)];
+    const entries = [mine(1, 5), mine(2, 3), foe(3, 6, MATE), neutral(4, 2), foe(5, 1), neutral(6, 2)];
     expect(borderHolds(input({ friends: new Set([MATE]) }, entries))).toEqual([]);
   });
 
@@ -124,8 +134,16 @@ describe('freeCaptures (#791 item 3)', () => {
 
 describe('bonusHolds (#791 item 4)', () => {
   it('flags a held bonus holdable when a deploy within my income holds every border against one enemy deploy', () => {
+    expect(bonusHolds(input({}, [...ENTRIES.slice(0, 5), neutral(6, 2)]))).toEqual([
+      { bonus: 200, value: 2, status: 'held', borders: [{ territory: 2, opponent: FOE, short: 3 }], blind: [], cost: 3, income: 5, holdable: true },
+    ]);
+    // #808: 6 in the fog beside 2: the cost is what is seen, and whether it holds is unknown.
     expect(bonusHolds(input())).toEqual([
-      { bonus: 200, value: 2, status: 'held', borders: [{ territory: 2, opponent: FOE, short: 3 }], blind: [2], cost: 3, income: 5, holdable: true },
+      {
+        bonus: 200, value: 2, status: 'held', borders: [{ territory: 2, opponent: FOE, short: 3, unknown: true }], blind: [2], cost: 3, income: 5,
+        holdable: null,
+        unknown: { reason: 'armies hidden', territories: [6] },
+      },
     ]);
     expect(bonusHolds(input({ income: 2 }))[0]).toMatchObject({ cost: 3, holdable: false });
   });
@@ -143,5 +161,56 @@ describe('bonusHolds (#791 item 4)', () => {
       income: 8,
       holdable: true,
     });
+  });
+});
+
+// #808 item 1: a hold judged without the armies that could attack is unknown, never `holdable: true` at no cost.
+describe('hidden armies (#808 item 1)', () => {
+  // 1 ─ 2 ─ 3 ─ 4      bonus 300 (+3) = {1, 2}, mine. 3 beside 2 shows its owner, not its armies; 4 the fog.
+  //  └ 5               5 beside 1 in the fog.
+  const HMAP = makeMap(5, [[1, 2], [2, 3], [3, 4], [1, 5]], [[300, 3, [1, 2]]]);
+  const ownerOnly = (id: number): TerritoryState => ({ territoryId: id, owner: { kind: 'player', playerId: FOE }, armies: null, fogLevel: 'OwnerOnly' }) as TerritoryState;
+  const hin = (entries: TerritoryState[], over: Partial<BriefInput> = {}): BriefInput => ({
+    graph: buildGraph(HMAP),
+    board: board(entries),
+    me: ME,
+    income: 5,
+    estimateOf: () => 4,
+    settings: STD,
+    ...over,
+  });
+
+  it('says a bonus bordered only by fog and an owner-only enemy is unknown, naming the hidden territories', () => {
+    const [row] = bonusHolds(hin([mine(1, 3), mine(2, 3), ownerOnly(3), fogged(4), fogged(5)]));
+    expect(row).toMatchObject({ bonus: 300, holdable: null, unknown: { reason: 'armies hidden', territories: [3, 5] } });
+  });
+
+  it('lists those borders in borderHolds marked unknown, never holdable: true', () => {
+    const rows = borderHolds(hin([mine(1, 3), mine(2, 3), ownerOnly(3), fogged(4), fogged(5)]));
+    expect(rows.map((r) => r.territory).sort()).toEqual([1, 2]);
+    expect(rows.find((r) => r.territory === 2)).toMatchObject({ opponent: FOE, from: [], deploy: 4, holdable: null, unknown: { reason: 'armies hidden', territories: [3] } });
+    expect(rows.find((r) => r.territory === 1)).toMatchObject({ opponent: null, holdable: null, unknown: { reason: 'armies hidden', territories: [5] } });
+  });
+
+  it('keeps holdable: false when what is seen already needs more than the income', () => {
+    // 5 is a seen stack of 20: whatever 3 hides, 1 alone already cannot be held on 5.
+    const [row] = bonusHolds(hin([mine(1, 3), mine(2, 3), ownerOnly(3), fogged(4), foe(5, 20)]));
+    expect(row).toMatchObject({ holdable: false, unknown: { territories: [3] } });
+  });
+
+  it('is unchanged on a board that hides nothing beside the bonus', () => {
+    const [row] = bonusHolds(hin([mine(1, 3), mine(2, 3), foe(3, 2), neutral(4, 2), neutral(5, 2)]));
+    expect(row).toMatchObject({ holdable: true });
+    expect(row).not.toHaveProperty('unknown');
+  });
+});
+
+// #808 item 8: the stack a free capture is sent from counts its special units, as borderHolds does.
+describe('special units in freeCaptures (#808 item 8)', () => {
+  it("counts my commander in the source stack's movable armies", () => {
+    const withCommander = { ...mine(1, 1), specialUnits: [{ kind: 'commander', id: 'c', playerId: ME }] } as TerritoryState;
+    const entries = [withCommander, mine(2, 1), foe(3, 6), neutral(4, 2), foe(5, 1), fogged(6)];
+    const row = freeCaptures(input({ income: 0 }, entries)).find((r) => r.territory === 4);
+    expect(row).toMatchObject({ from: 1, movable: 7, deploy: 0 });
   });
 });

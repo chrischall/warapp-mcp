@@ -4,8 +4,9 @@
 // On the board my orders leave with nobody answering (every capture landing, nothing conceded falling), each positive
 // bonus not held whose every missing member is one step from my land (`steps: 1`) or at most two (`steps: 2`): the
 // captures it needs now (two steps: for each member two away, one territory one away beside it, a member first, else
-// the cheapest) and their cost, the members still missing next turn and the armies that take them (luck-free, at this
-// game's kill rates, against the defenders standing there now), my armies already beside them, and the strongest single
+// the cheapest) and their cost, the members still missing next turn and the armies that take them (at the turn brief's
+// win chance, this game's kill rates, luck and rounding, against the defenders standing there now, a commander as 7),
+// my armies already beside them, and the strongest single
 // threat to it (one enemy's stacks beside the bonus, each less its guard, a commander as 7, plus that enemy's whole
 // deploy estimate). A fogged member, or a fogged step, makes the needs unknown (`null`) and the entry `fogged`.
 //
@@ -14,8 +15,9 @@
 // module states the needs and the threat side by side and never judges whether they can be met.
 
 import { bonusTerritories } from './bonuses.js';
-import { armiesToTake, type KillRates } from './combat.js';
+import { armiesForChance, luckFraction, type CombatSettings, type KillRates } from './combat.js';
 import { bfsDistances, neighborsOf, type MapGraph } from './graph.js';
+import { LUCK_WIN_CHANCE } from './plan/shared.js';
 import type { SimTerritory } from './turn-sim.js';
 
 /** The most bonuses one report lists. */
@@ -32,7 +34,7 @@ export interface StagingInput {
   friends?: ReadonlySet<number>;
   /** An enemy's whole deploy estimate. */
   deployOf: (player: number) => number;
-  settings?: KillRates & { oneArmyStandsGuard?: boolean };
+  settings?: KillRates & { oneArmyStandsGuard?: boolean; luckModifier?: number; roundingMode?: string };
   max?: number;
 }
 
@@ -65,10 +67,18 @@ export function stagingReport(input: StagingInput): StagingEntry[] {
   const mine = new Set([...after].filter(([, t]) => t.owner === me).map(([id]) => id));
   if (!mine.size) return [];
   const dist = bfsDistances(g, mine);
-  /** Armies to take a territory luck-free; `null` when it is fogged or unlisted. */
+  // #808 item 9: sized as the turn brief's freeCaptures are — at the planner's win chance (certain without luck,
+  // LUCK_WIN_CHANCE with it), at the game's luck and rounding, a commander standing there counted as 7.
+  const combat: CombatSettings = {
+    ...rates,
+    ...(input.settings?.luckModifier !== undefined ? { luck: input.settings.luckModifier } : {}),
+    ...(input.settings?.roundingMode !== undefined ? { rounding: input.settings.roundingMode } : {}),
+  };
+  const chance = luckFraction(input.settings?.luckModifier) > 0 ? LUCK_WIN_CHANCE : 1;
+  /** Armies to take a territory; `null` when it is fogged or unlisted. */
   const cost = (t: number): number | null => {
     const s = after.get(t);
-    return !s || s.owner === 'unknown' ? null : armiesToTake(s.armies, rates);
+    return !s || s.owner === 'unknown' ? null : armiesForChance(s.armies + (s.commander !== undefined ? COMMANDER : 0), chance, combat);
   };
   const sum = (ids: readonly number[]): number | null => {
     let n = 0;

@@ -8,16 +8,23 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   an enemy stack in view, per opponent its stacks there together (each less its guard, a commander as 7), held against
   alone (`vsStacks`) and with its whole deploy estimate (`vsDeploy`), the opponent needing most reported, `holdable` when
   the shortfall fits my income; start-of-turn board, one opponent at a time. `freeCaptures`: each neutral or enemy
-  territory in view beside mine that one stack of mine plus my income takes (`armiesForChance`), the bonuses it completes
+  territory in view beside mine that one stack of mine (special units counted, as in `borderHolds`: #808 item 8) plus my
+  income takes (`armiesForChance`), the bonuses it completes
   or advances, the enemy territories it newly borders; an enemy's also sized for its owner's deploy. `bonusHolds`: each
   positive bonus held (this turn's income) or completed by the plan (the board after its orders unanswered, next turn's
   income), its borders' summed `shortVsDeploy` against the income: `holdable: false` when it does not fit. #789 (acting on
-  it) is separate.
+  it) is separate. **Hidden armies (#808 item 1):** a border beside a territory whose armies the board hides (an enemy's
+  shown owner-only, or one whose owner the fog hides) is in `borderHolds` too (`opponent: null` with only fog beside it),
+  its figures what is seen, with `unknown: { reason: 'armies hidden', territories }`; such a border, and a bonus with
+  one (`unknown` the union), reads `holdable: null` unless what is seen already does not fit (`false` whatever the fog
+  hides) — before, a bonus bordered only by fog or owner-only land read `holdable: true` at cost 0. The tool passes the
+  Reinforcement card armies the plan plays this turn (`BriefArgs.cardArmies`, #808 item 5) into the income it judges.
 - **Staging for next turn (#791 item 9, `src/analysis/staging.ts`, pure, report only: golden unchanged).** `stagingReport`
   on a board after the orders (a `SimTerritory` map; `stressPlan` exposes its baseline as `baseline.after`): each positive
   bonus not held, no member a teammate's, every missing member within two steps of my land; for each member two away one
-  step one away beside it (a member first, else the cheapest), `costNow`, then `missing`/`need` (`armiesToTake` at the
-  game's kill rates, defenders standing now), `standing` (my stacks beside a missing member, guards out) and `threat` (the
+  step one away beside it (a member first, else the cheapest), `costNow`, then `missing`/`need` (#808 item 9:
+  `armiesForChance` at the turn brief's win chance — certain without luck, `LUCK_WIN_CHANCE` with it — at the game's kill
+  rates, luck and rounding, defenders standing now, a commander on the territory as 7), `standing` (my stacks beside a missing member, guards out) and `threat` (the
   one enemy with the most stacks beside the bonus plus its deploy; guards out, a commander as 7); a fogged or unlisted
   member or step makes the need `null` and the entry `fogged`. Ranked by value per army (now + next turn), fogged last,
   capped at `MAX_STAGING` (5). No verdict: research for #791 found a planner term on it no help in the arena and a
@@ -1471,7 +1478,14 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     against the default planner, wins 96 → 100 (by elimination 73 → 76), losses 82 → 76, opponents left alive
     127 → 124, mean income at turn 20 28.7 → 29.6; against the spreader, wins 189 → 187 (by elimination 166 → 164;
     6 flips, 4 its way), turns to win faster 19 / slower 13, median 29 both; 3-player FFA (20 seeds × 3 seats):
-    identical.
+    identical. **#808 item 4:** the mark (and its line) needs armies left (`ps.budget > 0`: with none the spread
+    trivially "saves nothing") and no floored unit the `'floored'` pass already spread armies over (`spreadOver`):
+    at enemy deploy 16 on the #789 board the plan put 8 and 9 more on the two borders, then said the spread of "all 0
+    armies left" saved nothing and armed rule 6's keep for the bonus it had just paid for. **#808 item 6:** rule 6's
+    expansion front counts a neutral only when the plan attacks it this turn or plain expansion would take it
+    (`plainEligible`, pass 3's test: never a member of a bonus too costly to finish), and a territory beside the fog
+    is no uncontested front (the fog may hide the enemy), so a stack is not kept idle turn after turn beside neutrals
+    nothing takes. Golden: 0 of 6253 plans changed (the full corpus); `legacy-contact-holds` unchanged.
   - **The 1v1 race for vacated land (#417, owner decision of 2026-11-20).** In a 1v1 in contact, while a static
     seat's (#270) land is still untaken, its capture targets costing at most `VACATED_MAX_COST` (neutral, or
     hidden at the 2-defender price; never a negative bonus's member: `raceTargets` in `plan/vacated.ts`) are

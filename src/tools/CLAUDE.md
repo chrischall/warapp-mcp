@@ -1246,7 +1246,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
   (+ `nextIncomeLow`), `opponents` (estimate, source, visible and tracked income, thin evidence's `range`, coverage),
   `borders`, `freeCaptures`, `bonusHolds` (the pure `src/analysis/turn-brief.ts`), `bonusesAtRisk`, `conceded`, `commander`,
-  a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. Every side effect of a plan runs
+  a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. #808: a border or bonus beside
+  armies the board hides reads `holdable: null` with `unknown` (`reason`, the hidden territories named), and the brief's
+  income counts the Reinforcement card armies the plan plays this turn (`cardArmies`; the answer's `income` stays card
+  armies out). Every side effect of a plan runs
   as for any view; the full view adds `freeCaptures` and `bonusHolds`; the default compact view is unchanged. On the
   tools' fixture: compact 13.4 KB, full 21.8 KB, structured 1.6 KB.
 - **A per-game strategy note (#791 item 8, `src/game-note-store.ts`, `src/tools/game-note.ts`; report only).**

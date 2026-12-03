@@ -1,7 +1,8 @@
 // #791 item 9: which bonuses a set of orders stages for next turn, and what each still needs. Report only: no
 // verdict (research: a "fundable next turn" call was wrong most of the time). Synthetic maps only.
 import { describe, expect, it } from 'vitest';
-import { armiesToTake } from '../../src/analysis/combat.js';
+import { armiesForChance, armiesToTake } from '../../src/analysis/combat.js';
+import { LUCK_WIN_CHANCE } from '../../src/analysis/plan/shared.js';
 import { buildGraph } from '../../src/analysis/graph.js';
 import { MAX_STAGING, stagingReport, type StagingInput } from '../../src/analysis/staging.js';
 import type { SimTerritory } from '../../src/analysis/turn-sim.js';
@@ -127,6 +128,24 @@ describe('stagingReport (#791 item 9)', () => {
     const after = new Map<number, SimTerritory>([[1, terr(ME, 5)], ...[2, 3, 4, 5, 6, 7, 8].map((t) => [t, terr('neutral', 1)] as [number, SimTerritory])]);
     expect(stagingReport(input({ graph: buildGraph(many), after }))).toHaveLength(MAX_STAGING);
     expect(stagingReport(input({ after: new Map([...AFTER].filter(([, t]) => t.owner !== ME)) }))).toEqual([]);
+  });
+
+  it("sizes a missing member with an enemy commander on it as its armies plus 7 (#808 item 9)", () => {
+    const after = new Map(AFTER);
+    after.set(3, terr(FOE, 2, FOE));
+    const b = stagingReport(input({ after })).find((e) => e.bonusId === 100)!;
+    expect(b.need).toBe(armiesToTake(9, STD));
+  });
+
+  it('sizes the needs at the win chance freeCaptures uses: certain without luck, LUCK_WIN_CHANCE with it (#808 item 9)', () => {
+    const lucky = { ...STD, luckModifier: 0.16 };
+    const after = new Map(AFTER);
+    after.set(3, terr('neutral', 10));
+    const b = stagingReport(input({ after, settings: lucky })).find((e) => e.bonusId === 100);
+    const want = armiesForChance(10, LUCK_WIN_CHANCE, { offensiveKillRate: 60, defensiveKillRate: 70, luck: 0.16 });
+    expect(want).toBeGreaterThan(armiesToTake(10, STD)!);
+    expect(b).toMatchObject({ need: want });
+    expect(stagingReport(input({ after })).find((e) => e.bonusId === 100)).toMatchObject({ need: armiesToTake(10, STD) });
   });
 
   it('reads a territory the board does not list as fogged', () => {

@@ -78,8 +78,11 @@ describe('warapp_plan_turn structured (#791)', () => {
     for (const b of s.borders) {
       expect(b.opponent).toBe(Number(BOB.feed));
       expect(b.vsDeploy).toBeGreaterThanOrEqual(b.vsStacks);
-      expect(b.holdable).toBe(b.shortVsDeploy <= s.income);
+      // #808: 159 also borders the fogged 135, so whether it holds is unknown (the figures are what is seen).
+      expect(b.holdable).toBe(b.territory.id === 159 && b.shortVsDeploy <= s.income ? null : b.shortVsDeploy <= s.income);
     }
+    expect(s.borders.find((b) => b.territory.id === 159)).toMatchObject({ unknown: { reason: 'armies hidden', territories: [{ id: 135 }] } });
+    expect(s.borders.find((b) => b.territory.id === 161)).not.toHaveProperty('unknown');
     // The neutral 157 completes bonus 118 (+2).
     expect(s.freeCaptures[0]).toMatchObject({ territory: { id: 157 }, owner: 'neutral', bonuses: expect.arrayContaining([expect.objectContaining({ id: 118, completes: true })]) });
     expect(s.bonusHolds.every((b) => b.status === 'completing' || b.status === 'held')).toBe(true);

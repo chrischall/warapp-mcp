@@ -58,12 +58,18 @@ export interface BriefInput {
   completing?: readonly number[];
 }
 
+/** #808 item 1: why a hold could not be judged — the neighbours whose armies the board hides (ascending). */
+export interface HoldUnknown {
+  reason: 'armies hidden';
+  territories: number[];
+}
+
 export interface BorderHold {
   territory: number;
   /** Armies on it now (my commander not counted). */
   armies: number;
-  /** The opponent whose stacks plus deploy need the most to hold against. */
-  opponent: number;
+  /** The opponent whose stacks plus deploy need the most to hold against; `null`: only the fog is beside it. */
+  opponent: number | null;
   /** Its stacks beside the border (ascending). */
   from: number[];
   /** What those stacks attack with together, each less its guard (a commander as 7). */
@@ -76,8 +82,12 @@ export interface BorderHold {
   /** What a deploy here must add for each (0 when it already holds). */
   shortVsStacks: number | null;
   shortVsDeploy: number | null;
-  /** A deploy within my income holds it against the stacks plus the whole deploy. */
-  holdable: boolean;
+  /**
+   * A deploy within my income holds it against the stacks plus the whole deploy; `null` (#808): what is seen fits, but
+   * armies beside it are hidden (`unknown`), so the figures above are what is seen only.
+   */
+  holdable: boolean | null;
+  unknown?: HoldUnknown;
 }
 
 export interface FreeCapture {
@@ -106,15 +116,17 @@ export interface BonusHold {
   value: number;
   /** `held` now (judged on this turn's income), or `completing` this turn (judged after the orders on next turn's). */
   status: 'held' | 'completing';
-  /** Its members beside an enemy stack in view, with what each needs added. */
-  borders: { territory: number; opponent: number; short: number | null }[];
+  /** Its members beside an enemy stack in view or hidden armies, with what each needs added (what is seen only when `unknown`). */
+  borders: { territory: number; opponent: number | null; short: number | null; unknown?: true }[];
   /** Its members beside the fog, where no enemy stack could be judged. */
   blind: number[];
   /** The deploy every border needs together, against the one deploy each opponent makes (null: some border holds against nothing). */
   cost: number | null;
   /** The income it is judged against. */
   income: number;
-  holdable: boolean;
+  /** `null` (#808): what is seen fits the income, but armies beside a member are hidden (`unknown`). */
+  holdable: boolean | null;
+  unknown?: HoldUnknown;
 }
 
 /** The win chance captures are sized for by default: the planner's (certain without luck). */
@@ -153,6 +165,8 @@ export function holdAgainst(attackers: number, settings: BriefSettings | undefin
 }
 
 const byNum = (a: number, b: number) => a - b;
+/** The key of a border's row when only the fog is beside it (no opponent shown). */
+const NO_OPPONENT = -1;
 
 interface Ctx {
   input: BriefInput;
@@ -173,23 +187,45 @@ const isMine = (c: Ctx, t: TerritoryState | undefined) => t?.owner.kind === 'pla
 /** What a stack attacks with: its armies less the guard, plus its special units' strength. */
 const movableOf = (c: Ctx, t: TerritoryState) => Math.max(0, (t.armies ?? 0) - c.guard) + specialUnitStrength(t.specialUnits);
 
-/** One border's hold against each opponent beside it; the opponent needing the most first. */
+/**
+ * #808 item 1: the neighbours of `id` whose armies an attack could come from but the board hides — an enemy's shown
+ * without its armies, or a territory whose owner the fog hides (it may be anyone's).
+ */
+function hiddenBeside(c: Ctx, id: number): number[] {
+  return neighborsOf(c.input.graph, id)
+    .filter((n) => {
+      const x = c.at.get(n);
+      return x !== undefined && x.armies === null && (x.owner.kind === 'unknown' || c.isEnemy(x.owner));
+    })
+    .sort(byNum);
+}
+
+/**
+ * One border's hold against each opponent beside it; the opponent needing the most first. A border beside hidden
+ * armies (#808) is listed too, judged on what is seen and marked `unknown`: its `holdable` is `null` unless what is
+ * seen already needs more than the income.
+ */
 function holdAt(c: Ctx, id: number, income: number): BorderHold | undefined {
   const t = c.at.get(id);
   if (!t || t.armies === null) return undefined;
   const byOpponent = new Map<number, number[]>();
+  const hidden = hiddenBeside(c, id);
   for (const n of neighborsOf(c.input.graph, id)) {
     const x = c.at.get(n);
-    if (!x || x.armies === null || !c.isEnemy(x.owner)) continue;
+    if (!x || !c.isEnemy(x.owner)) continue;
     const list = byOpponent.get(x.owner.playerId) ?? [];
-    list.push(n);
+    // An owner-only enemy territory makes its owner an opponent here, its armies unknown (counted as none seen).
+    if (x.armies !== null) list.push(n);
     byOpponent.set(x.owner.playerId, list);
   }
-  if (!byOpponent.size) return undefined;
+  if (!byOpponent.size && !hidden.length) return undefined;
+  // Fog alone beside it: no opponent shown, nothing seen to hold against.
+  if (!byOpponent.size) byOpponent.set(NO_OPPONENT, []);
   const own = specialUnitStrength(t.specialUnits);
+  const unknown = hidden.length ? { unknown: { reason: 'armies hidden' as const, territories: hidden } } : {};
   const rows = [...byOpponent.entries()].map(([opponent, from]) => {
     const attackers = from.reduce((s, f) => s + movableOf(c, c.at.get(f)!), 0);
-    const deploy = Math.max(0, c.input.estimateOf(opponent) ?? 0);
+    const deploy = opponent === NO_OPPONENT ? 0 : Math.max(0, c.input.estimateOf(opponent) ?? 0);
     const need = (a: number) => {
       const d = holdAgainst(a, c.input.settings);
       return d === null ? null : Math.max(0, d - own);
@@ -198,10 +234,11 @@ function holdAt(c: Ctx, id: number, income: number): BorderHold | undefined {
     const vsDeploy = need(attackers + deploy);
     const short = (v: number | null) => (v === null ? null : Math.max(0, v - t.armies!));
     const shortVsDeploy = short(vsDeploy);
+    const fits = shortVsDeploy !== null && shortVsDeploy <= income;
     return {
       territory: id,
       armies: t.armies!,
-      opponent,
+      opponent: opponent === NO_OPPONENT ? null : opponent,
       from: from.sort(byNum),
       attackers,
       deploy,
@@ -209,12 +246,14 @@ function holdAt(c: Ctx, id: number, income: number): BorderHold | undefined {
       vsDeploy,
       shortVsStacks: short(vsStacks),
       shortVsDeploy,
-      holdable: shortVsDeploy !== null && shortVsDeploy <= income,
+      // What is seen already too much is false whatever the fog hides; otherwise hidden armies leave it unknown.
+      holdable: fits && hidden.length ? null : fits,
+      ...unknown,
     } satisfies BorderHold;
   });
   // `null` (nothing holds) reads as the most.
   const most = (r: BorderHold) => r.vsDeploy ?? Infinity;
-  rows.sort((a, b) => (most(a) === most(b) ? a.opponent - b.opponent : most(b) > most(a) ? 1 : -1));
+  rows.sort((a, b) => (most(a) === most(b) ? (a.opponent ?? NO_OPPONENT) - (b.opponent ?? NO_OPPONENT) : most(b) > most(a) ? 1 : -1));
   return rows[0];
 }
 
@@ -251,7 +290,8 @@ export function freeCaptures(input: BriefInput): FreeCapture[] {
     let best: { from: number; movable: number } | undefined;
     for (const n of neighborsOf(graph, id)) {
       if (!mineIds.has(n)) continue;
-      const m = Math.max(0, (c.at.get(n)!.armies ?? 0) - c.guard);
+      // #808 item 8: its special units count, as in borderHolds.
+      const m = movableOf(c, c.at.get(n)!);
       if (!best || m > best.movable || (m === best.movable && n < best.from)) best = { from: n, movable: m };
     }
     if (!best) continue;
@@ -334,14 +374,28 @@ export function bonusHolds(input: BriefInput): BonusHold[] {
     const income = status === 'held' ? input.income : (input.nextIncome ?? input.income);
     const borders: BonusHold['borders'] = [];
     const blind: number[] = [];
+    const hidden = new Set<number>();
     for (const m of [...members].sort(byNum)) {
       if (!isMine(c, c.at.get(m))) continue;
       const row = holdAt(c, m, income);
-      if (row) borders.push({ territory: m, opponent: row.opponent, short: row.shortVsDeploy });
+      if (row) borders.push({ territory: m, opponent: row.opponent, short: row.shortVsDeploy, ...(row.unknown ? { unknown: true as const } : {}) });
+      for (const h of row?.unknown?.territories ?? []) hidden.add(h);
       if (neighborsOf(graph, m).some((n) => c.at.get(n)?.owner.kind === 'unknown')) blind.push(m);
     }
     const cost = borders.some((x) => x.short === null) ? null : borders.reduce((s, x) => s + (x.short ?? 0), 0);
-    out.push({ bonus: b.id, value: b.value, status, borders, blind, cost, income, holdable: cost !== null && cost <= income });
+    // #808 item 1: what is seen fitting the income says nothing while armies beside a member are hidden.
+    const fits = cost !== null && cost <= income;
+    out.push({
+      bonus: b.id,
+      value: b.value,
+      status,
+      borders,
+      blind,
+      cost,
+      income,
+      holdable: fits && hidden.size ? null : fits,
+      ...(hidden.size ? { unknown: { reason: 'armies hidden' as const, territories: [...hidden].sort(byNum) } } : {}),
+    });
   }
   return out;
 }
