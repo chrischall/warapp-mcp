@@ -62,6 +62,19 @@ interface Structured {
   rationale?: unknown;
 }
 
+interface Strike {
+  territory: Named;
+  owner: number;
+  defenders: number;
+  need: number;
+  needIfReinforced: number | null;
+  sources: Array<{ from: Named; movable: number; short: number; left: number }>;
+  converging?: { from: number[] };
+  incomeDenied: number;
+  killed: number;
+  risked: number;
+}
+
 const plan = async (args: Record<string, unknown> = {}) => h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', ...args });
 
 describe('warapp_plan_turn structured (#791)', () => {
@@ -90,6 +103,23 @@ describe('warapp_plan_turn structured (#791)', () => {
     const sizes = { compact: textOf(await plan()).length, full: textOf(await plan({ view: 'full' })).length, structured: textOf(await plan({ structured: true })).length };
     expect(sizes.structured).toBeLessThan(sizes.compact);
     expect(sizes.structured).toBeLessThan(sizes.full);
+  });
+
+  it('lists strike options against enemy stacks (#815), structured only, with names and the same orders', async () => {
+    h = await harness();
+    const s = payload<Structured & { strikes: Strike[] }>(await plan({ structured: true }));
+    // Bob's 7 on 158 border Ann's 159 and 161: one strike, both sources, the two together.
+    expect(s.strikes).toHaveLength(1);
+    const k = s.strikes[0]!;
+    expect(k).toMatchObject({ territory: { id: 158 }, owner: Number(BOB.feed), defenders: 7, killed: 7, incomeDenied: 0 });
+    expect(k.sources.map((x) => x.from.id)).toEqual([159, 161]);
+    expect(k.converging?.from).toEqual([159, 161]);
+    expect(k.needIfReinforced).toBeGreaterThanOrEqual(k.need);
+    expect(k.risked).toBeGreaterThanOrEqual(k.need);
+    // Report only: the orders are the plan's, and the other views carry no strikes.
+    expect(s.orders).toEqual(payload<{ orders: unknown[] }>(await plan()).orders);
+    expect(payload<Record<string, unknown>>(await plan({ view: 'full' }))).not.toHaveProperty('strikes');
+    expect(payload<Record<string, unknown>>(await plan())).not.toHaveProperty('strikes');
   });
 
   it('adds freeCaptures and bonusHolds to the full view only, leaving the default view as it was', async () => {

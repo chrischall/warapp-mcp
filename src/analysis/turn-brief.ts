@@ -132,7 +132,8 @@ export interface BonusHold {
 /** The win chance captures are sized for by default: the planner's (certain without luck). */
 export const captureChance = (s: BriefSettings | undefined): number => (luckFraction(s?.luckModifier) > 0 ? LUCK_WIN_CHANCE : 1);
 
-const combatOf = (s: BriefSettings | undefined): CombatSettings => ({
+/** The combat settings the brief reads (kill rates, luck, rounding). */
+export const combatOf = (s: BriefSettings | undefined): CombatSettings => ({
   ...(s?.offensiveKillRate !== undefined ? { offensiveKillRate: s.offensiveKillRate } : {}),
   ...(s?.defensiveKillRate !== undefined ? { defensiveKillRate: s.defensiveKillRate } : {}),
   ...(s?.luckModifier !== undefined ? { luck: s.luckModifier } : {}),
