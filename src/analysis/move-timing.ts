@@ -98,7 +98,10 @@ export function moveTiming(input: TimingInput): TimingResult {
       const relation = effectiveRelation(p, myPriority);
       const theirDelay = p.delayBefore ?? Infinity;
       if (anyPriority || delayed || theirDelay !== Infinity) approximate = true;
-      const why = delayed ? ' (your Order Delay)' : theirDelay !== Infinity && theirDelay - 1 <= k ? ' (their Order Delay)' : '';
+      // #808: "their Order Delay" only when the Delay set the number: below what the snake alone gives (with the
+      // relation unknown, below my k, where it settles the either/or).
+      const theirsSet = theirDelay !== Infinity && theirDelay - 1 < (relation ? snakeCount(relation, k) : k);
+      const why = delayed ? ' (your Order Delay)' : theirsSet ? ' (their Order Delay)' : '';
       let count: number | 'all' | null;
       let either: [number, number] | undefined;
       if (delayed && theirDelay === Infinity) count = 'all';

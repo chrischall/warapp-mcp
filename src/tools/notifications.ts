@@ -218,6 +218,8 @@ interface DismissState {
   me: number;
   ids: string[];
   alreadyRead: string[];
+  /** #808: ids war.app does not list when planned: reported, not sent, the rest still dismissed. */
+  notListed: string[];
   /** Where each id stood in the list when planned, and the list's length then. */
   positions: Record<string, number>;
   totalBefore: number;
@@ -291,7 +293,8 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
         'Mark one or several war.app (Warzone) in-app notifications read (war.app\'s AcknowledgeInAppNotifications), ' +
         'by the ids warapp_get_notifications lists. It never deletes a notification (warapp_delete_notification does) ' +
         `and sends nothing to any player, so it runs at once, with no preview or confirmation step; up to ${MAX_DISMISS_IDS} ` +
-        'ids in one call. Refuses ids war.app does not list and ids already read. Always as the signed-in war.app account; the outcome ' +
+        'ids in one call. Id by id: an id war.app does not list is reported in `notListed` and one already read in ' +
+        '`alreadyRead`, and the rest are still marked; refuses only when none is listed unread. Always as the signed-in war.app account; the outcome ' +
         'is read back by listing again (`dismissed`; `unconfirmed` while one still reads unread or was not seen in the ' +
         'pages read back; or `unknown` when ' +
         `war.app did not answer — never resend blindly). ${NOTIFICATIONS_UNVERIFIED} ${BRIDGE_NOTE}`,
@@ -313,17 +316,18 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
         const asked = askedIds(ids);
         const me = await requireMe(ctx);
         const { found, positions, total } = await findNotifications(ctx, asked);
-        const missing = asked.filter((id) => !found.has(id));
-        if (missing.length) {
-          refuse(
-            `war.app does not list notification ${missing.join(', ')}, so nothing was sent.`,
-            'List them again with warapp_get_notifications: it may already be deleted.',
-          );
-        }
-        const unread = asked.filter((id) => found.get(id)!.unread);
-        const alreadyRead = asked.filter((id) => !found.get(id)!.unread);
+        // #808: id by id, as chat marks go game by game: a missing id is reported, the rest still dismissed.
+        const notListed = asked.filter((id) => !found.has(id));
+        const unread = asked.filter((id) => found.get(id)?.unread === true);
+        const alreadyRead = asked.filter((id) => found.get(id)?.unread === false);
         if (!unread.length) {
-          refuse(`Notification ${alreadyRead.join(', ')} is already read, so there is nothing to send.`, 'Check warapp_get_notifications.');
+          refuse(
+            [
+              ...(notListed.length ? [`war.app does not list notification ${notListed.join(', ')}`] : []),
+              ...(alreadyRead.length ? [`notification ${alreadyRead.join(', ')} is already read`] : []),
+            ].join(', and ') + ', so nothing was sent.',
+            notListed.length ? 'List them again with warapp_get_notifications: it may already be deleted.' : 'Check warapp_get_notifications.',
+          );
         }
         const shown = unread.map((id) => {
           const n = classifyNotification(found.get(id)!);
@@ -344,6 +348,7 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
               account: `war.app account ${me}`,
               notifications: shown,
               ...(alreadyRead.length ? { alreadyRead } : {}),
+              ...(notListed.length ? { notListed } : {}),
               unverified: NOTIFICATIONS_UNVERIFIED,
             },
           },
@@ -351,14 +356,15 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
             me,
             ids: unread,
             alreadyRead,
+            notListed,
             positions: Object.fromEntries(unread.map((id) => [id, positions.get(id)!])),
             totalBefore: total,
           } satisfies DismissState,
         };
       },
-      async execute({ me, ids, alreadyRead, positions, totalBefore }: DismissState) {
+      async execute({ me, ids, alreadyRead, notListed, positions, totalBefore }: DismissState) {
         await requireApprovedAccount(ctx, writeAccount(me));
-        const base = { ids, ...(alreadyRead.length ? { alreadyRead } : {}) };
+        const base = { ids, ...(alreadyRead.length ? { alreadyRead } : {}), ...(notListed.length ? { notListed } : {}) };
         const check = 'Check warapp_get_notifications before doing anything else.';
         return sendAndVerify({
           send: async () => {

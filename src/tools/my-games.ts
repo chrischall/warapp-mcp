@@ -377,6 +377,16 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           waitingOnYou: all.filter((g) => g.waitingOnYou).length,
           unreadGames: all.filter((g) => anyUnreadChat(g.unreadChat ?? undefined)).length,
           surrenderPending: all.filter((g) => surrenderOwed(g.surrenderPending)).length,
+          // #808: a game whose details were not read can owe a surrender that no row shows: say so, only then.
+          ...(unread || skipped
+            ? {
+                surrenderNote:
+                  [
+                    ...(unread ? [`The details of ${unread} game(s) could not be read`] : []),
+                    ...(skipped ? [`${skipped} more game(s) were not read (at most ${MAX_SURRENDER_READS} per call)`] : []),
+                  ].join('; ') + ': a surrender waiting on your acceptance there shows no surrenderOwed.',
+              }
+            : {}),
           ...(all.some((g) => g.boot?.soon) ? { bootSoon: all.filter((g) => g.boot?.soon).length } : {}),
           ...(mail.flagged === true ? { mailFlagged: true } : {}),
           listed: raw.length,

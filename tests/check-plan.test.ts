@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as analysis from '../src/analysis/index.js';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
-import { CHECK_PLAN_NOT_COVERED } from '../src/tools/check-plan.js';
+import { CHECK_PLAN_NOT_COVERED, compareRow, truceAttacks } from '../src/tools/check-plan.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -783,6 +783,40 @@ describe('warapp_check_plan alternatives (#791 item 5)', () => {
     expect(p.compareNote).toMatch(/same board/);
   });
 
+  // #808 item 2: a row carries the single check's warnings as short codes with territory ids.
+  type RowWarning = { code: string; territories?: number[]; players?: number[]; options?: string[]; deployed?: number; income?: number };
+  const rowsOf = async (args: Record<string, unknown>) =>
+    payload<{ compare: Array<CompareRow & { warnings: RowWarning[]; breaksTruce?: true }> }>(await call(args)).compare;
+
+  it('#808: a row warns of a territory to avoid, an option the game refuses and a deploy that is not the income', async () => {
+    h = await live(at(20, 20, 3));
+    const odd = [
+      { kind: 'deploy', territory: 159, armies: 3 },
+      { kind: 'move', from: 159, to: 161, armies: 50, percent: true },
+    ];
+    const [a, b, c] = await rowsOf({ orders: hold, alternatives: [take, odd], avoid_territories: [157] });
+    expect(a!.warnings).toEqual([]);
+    expect(b!.warnings).toEqual([{ code: 'avoided', territories: [157] }]);
+    expect(c!.warnings).toEqual([
+      { code: 'refused', options: ['percent'] },
+      { code: 'deploy-mismatch', deployed: 3, income: 5 },
+    ]);
+    expect(JSON.stringify(c!.warnings)).not.toMatch(/war\.app would refuse/);
+  });
+
+  it('#808: a row warns of the bait, a capture its owner can fail by moving stacks in first (gather)', async () => {
+    h = await live([
+      { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 5 },
+      { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 3 },
+      { id: 157, fogLevel: 2, owner: 0, armies: 2 },
+      { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 1 },
+      { id: 135, fogLevel: 1, owner: BOB.inGame, armies: 24 },
+    ]);
+    const [a, b] = await rowsOf({ orders: [{ kind: 'deploy', territory: 161, armies: 5 }], alternatives: [[{ kind: 'deploy', territory: 161, armies: 5 }, { kind: 'move', from: 159, to: 158, armies: 4 }]] });
+    expect(a!.warnings.find((w) => w.code === 'bait')).toBeUndefined();
+    expect(b!.warnings).toContainEqual({ code: 'bait', territories: [158] });
+  });
+
   it('refuses more than two alternatives', async () => {
     h = await live(at(20, 20, 3));
     const r = await call({ orders: hold, alternatives: [hold, hold, hold] });
@@ -811,7 +845,7 @@ describe('warapp_check_plan staging (#791 item 9)', () => {
 
   it('names the bonuses the orders leave one or two steps away, what each still needs and the threat beside it', async () => {
     h = await live(at(20, 20, 3));
-    const p = payload<CheckPayload & { staging: Staged[]; stagingNote: string }>(await call({ orders: hold }));
+    const p = payload<CheckPayload & { staging: Staged[]; stagingNote: string }>(await call({ orders: hold, staging: true }));
     const b = p.staging.find((s) => s.bonus.id === 118)!;
     expect(b.bonus.value).toBe(2);
     expect(b.steps).toBe(1);
@@ -829,14 +863,14 @@ describe('warapp_check_plan staging (#791 item 9)', () => {
 
   it('leaves out a bonus the orders complete', async () => {
     h = await live(at(20, 20, 3));
-    const p = payload<{ staging?: Staged[] }>(await call({ orders: take }));
+    const p = payload<{ staging?: Staged[] }>(await call({ orders: take, staging: true }));
     expect((p.staging ?? []).map((s) => s.bonus.id)).not.toContain(118);
   });
 
   it('gives each compare row a short staging list: bonus ids and needs', async () => {
     h = await live(at(20, 20, 3));
     const p = payload<{ compare: Array<{ staging: Array<{ bonus: number; steps: number; need: number | null }> }>; stagingNote: string }>(
-      await call({ orders: hold, alternatives: [take] }),
+      await call({ orders: hold, alternatives: [take], staging: true }),
     );
     const [a, b] = p.compare;
     const held = a!.staging.find((s) => s.bonus === 118)!;
@@ -844,5 +878,45 @@ describe('warapp_check_plan staging (#791 item 9)', () => {
     expect(held.need).toBeGreaterThan(0);
     expect(b!.staging.map((s) => s.bonus)).not.toContain(118);
     expect(p.stagingNote).toMatch(/not a forecast/i);
+  });
+
+  it('#808 item 10: costs nothing unless asked for: no staging or stagingNote by default, single or compare', async () => {
+    h = await live(at(20, 20, 3));
+    const single = JSON.parse(textOf(await call({ orders: hold })));
+    expect(single).not.toHaveProperty('staging');
+    expect(single).not.toHaveProperty('stagingNote');
+    const compare = JSON.parse(textOf(await call({ orders: hold, alternatives: [take] })));
+    expect(compare).not.toHaveProperty('stagingNote');
+    for (const row of compare.compare) expect(row).not.toHaveProperty('staging');
+  });
+
+  it('#808 item 10: a compare row with nothing staged leaves the field out', () => {
+    const report = {
+      safe: true,
+      baseline: { captured: [], failed: [], log: [] },
+      worst: undefined,
+      harmful: 0,
+      considered: 0,
+      atRisk: { territories: [], captures: [], bonuses: [], commander: 0 },
+      exposedNextTurn: [],
+    } as unknown as Parameters<typeof compareRow>[0]['report'];
+    const base = { report, belowPlan: undefined, guard: undefined, deployed: 5, nextIncome: 5, name: (id: number) => ({ id, name: '' }), bonusOf: (id: number) => ({ id, name: '', value: 0 }) };
+    expect(compareRow({ ...base, staging: [] })).not.toHaveProperty('staging');
+    expect(compareRow(base)).not.toHaveProperty('staging');
+    expect(compareRow(base)).not.toHaveProperty('breaksTruce');
+    expect(compareRow(base).warnings).toEqual([]);
+  });
+});
+
+describe('truceAttacks (#808 item 2)', () => {
+  it('names each recorded truce whose covered territories the orders attack or bomb, never a transfer or a card truce', () => {
+    const relations = [
+      { player: 7, agreement: 'a1', coveredTheirs: [10, 11] },
+      { player: 8, coveredTheirs: [12] },
+    ];
+    expect(
+      truceAttacks(relations, [{ to: 11 }, { to: 10, mode: 'transfer-only' }, { to: 12 }, { to: 11 }], [10]),
+    ).toEqual([{ player: 7, agreement: 'a1', territories: [10, 11] }]);
+    expect(truceAttacks(relations, [{ to: 10, mode: 'transfer-only' }])).toEqual([]);
   });
 });

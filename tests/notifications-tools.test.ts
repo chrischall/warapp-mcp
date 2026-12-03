@@ -300,6 +300,14 @@ describe('warapp_dismiss_notification', () => {
     expect(s.acks).toHaveLength(1);
   });
 
+  it('#808: dismisses the ids it finds and reports the ones war.app does not list, rather than refusing the batch', async () => {
+    const s = notificationServer([{ id: '9001' }, { id: '9002', unread: false }]);
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const p = payload(await confirmed({ ids: ['9001', '424242', '9002'] }));
+    expect(s.acks).toEqual([['9001']]);
+    expect(p).toMatchObject({ status: 'dismissed', outcome: 'confirmed', ids: ['9001'], dismissed: ['9001'], alreadyRead: ['9002'], notListed: ['424242'] });
+  });
+
   it('refuses ids not in the list, all already read, or not decimal text', async () => {
     const s = notificationServer([{ id: '9001', unread: false }]);
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });

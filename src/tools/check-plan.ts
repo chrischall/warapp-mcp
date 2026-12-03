@@ -108,6 +108,41 @@ const COMMANDER_CARD_KINDS = new Map<number | undefined, CardPlayKind>([
   [cardTypeByName('Gift'), 'Gift'],
 ]);
 
+/** #808 item 2: an option the game would refuse, by code. */
+export type RefusedOption = 'transfer-only' | 'attack-only' | 'percent' | 'commander';
+/**
+ * #808 item 2: a `compare` row's warnings, short: a code and ids, never the single check's sentences.
+ * breaks-truce: attacks a territory a recorded truce covers (warapp_submit_turn refuses it without break_agreement);
+ * cap-over: leaves more than an agreed territory cap; avoided: attacks avoid_territories / avoid_players;
+ * attacks-ally: a Diplomacy 2 ally (the game skips it); refused: options the game refuses; bait: captures the
+ * owner can fail by moving stacks in first (`gather`); claimed-card: cards a teammate already entered;
+ * deploy-mismatch: the deploys are not the income.
+ */
+export type RowWarning =
+  | { code: 'breaks-truce'; territories: number[]; players: number[]; agreements: string[] }
+  | { code: 'cap-over' | 'avoided' | 'attacks-ally' | 'bait'; territories: number[] }
+  | { code: 'refused'; options: RefusedOption[] }
+  | { code: 'claimed-card'; cards: number }
+  | { code: 'deploy-mismatch'; deployed: number; income: number };
+
+/**
+ * #808 item 2: per recorded truce in force, the territories it covers that the orders attack (a move that is not
+ * Transfer Only) or Bomb, ascending. A card or mod relation without an agreement is left out (the game enforces it).
+ */
+export function truceAttacks(
+  relations: readonly { player: number; agreement?: string; coveredTheirs: readonly number[] }[],
+  moves: readonly { to: number; mode?: string }[],
+  bombs: readonly number[] = [],
+): { player: number; agreement: string; territories: number[] }[] {
+  const hit = [...moves.filter((m) => m.mode !== 'transfer-only').map((m) => m.to), ...bombs];
+  return relations.flatMap((r) => {
+    if (r.agreement === undefined) return [];
+    const covered = new Set(r.coveredTheirs);
+    const territories = [...new Set(hit.filter((t) => covered.has(t)))].sort((x, y) => x - y);
+    return territories.length ? [{ player: r.player, agreement: r.agreement, territories }] : [];
+  });
+}
+
 /** What the stress test does not try, said with every answer so "safe" is never read as more. */
 export const CHECK_PLAN_NOT_COVERED = [
   'stacks hidden by fog, armies included (see blindBorders), and opponents with nothing in view (see unseenOpponents)',
@@ -149,9 +184,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           'orders that send fewer armies than ordered or none), `blindBorders`: your territories next to the ' +
           'fog, where nothing could be tested, and `exposedNextTurn`: territories no enemy stack touches today ' +
           'that one could take next turn by first taking the territory in between (yours or neutral), each with ' +
-          'the armies it would need to hold, if you add nothing next turn. `staging` lists up to 5 bonuses within two steps ' +
+          'the armies it would need to hold, if you add nothing next turn. With `staging: true`, `staging` lists up to 5 bonuses within two steps ' +
           'after the orders (every capture landing): captures needed now, armies needed next turn, your armies beside them and ' +
-          'the strongest enemy threat beside them — needs, not a forecast or a verdict (`stagingNote`). Decide on the fields (`safe`, ' +
+          'the strongest enemy threat beside them — needs, not a forecast or a verdict (`stagingNote`); off by default. Decide on the fields (`safe`, ' +
           '`worst`, `exposedNextTurn`), not on the wording of `summary`, which may change. With your commander on the ' +
           'board, `commander` says where it stands after the orders, the armies there and `needs`: the armies its ' +
           'territory needs to survive every reply tried, by the check warapp_submit_turn refuses on (each reply at the larger ' +
@@ -217,7 +252,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
               'only `compare`, one row per set (`orders` first) on the same board, estimates and replies: `safe`, `captures`, ' +
               '`failedAttacks`, `shortOrders`, `deployed`, `worst` (the opponent, kind, territories lost, income and bonuses lost, ' +
               'commander), `harmful`, `atRisk` (counts and the bonuses), `exposedNextTurn` (count), `nextIncome` (unanswered: base, ' +
-              'per-territory and every bonus held after the orders), `nextIncomeIfWorst` and `belowPlan` (count). Only `orders` is ' +
+              'per-territory and every bonus held after the orders), `nextIncomeIfWorst`, `belowPlan` (count) and `warnings`: the ' +
+              "single check's warnings as codes with ids (breaks-truce, cap-over, avoided, attacks-ally, refused, bait, claimed-card, " +
+              'deploy-mismatch), and `breaksTruce: true` on a set that attacks a territory a recorded truce covers. Only `orders` is ' +
               'kept in the decision log. Without it the answer is exactly the single check.',
           ),
         enemy_deploy: z.coerce
@@ -249,6 +286,13 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
             'Who moves first this turn, when you know (under cyclic move order it alternates every turn). Omit to ' +
               'try both.',
           ),
+        staging: z
+          .boolean()
+          .optional()
+          .describe(
+            'true: add `staging` (the bonuses the orders leave within two steps, what each still needs, the threat beside it) ' +
+              'and `stagingNote`, to the single check and to each `compare` row (short). Off by default (#808: ~1 KB a call).',
+          ),
         assume_enemy_cards: z
           .enum(['none', 'clock'])
           .optional()
@@ -264,7 +308,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ),
       }),
     },
-    async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, view }) => {
+    async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, view }) => {
+      const stagingOn = stagingArg === true;
       const feed = await ctx.client.getGame(game_id, { settings: true });
       requireTurnPhase(feed);
       const map = mapOf(feed);
@@ -396,6 +441,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         const moves: SimOrder[] = [];
         /** Options the game would refuse (#165): the orders are still tried, and the warning says so. */
         const refused = new Set<string>();
+        /** #808: the same options by code, for a `compare` row. */
+        const refusedCodes = new Set<RefusedOption>();
         const uses: { card: Card; kind: 'play' | 'discard' }[] = [];
         const useCard = (ref: string, kind: 'play' | 'discard') => {
           const guid = normalizeGuid(ref.trim());
@@ -445,10 +492,14 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
               ...(o.commander ? { withCommander: true } : {}),
               ...(o.attack_teammates ? { attackTeammates: true } : {}),
             });
-            if (o.mode === 'transfer-only' && s?.allowTransferOnly !== true) refused.add('Transfer Only (AllowTransferOnly is off)');
-            if (o.mode === 'attack-only' && s?.allowAttackOnly !== true) refused.add('Attack Only (AllowAttackOnly is off)');
-            if (o.percent && s?.allowPercentageAttacks !== true) refused.add('a percentage order (AllowPercentageAttacks is off)');
-            if (o.commander && s?.commanders !== true) refused.add('a commander move (this game has no commanders)');
+            const refuse = (code: RefusedOption, text: string) => {
+              refused.add(text);
+              refusedCodes.add(code);
+            };
+            if (o.mode === 'transfer-only' && s?.allowTransferOnly !== true) refuse('transfer-only', 'Transfer Only (AllowTransferOnly is off)');
+            if (o.mode === 'attack-only' && s?.allowAttackOnly !== true) refuse('attack-only', 'Attack Only (AllowAttackOnly is off)');
+            if (o.percent && s?.allowPercentageAttacks !== true) refuse('percent', 'a percentage order (AllowPercentageAttacks is off)');
+            if (o.commander && s?.commanders !== true) refuse('commander', 'a commander move (this game has no commanders)');
           } else if (o.kind === 'discard') {
             useCard(o.card, 'discard');
           } else if (o.kind === 'card') {
@@ -565,14 +616,17 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         });
         const guard = checked?.safety;
         // #791 item 9: the bonuses these orders stage for next turn, on the board they leave unanswered (report only).
-        const staging = stagingReport({
-          graph,
-          after: report.baseline.after,
-          me: me.id,
-          friends,
-          deployOf: (p) => opponents.find((o) => o.id === p)?.deploy ?? 0,
-          settings,
-        });
+        // #808 item 10: only when asked for (`staging: true`), since it costs ~1 KB a call.
+        const staging = stagingOn
+          ? stagingReport({
+              graph,
+              after: report.baseline.after,
+              me: me.id,
+              friends,
+              deployOf: (p) => opponents.find((o) => o.id === p)?.deploy ?? 0,
+              settings,
+            })
+          : [];
         // #437: the decision log keeps this check's verdict for the turn (the latest run wins). Writes only the
         // log, never the board cache. A what-if (enemy_deploy or known_income given) is marked so.
         if (turn !== null && log)
@@ -831,6 +885,26 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           deploys,
           moves,
         });
+        // #808 item 2: an attack (or a Bomb) of mine on a territory a recorded truce covers: warapp_submit_turn refuses it
+        // unless break_agreement is true. The ledger's agreements only; a Diplomacy card or a Diplomacy 2 alliance is the
+        // game's to enforce (the ally line below).
+        const truceHits = truceAttacks(binding, moves, bombs);
+        const claimedUses = claimedCardUses(uses, claimed);
+        const deployMismatch = deployed !== sanction.income && !(so.commerce && deployed < sanction.income);
+        // #593 5c: a capture its owner can fail by moving its stacks beside it in first (the stress test's `gather`).
+        const bait = [...new Set(report.replies.filter((r) => r.kind === 'gather').flatMap((r) => [...r.capturesFailed, ...r.retaken]))].sort(
+          (x, y) => x - y,
+        );
+        const rowWarnings: RowWarning[] = [
+          ...truceHits.map((t) => ({ code: 'breaks-truce' as const, territories: t.territories, players: [t.player], agreements: [t.agreement] })),
+          ...(capOver.length ? [{ code: 'cap-over' as const, territories: [...new Set(capOver.map((c) => c.territory))].sort((x, y) => x - y) }] : []),
+          ...(avoidedHits.length ? [{ code: 'avoided' as const, territories: [...avoidedHits].sort((x, y) => x - y) }] : []),
+          ...(allyHits.length ? [{ code: 'attacks-ally' as const, territories: [...new Set(allyHits.map((a) => a.to))].sort((x, y) => x - y) }] : []),
+          ...(refusedCodes.size ? [{ code: 'refused' as const, options: [...refusedCodes] }] : []),
+          ...(bait.length ? [{ code: 'bait' as const, territories: bait }] : []),
+          ...(claimedUses.length ? [{ code: 'claimed-card' as const, cards: claimedUses.length }] : []),
+          ...(deployMismatch ? [{ code: 'deploy-mismatch' as const, deployed, income: sanction.income }] : []),
+        ];
         const warnings = [
           // The owner, 2026-11-17: while an older build stands in for a client this server cannot read, say so first.
           ...[standInLine(standInOf(ctx))].filter((w): w is string => w !== undefined),
@@ -838,6 +912,11 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           ...capOver.map(
             (c) =>
               `These orders leave ${c.armies} on ${name(c.territory).name} (#${c.territory}), above the cap of ${c.max} you agreed with player ${c.player}${c.agreement ? ` (agreement ${c.agreement})` : ''}: deploy or move less there, or record the cap lifted (caps_remove) once the partner agrees.`,
+          ),
+          ...truceHits.map(
+            (t) =>
+              `These orders attack ${t.territories.join(', ')}, which your truce with player ${t.player} (agreement ${t.agreement}) covers: ` +
+              'that breaks it, and warapp_submit_turn refuses it unless break_agreement is true (or partner_approved, when the partner agreed).',
           ),
           ...(avoidedHits.length
             ? [`These orders attack ${avoidedHits.map((t) => name(t)).join(', ')}, which you asked to avoid (avoid_territories / avoid_players).`]
@@ -892,10 +971,10 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           // #505: orders that delay the nearest bonus say by how many turns (advice only).
           ...[bonusDelayWarning(belowPlan?.bonusDelay)].filter((w): w is string => w !== undefined),
           ...effect.unsure,
-          ...[claimedCardWarning(claimedCardUses(uses, claimed))].filter((w): w is string => w !== undefined),
+          ...[claimedCardWarning(claimedUses)].filter((w): w is string => w !== undefined),
           ...unsimulatedCards,
           // #332: in a commerce game a smaller deploy saves gold, so only a larger one is worth a line.
-          ...(deployed !== sanction.income && !(so.commerce && deployed < sanction.income)
+          ...(deployMismatch
             ? [
                 `The orders deploy ${deployed} and your income is ${sanction.income}: the test used the orders as given (a Reinforcement card adds to the income; otherwise war.app refuses a wrong total).`,
               ]
@@ -1089,7 +1168,17 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         });
         return {
           build,
-          row: compareRow({ report, belowPlan, guard, deployed, nextIncome: nextIncomeAfter(graph, game.settings, mine, report, [...abandons, ...blockades]), name, bonusOf, staging }),
+          row: compareRow({
+            report,
+            belowPlan,
+            guard,
+            deployed,
+            nextIncome: nextIncomeAfter(graph, game.settings, mine, report, [...abandons, ...blockades]),
+            name,
+            bonusOf,
+            staging,
+            warnings: rowWarnings,
+          }),
         };
       };
       const main = await runOrders(orders, true);
@@ -1104,7 +1193,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         income,
         compare: rows.map((r, i) => ({ plan: i === 0 ? 'orders' : `alternatives[${i - 1}]`, ...r })),
         compareNote: COMPARE_NOTE,
-        stagingNote: STAGING_NOTE,
+        ...(rows.some((r) => r.staging) ? { stagingNote: STAGING_NOTE } : {}),
       }));
     },
   );
@@ -1145,12 +1234,17 @@ export function compareRow(a: {
   name: (id: number) => { id: number; name: string };
   bonusOf: (id: number) => { id: number; name: string; value: number };
   staging?: readonly StagingEntry[];
+  warnings?: readonly RowWarning[];
 }) {
   const { report, name, bonusOf } = a;
+  const warnings = a.warnings ?? [];
   const w = report.worst;
   const short = report.baseline.log.filter((e) => e.result === 'skipped' || e.sent < e.ordered).length;
   return {
     safe: report.safe,
+    // #808 item 2: plainly, a set that breaks a recorded truce.
+    ...(warnings.some((w) => w.code === 'breaks-truce') ? { breaksTruce: true as const } : {}),
+    warnings: [...warnings],
     captures: report.baseline.captured.slice(0, LIST_MAX).map(name),
     ...(report.baseline.captured.length > LIST_MAX ? { capturesMore: report.baseline.captured.length - LIST_MAX } : {}),
     failedAttacks: report.baseline.failed.length,
@@ -1180,13 +1274,18 @@ export function compareRow(a: {
     nextIncomeIfWorst: Math.max(0, a.nextIncome - Math.max(0, w?.incomeLost ?? 0)),
     ...(a.belowPlan ? { belowPlan: a.belowPlan.rows.length } : {}),
     ...(a.guard ? { commander: { safe: a.guard.killers === 0 && !a.guard.lostUnanswered, needs: a.guard.needs } } : {}),
-    // #791 item 9, short: each staged bonus by id, its steps and needs (the single check gives the rest).
-    staging: (a.staging ?? []).map((e) => ({
-      bonus: e.bonusId,
-      steps: e.steps,
-      ...(e.steps === 2 ? { costNow: e.costNow ?? null } : {}),
-      need: e.need,
-    })),
+    // #791 item 9, short: each staged bonus by id, its steps and needs (the single check gives the rest); absent when
+    // nothing is staged or `staging` was not asked for (#808 item 10).
+    ...(a.staging?.length
+      ? {
+          staging: a.staging.map((e) => ({
+            bonus: e.bonusId,
+            steps: e.steps,
+            ...(e.steps === 2 ? { costNow: e.costNow ?? null } : {}),
+            need: e.need,
+          })),
+        }
+      : {}),
   };
 }
 

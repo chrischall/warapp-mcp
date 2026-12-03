@@ -14,7 +14,7 @@ import { gameOutlook, SURRENDER_TURNS } from '../../src/analysis/outlook.js';
 import type { TurnBoard } from '../../src/analysis/opponents.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board, mine, neutral } from './helpers.js';
-import { NO_PUBLIC_COALITION_DRAFT, PRIVATE_MESSAGING_OFF } from '../../src/private-messaging.js';
+import { NO_PUBLIC_COALITION_DRAFT, PRIVATE_MESSAGING_OFF, PRIVATE_MESSAGING_UNREAD } from '../../src/private-messaging.js';
 
 // #445 (owner answers of 2026-11-23): once the #436 surrender line is crossed in a free-for-all with three or more
 // players still playing, "try a coalition first" replaces "surrender" for 2 turns while the trailing players
@@ -88,6 +88,17 @@ describe('coalitionAdvice (#445)', () => {
       expect(x.privateMessaging).toBeUndefined();
       expect(x.advice).toMatch(/drafts for players 4, 3/);
     }
+  });
+
+  it('#808 item 3: with the setting not read, drafts as before but marks them unknown and says so', () => {
+    const r = coalitionAdvice(base({ privateMessaging: null, automation: 'on' }))!;
+    expect(r.drafts).toHaveLength(OUTREACH_DRAFTS);
+    for (const d of r.drafts) expect(d.privateMessaging).toBe('unknown');
+    expect(r.privateMessaging).toBe('unknown');
+    expect(r.messagingNote).toBe(PRIVATE_MESSAGING_UNREAD);
+    expect(r.drafts[0]!.send).toMatchObject({ to: 4 });
+    const on = coalitionAdvice(base({ privateMessaging: true }))!;
+    for (const d of on.drafts) expect(d).not.toHaveProperty('privateMessaging');
   });
 
   it('offers send (still confirm-gated) only with the automation gate on', () => {

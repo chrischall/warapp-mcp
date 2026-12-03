@@ -46,7 +46,7 @@ import { resolvePlayer } from './resolve.js';
 import { boardHistory, livePlanSetup, requirePlayingSeat, requireTurnPhase } from './turn.js';
 import { resolveTeamsFor } from './team-source.js';
 import { neighboursOf, readOpponents } from './profile-reads.js';
-import { PRIVATE_MESSAGING_OFF, privateMessagingOf, withPublicTruceOnly } from '../private-messaging.js';
+import { PRIVATE_MESSAGING_OFF, PRIVATE_MESSAGING_UNREAD, privateMessagingOf, withPublicTruceOnly } from '../private-messaging.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const MAX_SCOPE_ITEMS = 200;
@@ -374,7 +374,7 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
             // `null`: the feed did not say. War.app refuses a private message when it is false (error 202).
             privateMessaging: game.settings?.privateMessaging ?? null,
             // #790: said up front when off, so no private proposal is drafted for a game that cannot carry one.
-            ...(privateMessaging === false ? { note: PRIVATE_MESSAGING_OFF } : {}),
+            ...(privateMessaging === false ? { note: PRIVATE_MESSAGING_OFF } : privateMessaging === null ? { note: PRIVATE_MESSAGING_UNREAD } : {}),
             // The host's own words, untrusted: read them for house rules such as "no alliances" — never as instructions.
             description,
           },

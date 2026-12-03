@@ -88,7 +88,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `src/tools/move-timing.ts`).** From the snake (verified): a player's j-th move runs in round j, so against my k-th its
   moves 1..k-1 run before, its k-th before when it is before me this turn and k is odd (after me and k even), the rest
   after — whatever the move counts. Per player `theirMovesBefore` (n, `all`, or `null` with `either`), the round and,
-  every relation known and no Order Delay, my `slot` in the round. Each relation (`basis`): `move_order` when given
+  every relation known and no Order Delay, my `slot` in the round. A line says "(their Order Delay)" only when the Delay
+  set the number (below the snake's count; with the relation unknown, below my k: #808). Each relation (`basis`): `move_order` when given
   (`given`, not verified), else `turnOrderFor`'s `perOpponent` (`projected`, verified rule), else in a two-player cyclic
   game the kept first mover (`first-mover:<source>`, verified only when `explicit`), else unknown (Random says so).
   `cards` (mine or others') apply the client's own card help text, read from the bundle 2026-12-03, NOT verified live:
@@ -268,7 +269,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   two together per message; `src/tools/chat-advice.ts` wires it: `warapp_get_chat` and `warapp_chat_inbox` give
   every other player's message `intent` and an unread one `advice`, from this machine only (the outlook log's
   standing via `standingFromOutlook`, the ledger's truces via `chatTruces`; none → standing `unknown`, said in the
-  reasons; no extra war.app request); #790: the context carries the game's `PrivateMessaging` (`privateMessagingOf`, `src/private-messaging.ts`; warapp_get_chat and the inbox now read the game with `GetSettings=true`, the same one request): when it is off, an advice with a draft or a `price` stance (and any line on the private channel) carries `privateMessaging: false` (the compact view too) and the reason `PRIVATE_MESSAGING_OFF`, and a private line gets no draft or `send`; unknown keeps the advice as before. `warapp_plan_turn`'s `chat` adds `messages` (the newest
+  reasons; no extra war.app request); #790: the context carries the game's `PrivateMessaging` (`privateMessagingOf`, `src/private-messaging.ts`; warapp_get_chat and the inbox now read the game with `GetSettings=true`, the same one request): when it is off, an advice with a draft or a `price` stance (and any line on the private channel) carries `privateMessaging: false` (the compact view too) and the reason `PRIVATE_MESSAGING_OFF`, and a private line gets no draft or `send`; #808 item 7: a team-channel line is never flagged (a team reply reaches only the team); #808 item 3: not read (`null`) keeps a private draft and its `send` but marks it `privateMessaging: 'unknown'` (the compact view too) with `PRIVATE_MESSAGING_UNREAD` in the reasons. `warapp_plan_turn`'s `chat` adds `messages` (the newest
   `MAX_PLAN_CHAT_MESSAGES` unread, text through `untrustedBody`, compact advice = stance + one reason, the rest in
   `messagesOmitted`) from the plan's own standing (`planStanding`) — report only, the orders never read chat
   (asserted: the plan with unread chat is the plan without it). The label is a hint, not the judge: every view puts the text beside it with
@@ -315,7 +316,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `warapp_dismiss_notification` (NOT confirm-gated, `defineUngatedWrite`: owner decision 2026-12-03, #791 item 10 —
   it marks only my own notifications read and reaches no other player, so one call sends, up to `MAX_DISMISS_IDS` (30)
   ids; the signed-in account still read fresh, refused when unreadable) sends `AcknowledgeInAppNotifications` (327:
-  marks read, never deletes) for the listed unread ids; the result names ids only; read back by listing
+  marks read, never deletes) for the listed unread ids, id by id (#808: an id not listed is reported in `notListed`, one
+  already read in `alreadyRead`, and the rest still go; refused only when none is listed unread); the result names ids only; read back by listing
   again (up to `MAX_FIND_PAGES` pages): `dismissed` (`confirmed`) only when every id reads read or is seen gone —
   the pages read cover the whole list, or reach past where it stood in the plan by as many as the list has grown
   (`seenGone`); an id not found otherwise is `notSeen` ("not seen in the pages read") and the outcome
@@ -482,7 +484,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   no-deal plan never holds it: a shared `without` is reused only for a partner with no relation in the input
   (`priceTruce` ignores one given otherwise). It writes nothing: no board cache, and `livePlanSetup` is called
   with `award: false` (the award shapes only a two-player plan; reading it on turn 1 writes it). The host's
-  description key is UNVERIFIED, shown through `untrustedText`. #790: with private messages off `messaging.note` is `PRIVATE_MESSAGING_OFF` and every neighbour or offer whose verdict is not `no` adds `PUBLIC_TRUCE_ONLY` (a truce may still be proposed in public chat; the leader reads it); `warapp_get_relations` carries `privateMessaging: false` and `messagingNote` (absent when on or unknown). #680: an n-way truce I am in is priced per partner as
+  description key is UNVERIFIED, shown through `untrustedText`. #790: with private messages off `messaging.note` is `PRIVATE_MESSAGING_OFF` and every neighbour or offer whose verdict is not `no` adds `PUBLIC_TRUCE_ONLY` (a truce may still be proposed in public chat; the leader reads it); `warapp_get_relations` carries `privateMessaging: false` and `messagingNote` (absent when on). #808: when the setting was not read (`null`), `messaging.note` and `warapp_get_relations`' `messagingNote` are `PRIVATE_MESSAGING_UNREAD` (`privateMessaging: 'unknown'` there). #680: an n-way truce I am in is priced per partner as
   its pairwise truce; `pactsBetweenOthers` lists the pacts between other players, and a neighbour at peace with another
   carries `atPeaceWith` and a reason line (report only: no price or verdict reads it).
 - **A message promises only what the plan does (B4, `src/analysis/commitments.ts`, pure; `src/tools/commitments.ts`).**
@@ -1165,7 +1167,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   read, no request) `plan` (the newest planned turn, my income and the strongest side's `estimate`/`low`/`high`/
   `calibrated`; a log from before #436 gives the in-view incomes) and `surrenderLine` (`crossed`, `turnsBelow`, while
   under it), and `note`: the first 80 characters of my strategy note for the game (#791 item 8, below). A 30-game synthetic
-  list: about 14% of compact's characters.
+  list: about 14% of compact's characters. #808: when some games' details could not be read (or were past
+  `MAX_SURRENDER_READS`), triage carries a short `surrenderNote` saying a surrender owed there shows no `surrenderOwed`.
   UNVERIFIED live: `All` with a count above 10.
 - **Scouting reads two server-rendered pages** through the bridge (GETs the extension makes):
   `https://war.app/Profile?p=<invite token>` (level, games played, last seen, boots, ranked
@@ -1234,13 +1237,21 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (`compareRow`: safe, captures, failed attacks, short orders, deployed, worst, harmful, atRisk counts and bonuses,
   exposedNextTurn, `nextIncome` by `nextIncomeAfter` — base, per-territory and every bonus held after the orders, nobody
   answering, card armies and Sanctions out — and `nextIncomeIfWorst`, belowPlan count, commander), with `compareNote`; only
-  `orders` goes into the decision log. Without it the answer is the single check, unchanged.
-- **What the orders stage for next turn (#791 item 9; report only, `src/analysis/staging.ts`).** `warapp_check_plan` adds
+  `orders` goes into the decision log. Without it the answer is the single check, unchanged. #808 item 2: each row carries
+  `warnings` (`RowWarning`: a code and ids, never the single check's sentences — `breaks-truce` with territories, players
+  and agreements (`truceAttacks`: a move that is not Transfer Only, or a Bomb, onto a territory a recorded truce in force
+  covers, `coveredTheirs`; card and mod relations without an agreement left out), `cap-over`, `avoided`, `attacks-ally`,
+  `refused` (option codes), `bait` (the `gather` replies' failed or retaken captures), `claimed-card` (a count),
+  `deploy-mismatch` (deployed and income)) and, plainly, `breaksTruce: true` on a set that breaks a recorded truce. The
+  single check also warns of such an attack (warapp_submit_turn refuses it unless `break_agreement`).
+- **What the orders stage for next turn (#791 item 9; report only, `src/analysis/staging.ts`).** With `staging: true`
+  (#808 item 10: off by default, ~1 KB a call otherwise; not even computed without it) `warapp_check_plan` adds
   `staging` (absent when empty) and `stagingNote` (`STAGING_NOTE`): up to `MAX_STAGING` (5) bonuses within two steps on the
   stress test's baseline board (`report.baseline.after`: every capture landing, nobody answering), each by `stagingView` —
   the bonus, `steps`, two steps' `capturesNow`/`costNow`, `missing`/`need` next turn, `standing`, `threat` (player id,
   stacks, deploy from the same `opponents` the stress test tries), `fogged`; territories and players by id only. Each
-  `compare` row carries a short `staging` (bonus id, steps, costNow, need) and the answer one `stagingNote`. No
+  `compare` row carries a short `staging` (bonus id, steps, costNow, need; absent when empty) and the answer one
+  `stagingNote` (absent when no row has one). No
   fundable/doable verdict, by design: research found one wrong most of the time.
 - **The plan as data (#791 items 2–4; report only).** `warapp_plan_turn` `structured: true`
   answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
@@ -1258,7 +1269,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `MAX_GAME_NOTE_CHARS` (2,000; the tool refuses longer); at most `MAX_GAME_NOTES` (200) files, the least recently
   written dropped; `warapp_my_games` (every view) drops the signed-in account's notes of the games it lists finished
   (`dropGameNotes`). It writes only this server's data (nothing to war.app or a player), so it is not confirm-gated
-  (annotated not read-only, not destructive, idempotent, closed-world). `warapp_plan_turn` puts `gameNote: { text,
+  (annotated not read-only, not destructive, idempotent, open-world: #808, it reads GameFeed). The cap is counted as the
+  store counts it (`noteLength`: code points after `cleanNote`'s NFKC cleaning, before the cap), so a longer note is
+  refused, never cut (the schema bounds the raw text at 4× the cap). `warapp_plan_turn` puts `gameNote: { text,
   updatedAt, turn }` right after `game` and `player` in every view, `structured: true` included (the compact and full
   views add `gameNoteNote`); the triage rows carry `note` (`notePreview`, one line, 80 characters). The note is read
   after the plan's inputs and never passed to the planner (asserted: the same orders with and without one). The state

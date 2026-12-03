@@ -2,9 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   PRIVATE_MESSAGING_OFF,
+  PRIVATE_MESSAGING_UNREAD,
   PUBLIC_TRUCE_ONLY,
   privateMessagingOf,
-  privateMessagingOffFields,
+  privateMessagingFields,
   withPublicTruceOnly,
 } from '../src/private-messaging.js';
 
@@ -25,10 +26,13 @@ describe('privateMessagingOf (#790)', () => {
     expect(withPublicTruceOnly(null, 'propose', ['a'])).toEqual(['a']);
   });
 
-  it('gives the structured field and the one line only when off', () => {
-    expect(privateMessagingOffFields(false)).toEqual({ privateMessaging: false, messagingNote: PRIVATE_MESSAGING_OFF });
-    expect(privateMessagingOffFields(true)).toEqual({});
-    expect(privateMessagingOffFields(null)).toEqual({});
+  it('gives the structured field and the one line when off, and says when the setting was not read (#808)', () => {
+    expect(privateMessagingFields(false)).toEqual({ privateMessaging: false, messagingNote: PRIVATE_MESSAGING_OFF });
+    expect(privateMessagingFields(true)).toEqual({});
+    expect(privateMessagingFields(undefined)).toEqual({});
+    expect(privateMessagingFields(null)).toEqual({ privateMessaging: 'unknown', messagingNote: PRIVATE_MESSAGING_UNREAD });
+    expect(PRIVATE_MESSAGING_UNREAD).toMatch(/not read/);
+    expect(PRIVATE_MESSAGING_UNREAD.split('\n')).toHaveLength(1);
     expect(PRIVATE_MESSAGING_OFF).toMatch(/private messages are off in this game: only public chat reaches them, and every player reads it/i);
   });
 });

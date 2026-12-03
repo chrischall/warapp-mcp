@@ -21,7 +21,7 @@
 // is made (a coalition against the leader posted in public chat is read by the leader), and the advice says so.
 
 import type { BoardState } from '../board.js';
-import { NO_PUBLIC_COALITION_DRAFT, PRIVATE_MESSAGING_OFF, privateMessagingOffFields } from '../private-messaging.js';
+import { NO_PUBLIC_COALITION_DRAFT, PRIVATE_MESSAGING_OFF, privateMessagingFields } from '../private-messaging.js';
 import { bonusTerritories } from './bonuses.js';
 import { specialUnitStrength } from './combat.js';
 import { neighborsOf, type MapGraph } from './graph.js';
@@ -124,6 +124,8 @@ export interface CoalitionDraft {
   priceWith: 'warapp_advise_diplomacy';
   noteIds: string[];
   automation: ChatAutomation;
+  /** #808: the game's private-messaging setting was not read, so this private draft may be refused. */
+  privateMessaging?: 'unknown';
   /** With WARAPP_CHAT_AUTOMATION on: warapp_send_chat's arguments (still confirm-gated). */
   send?: { game_id: number; message: string; to: number; automated: true };
 }
@@ -147,8 +149,11 @@ export interface CoalitionAdvice {
   /** The top {@link OUTREACH_DRAFTS} partners. */
   outreach: number[];
   drafts: CoalitionDraft[];
-  /** #790: the game turns private messages off, so `drafts` is empty; `messagingNote` says so. Absent otherwise. */
-  privateMessaging?: false;
+  /**
+   * #790: `false`, the game turns private messages off, so `drafts` is empty; #808: `'unknown'`, the setting was not read
+   * (the drafts stand, each marked). `messagingNote` says which. Absent when on.
+   */
+  privateMessaging?: false | 'unknown';
   messagingNote?: string;
   /** Other trailing players and why they are not partners. */
   leftOut: { playerId: number; reason: LeftOutReason }[];
@@ -186,7 +191,7 @@ export interface CoalitionInput {
   turn: number;
   gameId?: number;
   automation?: ChatAutomation;
-  /** #790: the game's PrivateMessaging setting; `false` drafts nothing. Absent or null: unknown, drafts as before. */
+  /** #790: the game's PrivateMessaging setting; `false` drafts nothing; `null` (not read, #808) drafts, marked `unknown`. */
   privateMessaging?: boolean | null;
 }
 
@@ -276,6 +281,8 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
           priceWith: 'warapp_advise_diplomacy' as const,
           noteIds: [...COALITION_NOTE_IDS],
           automation,
+          // #808: a private draft in a game whose setting was not read may be refused.
+          ...(input.privateMessaging === null ? { privateMessaging: 'unknown' as const } : {}),
           ...(automation === 'on' && input.gameId !== undefined ? { send: { game_id: input.gameId, message: draft, to: p.playerId, automated: true as const } } : {}),
         };
       })
@@ -306,7 +313,7 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
     partners,
     outreach,
     drafts,
-    ...privateMessagingOffFields(input.privateMessaging),
+    ...privateMessagingFields(input.privateMessaging),
     leftOut,
     graceTurn,
     graceTurns: COALITION_GRACE_TURNS,

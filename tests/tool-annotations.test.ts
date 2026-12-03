@@ -241,14 +241,13 @@ describe('tool annotations', () => {
     expect(ann.warapp_record_agreement).toMatchObject({ readOnlyHint: false, destructiveHint: false });
   });
 
-  it('marks the game note a closed-world, idempotent write to this server\'s own data (#791 item 8)', () => {
-    expect(ann.warapp_set_game_note).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  it('marks the game note an idempotent write to this server\'s own data, open-world since it reads GameFeed (#791 item 8, #808)', () => {
+    expect(ann.warapp_set_game_note).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
   });
 
   it('marks every game tool open-world (all reach war.app)', () => {
-    // warapp_calibration reads only this server's own state (#569): never war.app. warapp_set_game_note (#791 item 8)
-    // writes only this server's own data: its effects stay closed-world.
-    const game = Object.entries(ann).filter(([n]) => n !== 'warapp_healthcheck' && n !== 'warapp_calibration' && n !== 'warapp_set_game_note');
+    // warapp_calibration reads only this server's own state (#569): never war.app.
+    const game = Object.entries(ann).filter(([n]) => n !== 'warapp_healthcheck' && n !== 'warapp_calibration');
     expect(game.filter(([, a]) => a?.openWorldHint !== true).map(([n]) => n)).toEqual([]);
     expect(ann.warapp_calibration?.openWorldHint).toBe(false);
   });
