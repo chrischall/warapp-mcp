@@ -105,6 +105,24 @@ export interface BuildRow {
   mergedWith?: number;
 }
 
+/**
+ * #842 item 4: each `hold` intent's state, in intent order: `holds` (it stands already: no deploy, no order), `funded`
+ * (`deploy` armies placed on it) or `unfunded` (the reason is in `unfunded`). A hold makes no move, so without this a
+ * hold that stands already leaves no trace in the orders.
+ */
+export function holdStates(rows: readonly BuildRow[]): { intent: number; territory: number; state: 'holds' | 'funded' | 'unfunded'; deploy?: number }[] {
+  return rows
+    .filter((r) => r.kind === 'hold')
+    .sort((a, b) => a.intent - b.intent)
+    .map((r) =>
+      r.status !== 'ok'
+        ? { intent: r.intent, territory: r.territory, state: 'unfunded' as const }
+        : r.deploy
+          ? { intent: r.intent, territory: r.territory, state: 'funded' as const, deploy: r.deploy }
+          : { intent: r.intent, territory: r.territory, state: 'holds' as const },
+    );
+}
+
 export interface BuildMove {
   from: number;
   to: number;

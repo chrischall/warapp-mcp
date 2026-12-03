@@ -6,7 +6,7 @@
 import { McpToolError } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { buildOrders, type BuildIntent } from '../analysis/build-orders.js';
+import { buildOrders, holdStates, type BuildIntent } from '../analysis/build-orders.js';
 import { neutralizeSeats, staticSeats } from '../analysis/static-seats.js';
 import { CARD_ORDER_PRIORITY, CARD_REINFORCEMENT, cardsToShed, cardTypeByName, cardTypeName, normalizeGuid, reinforcementArmies, type Card } from '../cards.js';
 import { inGameOf } from '../live.js';
@@ -109,7 +109,8 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
           'forced discards included); targeted cards go into the orders by hand. Every army of the income is deployed ' +
           '(`leftover`: inside each pool, then on `leftover_to`, else your busiest deploy). Returns `orders`, `unfunded` ' +
           '(each intent not ordered: what it needs, the most it could have, the shortfall, why — nothing is spent on it, ' +
-          'but a `deploy` places the part the income or its pool allows), `leftover`, and `valid`: false when ' +
+          'but a `deploy` places the part the income or its pool allows), `holds` (each `hold` intent: `holds` already, `funded` with its ' +
+          '`deploy`, or `unfunded`), `leftover`, and `valid`: false when ' +
           'warapp_submit_turn would refuse the orders, by its own checks — `refusals` (code `orders` its validator, ' +
           '`must-use-card` the hand over the limit, `truce` a truce-covered target, `attack-ally` a Diplomacy 2 ally, ' +
           '`commander-risk` the commander left takeable; `override` names the submit argument that sends them anyway) and ' +
@@ -282,6 +283,7 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
           refusals.unshift({ code: 'orders', text: e instanceof Error ? e.message : String(e) });
         }
       }
+      const holds = holdStates(built.rows);
       return respond(view, VIEWS, (v) => ({
         game: { id: game.id },
         ...(turn !== null ? { turn } : {}),
@@ -289,6 +291,8 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
         ...(cardArmies ? { cardArmies } : {}),
         orders,
         unfunded: built.unfunded.map(({ status: _s, ...u }) => u),
+        // #842 item 4: one line per hold intent (stands already / funded with n / unfunded); absent without one.
+        ...(holds.length ? { holds } : {}),
         ...(built.leftover.length ? { leftover: built.leftover } : {}),
         valid: refusals.length ? false : myInGameId === undefined ? null : true,
         ...(refusals.length ? { refusal: refusals[0]!.text, refusals } : {}),

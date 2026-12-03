@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { chargeDeploys, couldHoldBonusPools, deployPools, enemyDeployReaching, freeIncome, type DeployPools } from '../../src/analysis/local-deploy.js';
+import { chargeDeploys, clipToPools, couldHoldBonusPools, deployPools, enemyDeployReaching, freeIncome, poolOverspend, type DeployPools } from '../../src/analysis/local-deploy.js';
 import { planTurn, type PlanInput, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
 import { validateTurn } from '../../src/tools/turn.js';
@@ -502,5 +502,37 @@ describe('enemyDeployReaching / couldHoldBonusPools (#180, #293)', () => {
     expect(enemyDeployReaching(76, 11, pools, [3], false)).toBe(17);
     expect(freeIncome(8, 5, 3)).toBe(11);
     expect(freeIncome(2, 5)).toBe(5);
+  });
+});
+
+describe('#842: poolOverspend / clipToPools (warapp_check_plan and warapp_submit_turn share them)', () => {
+  // Bonus 101 (+5) = 1, 2; bonus 102 (+15) = 3, 4; all held: income 25, of which 5 may go anywhere.
+  const map = makeMap([1, 2, 3, 4], [[1, 2], [2, 3], [3, 4]], [[101, 5, [1, 2]], [102, 15, [3, 4]]]);
+  const held = new Set([1, 2, 3, 4]);
+
+  it('names the territory, its pool and the excess when 25 land where the pool allows 5', () => {
+    const over = poolOverspend(buildGraph(map), held, 25, new Map([[1, 25]]))!;
+    expect(over).toBeDefined();
+    expect(over.anywhere).toBe(5);
+    expect(over.anywhereUsed).toBe(20);
+    expect(over.excess).toBe(15);
+    expect(over.territories).toEqual([{ territoryId: 1, deployed: 25, outside: 20, bonuses: [{ bonusId: 101, value: 5 }] }]);
+    // The pool left unspent: +15 earned, nothing inside it.
+    expect(over.short).toEqual([{ bonusId: 102, name: 'B102', value: 15, used: 0 }]);
+    // Only what the pool and the free armies allow is simulated: 5 + 5.
+    expect([...clipToPools(new Map([[1, 25]]), over)]).toEqual([[1, 10]]);
+  });
+
+  it('is undefined for a deploy the pools allow, and cuts the largest overspend first', () => {
+    const g = buildGraph(map);
+    expect(poolOverspend(g, held, 25, new Map([[1, 10], [3, 15]]))).toBeUndefined();
+    // 8 on 1 (5 pooled, 3 outside) and 12 on 2 (all outside: pool 101 is full) with 5 anywhere: 10 too many.
+    const deploys = new Map([[1, 8], [2, 12], [3, 5]]);
+    const over = poolOverspend(g, held, 25, deploys)!;
+    expect(over.excess).toBe(10);
+    const clipped = clipToPools(deploys, over);
+    expect(poolOverspend(g, held, 25, clipped)).toBeUndefined();
+    expect([...clipped.values()].reduce((s, n) => s + n, 0)).toBe(25 - 10);
+    expect(clipped.get(2)).toBe(2);
   });
 });

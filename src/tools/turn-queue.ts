@@ -120,6 +120,8 @@ export function compactPlan(s: Rec, includeOrders: boolean): Rec {
     ...(r.eliminates !== undefined ? { eliminates: r.eliminates } : {}),
     // #837 item 1: an unsure strike says so, with how many neighbours the fog hides; a sure one carries neither field.
     ...(r.sure === false ? { sure: false } : {}),
+    // #842 item 3: not sure as it stands, but sure with this deploy at one source.
+    ...(typeof r.sureWithDeploy === 'number' ? { sureWithDeploy: r.sureWithDeploy } : {}),
     ...(Array.isArray(r.unseen) && r.unseen.length ? { unseen: r.unseen.length } : {}),
   }));
   const strikesMore = Math.max(0, strikes.length - QUEUE_STRIKES_MAX) + (typeof s.strikesMore === 'number' ? s.strikesMore : 0);

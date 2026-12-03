@@ -96,6 +96,28 @@ describe('warapp_build_orders (#814)', () => {
     expect((await build({ intents: [{ kind: 'take', territory: 'Widow\'s Watch' }], view: 'full' })).intents).toHaveLength(1);
   });
 
+  it('#842 item 4: the compact view lists each hold as standing already, funded with a deploy, or unfunded', async () => {
+    h = await harness();
+    const out = payload<Out & { holds?: Array<Record<string, unknown>> }>(
+      await h.call('warapp_build_orders', {
+        game_id: GAME,
+        intents: [
+          { kind: 'hold', territory: 159, against: 1 },
+          { kind: 'hold', territory: 161, against: 'stacks' },
+          { kind: 'hold', territory: 161, against: 1000 },
+        ],
+      }),
+    );
+    expect(out.holds).toEqual([
+      { intent: 0, territory: 159, state: 'holds' },
+      { intent: 1, territory: 161, state: 'funded', deploy: expect.any(Number) },
+      { intent: 2, territory: 161, state: 'unfunded' },
+    ]);
+    expect((out.holds![1]!.deploy as number) > 0).toBe(true);
+    // No hold intent: no such field.
+    expect(await build({ intents: [{ kind: 'take', territory: 157 }] })).not.toHaveProperty('holds');
+  });
+
   it('reports an intent it cannot fund, with the shortfall, and spends nothing on it', async () => {
     h = await harness();
     const out = await build({ intents: [{ kind: 'take', territory: 158 }] });

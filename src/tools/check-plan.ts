@@ -4,7 +4,7 @@
 // reported, worst first (src/analysis/stress.ts, on the turn resolver src/analysis/turn-sim.ts).
 // Read-only on war.app, and it writes nothing but its verdict to the decision log (#437): not the board cache.
 import { bonusDelayWarning } from '../analysis/bonus-delay.js';
-import { boardIncome, gameBaseIncome, incomeRules } from '../analysis/player.js';
+import { armyCapPoolsUncertainty, boardIncome, gameBaseIncome, incomeRules } from '../analysis/player.js';
 import type { MapGraph } from '../analysis/graph.js';
 import type { GameSettings } from '../normalize.js';
 import type { View } from '@chrischall/mcp-utils';
@@ -42,6 +42,7 @@ import {
   foePacts,
   friendsOf,
   guardOffWarnings,
+  localDeployProblem,
   modsWarning,
   requirePlayingSeat,
   requireTurnPhase,
@@ -64,6 +65,8 @@ import type { CardPlayKind } from '../protocol/methods.js';
 import { farSummary, opponentScope } from '../analysis/scale.js';
 import { territoryCapOverruns } from '../analysis/plan/relations.js';
 import { stagingReport, type StagingEntry } from '../analysis/staging.js';
+import { clipToPools, poolOverspend } from '../analysis/local-deploy.js';
+import { overrideUncertainties } from '../analysis/overrides.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const MAX_ENEMY_DEPLOY = 10_000;
@@ -116,14 +119,17 @@ export type RefusedOption = 'transfer-only' | 'attack-only' | 'percent' | 'comma
  * cap-over: leaves more than an agreed territory cap; avoided: attacks avoid_territories / avoid_players;
  * attacks-ally: a Diplomacy 2 ally (the game skips it); refused: options the game refuses; bait: captures the
  * owner can fail by moving stacks in first (`gather`); claimed-card: cards a teammate already entered;
- * deploy-mismatch: the deploys are not the income.
+ * deploy-mismatch: the deploys are not the income; ld-pool (#842): Local Deployment — the deploys spend `excess` more
+ * outside the held bonuses' pools than may go anywhere, on `territories`, leaving `bonuses`' pools unspent (warapp_submit_turn
+ * refuses them, and the row is not safe; `uncertain`: the pools may be off, so it only warns).
  */
 export type RowWarning =
   | { code: 'breaks-truce'; territories: number[]; players: number[]; agreements: string[] }
   | { code: 'cap-over' | 'avoided' | 'attacks-ally' | 'bait'; territories: number[] }
   | { code: 'refused'; options: RefusedOption[] }
   | { code: 'claimed-card'; cards: number }
-  | { code: 'deploy-mismatch'; deployed: number; income: number };
+  | { code: 'deploy-mismatch'; deployed: number; income: number }
+  | { code: 'ld-pool'; territories: number[]; bonuses: number[]; excess: number; uncertain?: true };
 
 /**
  * #808 item 2: per recorded truce in force, the territories it covers that the orders attack (a move that is not
@@ -174,7 +180,10 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           'territories together (teammates always; two at peace by a pact you are not in — a reported pact, a Diplomacy ' +
           'card or a Diplomacy 2 alliance between them, marked `pact`; any two in a free-for-all when you lead — `jointFalls` gives the ' +
           'armies each such territory needs to hold); and, under Multi-Attack, each stack\'s most damaging chain ' +
-          'of captures. Under Local Deployment each deploy is bounded by where its bonus armies may land. Each ' +
+          'of captures. Under Local Deployment each deploy is bounded by where its bonus armies may land, the opponents\' replies ' +
+          'and your own orders alike: deploys warapp_submit_turn would refuse (more outside the held bonuses\' pools than may go anywhere) ' +
+          'make `safe` false, are named in `localDeployment` (each territory, its pools, what was tried there; the pools left unspent; ' +
+          'the excess) and in the first warning, and only what the pools allow is tried. Each ' +
           'reply is tried with you moving first and with the opponent moving first unless `first_mover` says ' +
           'which. A reply that keeps alive a player your orders finish off is `eliminationsFailed`. Returns `safe` (true, ' +
           'false, or null when no reply could be tried), a one-line `summary`, the `worst` reply and ' +
@@ -254,7 +263,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
               'commander), `harmful`, `atRisk` (counts and the bonuses), `exposedNextTurn` (count), `nextIncome` (unanswered: base, ' +
               'per-territory and every bonus held after the orders), `nextIncomeIfWorst`, `belowPlan` (count) and `warnings`: the ' +
               "single check's warnings as codes with ids (breaks-truce, cap-over, avoided, attacks-ally, refused, bait, claimed-card, " +
-              'deploy-mismatch), and `breaksTruce: true` on a set that attacks a territory a recorded truce covers. Only `orders` is ' +
+              'deploy-mismatch, ld-pool: deploys Local Deployment refuses, which make the row not safe), and `breaksTruce: true` on a set that attacks a territory a recorded truce covers. Only `orders` is ' +
               'kept in the decision log. Without it the answer is exactly the single check.',
           ),
         enemy_deploy: z.coerce
@@ -565,6 +574,25 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           }
         }
 
+        // #842: Local Deployment, by the check warapp_submit_turn refuses on (poolOverspend, as validateTurn reads it): the
+        // pools from the territories I hold at the start and the income (card armies count as free armies, so a deploy
+        // above the income is left to the total's own warning). Refused, only what the pools allow is tried; when the
+        // pools may be off (overridden bonuses, an army cap) the submit only warns, and the deploys are tried as given.
+        const given = deploys.reduce((n, d) => n + d.armies, 0);
+        const deployedOn = new Map<number, number>();
+        for (const d of deploys) deployedOn.set(d.territoryId, (deployedOn.get(d.territoryId) ?? 0) + d.armies);
+        const ld = settings.localDeployments ? poolOverspend(graph, mine, Math.max(sanction.income, given), deployedOn) : undefined;
+        const ldUncertain = ld
+          ? [...overrideUncertainties(game.settings), ...[armyCapPoolsUncertainty(so.incomeOnBoard.cap, true)].filter((r): r is string => r !== undefined)]
+          : [];
+        const ldRefused = ld !== undefined && !ldUncertain.length;
+        const simulatedOn = ld && ldRefused ? clipToPools(deployedOn, ld) : deployedOn;
+        if (ld && ldRefused) {
+          const order = [...new Set(deploys.map((d) => d.territoryId))];
+          deploys.length = 0;
+          for (const t of order) if (simulatedOn.get(t)) deploys.push({ territoryId: t, armies: simulatedOn.get(t)! });
+        }
+
         const played = sanctionsPlayed(sanctionsTargets, {
           settings: game.settings,
           me: me.id,
@@ -842,6 +870,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
             })
           : undefined;
         const summary =
+          (ld && ldRefused
+            ? `Local Deployment: warapp_submit_turn refuses these deploys (${ld.excess} too many outside the bonus pools); the replies were tried against what the pools allow. `
+            : '') +
           (guard && (guard.killers > 0 || guard.lostUnanswered) && commanderLine ? `${commanderLine} ` : '') +
           (fogged && !fogged.safe ? `${foggedCommanderText(fogged)} ` : '') +
           (report.safe === null
@@ -849,7 +880,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
             : report.safe
               ? `None of the ${report.considered} ${plural(report.considered, 'reply', 'replies')} tried costs you a territory, a capture or a bonus.${blind}${inexact}${dodged}${ahead}`
               : `${report.harmful} of the ${report.considered} ${plural(report.considered, 'reply', 'replies')} tried ${plural(report.harmful, 'costs', 'cost')} you something. Worst: ${sentence(report.worst!)}${truceLine}${inexact}${dodged}${ahead}`);
-        const deployed = deploys.reduce((n, d) => n + d.armies, 0);
+        // The orders' own total (#842: before any Local Deployment cut).
+        const deployed = given;
         // #275 (a): the smallest single deploy that takes each border of mine after these orders.
         const headroom = safeHeadroom({
           graph,
@@ -904,8 +936,29 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           ...(bait.length ? [{ code: 'bait' as const, territories: bait }] : []),
           ...(claimedUses.length ? [{ code: 'claimed-card' as const, cards: claimedUses.length }] : []),
           ...(deployMismatch ? [{ code: 'deploy-mismatch' as const, deployed, income: sanction.income }] : []),
+          ...(ld
+            ? [
+                {
+                  code: 'ld-pool' as const,
+                  territories: ld.territories.map((t) => t.territoryId),
+                  bonuses: ld.short.map((p) => p.bonusId),
+                  excess: ld.excess,
+                  ...(ldRefused ? {} : { uncertain: true as const }),
+                },
+              ]
+            : []),
         ];
+        const cut = ld ? ld.territories.filter((t) => (simulatedOn.get(t.territoryId) ?? 0) !== t.deployed) : [];
+        const ldLine = !ld
+          ? undefined
+          : ldRefused
+            ? `${localDeployProblem(ld, false)} warapp_submit_turn refuses them; the test tried only what the pools allow: ` +
+              `${cut.map((t) => `${simulatedOn.get(t.territoryId) ?? 0} on ${t.territoryId}`).join(', ')}.`
+            : `${localDeployProblem(ld, false)} The modelled pools may be off (${ldUncertain.join(' ')}), so warapp_submit_turn only ` +
+              'warns of it; the test tried the deploys as given.';
         const warnings = [
+          // #842: a deploy warapp_submit_turn refuses is the first thing said.
+          ...(ldLine ? [ldLine] : []),
           // The owner, 2026-11-17: while an older build stands in for a client this server cannot read, say so first.
           ...[standInLine(standInOf(ctx))].filter((w): w is string => w !== undefined),
           ...intel.warnings,
@@ -998,7 +1051,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
             : {}),
           game: { id: game.id, name: game.name ?? null, turn },
           player: { id: me.id, name: me.name },
-          safe: report.safe,
+          // #842: deploys warapp_submit_turn refuses are never safe (`localDeployment` says why).
+          safe: ldRefused ? false : report.safe,
           // B2 T6: with a truce in force, the verdict over the replies that break none (absent with no truce).
           ...(report.safeIfTruceHolds !== undefined
             ? {
@@ -1039,6 +1093,23 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           ...(played.entries.length ? { sanctionsPlayed: played.entries } : {}),
           deployed,
           warnings,
+          // #842: the deploys Local Deployment's pools refuse (absent when they are allowed).
+          ...(ld
+            ? {
+                localDeployment: {
+                  refused: ldRefused,
+                  excess: ld.excess,
+                  anywhere: ld.anywhere,
+                  territories: ld.territories.map((t) => ({
+                    territory: t.territoryId,
+                    deployed: t.deployed,
+                    simulated: simulatedOn.get(t.territoryId) ?? 0,
+                    pools: t.bonuses.map((b) => b.bonusId),
+                  })),
+                  pools: ld.short.map((p) => ({ bonus: p.bonusId, earned: p.value, deployed: p.used })),
+                },
+              }
+            : {}),
           // #386: the intel warapp_record_intel kept and what this check did with it (absent when none is kept).
           ...(intel.report ? { intel: intel.report } : {}),
           // Only an opponent with a stack in view can be given a reply; the others are named apart.
@@ -1241,7 +1312,8 @@ export function compareRow(a: {
   const w = report.worst;
   const short = report.baseline.log.filter((e) => e.result === 'skipped' || e.sent < e.ordered).length;
   return {
-    safe: report.safe,
+    // #842: deploys warapp_submit_turn refuses (Local Deployment) are never safe.
+    safe: warnings.some((x) => x.code === 'ld-pool' && !x.uncertain) ? false : report.safe,
     // #808 item 2: plainly, a set that breaks a recorded truce.
     ...(warnings.some((w) => w.code === 'breaks-truce') ? { breaksTruce: true as const } : {}),
     warnings: [...warnings],
