@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.34.2](https://github.com/chrischall/warapp-mcp/compare/v0.34.1...v0.34.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **chat:** read attack plans only with a target, and catch army counts stated on a territory ([#845](https://github.com/chrischall/warapp-mcp/issues/845)) ([0994c1a](https://github.com/chrischall/warapp-mcp/commit/0994c1a45ed22264c3fab116e9694e405498e9f3))
+* **check-plan:** take my own income and card armies into the deploy check, and tune disclosure warnings ([#850](https://github.com/chrischall/warapp-mcp/issues/850)) ([00e3027](https://github.com/chrischall/warapp-mcp/commit/00e30272f697ef5e4026143adef778a249b2ac2d))
+* **tools:** keep the ignored-arguments note on refusals, page the diplomacy board by game id, and use submit's income in check_plan and the commander check ([#846](https://github.com/chrischall/warapp-mcp/issues/846)) ([0683508](https://github.com/chrischall/warapp-mcp/commit/0683508f566a8354d62b9c70adf486d2f8ba76e8))
+
 ## [0.34.1](https://github.com/chrischall/warapp-mcp/compare/v0.34.0...v0.34.1) (2026-12-03)
 
 
