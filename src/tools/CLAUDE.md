@@ -248,12 +248,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   aside, so a player called "Peace" is no deal word) and no covered territory or bonus is `level: 'low'` ("gg charlie",
   an everyday-word name such as "Ace"), listed after every other warning, else `level: 'high'`; `numbers` — a
   first-person sentence with a number beside an army word ("bonus" is none, and a "+N bonus" value is public), or (#844)
-  a number on/at/in a territory or bonus named ("I have 40 on Alaska"; never after "turn"/"move"); `plans` —
+  a number on/at/in a territory or bonus named ("I have 40 on Alaska"; never after "turn"/"move"; #849: also
+  near/beside/next to/by/around, "I have 40 near Alaska"; never with a time unit between — "40 minutes in Kenya", "2 hours
+  on Alaska time" — nor after by/at/around/until, a clock time); `plans` —
   a first-person intent + attack verb sentence where (#844) a target follows the verb, after an optional particle
   ("through", "into", "out") and determiner: a link token, a territory or bonus name, a player's name (bare or
   possessive), a player pronoun, or a game noun ("bonus", "stack", a direction) — so "take a short break" and "break
-  for lunch" are none, "break through Alaska" and "break Bob" are — whose named target is a reader or a reader's recorded partner, or any such sentence
-  posted publicly; `quote` — 6+ consecutive words (or 60% of the trigrams) of a private, team or group line — another
+  for lunch" are none, "break through Alaska" and "break Bob" are; #849: a pronoun then "up" is a phrasal verb, no
+  target: "take you up on that", "hit you up" — whose named target is a reader or a reader's recorded partner, or any such sentence
+  posted publicly; #849 item 3: with no target after the attack word (nothing, punctuation or the time) but a time or turn in
+  the sentence ("I will attack next turn", never "take a short break next turn": a determiner before the word makes it a
+  noun) it is `level: 'low'` on any channel (`concern` `public`, else `no-target`), listed last and counted in
+  `lowWeight`; `quote` — 6+ consecutive words (or 60% of the trigrams) of a private, team or group line — another
   player's or (#837 item 8) my own — that a reader did not read (the excerpt through `untrustedText`). The preview's own
   fields lead with `disclosures` (`count`, `lowWeight` when any, `note`, `items` each with a `warning` naming ids only)
   and the summary with "WARNING, N possible disclosures" (`disclosureLead`; "Note, N low-weight possible disclosures"
@@ -1297,14 +1303,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and agreements (`truceAttacks`: a move that is not Transfer Only, or a Bomb, onto a territory a recorded truce in force
   covers, `coveredTheirs`; card and mod relations without an agreement left out), `cap-over`, `avoided`, `attacks-ally`,
   `refused` (option codes), `bait` (the `gather` replies' failed or retaken captures), `claimed-card` (a count),
-  `deploy-mismatch` (deployed and income), `ld-pool` (#842: `territories`, `bonuses`, `excess`, `uncertain`)) and, plainly,
+  `deploy-mismatch` (deployed and income: #849, the submit's figure, card armies and a given `income` in), `ld-pool` (#842: `territories`, `bonuses`, `excess`, `uncertain`)) and, plainly,
   `breaksTruce: true` on a set that breaks a recorded truce. The single check also warns of such an attack
   (warapp_submit_turn refuses it unless `break_agreement`).
 - **Local Deployment in the check (#842 item 1).** `warapp_check_plan` runs warapp_submit_turn's own pool check on my
   deploys: `poolOverspend` (`src/analysis/local-deploy.ts`, which `validateTurn` now calls too; the sentence is the
   shared `localDeployProblem`), on the territories I hold at the start and the income the submit checks against
   (#844 item 6: `deployIncome` in `src/tools/turn.ts`, shared — the modelled income after Sanctions, or the commerce
-  purchase, plus the armies of the Reinforcement cards the orders play, which go anywhere; the total has its own warning). When it refuses, the single check says so first
+  purchase, plus the armies of the Reinforcement cards the orders play, which go anywhere; the total has its own warning).
+  #849 items 1–2: `income` (mine, as warapp_submit_turn's override after an error 11, same validation; opponents stay
+  `known_income`) replaces the model in that figure, reported as `incomeGiven`, and the deploy-total warning and the
+  `deploy-mismatch` row check the deploys against the same figure (card armies in; the line names the parts). When it refuses, the single check says so first
   (`warnings[0]`, the summary's head), answers `safe: false` and `localDeployment` (`refused`, `excess`, `anywhere`, per
   territory `deployed`/`simulated`/`pools`, the unspent `pools` by bonus id), and tries only what the pools allow
   (`clipToPools`: the excess cut off the armies no pool absorbed, the largest first); `deployed` stays the orders'
@@ -1378,7 +1387,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   already reaches `needIfReinforced` — `sureDeploy` in strikes.ts is 0 — else false with `sureWithDeploy`, the deploy at
   one source that makes it sure, which the turn queue passes on; #844 item 7: only a deploy that can land there this turn —
   the brief's `deployable`, the income with card armies, under Local Deployment the free armies plus the pools of the held
-  bonuses containing that source — else `sureBeyondDeploy`, the smallest such deploy, and no `sureWithDeploy`) and, in a 1v1, `wholeDeploy` (sized for the opponent's
+  bonuses containing that source; #849 item 7: for a converging pair the larger of its two sources', never both pools
+  summed — else `sureBeyondDeploy`, the smallest such deploy, and no `sureWithDeploy`) and, in a 1v1, `wholeDeploy` (sized for the opponent's
   whole deploy, #829 item 8). #829 item 6: the strikes, `weakest` and `elimination` leave out what the plan itself would not
   attack (`strikeScope`, `src/analysis/strike-scope.ts`, read from the plan's own input with `planContext`): a target
   `truce.noTarget` covers (a truce's covered territory, an avoided territory or player's, a skirted neutral), and a player

@@ -3434,6 +3434,70 @@ describe('Local Deployment in the turn tools (G2, issue #29)', () => {
     expect(q.localDeployment).toMatchObject({ refused: true, excess: 3, anywhere: 5 });
   });
 
+  it('#849 item 2: the deploy-mismatch check counts the Reinforcement card armies the orders play, as the submit does', async () => {
+    const R = 'aaaabbbbccccddddeeeeffff00001111';
+    h = await liveHarness({
+      feed: [game('Playing', { settings: localSettings() })],
+      pages: ME_PAGE,
+      warapp: routes({
+        [Method.GetLatestGameInfo]: () =>
+          ({ body: (w) => writeLatestGameInfo(w, LOCAL_BOARD, [ANN.inGame], { [ANN.inGame]: [{ id: R, type: 1, armies: 5 }] }) }) satisfies Partial<ReplyFrame>,
+      }),
+    });
+    type P = { warnings: string[]; compare?: Array<{ warnings: Array<Record<string, unknown>> }> };
+    // Income 7 + a card of 5: 12 deployed is right, no warning.
+    const exact = [
+      { kind: 'card', card: R },
+      { kind: 'deploy', territory: 453745, armies: 10 },
+      { kind: 'deploy', territory: 161, armies: 2 },
+    ];
+    const ok = payload<P>(await h.call('warapp_check_plan', { game_id: GAME, orders: exact }));
+    expect(ok.warnings.join('\n')).not.toMatch(/The orders deploy/);
+    // 11 is one short: the line names 12 (7 and 5 card armies), never "your income is 7".
+    const short = [
+      { kind: 'card', card: R },
+      { kind: 'deploy', territory: 453745, armies: 9 },
+      { kind: 'deploy', territory: 161, armies: 2 },
+    ];
+    const s = payload<P>(await h.call('warapp_check_plan', { game_id: GAME, orders: short }));
+    const line = s.warnings.find((w) => w.startsWith('The orders deploy'))!;
+    expect(line).toMatch(/^The orders deploy 11 and your income is 12 \(7 plus 5 from Reinforcement cards played\)/);
+    const c = payload<P>(await h.call('warapp_check_plan', { game_id: GAME, orders: exact, alternatives: [short] }));
+    expect(c.compare![0]!.warnings.map((w) => w.code)).not.toContain('deploy-mismatch');
+    expect(c.compare![1]!.warnings).toContainEqual({ code: 'deploy-mismatch', deployed: 11, income: 12 });
+  });
+
+  it('#849 item 1: warapp_check_plan takes my own `income`, as the submit does: the deploy check and the "anywhere" pool use it', async () => {
+    h = await liveHarness({
+      feed: [game('Playing', { settings: localSettings() })],
+      pages: ME_PAGE,
+      warapp: routes({ [Method.GetLatestGameInfo]: board(LOCAL_BOARD) }),
+    });
+    type P = { warnings: string[]; incomeGiven?: number; income: number; localDeployment?: { refused: boolean; excess: number; anywhere: number } };
+    const nine = [
+      { kind: 'deploy', territory: 453745, armies: 7 },
+      { kind: 'deploy', territory: 161, armies: 2 },
+    ];
+    // Modelled 7: 9 is a mismatch and 7 outside the bonus is 2 too many for the 5 anywhere.
+    const modelled = payload<P>(await h.call('warapp_check_plan', { game_id: GAME, orders: nine }));
+    expect(modelled.warnings.join('\n')).toMatch(/The orders deploy 9 and your income is 7/);
+    expect(modelled.localDeployment).toMatchObject({ refused: true, excess: 2, anywhere: 5 });
+    expect(modelled).not.toHaveProperty('incomeGiven');
+    // Given 9 (war.app's own figure): no mismatch, 7 may go anywhere.
+    const given = payload<P>(await h.call('warapp_check_plan', { game_id: GAME, orders: nine, income: 9 }));
+    expect(given.warnings.join('\n')).not.toMatch(/The orders deploy/);
+    expect(given.localDeployment).toBeUndefined();
+    expect(given.incomeGiven).toBe(9);
+    // A given income the deploy misses is named as given.
+    const off = payload<P>(await h.call('warapp_check_plan', { game_id: GAME, orders: nine, income: 10 }));
+    expect(off.warnings.join('\n')).toMatch(/The orders deploy 9 and your income is 10 \(given; modelled 7\)/);
+    // Validated as the submit's: a whole number from 0.
+    for (const bad of [-1, 2.5, 'lots']) {
+      const r = await h.call('warapp_check_plan', { game_id: GAME, orders: nine, income: bad });
+      expect(r.isError).toBe(true);
+    }
+  });
+
   it('#842: with pools it cannot be sure of, warapp_check_plan warns as warapp_submit_turn does and tries the deploys as given', async () => {
     h = await liveHarness({
       feed: [game('Playing', { settings: { ...localSettings(), OverriddenBonuses: 'not json' } })],

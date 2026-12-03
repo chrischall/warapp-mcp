@@ -210,3 +210,33 @@ describe('#844 item 7: sureWithDeploy is capped at what can be deployed there', 
     expect(strike(pooled({ income: 4, cardArmies: 2, localDeployments: true }))).toMatchObject({ sureWithDeploy: 3 });
   });
 });
+
+describe('#849 item 7: a converging pair can receive no more than its best source can under Local Deployment', () => {
+  // 1 ─ 3 ─ 2   bonus 100 (+3) = {1}, bonus 200 (+3) = {2}; both mine; 3 the foe's, between them. Income 7: 1 anywhere.
+  const SPLIT: GameMap = {
+    id: 3,
+    name: 'Split',
+    territories: [
+      { id: 1, name: 'T1', connectedTo: [3] },
+      { id: 2, name: 'T2', connectedTo: [3] },
+      { id: 3, name: 'T3', connectedTo: [1, 2] },
+    ],
+    bonuses: [
+      { id: 100, name: 'B100', value: 3, territoryIds: [1], bonusIds: [] },
+      { id: 200, name: 'B200', value: 3, territoryIds: [2], bonusIds: [] },
+    ],
+    distributionModes: [],
+  };
+  const brief = (localDeployments: boolean) =>
+    briefOf(args({ graph: buildGraph(SPLIT), map: SPLIT, board: board([mine(1, 2), mine(2, 2), mine(3, 1, FOE)]), income: 7, localDeployments }));
+  it('one source: the free armies plus its own pool', () => {
+    expect(brief(true).deployable([1])).toBe(4);
+    expect(brief(true).deployable([2])).toBe(4);
+  });
+  it('the pair: the larger of the two, never both pools summed (7)', () => {
+    expect(brief(true).deployable([1, 2])).toBe(4);
+  });
+  it('without Local Deployment the whole income, as before', () => {
+    expect(brief(false).deployable([1, 2])).toBe(7);
+  });
+});

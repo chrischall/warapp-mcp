@@ -10,12 +10,14 @@
  *   #837 item 5: a party named with no deal word (besides the parties' own names) and no covered territory or bonus is
  *   `level: 'low'` ("gg charlie", a name that is an everyday word), listed after every other warning.
  * - `numbers`: a sentence in the first person with a number beside an army word (income, armies, stack, deploy, …),
- *   or (#844 item 4) a number on/at/in a territory or bonus named ("I have 40 on Alaska"; not "on turn 5");
+ *   or (#844 item 4) a number on/at/in a territory or bonus named ("I have 40 on Alaska"; not "on turn 5"; #849: also
+ *   near/beside/next to/by/around, and never with a time unit between, "40 minutes in Kenya");
  *   a bonus value ("+5 bonus") is public and never counts (#837 item 5).
  * - `plans`: a sentence announcing my attack (I will / I'm going to … attack, hit, take, break, …) with a target after
  *   the attack word (#844: a territory, bonus, link token, player, pronoun or game noun such as "bonus" or "east"; never
  *   "take a short break") whose target, a player it names, is a reader or a reader's partner (an agreement or pact
- *   between them), or any such sentence posted publicly.
+ *   between them), or any such sentence posted publicly. #849 item 3: with no target but a time or turn ("I will attack
+ *   next turn") it is `level: 'low'`, on any channel, listed last; a pronoun then "up" is no target ("take you up on").
  * - `quote`: a run of `QUOTE_RUN` (6) or more words, or `QUOTE_SHARE` (60%) of the word trigrams, of a line on a
  *   private, team or group channel — another player's or (#837 item 8) my own — that some reader of this message did not read.
  *
@@ -83,7 +85,16 @@ export type Disclosure =
       warning: string;
     }
   | { kind: 'numbers'; phrases: string[]; warning: string }
-  | { kind: 'plans'; phrase: string; targets: number[]; concern: 'reader' | 'reader-partner' | 'public'; warning: string }
+  | {
+      kind: 'plans';
+      phrase: string;
+      targets: number[];
+      /** #849 item 3: `no-target` — an attack with a time or turn and no target, read in private. */
+      concern: 'reader' | 'reader-partner' | 'public' | 'no-target';
+      /** #849 item 3: `low` for an attack with a time or turn but no target ("I will attack next turn"), listed last. */
+      level?: 'low';
+      warning: string;
+    }
   | {
       kind: 'quote';
       from: number;
@@ -121,10 +132,30 @@ const PRONOUN = /^(?:(?:him|them|you|u|'em)(?![\p{L}\p{N}_'])|her(?=\s+(?:off|ou
 /** A game noun that is a target ("their bonus", "his stack", "in the east"). */
 const GAME_NOUN =
   /^(?:bonus(?:es)?|stacks?|armies|army|troops|territor(?:y|ies)|lands?|borders?|capital|base|front|lines?|flanks?|commander|king|(?:north|south)(?:east|west)?|east|west|cent(?:er|re)|middle)(?![\p{L}\p{N}_])/iu;
-/** A number of mine on a place ("I have 40 on Alaska"): at most two words between it and the preposition (#844 item 4). */
-const COUNT_ON = /(?<![\p{L}\p{N}+.])(\d{1,5})\s+(?:[\p{L}']+\s+){0,2}?(?:on|at|in)\s+(?:the\s+)?/giu;
-/** A word that makes the number after it a turn or a move, not armies ("on turn 5 at Alaska"). */
-const NOT_ARMIES_BEFORE = /(?:^|[^\p{L}])(?:turns?|moves?|rounds?|orders?|#|no\.?)\s*$/iu;
+/**
+ * A number of mine on a place ("I have 40 on Alaska"): at most two words between it and the preposition (#844 item 4);
+ * #849 item 6: "near", "beside", "next to", "by" and "around" count like on/at/in ("I have 40 near Alaska").
+ */
+const COUNT_ON = /(?<![\p{L}\p{N}+.])(\d{1,5})\s+((?:[\p{L}']+\s+){0,2}?)(?:on|at|in|near|beside|next\s+to|by|around)\s+(?:the\s+)?/giu;
+/**
+ * A word that makes the number after it a turn, a move or a clock time, not armies ("on turn 5 at Alaska", #849: "back
+ * by 5 around Alaska").
+ */
+const NOT_ARMIES_BEFORE = /(?:^|[^\p{L}])(?:turns?|moves?|rounds?|orders?|#|no\.?|by|at|around|until|till|before|after)\s*$/iu;
+/** #849 item 4: a time unit between the number and the place makes it no army count ("40 minutes in Kenya"). */
+const TIME_UNIT = /^(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|turns?|rounds?|moves?|am|pm|o'clock)$/iu;
+/**
+ * #849 item 3: a time or turn in the sentence ("next turn", "on turn 6", "in 2 turns", "tomorrow"), which makes an attack
+ * with no target a plan at low weight ("I will attack next turn").
+ */
+const TIME_WORD =
+  /\b(?:(?:next|this|coming|following|same)\s+(?:turn|round|move)|turns?\s+\d+|in\s+(?:\d+|a|one|two|three)\s+turns?|tomorrow|tonight|today|soon|now|later|asap|shortly)\b/iu;
+/** What follows an attack word when it has no object: nothing, punctuation, or the time ("attack next turn", "attack."). */
+const NO_OBJECT = /^(?:$|[.!?,;:)]|(?:(?:on|in|by|at)\s+)?(?:(?:next|this|coming|following|same)\s+(?:turn|round|move)|turns?\s+\d+|(?:\d+|a|one|two|three)\s+turns?|tomorrow|tonight|today|soon|now|later|asap|shortly)\b)/iu;
+/** #849 item 3: a determiner (and one word) before an attack word makes it a noun ("a short break", "my push"). */
+const AS_NOUN = /(?:^|[^\p{L}'])(?:a|an|the|my|our|your|his|her|their|some|another|that|this)\s+(?:[\p{L}']+\s+)?$/iu;
+/** #849 item 5: a pronoun then "up" is a phrasal verb, not a target ("take you up on that", "hit you up"). */
+const PHRASAL_UP = /^(?:him|her|them|you|u|'em|me|us)\s+up(?![\p{L}\p{N}_])/iu;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A whole-word, case-insensitive matcher for `name` (letters, digits or an apostrophe never touch it). */
@@ -283,6 +314,7 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
   const countOnPlace = (s: string): boolean => {
     for (const m of s.matchAll(COUNT_ON)) {
       if (NOT_ARMIES_BEFORE.test(s.slice(0, m.index))) continue;
+      if ((m[2] ?? '').split(/\s+/).some((w) => TIME_UNIT.test(w))) continue;
       if (placeAt(s.slice(m.index + m[0].length))) return true;
     }
     return false;
@@ -310,6 +342,7 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
    */
   const targetFollows = (after: string): boolean => {
     let rest = after.trim().replace(PARTICLE, '');
+    if (PHRASAL_UP.test(rest)) return false;
     if (PRONOUN.test(rest)) return true;
     const det = DETERMINER.exec(rest);
     if (det) rest = rest.slice(det[0].length);
@@ -329,8 +362,28 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
         const parties = a.parties ?? [me, a.with];
         return parties.includes(r) ? parties.filter((p) => p !== r && p !== me) : [];
       });
+  /**
+   * #849 item 3: an attack word with no object after it ("attack next turn", "attack."), used as a verb: never after a
+   * determiner ("take a short break next turn").
+   */
+  const attacksUntargeted = (s: string) =>
+    [...s.matchAll(ATTACK)].some((m) => !AS_NOUN.test(s.slice(0, m.index)) && NO_OBJECT.test(s.slice(m.index + m[0].length).trim()));
   for (const s of sentences) {
-    if (!INTENT.test(s) || !attacksTarget(s)) continue;
+    if (!INTENT.test(s)) continue;
+    if (!attacksTarget(s)) {
+      if (TIME_WORD.test(s) && attacksUntargeted(s)) {
+        const publicly = input.readers === 'public';
+        lowWeight.push({
+          kind: 'plans',
+          phrase: s.length > 80 ? `${s.slice(0, 79)}…` : s,
+          targets: [],
+          concern: publicly ? 'public' : 'no-target',
+          level: 'low',
+          warning: `Low weight (an attack with a time or turn but no target named): announces when you attack${publicly ? ' to everyone in the game' : ''}.`,
+        });
+      }
+      continue;
+    }
     const targets = ascending([...playersNamed(s, others)]);
     const atReader = targets.filter((t) => readers.includes(t));
     const atPartner = targets.filter((t) => readers.some((r) => partnersOf(r).includes(t)));
