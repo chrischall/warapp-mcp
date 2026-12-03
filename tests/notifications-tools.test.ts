@@ -212,27 +212,38 @@ describe('warapp_get_notifications', () => {
 });
 
 describe('warapp_dismiss_notification', () => {
+  /** #791 item 10 (owner decision 2026-12-03): one call dismisses, with no preview and no confirmToken. */
   async function confirmed(args: Record<string, unknown>) {
-    const preview = payload(await h!.call('warapp_dismiss_notification', args));
-    expect(preview.confirmToken).toEqual(expect.any(String));
-    return h!.call('warapp_dismiss_notification', { ...args, confirmToken: preview.confirmToken });
+    const res = await h!.call('warapp_dismiss_notification', args);
+    if (!res.isError) expect(payload(res)).not.toHaveProperty('confirmToken');
+    return res;
   }
 
-  it('is a confirm-gated, idempotent, non-destructive write', async () => {
+  it('is an idempotent, non-destructive write with no confirm step (#791 item 10)', async () => {
     h = await liveHarness();
     const tool = (await h.harness.client.listTools()).tools.find((t) => t.name === 'warapp_dismiss_notification')!;
     expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
     expect(tool.description).toMatch(/AcknowledgeInAppNotifications/);
+    expect(tool.description).not.toMatch(/confirmToken/);
+    expect(Object.keys((tool.inputSchema as { properties?: object }).properties ?? {})).not.toContain('confirmToken');
   });
 
-  it('previews by id and game id only, and sends nothing until confirmed', async () => {
+  it('dismisses on the first call (no preview), and the result names ids only', async () => {
     const s = notificationServer([{ id: '9001', title: 'Player Somebody beat you', data: link(GAME) }]);
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
-    const preview = payload(await h.call('warapp_dismiss_notification', { ids: ['9001'] }));
-    const text = JSON.stringify(preview);
-    expect(text).toContain('9001');
-    expect(text).toContain(String(GAME));
-    expect(text).not.toMatch(/Somebody/);
+    const p = payload(await h.call('warapp_dismiss_notification', { ids: ['9001'] }));
+    expect(p).not.toHaveProperty('confirmToken');
+    expect(p).toMatchObject({ status: 'dismissed', outcome: 'confirmed', ids: ['9001'] });
+    expect(s.acks).toEqual([['9001']]);
+    expect(JSON.stringify(p)).not.toMatch(/Somebody/);
+  });
+
+  it('refuses, sending nothing, when the signed-in account cannot be read', async () => {
+    const s = notificationServer([{ id: '9001' }]);
+    h = await liveHarness({ warapp: s.warapp });
+    const res = await h.call('warapp_dismiss_notification', { ids: ['9001'] });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/signed in/);
     expect(s.acks).toEqual([]);
   });
 

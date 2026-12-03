@@ -35,7 +35,7 @@ import { readAnnotations, respond, untrustedDescription } from './common.js';
 import { mintMeta } from './hints.js';
 import { picksReader, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { BRIDGE_NOTE } from './live.js';
-import { defineGatedWrite, refuse, requireMe, sendAndVerify } from './write-kit.js';
+import { defineGatedWrite, defineUngatedWrite, refuse, requireMe, sendAndVerify } from './write-kit.js';
 
 /** Every answer says so: nothing here has been checked against a real reply. */
 export const NOTIFICATIONS_UNVERIFIED =
@@ -277,7 +277,9 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
     },
   );
 
-  defineGatedWrite(
+  // #791 item 10 (owner decision 2026-12-03): no confirm step. It marks only the account's own notifications
+  // read and reaches no other player; the play loop calls it every tick. Deleting stays confirm-gated below.
+  defineUngatedWrite(
     server,
     {
       title: 'Mark war.app notifications read',
@@ -288,11 +290,11 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
       description:
         'Mark one or several war.app (Warzone) in-app notifications read (war.app\'s AcknowledgeInAppNotifications), ' +
         'by the ids warapp_get_notifications lists. It never deletes a notification (warapp_delete_notification does) ' +
-        'and sends nothing to any player. ' +
-        'Refuses ids war.app does not list and ids already read. Always as the signed-in war.app account; the outcome ' +
+        `and sends nothing to any player, so it runs at once, with no preview or confirmation step; up to ${MAX_DISMISS_IDS} ` +
+        'ids in one call. Refuses ids war.app does not list and ids already read. Always as the signed-in war.app account; the outcome ' +
         'is read back by listing again (`dismissed`; `unconfirmed` while one still reads unread or was not seen in the ' +
         'pages read back; or `unknown` when ' +
-        `war.app did not answer — never resend blindly). ${NOTIFICATIONS_UNVERIFIED} ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `war.app did not answer — never resend blindly). ${NOTIFICATIONS_UNVERIFIED} ${BRIDGE_NOTE}`,
       annotations: toolAnnotations({
         title: 'Mark war.app notifications read',
         readOnly: false,

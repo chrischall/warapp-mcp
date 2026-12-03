@@ -8,9 +8,10 @@ import { harnessFor, type Harness } from './helpers.js';
  * joining a game, surrendering one, accepting another player's surrender, withdrawing committed orders) and
  * two LOCAL writes that reach no one but this machine — linking the
  * direct-transport session (confirm-gated: it stores a cookie locally) and
- * recording an agreement in the local ledger (not confirm-gated) — and one
- * confirm-gated write to war.app that changes only the account's own state:
- * marking notifications read and marking a game's chat read (#311) — and one that
+ * recording an agreement in the local ledger (not confirm-gated) — and writes
+ * to war.app that change only the account's own state: marking notifications
+ * read and marking a game's chat read (#311; no confirm step since #791 item 10,
+ * their annotations unchanged) — and one that
  * destroys only the account's own data: deleting notifications (#311).
  */
 const WRITES = [
