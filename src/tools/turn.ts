@@ -3428,13 +3428,13 @@ function planTurnInput() {
 /** warapp_plan_turn's arguments. */
 export type PlanTurnArgs = z.infer<ReturnType<typeof planTurnInput>>;
 
+/** #852: `{ outlook }` when there is one, else nothing. */
+const withOutlook = (o: Record<string, unknown> | undefined): { outlook?: Record<string, unknown> } => (o ? { outlook: o } : {});
+
 /**
  * One warapp_plan_turn call, answered as the tool answers it (every side effect included): the tool itself, and
  * #816's warapp_turn_queue, which asks it for each game waiting on me.
  */
-/** #852: `{ outlook }` when there is one, else nothing. */
-const withOutlook = (o: Record<string, unknown> | undefined): { outlook?: Record<string, unknown> } => (o ? { outlook: o } : {});
-
 export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs): Promise<CallToolResult> {
       // The chat comes in the same GameFeed read: the fallback for the unread counts (part A1).
       const feed = await ctx.client.getGame(game_id, { settings: true, chat: true });
