@@ -77,10 +77,11 @@ function warapp(
 
 const methods = () => h!.exchanges.map((e) => e.request.method);
 
+/** #791 item 10 (owner decision 2026-12-03): one call marks, with no preview and no confirmToken. */
 async function confirmed(args: Record<string, unknown>) {
-  const preview = payload(await h!.call('warapp_mark_chat_read', args));
-  expect(preview.confirmToken).toEqual(expect.any(String));
-  return h!.call('warapp_mark_chat_read', { ...args, confirmToken: preview.confirmToken });
+  const res = await h!.call('warapp_mark_chat_read', args);
+  if (!res.isError) expect(payload(res)).not.toHaveProperty('confirmToken');
+  return res;
 }
 
 describe('mark_seen stays on this machine: the chat reads never write to war.app (#311)', () => {
@@ -105,27 +106,25 @@ describe('mark_seen stays on this machine: the chat reads never write to war.app
 });
 
 describe('warapp_mark_chat_read (#311)', () => {
-  it('is a confirm-gated, idempotent, non-destructive write', async () => {
+  it('is an idempotent, non-destructive write with no confirm step (#791 item 10)', async () => {
     h = await liveHarness();
     const t = (await h.harness.client.listTools()).tools.find((x) => x.name === 'warapp_mark_chat_read');
     expect(t?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
     expect(t?.description).toMatch(/RegisterChatView/);
     expect(t?.description).toMatch(/reaches no other player/);
+    expect(t?.description).not.toMatch(/confirmToken/);
+    expect(Object.keys((t!.inputSchema as { properties?: object }).properties ?? {})).not.toContain('confirmToken');
   });
 
-  it('previews by ids only (no message text, no names) and sends nothing until confirmed', async () => {
+  it('marks on the first call (no preview, #791 item 10), and the result names ids only (no message text, no names)', async () => {
     const fake = warapp();
     h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler });
-    const preview = payload(await h.call('warapp_mark_chat_read', { game_id: GAME }));
-    expect(preview.confirmToken).toEqual(expect.any(String));
-    // The confirm token is random text: it is left out, so it can never spell a name by chance (a flake seen in CI).
-    const { confirmToken: _token, ...rest } = preview;
-    const text = JSON.stringify(rest);
-    expect(text).toContain(String(GAME));
-    expect(text).toContain(ANN.feed);
-    expect(text).not.toMatch(/truce\?|push north|hello|group line|Bob/);
-    expect(fake.marks).toEqual([]);
-    expect(methods()).not.toContain(Method.RegisterChatView);
+    const p = payload(await h.call('warapp_mark_chat_read', { game_id: GAME }));
+    expect(p).not.toHaveProperty('confirmToken');
+    expect(p).toMatchObject({ status: 'read', outcome: 'confirmed', gameId: GAME });
+    expect(fake.marks).toHaveLength(1);
+    expect(methods()).toContain(Method.RegisterChatView);
+    expect(JSON.stringify(p)).not.toMatch(/truce\?|push north|hello|group line|Bob/);
   });
 
   it('marks every channel: the highest id on each, private by counterpart, groups by id; confirmed by the list', async () => {

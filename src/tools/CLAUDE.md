@@ -84,6 +84,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   still playing agrees. `warapp_get_game` reports it as `turnOrder` (the decision log's account; no request) and
   `warapp_plan_turn`'s full view too; when no other source gives a first mover, the plan takes that `firstMover` as
   `inferred`, never verified (it orders moves, never sizes a hold) and never written to the move-order store.
+  **Where my k-th move falls (#791 item 7, `warapp_move_order`, read-only; `src/analysis/move-timing.ts` pure,
+  `src/tools/move-timing.ts`).** From the snake (verified): a player's j-th move runs in round j, so against my k-th its
+  moves 1..k-1 run before, its k-th before when it is before me this turn and k is odd (after me and k even), the rest
+  after — whatever the move counts. Per player `theirMovesBefore` (n, `all`, or `null` with `either`), the round and,
+  every relation known and no Order Delay, my `slot` in the round. Each relation (`basis`): `move_order` when given
+  (`given`, not verified), else `turnOrderFor`'s `perOpponent` (`projected`, verified rule), else in a two-player cyclic
+  game the kept first mover (`first-mover:<source>`, verified only when `explicit`), else unknown (Random says so).
+  `cards` (mine or others') apply the client's own card help text, read from the bundle 2026-12-03, NOT verified live:
+  Order Priority sorts its players first (more cards first; equal keeps the drawn order); an Order Delay above move d
+  holds that player's moves d.. until the others' have run, and both players' delayed moves mix as the snake would have
+  run them (one Delay per player). Any card makes the answer `approximate` with `CARD_NOTE`. One GameFeed read
+  (`GetMap=false`), no board read; the account is the decision log's, else the signed-in one.
 - **Chat has channels (part A1 of `docs/PLAN-TEAMS.md`).** The `GameRefresh` read of **public** messages is
   VERIFIED LIVE 2026-11-14 (count, time, turn, sender and channel matched GameFeed `GetChat=true`); team and
   private channels, `mark_seen` / the cursor, `warapp_plan_turn`'s `chat.unread`, `chatActivity` and sending
@@ -124,12 +136,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   passed back as `cursor`), each exactly as `warapp_get_chat` reads it; a game with new messages shows only
   those (`limit` newest, `markedUnshown`), the others are `quiet`, and a failed read is in `failed`, never
   thrown. Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
-  **Read marks on war.app (#311, VERIFIED live 2026-11-16 on nine games, direct transport) are `warapp_mark_chat_read`, confirm-gated** (`src/tools/chat-read-mark.ts`;
-  one game, every channel or one): it sends `RegisterChatView` (44; `writeRegisterChatViewParams`, golden-pinned): per
+  **Read marks on war.app (#311, VERIFIED live 2026-11-16 on nine games, direct transport) are `warapp_mark_chat_read`, NOT confirm-gated** (`src/tools/chat-read-mark.ts`, `defineUngatedWrite`; owner
+  decision 2026-12-03, #791 item 10: it changes only my own read marks and reaches no other player, and the play loop
+  calls it every tick, so one call plans and sends, with no preview; one game, every channel or one): it sends `RegisterChatView` (44; `writeRegisterChatViewParams`, golden-pinned): per
   channel the highest message id read (`chatViewMarks`, `src/chat.ts`, mine included; private conversations keyed by
   the counterpart — the recipient of my message, else the sender; game groups, the web client's `unknown`, by group
   id; a channel not marked goes as `-1`). It refuses the account unknown, a chat read only from GameFeed (no message
-  ids), nothing to mark, or a game the list already shows read; the preview names ids only. It is read back from
+  ids), nothing to mark, or a game the list already shows read (the signed-in account read fresh in the plan, checked again before the send);
+  the result names ids only. It is read back from
   GetMyGames' GameInfo unread flags (0-based 8 group, 17 private, 18 public, 23 team: `RawMyGame.unreadChat`, read
   loosely — a non-boolean leaves them unknown, never refuses the list): `read` (`confirmed`) when every marked
   channel's flag is clear, else `unconfirmed` (`stillUnread`); `unknown` when war.app did not answer, never resent.
@@ -149,7 +163,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (`readState`; a channel only war.app flags shows its newest message `seenLocally`; with `game_ids` no list is read, so
   `warapp: null`). `warapp_mark_chat_read`'s `scope` (`both` default) writes the cursor over the same lines the war.app
   mark covers; `both` on a game the list shows read marks locally instead of refusing (`already-read`), read in both
-  previews `nothingToDo` (no refusal: the gate has no immediate-result path); `game_ids` (≤ `MAX_MARK_GAMES`) plans each
+  is a no-op whose result carries `nothingToDo: true` (no refusal); `game_ids` (≤ `MAX_MARK_GAMES`) plans each
   game, skipping (with the reason) what one game would refuse, and a war.app refusal on one is `refused` there.
   `warapp_plan_turn` leads its warnings with `privateToMeWarning` (sender + 80 chars, `untrustedText`/`untrustedBody`):
   from GameFeed's lines when they name a recipient, else ONE GameRefresh (chat only) when GameFeed has unread lines of
@@ -297,8 +311,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   read each; `endOfGame: { processed: [{ gameId, status, turns?, profileFold? }], pending }`), which folds its live
   profile too; then a game's opponent profile still kept unfolded is folded through `foldFinishedGame`
   (`hasUnfoldedProfile`): one GameFeed read (no map), at most `FOLD_LOOKUPS` (5) per call, else no request.
-  `warapp_dismiss_notification` (confirm-gated) sends `AcknowledgeInAppNotifications` (327: marks read, never
-  deletes) for the listed unread ids; the preview names ids and game ids only; read back by listing
+  `warapp_dismiss_notification` (NOT confirm-gated, `defineUngatedWrite`: owner decision 2026-12-03, #791 item 10 —
+  it marks only my own notifications read and reaches no other player, so one call sends, up to `MAX_DISMISS_IDS` (30)
+  ids; the signed-in account still read fresh, refused when unreadable) sends `AcknowledgeInAppNotifications` (327:
+  marks read, never deletes) for the listed unread ids; the result names ids only; read back by listing
   again (up to `MAX_FIND_PAGES` pages): `dismissed` (`confirmed`) only when every id reads read or is seen gone —
   the pages read cover the whole list, or reach past where it stood in the plan by as many as the list has grown
   (`seenGone`); an id not found otherwise is `notSeen` ("not seen in the pages read") and the outcome
@@ -1138,6 +1154,16 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   widest is filled or a wider read fails. Every caller gets that list (`warapp_my_games`, the chat inbox,
   the turn wait's default, the team fallback, the join/leave read-backs). `warapp_my_games` leaves finished
   games out unless `include_finished` and reports `listed` and `complete` (a `warning` when partial).
+  **Triage and filters (#791 item 1).** `waiting_only` (my turn, or a surrender owed by me — brief reads no details, so
+  there only my turn) and `unread_only` (any channel's unread flag) filter every view; both given, a game passing either.
+  The filters keep the order; the top-level counts still cover every game and `filteredOut` says how many were left out
+  (absent without a filter, so the default answer is unchanged). `view: 'triage'` makes the same requests as compact and
+  answers one short row per game, no names (`triageRow`): `id`, `turn`, `state` (when not Playing), `waiting`,
+  `surrenderOwed`, `bootMinutes`/`bootSoon` (only while the turn waits on me), `left` (players still Playing), `unread`
+  (the flagged channels: flags, not counts), and from the outlook log as the signed-in account (`storedPlanOf`, a disk
+  read, no request) `plan` (the newest planned turn, my income and the strongest side's `estimate`/`low`/`high`/
+  `calibrated`; a log from before #436 gives the in-view incomes) and `surrenderLine` (`crossed`, `turnsBelow`, while
+  under it). A 30-game synthetic list: about 14% of compact's characters.
   UNVERIFIED live: `All` with a count above 10.
 - **Scouting reads two server-rendered pages** through the bridge (GETs the extension makes):
   `https://war.app/Profile?p=<invite token>` (level, games played, last seen, boots, ranked
@@ -1171,6 +1197,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   worth 0 or less as targets while still routing through them; the one gap was `recordFromGame`
   (map stats), which now applies the game's overrides (records cached before keep their old reading).
   `warapp_get_map` `income_map: true` (`incomeMap`) lists only the paying bonuses with members and size.
+  **`neighbours_of` (#791 item 6, `neighboursOf`, pure):** a territory (id or name) and its neighbours, each with its
+  id, map name and the ids of the bonuses it is a direct member of (a superbonus listing it directly included); in a
+  game Playing or DistributingTerritories, unless `board: false`, one live-board read adds each one's `owner` (the
+  player name as warapp_get_live_board gives it, `neutral`, `pickable`, `fogged`; `null` when the board does not list
+  it), `ownerId` (GameFeed id) and `armies` (`null` when fogged). `board` says `live`, `none` or `unread` (a failed
+  read: the map rows stand and `boardUnread` says why, with the frozen-tab hint after a bridged timeout).
 - **Map statistics are opt-in and local-only** (`warapp_map_stats`, `src/stats.ts`): off unless
   `WARAPP_STATS=1`, always off when hosted (recognised by mcp-host's child-only variables —
   `HOSTED_MARKERS` in `src/hosted.ts`), and `mint.yaml` never sets `WARAPP_STATS`. GameIDFeed + GameFeed
@@ -1201,6 +1233,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   exposedNextTurn, `nextIncome` by `nextIncomeAfter` — base, per-territory and every bonus held after the orders, nobody
   answering, card armies and Sanctions out — and `nextIncomeIfWorst`, belowPlan count, commander), with `compareNote`; only
   `orders` goes into the decision log. Without it the answer is the single check, unchanged.
+- **The plan as data (#791 items 2–4; report only).** `warapp_plan_turn` `structured: true`
+  answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
+  (+ `nextIncomeLow`), `opponents` (estimate, source, visible and tracked income, thin evidence's `range`, coverage),
+  `borders`, `freeCaptures`, `bonusHolds` (the pure `src/analysis/turn-brief.ts`), `bonusesAtRisk`, `conceded`, `commander`,
+  a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. Every side effect of a plan runs
+  as for any view; the full view adds `freeCaptures` and `bonusHolds`; the default compact view is unchanged. On the
+  tools' fixture: compact 13.4 KB, full 21.8 KB, structured 1.6 KB.
 - **The income range (#698, `src/analysis/income-range.ts`, report only; owner decision 2026-12-01).** `expected.nextIncome`
   is the best case (every capture lands, nothing falls): against the income received it was never low and too high on
   45% of 110 turns, 46 of the 49 misses losing a territory. `warapp_plan_turn` adds `nextIncomeLow` and

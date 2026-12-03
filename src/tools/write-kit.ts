@@ -35,10 +35,10 @@
 //                         unknown (no answer) → unknown
 //   warapp_submit_picks   verified → confirmed; unconfirmed; unknown
 //   warapp_send_chat      sent → accepted; unknown
-//   warapp_dismiss_notification  dismissed → confirmed; unconfirmed; unknown
+//   warapp_dismiss_notification  dismissed → confirmed; unconfirmed; unknown (no confirm step: defineUngatedWrite)
 //   warapp_delete_notification   deleted → confirmed; unconfirmed (also after a refusal past the
 //                         first id); unknown
-//   warapp_mark_chat_read read → confirmed; unconfirmed; unknown
+//   warapp_mark_chat_read read → confirmed; unconfirmed; unknown (no confirm step: defineUngatedWrite)
 //   warapp_nudge_player   nudged → accepted (nothing to read back); unknown
 //   warapp_join_ladder    joined → confirmed; unconfirmed; unknown
 //   warapp_leave_ladder   left → confirmed (287 read back as alreadyOff); unconfirmed; unknown
@@ -241,6 +241,41 @@ export function defineGatedWrite<Schema extends z.ZodObject, State, Result>(
         batchable: false,
         ...def,
       }),
+    ),
+  );
+}
+
+/**
+ * Register a write that runs WITHOUT the confirm step: one call plans and executes, with no preview,
+ * no `confirmToken` and no elicitation. Owner decision 2026-12-03 (#791 item 10), for exactly
+ * `warapp_mark_chat_read` and `warapp_dismiss_notification`: they change only the account's own read
+ * marks, reach no other player, and the play loop calls them every tick, where the preview doubled the
+ * calls. Every other write stays on {@link defineGatedWrite}; widening this is the owner's call
+ * (tests/packaging.test.ts pins the list).
+ *
+ * The definition is the gated shape, so the safety the gate did not provide stays: `plan` still reads
+ * the signed-in account fresh and refuses when it cannot (requireMe / accountUnknown), `execute` still
+ * checks that account again (requireApprovedAccount) and reports `outcome` and `status` as before. The
+ * plan's `gate` (the preview) is not shown.
+ */
+export function defineUngatedWrite<Schema extends z.ZodObject, State, Result>(
+  server: McpServer,
+  config: { title: string; _meta: Record<string, unknown> },
+  def: Pick<WriteDefinition<Schema, State, Result>, 'name' | 'description' | 'inputSchema' | 'annotations' | 'plan' | 'execute'>,
+): void {
+  withToolConfig(server, config, () =>
+    server.registerTool(
+      def.name,
+      {
+        description: def.description,
+        ...(def.annotations ? { annotations: def.annotations } : {}),
+        inputSchema: def.inputSchema,
+      },
+      (async (args: z.infer<Schema>, ctx: Parameters<WriteDefinition<Schema, State, Result>['plan']>[1]) => {
+        const { state } = await def.plan(args, ctx);
+        const result = await def.execute(state, ctx);
+        return respond(undefined, ['compact'], () => result);
+      }) as never,
     ),
   );
 }

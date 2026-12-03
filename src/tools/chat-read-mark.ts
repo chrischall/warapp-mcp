@@ -7,15 +7,17 @@
 // warapp_chat_inbox's `mark_seen` write) over the same messages read for the war.app mark, so one confirm clears
 // both read states; "warapp" and "local" do one. When war.app's list already shows the game read, "both" still
 // writes the local mark (the drift the inbox's `readState` shows) instead of refusing; read in both is a no-op,
-// never an error. `game_ids` marks several games under one confirmation, with an outcome per game (a game with
+// never an error. `game_ids` marks several games in one call, with an outcome per game (a game with
 // nothing to mark is `skipped` with the reason; a game war.app refuses is `refused`, the others still go).
 //
-// A confirm-gated write like warapp_dismiss_notification: it changes only the account's own unread state on
-// war.app (nothing reaches another player, nothing is posted in any chat: automated chat stays off, D2), but
-// it does reach war.app, so it is gated. warapp_get_chat's and warapp_chat_inbox's `mark_seen` mark only this
-// machine's cursor and stay read-only. The outcome is read back from game state, never from the reply; a send
-// war.app did not answer is `unknown` and never resent.
-import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations } from '@chrischall/mcp-utils';
+// A write with NO confirm step, like warapp_dismiss_notification (owner decision 2026-12-03, #791 item 10:
+// `defineUngatedWrite`): it changes only the account's own unread state on war.app (nothing reaches another
+// player, nothing is posted in any chat: automated chat stays off, D2), and the play loop calls it every tick.
+// It still reads the signed-in account fresh and refuses when it cannot, and checks it again before sending.
+// warapp_get_chat's and warapp_chat_inbox's `mark_seen` mark only this machine's cursor and stay read-only.
+// The outcome is read back from game state, never from the reply; a send war.app did not answer is `unknown`
+// and never resent.
+import { McpToolError, toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { CHAT_CHANNELS, chatViewMarks, type ChatChannel, type ChatViewMarks } from '../chat.js';
@@ -28,7 +30,7 @@ import { mintMeta } from './hints.js';
 import { failureText, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { BRIDGE_NOTE } from './live.js';
 import { fetchMyGames } from './my-games.js';
-import { accountUnknown, defineGatedWrite, refuse, sendAndVerify } from './write-kit.js';
+import { accountUnknown, defineUngatedWrite, refuse, sendAndVerify } from './write-kit.js';
 
 /** The most games one call marks. */
 export const MAX_MARK_GAMES = 20;
@@ -73,6 +75,8 @@ interface MarkState {
   scope: Scope;
   /** One game named by `game_id`: its result is the game's own (the shape before `game_ids`). */
   single: boolean;
+  /** Already read on war.app and seen on this machine for every game: the call changes nothing. */
+  nothingToDo: boolean;
   plans: GamePlan[];
   skipped: Array<{ gameId: number; reason: string }>;
 }
@@ -158,7 +162,7 @@ function planLine(p: GamePlan): string {
 const idle = (p: GamePlan) => p.warapp.kind !== 'send' && p.local.kind !== 'mark';
 
 export function registerMarkChatReadTool(server: McpServer, ctx: LiveContext): void {
-  defineGatedWrite(
+  defineUngatedWrite(
     server,
     {
       title: "Mark a war.app game's chat read",
@@ -170,15 +174,16 @@ export function registerMarkChatReadTool(server: McpServer, ctx: LiveContext): v
         "Mark war.app (Warzone) game chat read in one step: on war.app itself (war.app's RegisterChatView, so the game " +
         "stops showing unread messages there) and on this machine (the seen mark warapp_chat_inbox and warapp_get_chat " +
         'judge new messages by), up to the same newest messages — `scope` "both" (default), "warapp" or "local". Every ' +
-        'channel, or one (`channel`). One game (`game_id`) or several (`game_ids`) under one confirmation, with an ' +
-        'outcome per game. It changes only your own unread state, reaches no other player and posts nothing. The ' +
+        `channel, or one (\`channel\`). One game (\`game_id\`) or several (\`game_ids\`, at most ${MAX_MARK_GAMES}) in one call, ` +
+        'with an outcome per game. It changes only your own unread state, reaches no other player and posts nothing, ' +
+        'so it runs at once, with no preview or confirmation step. The ' +
         'war.app mark needs the chat read through your war.app tab or linked session (GameFeed gives no message ids) ' +
         "and refuses a chat with nothing to mark (also when war.app's web read returned no messages while GameFeed " +
         "holds some). When war.app's game list already shows the chat read, \"both\" still marks this machine " +
         '(nothing sent to war.app); read in both is a no-op (`nothingToDo`), not an error. Always as the signed-in ' +
         "account; the war.app outcome is read back from your game list's unread-chat flags (`read`, `unconfirmed` " +
         "while a channel still shows unread, or `unknown` when war.app did not answer — never resend blindly). " +
-        `${CHAT_READ_UNVERIFIED} ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `${CHAT_READ_UNVERIFIED} ${BRIDGE_NOTE}`,
       annotations: toolAnnotations({
         title: "Mark a war.app game's chat read",
         readOnly: false,
@@ -193,7 +198,7 @@ export function registerMarkChatReadTool(server: McpServer, ctx: LiveContext): v
           .min(1)
           .max(MAX_MARK_GAMES)
           .optional()
-          .describe(`Several games to mark under one confirmation (at most ${MAX_MARK_GAMES}); instead of game_id.`),
+          .describe(`Several games to mark in one call (at most ${MAX_MARK_GAMES}); instead of game_id.`),
         channel: z
           .enum([...CHAT_CHANNELS, 'all'])
           .optional()
@@ -267,10 +272,10 @@ export function registerMarkChatReadTool(server: McpServer, ctx: LiveContext): v
               unverified: CHAT_READ_UNVERIFIED,
             },
           },
-          state: { me: { token: me.token, inGameId: me.inGameId }, scope, single, plans, skipped } satisfies MarkState,
+          state: { me: { token: me.token, inGameId: me.inGameId }, scope, single, nothingToDo, plans, skipped } satisfies MarkState,
         };
       },
-      async execute({ me, scope, single, plans, skipped }: MarkState) {
+      async execute({ me, scope, single, nothingToDo, plans, skipped }: MarkState) {
         await requireApprovedAccount(ctx, writeAccount(me.token));
         const results: Array<Record<string, unknown>> = [];
         for (const p of plans) {
@@ -285,9 +290,11 @@ export function registerMarkChatReadTool(server: McpServer, ctx: LiveContext): v
           }
           results.push({ ...warapp, scope, ...(p.local.kind === 'not-asked' ? {} : { local: await localHalf(ctx, me, p) }) });
         }
-        if (single) return results[0]!;
+        const idleNote = nothingToDo ? { nothingToDo: true } : {};
+        if (single) return { ...results[0]!, ...idleNote };
         return {
           scope,
+          ...idleNote,
           games: [...results, ...skipped.map((s) => ({ gameId: s.gameId, status: 'skipped', outcome: 'skipped', reason: s.reason }))],
           unverified: CHAT_READ_UNVERIFIED,
         };

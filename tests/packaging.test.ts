@@ -633,6 +633,15 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
       return [...src.matchAll(/defineGatedWrite\([\s\S]*?name: '(warapp_\w+)'/g)].map((m) => m[1]!);
     })
     .sort();
+  // #791 item 10 (owner decision 2026-12-03): the writes registered through `defineUngatedWrite`, which run without
+  // the confirm step because they reach no other player and the play loop calls them every tick.
+  const ungated = readdirSync(toolsDir)
+    .filter((f) => f.endsWith('.ts') && f !== 'write-kit.ts')
+    .flatMap((f) => {
+      const src = readFileSync(new URL(f, toolsDir), 'utf8');
+      return [...src.matchAll(/defineUngatedWrite\([\s\S]*?name: '(warapp_\w+)'/g)].map((m) => m[1]!);
+    })
+    .sort();
   const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty', 'Twenty-one', 'Twenty-two', 'Twenty-three', 'Twenty-four', 'Twenty-five', 'Twenty-six', 'Twenty-seven', 'Twenty-eight', 'Twenty-nine', 'Thirty', 'Thirty-one', 'Thirty-two', 'Thirty-three', 'Thirty-four', 'Thirty-five', 'Thirty-six', 'Thirty-seven', 'Thirty-eight', 'Thirty-nine', 'Forty', 'Forty-one', 'Forty-two', 'Forty-three', 'Forty-four', 'Forty-five', 'Forty-six', 'Forty-seven', 'Forty-eight', 'Forty-nine', 'Fifty'];
   // How the store-facing prose names each write.
   const plain: Record<string, RegExp> = {
@@ -655,7 +664,6 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     warapp_create_game: /\bcreat/i,
     warapp_decline_tournament: /\bdeclin/i,
     warapp_delete_notification: /\bdelet/i,
-    warapp_dismiss_notification: /\bnotifications?\b/i,
     warapp_import_state: /\bimport/i,
     warapp_join_game: /\bjoin/i,
     warapp_join_ladder: /\bladders?\b/i,
@@ -663,7 +671,6 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     warapp_leave_game: /\bleav/i,
     warapp_leave_ladder: /\bladders?\b/i,
     warapp_link_session: /\blink/i,
-    warapp_mark_chat_read: /\bchat read\b/i,
     warapp_react_to_message: /\breact/i,
     warapp_nudge_player: /\bnudg/i,
     warapp_send_chat: /\bchat/i,
@@ -682,6 +689,16 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
   it('finds the writes in the code, each with a plain-words name', () => {
     expect(gated.length).toBeGreaterThan(0);
     expect(Object.keys(plain).sort()).toEqual(gated);
+  });
+
+  it('only marking chat read and dismissing notifications skip the confirm step (#791 item 10)', () => {
+    // Widening this list is the owner's call: every other write stays confirm-gated.
+    expect(ungated).toEqual(['warapp_dismiss_notification', 'warapp_mark_chat_read']);
+    for (const tool of ungated) expect(gated).not.toContain(tool);
+    const claude = claudeMd();
+    const at = claude.indexOf('tools write, all confirm-gated');
+    const list = claude.slice(at, claude.indexOf('\n\n', at));
+    for (const tool of ungated) expect(list, tool).toMatch(new RegExp(`\`${tool}\`[\\s\\S]{0,200}not confirm-gated`));
   });
 
   it('CLAUDE.md and the skill give the count and name every write', () => {

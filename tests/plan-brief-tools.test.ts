@@ -1,0 +1,101 @@
+// #791 items 2–4: warapp_plan_turn's `structured: true` answer (the plan as data, no prose) and the free captures and
+// bonus holds its full view adds. Synthetic board on the anonymized lobby fixture's map; no war.app traffic.
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
+import { Method } from '../src/protocol/methods.js';
+import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
+import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
+import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await h?.harness.close();
+  h = undefined;
+});
+
+const GAME = 12345678;
+const ANN = { feed: '3312345644', inGame: 123456 };
+const BOB = { feed: '7176543229', inGame: 765432 };
+
+function game(): Record<string, unknown> {
+  const f = lobbyFixture();
+  const players = (f.players as Array<Record<string, string>>).map((p, i) =>
+    i === 0 ? { ...p, id: ANN.feed, name: 'Ann' } : i === 1 ? { ...p, id: BOB.feed, name: 'Bob' } : p,
+  );
+  return { ...f, state: 'Playing', numberOfTurns: '2', players };
+}
+
+// Fixture map: 159 – 161 – 157 form bonus 118 (+2); 158 borders all three; 135 borders 159 and 158.
+const BOARD: SyntheticTerritory[] = [
+  { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
+  { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 3 },
+  { id: 157, fogLevel: 2, owner: 0, armies: 2 },
+  { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 7 },
+  { id: 135, fogLevel: 4, owner: -1, armies: 0, fogged: true },
+];
+
+async function harness(): Promise<Harness> {
+  return liveHarness({
+    feed: [game()],
+    warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
+      if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame]) };
+      if (req.method === Method.GameRefresh) return { body: (w) => writeGameDetailsAndChat(w, null, [{ id: ANN.inGame }, { id: BOB.inGame }]) };
+      throw new Error(`unexpected method ${req.method}`);
+    },
+  });
+}
+
+interface Named {
+  id: number;
+  name: string;
+}
+interface Structured {
+  income: number;
+  nextIncome: number;
+  opponents: Array<{ player: { id: number }; estimate: number; source: string; visible: number; tracked: number | null }>;
+  borders: Array<{ territory: Named; armies: number; opponent: number; vsStacks: number; vsDeploy: number; shortVsDeploy: number; holdable: boolean }>;
+  freeCaptures: Array<{ territory: Named; owner: string | number; attackers: number; deploy: number; bonuses: Array<{ id: number; completes: boolean }> }>;
+  bonusHolds: Array<{ bonus: Named; status: string; holdable: boolean; cost: number | null }>;
+  bonusesAtRisk: unknown[];
+  orders: unknown[];
+  warnings: number;
+  rationale?: unknown;
+}
+
+const plan = async (args: Record<string, unknown> = {}) => h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', ...args });
+
+describe('warapp_plan_turn structured (#791)', () => {
+  it('answers with the plan as data only: incomes, borders, free captures, bonus holds and the same orders', async () => {
+    h = await harness();
+    const compact = payload<{ orders: unknown[]; rationale: string[] }>(await plan());
+    const s = payload<Structured>(await plan({ structured: true }));
+    expect(s.orders).toEqual(compact.orders);
+    expect(s).not.toHaveProperty('rationale');
+    expect(typeof s.warnings).toBe('number');
+    expect(s.opponents.map((o) => o.player.id)).toEqual([Number(BOB.feed)]);
+    // Bob's 7 on 158 border both 159 and 161.
+    expect(s.borders.map((b) => b.territory.id).sort()).toEqual([159, 161]);
+    for (const b of s.borders) {
+      expect(b.opponent).toBe(Number(BOB.feed));
+      expect(b.vsDeploy).toBeGreaterThanOrEqual(b.vsStacks);
+      expect(b.holdable).toBe(b.shortVsDeploy <= s.income);
+    }
+    // The neutral 157 completes bonus 118 (+2).
+    expect(s.freeCaptures[0]).toMatchObject({ territory: { id: 157 }, owner: 'neutral', bonuses: expect.arrayContaining([expect.objectContaining({ id: 118, completes: true })]) });
+    expect(s.bonusHolds.every((b) => b.status === 'completing' || b.status === 'held')).toBe(true);
+    // Much smaller than the default answer.
+    const sizes = { compact: textOf(await plan()).length, full: textOf(await plan({ view: 'full' })).length, structured: textOf(await plan({ structured: true })).length };
+    expect(sizes.structured).toBeLessThan(sizes.compact);
+    expect(sizes.structured).toBeLessThan(sizes.full);
+  });
+
+  it('adds freeCaptures and bonusHolds to the full view only, leaving the default view as it was', async () => {
+    h = await harness();
+    const compact = payload<Record<string, unknown>>(await plan());
+    expect(compact).not.toHaveProperty('freeCaptures');
+    expect(compact).not.toHaveProperty('bonusHolds');
+    const full = payload<Record<string, unknown>>(await plan({ view: 'full' }));
+    expect(full).toHaveProperty('freeCaptures');
+    expect(full).toHaveProperty('bonusHolds');
+  });
+});

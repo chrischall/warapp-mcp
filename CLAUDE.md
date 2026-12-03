@@ -37,8 +37,8 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   the war.app sign-in that captures the hosted direct leg's token (#333, below). Its
   egress is `war.app` and `warappcdn.com` (the bundle); `state.dataDir` keeps the fetchproxy
   identity and the bundle cache across cold starts.
-- **Forty tools write, all confirm-gated:** `warapp_submit_picks`, `warapp_submit_turn`,
-  `warapp_send_chat`, `warapp_join_game`, `warapp_create_game` (#635: a game from a template, its settings unchanged but the name; it invites players), `warapp_accept_invite` (accepts a game invitation, #633), `warapp_leave_game`, `warapp_close_finished_game` (below), `warapp_surrender`, `warapp_accept_surrender`, `warapp_team_surrender`, `warapp_vote_to_end`, `warapp_boot_player`, `warapp_begin_turn`, `warapp_uncommit_turn`, `warapp_join_ladder`, `warapp_leave_ladder`, `warapp_set_quickmatch_settings`, `warapp_vote_quickmatch_template` (quickmatch, #638), `warapp_reply_mail`, `warapp_create_mail`, `warapp_add_mail_players`, `warapp_delete_mail` (private mail, #629), `warapp_create_forum_thread`, `warapp_reply_forum_thread`, `warapp_vote_forum_post`, `warapp_watch_forum_thread` (forums, #640; watching reaches no other player), `warapp_join_tournament`, `warapp_decline_tournament`, `warapp_set_favorite_tournament`, `warapp_dismiss_notification` (marks war.app notifications read; reaches no other player), `warapp_delete_notification` (deletes war.app notifications, for good; reaches no other player), `warapp_mark_chat_read` (marks a game's chat read on war.app; reaches no other player, posts nothing), `warapp_nudge_player`, `warapp_answer_clan_invite`, `warapp_join_open_clan`, `warapp_leave_clan`, `warapp_react_to_message`, `warapp_import_state` (hosted only: this server's own state; below) and `warapp_link_session` (local only:
+- **Thirty-eight tools write, all confirm-gated:** `warapp_submit_picks`, `warapp_submit_turn`,
+  `warapp_send_chat`, `warapp_join_game`, `warapp_create_game` (#635: a game from a template, its settings unchanged but the name; it invites players), `warapp_accept_invite` (accepts a game invitation, #633), `warapp_leave_game`, `warapp_close_finished_game` (below), `warapp_surrender`, `warapp_accept_surrender`, `warapp_team_surrender`, `warapp_vote_to_end`, `warapp_boot_player`, `warapp_begin_turn`, `warapp_uncommit_turn`, `warapp_join_ladder`, `warapp_leave_ladder`, `warapp_set_quickmatch_settings`, `warapp_vote_quickmatch_template` (quickmatch, #638), `warapp_reply_mail`, `warapp_create_mail`, `warapp_add_mail_players`, `warapp_delete_mail` (private mail, #629), `warapp_create_forum_thread`, `warapp_reply_forum_thread`, `warapp_vote_forum_post`, `warapp_watch_forum_thread` (forums, #640; watching reaches no other player), `warapp_join_tournament`, `warapp_decline_tournament`, `warapp_set_favorite_tournament`, `warapp_delete_notification` (deletes war.app notifications, for good; reaches no other player), `warapp_nudge_player`, `warapp_answer_clan_invite`, `warapp_join_open_clan`, `warapp_leave_clan`, `warapp_react_to_message`, `warapp_import_state` (hosted only: this server's own state; below) and `warapp_link_session` (local only:
   it stores a session cookie on this machine and is not registered hosted), registered with mcp-utils' `defineWrite` / `registerWrite`
   (`confirmWrite`: elicitation, or a preview + single-use `confirmToken` per
   `MCP_CONFIRM_MODE`). Each gate binds the signed-in account read fresh in `plan` (`writeAccount`), the
@@ -57,7 +57,14 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   player), so it is not confirm-gated and not counted above (#680: it records two-party truces, n-way truces with me and
   pacts `reported` between other players, the last report only: never a change to my orders). Nor is `warapp_sign_in` (hosted only, the
   sign-in mcp-host's authFlow calls; see the direct transport below): it starts a war.app session and
-  reaches no player. `mark_seen: true` on `warapp_get_chat` and
+  reaches no player. `warapp_mark_chat_read` (marks a game's chat read on war.app, posts nothing) and
+  `warapp_dismiss_notification` (marks war.app notifications read) also write war.app, but are not confirm-gated and
+  not counted above (owner decision 2026-12-03, #791 item 10: they change only the account's own read marks, reach no
+  other player, and the play loop calls them every tick, where the preview doubled the calls): registered with
+  `defineUngatedWrite` (`src/tools/write-kit.ts`), one call plans and sends, still reading the signed-in account fresh
+  (refused when unreadable, checked again before sending) and reporting `outcome` / `status` as before; each takes
+  several games or ids in one call (`MAX_MARK_GAMES` 20, `MAX_DISMISS_IDS` 30). `warapp_delete_notification` and every
+  other write stay confirm-gated, and `tests/packaging.test.ts` pins that list of two. `mark_seen: true` on `warapp_get_chat` and
   `warapp_chat_inbox` writes only this machine's chat cursor: both stay read-only, and war.app's own read mark is
   `warapp_mark_chat_read` (#311). Chat (owner decisions of 2026-11-14,
   `docs/PLAN-TEAMS.md` §5): D1 every send confirm-gated; D2 automated chat is off unless `WARAPP_CHAT_AUTOMATION=on`
@@ -65,7 +72,8 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   agent's own reply is gated, below); D3 the honesty line is the plan's
   default (no false statement of fact, no promise the plan does not intend, withholding is free, never
   claim to be human, a truce ends with the agreed notice). Every other tool
-  is read-only, `warapp_plan_turn`, `warapp_track_opponents` and `warapp_advise_diplomacy` included. The two-step token
+  is read-only, `warapp_plan_turn`, `warapp_track_opponents`, `warapp_advise_diplomacy` and `warapp_move_order` (#791: where
+  each of my moves falls in the turn's move sequence; `src/tools/CLAUDE.md`) included. The two-step token
   confirmation verifies no person — on a client that cannot prompt it is advisory (the model itself
   supplies the token) — so a write preview's sentences name things by id only, and every
   third-party name in a preview or a thrown error goes through `untrustedText` (`src/tools/common.ts`:
