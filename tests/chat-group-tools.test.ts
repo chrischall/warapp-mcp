@@ -513,6 +513,16 @@ describe('warapp_send_chat disclosure warnings (#833)', () => {
     expect(s.sent).toHaveLength(1);
   });
 
+  it('#849 item 3: an attack with a turn but no target ("I will attack next turn") is a low-weight note; the gate is unchanged', async () => {
+    const s = await startWithDee({ groups: [] });
+    const first = payload<{ preview: Record<string, unknown>; confirmToken: string }>(await call({ to: ['Bob', 'Cat'], message: 'I will attack next turn' }));
+    expect(String(first.preview.action)).toMatch(/^Note, 1 low-weight possible disclosure/);
+    expect(first.preview.disclosures).toMatchObject({ count: 1, lowWeight: 1, items: [{ kind: 'plans', level: 'low', concern: 'no-target' }] });
+    const p = payload<Record<string, unknown>>(await call({ to: ['Bob', 'Cat'], message: 'I will attack next turn', confirmToken: first.confirmToken }));
+    expect(p).toMatchObject({ status: 'sent' });
+    expect(s.sent).toHaveLength(1);
+  });
+
   it('no warning when the recipients are recorded as knowing it (knownTo), and none for a message that names nothing', async () => {
     await startWithDee({ groups: [] });
     await seed(truceWithDee({ knownTo: bobAndCat }));

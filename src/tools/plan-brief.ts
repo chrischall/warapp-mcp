@@ -51,8 +51,10 @@ export interface Brief {
   /** #815: strike options against enemy stacks (structured answer only). */
   strikes: StrikeOption[];
   /**
-   * #844 item 7: the most this turn's deploy (card armies in) can put on any of `territories`: the whole of it, or
-   * under Local Deployment the armies that may go anywhere plus the pools of the held bonuses containing one of them.
+   * #844 item 7: the most this turn's deploy (card armies in) can put on one of `territories`: the whole of it, or
+   * under Local Deployment the armies that may go anywhere plus the pools of the held bonuses containing that one.
+   * #849 item 7: the largest per territory, never the pools of several summed — the shortfall of a converging pair
+   * (`sureWithDeploy`) is deployed on one of its sources.
    */
   deployable: (territories: readonly number[]) => number;
 }
@@ -85,10 +87,9 @@ export function briefOf(a: BriefArgs): Brief {
         total,
       )
     : undefined;
-  const deployable = (territories: readonly number[]) =>
-    pools
-      ? Math.min(total, pools.anywhere + pools.bonuses.filter((b) => territories.some((t) => b.territoryIds.includes(t))).reduce((n, b) => n + b.value, 0))
-      : total;
+  const deployableAt = (t: number) =>
+    pools ? Math.min(total, pools.anywhere + pools.bonuses.filter((b) => b.territoryIds.includes(t)).reduce((n, b) => n + b.value, 0)) : total;
+  const deployable = (territories: readonly number[]) => (pools ? Math.max(0, ...territories.map(deployableAt)) : total);
   return { borders: borderHolds(input), captures: freeCaptures(input), bonuses: bonusHolds(input), strikes, deployable };
 }
 

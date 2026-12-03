@@ -120,7 +120,8 @@ export type RefusedOption = 'transfer-only' | 'attack-only' | 'percent' | 'comma
  * cap-over: leaves more than an agreed territory cap; avoided: attacks avoid_territories / avoid_players;
  * attacks-ally: a Diplomacy 2 ally (the game skips it); refused: options the game refuses; bait: captures the
  * owner can fail by moving stacks in first (`gather`); claimed-card: cards a teammate already entered;
- * deploy-mismatch: the deploys are not the income; ld-pool (#842): Local Deployment — the deploys spend `excess` more
+ * deploy-mismatch: the deploys are not `income`, warapp_submit_turn's figure (#849: the modelled income, or the given
+ * `income`, plus the armies of the Reinforcement cards the orders play); ld-pool (#842): Local Deployment — the deploys spend `excess` more
  * outside the held bonuses' pools than may go anywhere, on `territories`, leaving `bonuses`' pools unspent (warapp_submit_turn
  * refuses them, and the row is not safe; `uncertain`: the pools may be off, so it only warns).
  */
@@ -281,6 +282,17 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
               'Income in the fog is unseen, so raise it to test a stronger opponent.',
           ),
         known_income: knownIncomeArg,
+        income: z.coerce
+          .number()
+          .int()
+          .min(0)
+          .max(MAX_ENEMY_DEPLOY)
+          .optional()
+          .describe(
+            'Your own income, as warapp_submit_turn takes it (#849): after war.app refused the modelled total (error 11), ' +
+              'the "armies per turn" the game shows, before card plays. The deploy-total check and the Local Deployment ' +
+              '"anywhere" pool use it (plus played Reinforcement armies) instead of the model. Opponents: known_income.',
+          ),
         fogged_attackers: foggedAttackersArg.describe(
           `With your commander on the board: how many unknown opponents the fog may hide within two moves of where it ends ` +
             `strike it together (default ${DEFAULT_FOGGED_ATTACKERS} in a free-for-all of eight or more players under fog, as warapp_plan_turn; else 0, which skips the test). Each is taken as a player's start ` +
@@ -318,7 +330,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ),
       }),
     },
-    async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, view }) => {
+    async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, view }) => {
       const stagingOn = stagingArg === true;
       const feed = await ctx.client.getGame(game_id, { settings: true });
       requireTurnPhase(feed);
@@ -578,8 +590,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         // #842: Local Deployment, by the check warapp_submit_turn refuses on (poolOverspend, as validateTurn reads it): the
         // pools from the territories I hold at the start and the income. #844 item 6: that income is the submit's own
         // (`deployIncome`: the modelled income plus the armies of the Reinforcement cards the orders play), so a short or
-        // long deploy is judged as the submit judges it. Refused, only what the pools allow is tried; when the
-        // pools may be off (overridden bonuses, an army cap) the submit only warns, and the deploys are tried as given.
+        // long deploy is judged as the submit judges it; #849: a given `income` replaces the model there, as on the
+        // submit. Refused, only what the pools allow is tried; when the pools may be off (overridden bonuses, an army cap) the submit only warns, and the deploys are tried as given.
         const given = deploys.reduce((n, d) => n + d.armies, 0);
         const deployedOn = new Map<number, number>();
         for (const d of deploys) deployedOn.set(d.territoryId, (deployedOn.get(d.territoryId) ?? 0) + d.armies);
@@ -588,7 +600,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           (n, u) => n + (u.kind === 'play' && u.card.type === CARD_REINFORCEMENT ? (reinforcementArmies(u.card, rules) ?? 0) : 0),
           0,
         );
-        const submitIncome = deployIncome(so.commerce ? so.commerce.armies : sanction.income, cardArmies);
+        const modelledDeploy = so.commerce ? so.commerce.armies : sanction.income;
+        const submitIncome = deployIncome(modelledDeploy, cardArmies, givenIncome);
         const ld = settings.localDeployments ? poolOverspend(graph, mine, submitIncome, deployedOn) : undefined;
         const ldUncertain = ld
           ? [...overrideUncertainties(game.settings), ...[armyCapPoolsUncertainty(so.incomeOnBoard.cap, true)].filter((r): r is string => r !== undefined)]
@@ -930,7 +943,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         // game's to enforce (the ally line below).
         const truceHits = truceAttacks(binding, moves, bombs);
         const claimedUses = claimedCardUses(uses, claimed);
-        const deployMismatch = deployed !== sanction.income && !(so.commerce && deployed < sanction.income);
+        // #849 item 2: against the submit's own figure (card armies in; a given `income` for the model).
+        const deployMismatch = deployed !== submitIncome && !(so.commerce && deployed < submitIncome);
         // #593 5c: a capture its owner can fail by moving its stacks beside it in first (the stress test's `gather`).
         const bait = [...new Set(report.replies.filter((r) => r.kind === 'gather').flatMap((r) => [...r.capturesFailed, ...r.retaken]))].sort(
           (x, y) => x - y,
@@ -943,7 +957,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           ...(refusedCodes.size ? [{ code: 'refused' as const, options: [...refusedCodes] }] : []),
           ...(bait.length ? [{ code: 'bait' as const, territories: bait }] : []),
           ...(claimedUses.length ? [{ code: 'claimed-card' as const, cards: claimedUses.length }] : []),
-          ...(deployMismatch ? [{ code: 'deploy-mismatch' as const, deployed, income: sanction.income }] : []),
+          ...(deployMismatch ? [{ code: 'deploy-mismatch' as const, deployed, income: submitIncome }] : []),
           ...(ld
             ? [
                 {
@@ -1037,7 +1051,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           // #332: in a commerce game a smaller deploy saves gold, so only a larger one is worth a line.
           ...(deployMismatch
             ? [
-                `The orders deploy ${deployed} and your income is ${sanction.income}: the test used the orders as given (a Reinforcement card adds to the income; otherwise war.app refuses a wrong total).`,
+                `The orders deploy ${deployed} and your income is ${submitIncome}${incomeBasis(givenIncome, modelledDeploy, cardArmies)}: the test used the orders as given (a Reinforcement card played adds to the income; otherwise war.app refuses a wrong total).`,
               ]
             : []),
         ];
@@ -1097,6 +1111,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           orderPriority,
           // #277: what I may deploy this turn, after any Sanctions on me (as warapp_plan_turn reports it).
           income: sanction.income,
+          // #849 item 1: my own income as given (war.app's figure), which the deploy checks used instead of the model.
+          ...(givenIncome !== undefined ? { incomeGiven: givenIncome } : {}),
           // Owner request 2026-11-24: the Sanctions these orders play, with the income they change next turn.
           ...(played.entries.length ? { sanctionsPlayed: played.entries } : {}),
           deployed,
@@ -1288,6 +1304,15 @@ export function commanderText(c: CommanderSafety, replies: number): string {
       ? 'no number of armies there holds it against all of them'
       : `it needs ${c.needs} armies there (${c.armies} after your orders) to survive every one`;
   return `${where} falls to ${replies} of the replies tried (${COMMANDER_SIZING}, as warapp_submit_turn sizes them): ${hold}.`;
+}
+
+/** #849: what the deploy-mismatch line's income is made of, when more than the model (a given income, card armies). */
+function incomeBasis(given: number | undefined, modelled: number, cardArmies: number): string {
+  const parts = [
+    ...(given !== undefined ? [`given; modelled ${modelled}`] : []),
+    ...(cardArmies ? [`${given ?? modelled} plus ${cardArmies} from Reinforcement cards played`] : []),
+  ];
+  return parts.length ? ` (${parts.join('; ')})` : '';
 }
 
 /** #791: the income next turn with nobody answering: the territories I hold after my orders (captures in, walls out). */
