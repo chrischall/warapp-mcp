@@ -136,12 +136,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   passed back as `cursor`), each exactly as `warapp_get_chat` reads it; a game with new messages shows only
   those (`limit` newest, `markedUnshown`), the others are `quiet`, and a failed read is in `failed`, never
   thrown. Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
-  **Read marks on war.app (#311, VERIFIED live 2026-11-16 on nine games, direct transport) are `warapp_mark_chat_read`, confirm-gated** (`src/tools/chat-read-mark.ts`;
-  one game, every channel or one): it sends `RegisterChatView` (44; `writeRegisterChatViewParams`, golden-pinned): per
+  **Read marks on war.app (#311, VERIFIED live 2026-11-16 on nine games, direct transport) are `warapp_mark_chat_read`, NOT confirm-gated** (`src/tools/chat-read-mark.ts`, `defineUngatedWrite`; owner
+  decision 2026-12-03, #791 item 10: it changes only my own read marks and reaches no other player, and the play loop
+  calls it every tick, so one call plans and sends, with no preview; one game, every channel or one): it sends `RegisterChatView` (44; `writeRegisterChatViewParams`, golden-pinned): per
   channel the highest message id read (`chatViewMarks`, `src/chat.ts`, mine included; private conversations keyed by
   the counterpart — the recipient of my message, else the sender; game groups, the web client's `unknown`, by group
   id; a channel not marked goes as `-1`). It refuses the account unknown, a chat read only from GameFeed (no message
-  ids), nothing to mark, or a game the list already shows read; the preview names ids only. It is read back from
+  ids), nothing to mark, or a game the list already shows read (the signed-in account read fresh in the plan, checked again before the send);
+  the result names ids only. It is read back from
   GetMyGames' GameInfo unread flags (0-based 8 group, 17 private, 18 public, 23 team: `RawMyGame.unreadChat`, read
   loosely — a non-boolean leaves them unknown, never refuses the list): `read` (`confirmed`) when every marked
   channel's flag is clear, else `unconfirmed` (`stillUnread`); `unknown` when war.app did not answer, never resent.
@@ -161,7 +163,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (`readState`; a channel only war.app flags shows its newest message `seenLocally`; with `game_ids` no list is read, so
   `warapp: null`). `warapp_mark_chat_read`'s `scope` (`both` default) writes the cursor over the same lines the war.app
   mark covers; `both` on a game the list shows read marks locally instead of refusing (`already-read`), read in both
-  previews `nothingToDo` (no refusal: the gate has no immediate-result path); `game_ids` (≤ `MAX_MARK_GAMES`) plans each
+  is a no-op whose result carries `nothingToDo: true` (no refusal); `game_ids` (≤ `MAX_MARK_GAMES`) plans each
   game, skipping (with the reason) what one game would refuse, and a war.app refusal on one is `refused` there.
   `warapp_plan_turn` leads its warnings with `privateToMeWarning` (sender + 80 chars, `untrustedText`/`untrustedBody`):
   from GameFeed's lines when they name a recipient, else ONE GameRefresh (chat only) when GameFeed has unread lines of
@@ -309,8 +311,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   read each; `endOfGame: { processed: [{ gameId, status, turns?, profileFold? }], pending }`), which folds its live
   profile too; then a game's opponent profile still kept unfolded is folded through `foldFinishedGame`
   (`hasUnfoldedProfile`): one GameFeed read (no map), at most `FOLD_LOOKUPS` (5) per call, else no request.
-  `warapp_dismiss_notification` (confirm-gated) sends `AcknowledgeInAppNotifications` (327: marks read, never
-  deletes) for the listed unread ids; the preview names ids and game ids only; read back by listing
+  `warapp_dismiss_notification` (NOT confirm-gated, `defineUngatedWrite`: owner decision 2026-12-03, #791 item 10 —
+  it marks only my own notifications read and reaches no other player, so one call sends, up to `MAX_DISMISS_IDS` (30)
+  ids; the signed-in account still read fresh, refused when unreadable) sends `AcknowledgeInAppNotifications` (327:
+  marks read, never deletes) for the listed unread ids; the result names ids only; read back by listing
   again (up to `MAX_FIND_PAGES` pages): `dismissed` (`confirmed`) only when every id reads read or is seen gone —
   the pages read cover the whole list, or reach past where it stood in the plan by as many as the list has grown
   (`seenGone`); an id not found otherwise is `notSeen` ("not seen in the pages read") and the outcome

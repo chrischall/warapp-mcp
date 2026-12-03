@@ -75,10 +75,11 @@ function warapp(games: SyntheticGame[], chats: Record<number, SyntheticMessage[]
   return { marks, handler };
 }
 
+/** #791 item 10 (owner decision 2026-12-03): one call marks, with no preview and no confirmToken. */
 async function confirmed(args: Record<string, unknown>) {
-  const preview = payload(await h!.call('warapp_mark_chat_read', args));
-  expect(preview.confirmToken).toEqual(expect.any(String));
-  return { preview, result: await h!.call('warapp_mark_chat_read', { ...args, confirmToken: preview.confirmToken }) };
+  const result = await h!.call('warapp_mark_chat_read', args);
+  expect(payload(result)).not.toHaveProperty('confirmToken');
+  return { result };
 }
 
 type InboxGame = {
@@ -261,8 +262,7 @@ describe('read-state drift between war.app and this machine', () => {
       warapp: { public: false, team: false, private: false, group: false },
       local: { public: 1, team: 0, private: 0 },
     });
-    const { preview, result } = await confirmed({ game_id: 501 });
-    expect(JSON.stringify(preview)).toMatch(/already read on war\.app/);
+    const { result } = await confirmed({ game_id: 501 });
     expect(payload(result)).toMatchObject({ gameId: 501, status: 'read', outcome: 'already-read', local: { status: 'marked' } });
     expect(fake.marks).toEqual([]);
     const after = payload<Inbox>(await h.call('warapp_chat_inbox'));
@@ -292,29 +292,25 @@ describe('read-state drift between war.app and this machine', () => {
     const fake = warapp([listed(501, {})], CHAT);
     h = await liveHarness({ feed: [feedGame(501)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     await confirmed({ game_id: 501, scope: 'local' });
-    const preview = await h.call('warapp_mark_chat_read', { game_id: 501 });
-    expect(preview.isError).toBeFalsy();
-    expect(payload(preview).preview).toMatchObject({ nothingToDo: true });
     const { result } = await confirmed({ game_id: 501 });
     expect(result.isError).toBeFalsy();
-    expect(payload(result)).toMatchObject({ outcome: 'already-read', local: { status: 'already-seen' } });
+    expect(payload(result)).toMatchObject({ outcome: 'already-read', nothingToDo: true, local: { status: 'already-seen' } });
     expect(fake.marks).toEqual([]);
   });
 });
 
-describe('warapp_mark_chat_read: several games in one confirmation', () => {
-  it('previews every game, sends after one confirm, and reports each game', async () => {
+describe('warapp_mark_chat_read: several games in one call', () => {
+  it('marks every game in one call (no confirm step, #791 item 10) and reports each game by id only', async () => {
     const chats = {
       601: [{ id: 3, date: at(1), from: BOB.inGame, text: 'a', turn: 1 }],
       602: [{ id: 4, date: at(1), from: BOB.inGame, text: 'b', turn: 1 }],
       603: [],
     };
     const fake = warapp([listed(601, { public: true }), listed(602, {}), listed(603, {})], chats);
-    // The plan reads each game in the preview and again on confirm: GameFeed answers in call order.
-    const round = [feedGame(601), feedGame(602), feedGame(603)];
-    h = await liveHarness({ feed: [...round, ...round], pages: SIGNED_IN_ANN, warapp: fake.handler });
-    const { preview, result } = await confirmed({ game_ids: [601, 602, 603] });
-    expect(JSON.stringify(preview)).not.toMatch(/"a"|"b"|Bob/);
+    // The plan reads each game once: GameFeed answers in call order.
+    h = await liveHarness({ feed: [feedGame(601), feedGame(602), feedGame(603)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const { result } = await confirmed({ game_ids: [601, 602, 603] });
+    expect(JSON.stringify(payload(result))).not.toMatch(/"a"|"b"|Bob/);
     expect(fake.marks).toEqual([{ gameId: 601 }]);
     const r = payload<{ games: Array<Record<string, unknown>> }>(result);
     expect(r.games).toEqual([
