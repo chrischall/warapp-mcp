@@ -12,7 +12,7 @@ import { planTurn, type PlanInput, type PlannerSettings, type TurnPlan } from '.
 import { OWNER_NEUTRAL, type LiveTerritory } from '../../src/live.js';
 import type { GameMap } from '../../src/normalize.js';
 import { validateTurn } from '../../src/tools/turn.js';
-import { board, mine, neutral } from './helpers.js';
+import { board, mine, neutral, noSureStrikes } from './helpers.js';
 
 const ME = 10;
 const OFF: PlannerSettings = { offensiveKillRate: 30, defensiveKillRate: 75, oneArmyStandsGuard: false };
@@ -82,7 +82,7 @@ const input = (settings: PlannerSettings = OFF): PlanInput => ({
   income: 20,
   settings,
   game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 10 },
-  options: { adapt: true },
+  options: { adapt: true, sureStrikes: false },
 });
 const attacks = (p: TurnPlan) => p.moves.filter((m) => m.kind === 'attack');
 const why = (p: TurnPlan) => p.rationale.join('\n');
@@ -220,7 +220,7 @@ describe('#203 review: a lead step tried and not taken', () => {
     // T2 was taken instead, from T6, as a "sure" attack it was not. #774: T21 at 8 (5 on the stored
     // board), since its step sized for player 30's ~11 share of its ~22 deploy (split over its 2
     // territories beside mine) now fits at 5; the lead strike on T2 is sure on that share.
-    const i = sweepInput('rollback', { 21: 8 });
+    const i = noSureStrikes(sweepInput('rollback', { 21: 8 })); // #813: the rule under test, alone
     const p = planTurn(i);
     // #431 (owner approval pending): conceded T11's 12 are doomed and have nowhere to withdraw to, so
     // all 11 movable take the neutral T4 (2) rather than strike T21 at its plain size (0% to win if

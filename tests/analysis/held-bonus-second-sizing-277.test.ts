@@ -105,7 +105,7 @@ const input = (east = 40): PlanInput => ({
   income: 90,
   settings: RATES,
   game: { players: [ME, 20, 30, 40, ...(east === 40 ? [] : [east])].map((id) => ({ id })), turn: 10 },
-  options: { adapt: true },
+  options: { adapt: true, sureStrikes: false },
 });
 const attackOn = (p: TurnPlan, to: number) => p.moves.find((m) => m.kind === 'attack' && m.to === to);
 const deployedOn = (p: TurnPlan, id: number) => p.deploys.filter((d) => d.territoryId === id).reduce((n, d) => n + d.armies, 0);

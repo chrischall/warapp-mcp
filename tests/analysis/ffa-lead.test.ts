@@ -99,7 +99,7 @@ const input = (stacks: [number, number, number]): PlanInput => ({
   income: 38,
   settings: STD,
   game: { players, turn: 10 },
-  options: { adapt: true },
+  options: { adapt: true, sureStrikes: false },
 });
 
 describe('#167: a big army lead in a free-for-all', () => {
@@ -182,7 +182,7 @@ describe('#167: the reason an enemy territory next to mine is left alone stays a
       income: 2,
       settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: { adapt: true, enemyDeploy: 16 },
+      options: { adapt: true, sureStrikes: false, enemyDeploy: 16 },
     };
     const p = planTurn(i);
     expect(why(p)).toMatch(/Goal defend/);
@@ -219,7 +219,7 @@ describe('#167: the reason an enemy territory next to mine is left alone stays a
       income: 10,
       settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: { adapt: true, enemyDeploy: 16 },
+      options: { adapt: true, sureStrikes: false, enemyDeploy: 16 },
     };
     const p = planTurn(i);
     expect(why(p)).toMatch(/FFA army lead: my 32 armies in view are 4\.0×/);
@@ -247,7 +247,7 @@ describe('#167: the "Not attacking" line is capped', () => {
       income: 5,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     const line = p.rationale.find((l) => l.startsWith('Not attacking'))!;
     expect(line).toMatch(/^Not attacking 9 enemy territories next to mine: T2 \(#2\) \(player 30, 20 armies\): /);
@@ -280,7 +280,7 @@ describe('#167: the army lead under fog', () => {
       income: 10,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     const strong = planTurn(i(40));
     expect(strong.profile.ranking?.myRank).toBeGreaterThan(1);

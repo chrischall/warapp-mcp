@@ -1756,6 +1756,7 @@ import { scheduleOrders, strikeOrderPriority } from './plan/move-order.js';
 import { commanderMoveWarning, placeCommanderMove, reserveCommanderMove } from './plan/commander.js';
 import { finishPlan, reportExpected, reportOffence } from './plan/report.js';
 import { newPlanState } from './plan/state.js';
+import { chooseSureStrikes, heldAtStart, protectedDeploy, restInput, sureStrikesFit, sureStrikesOn, withStrikes, yields } from './plan/sure-strikes.js';
 import { teamFocusLine, teamReport } from './plan/team.js';
 import { applyBorderCaps, armiesFreed, partnerFronts, reportBreakLosses, reportTruce, trucePass, warnTruceNeutrals } from './plan/relations.js';
 
@@ -1816,7 +1817,7 @@ export function planTurn(input: PlanInput): TurnPlan {
   // territories are planned as neutrals (static armies), and it is no opponent anywhere below.
   const seats = staticSeats(input.game?.players, input.game?.endRules, input.me);
   const held = seatTerritories(input.board, seats);
-  const plan = planGuarded(withoutStaticSeats(input, seats));
+  const plan = planSure(withoutStaticSeats(input, seats));
   for (const [p, n] of [...held].sort((a, b) => a[0] - b[0]))
     plan.rationale.push(
       `Player ${p} is out (${seats.get(p)}) and no AI plays its seat: it deploys and attacks nothing, so its ${n} territor${n === 1 ? 'y is' : 'ies are'} planned as neutrals — static armies to take, no hold needed beside them (#270).`,
@@ -1854,6 +1855,28 @@ function withoutStaticSeats(input: PlanInput, seats: ReadonlyMap<number, string>
     ...(input.sanctions ? { sanctions: input.sanctions.filter((x) => !seats.has(x.player)) } : {}),
     ...(input.game && opening ? { game: { ...input.game, opening: new Map([...opening].filter(([p]) => !seats.has(p))) } } : {}),
   };
+}
+
+/**
+ * #813 (plan/sure-strikes.ts): the enemy stacks beside my land that a strike beats for sure even if their owner
+ * reinforces them (#815's strike options), funded after my commander's hold and my held bonuses' holds, ahead of the
+ * rest of the plan, which the unchanged planner makes around them. A strike set whose plan gives up a held bonus or my
+ * commander's deploys is cut from its last strike. Without a strike, the plan without the rule.
+ */
+function planSure(input: PlanInput): TurnPlan {
+  const base = planGuarded(input);
+  if (!sureStrikesOn(input)) return base;
+  const pc = planContext(input);
+  if (!sureStrikesFit(input, pc)) return base;
+  const held = heldAtStart(pc);
+  const kept = protectedDeploy(pc, base, held);
+  let strikes = chooseSureStrikes(input, pc, input.income - kept.commander - kept.bonus, base.moves);
+  while (strikes.length) {
+    const rest = planGuarded(restInput(input, strikes));
+    if (!yields(pc, base, rest, strikes, held)) return withStrikes(input, pc, rest, strikes);
+    strikes = strikes.slice(0, -1);
+  }
+  return base;
 }
 
 /** #506: per plan, the borders its 1v1 opening guard covered (before any yield). */

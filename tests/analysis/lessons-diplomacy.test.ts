@@ -86,7 +86,7 @@ const input = (relations?: PlanRelation[], over: Partial<PlanInput> = {}): PlanI
   settings: STD,
   game: { players: FFA, turn: 8 },
   // #420: the total hold cap off: these test an earlier hold rule, not the cap.
-  options: { holdCap: false, adapt: true, enemyDeploy: 5 },
+  options: { holdCap: false, adapt: true, sureStrikes: false, enemyDeploy: 5 },
   ...(relations ? { relations } : {}),
   ...over,
 });
@@ -153,7 +153,7 @@ describe('B2 T2: a truce hold frees armies', () => {
 
   it("my commander's border is never thinned", () => {
     // #274's walk off: the commander stands on T1.
-    const b = { board: at(withCommander(mine(1, 24), ME)), options: { adapt: true, enemyDeploy: 5, commanderWalks: false } };
+    const b = { board: at(withCommander(mine(1, 24), ME)), options: { adapt: true, sureStrikes: false, enemyDeploy: 5, commanderWalks: false } };
     const plain = planTurn(input(undefined, b));
     const p = planTurn(input([truce()], b));
     expect(p.relations![0]).toMatchObject({ relaxed: [], fullHold: [{ territory: 1, why: 'commander' }] });
@@ -243,9 +243,9 @@ describe('B2 T1: no pass targets a covered territory', () => {
   const variants: [string, PlanInput['options'], () => ReturnType<typeof weak>, boolean, boolean][] = [
     ['balanced', { goal: 'balanced' }, () => weak(), true, true],
     ['complete-bonus', { goal: 'complete-bonus' }, () => weak(), true, true],
-    ['a commander on it', { adapt: true }, () => weak(withCommander(enemy(2, 1, PARTNER), PARTNER)), true, true],
-    ['the guard off and it empty', { adapt: true }, () => weak(enemy(2, 0, PARTNER)), false, true],
-    ['adapting', { adapt: true }, () => weak(), true, false],
+    ['a commander on it', { adapt: true, sureStrikes: false }, () => weak(withCommander(enemy(2, 1, PARTNER), PARTNER)), true, true],
+    ['the guard off and it empty', { adapt: true, sureStrikes: false }, () => weak(enemy(2, 0, PARTNER)), false, true],
+    ['adapting', { adapt: true, sureStrikes: false }, () => weak(), true, false],
     ['defend', { goal: 'defend' }, () => weak(), true, false],
     ['expand', { goal: 'expand' }, () => weak(), true, false],
   ];
@@ -269,14 +269,14 @@ describe('B2 T1: no pass targets a covered territory', () => {
   it('finishing the partner off would take a covered territory: it is not planned', () => {
     // The partner holds only T2 and T6, both next to me: without a truce it is finished off.
     const lone = board([mine(1, 20), enemy(2, 1, PARTNER), mine(3, 2), neutral(4, 2), enemy(6, 1, PARTNER), neutral(7, 2), enemy(9, 3, OTHER)]);
-    expect(attacks(planTurn(base(undefined, { adapt: true }, lone))).map((m) => m.to)).toEqual(expect.arrayContaining([2, 6]));
-    const p = planTurn(base([truce()], { adapt: true }, lone));
+    expect(attacks(planTurn(base(undefined, { adapt: true, sureStrikes: false }, lone))).map((m) => m.to)).toEqual(expect.arrayContaining([2, 6]));
+    const p = planTurn(base([truce()], { adapt: true, sureStrikes: false }, lone));
     expect(attacks(p).map((m) => m.to)).not.toContain(2);
   });
 
   it('the finish-off search never sizes a covered territory, nor names it (whole-branch review)', () => {
     const lone = board([mine(1, 20), enemy(2, 1, PARTNER), mine(3, 2), neutral(4, 2), enemy(6, 1, PARTNER), neutral(7, 2), enemy(9, 3, OTHER)]);
-    const p = planTurn(base([truce()], { adapt: true }, lone));
+    const p = planTurn(base([truce()], { adapt: true, sureStrikes: false }, lone));
     expect(attacks(p).map((m) => m.to)).not.toContain(2);
     expect(why(p)).not.toMatch(/T2 \(#2\)[^\n]*(takes|presses) player 20/);
   });
@@ -316,7 +316,7 @@ describe('B2 T1: no pass targets a covered territory', () => {
   });
 
   it('an enforced truce (T9): no threat from that player and no attack on any of its territories', () => {
-    const p = planTurn(base([truce({ enforced: true, coveredTheirs: [] })], { adapt: true }));
+    const p = planTurn(base([truce({ enforced: true, coveredTheirs: [] })], { adapt: true, sureStrikes: false }));
     expect(attacks(p).map((m) => m.to)).not.toContain(2);
     expect(attacks(p).map((m) => m.to)).not.toContain(6);
     expect(p.relations![0]).toMatchObject({ enforced: true, honoured: true });
@@ -356,7 +356,7 @@ describe('B2 T5: the border cap', () => {
     // (T3); a cap of 10 moves the rest back, and the 10 and my commander no longer hold it.
     // #274's walk off: the commander stands on T1.
     const b = at(withCommander(mine(1, 24), ME));
-    const i = input([truce({ borderCap: 10 })], { board: b, options: { adapt: true, enemyDeploy: 5, commanderWalks: false } });
+    const i = input([truce({ borderCap: 10 })], { board: b, options: { adapt: true, sureStrikes: false, enemyDeploy: 5, commanderWalks: false } });
     const p = planTurn(i);
     expect(endsAt(p, i, 1)).toBe(10);
     expect(warned(p)).toMatch(
@@ -398,7 +398,7 @@ describe('B2 T5: no order of mine fills a capped border past its cap (B2a review
     settings: STD,
     game: { players: FFA, turn: 8 },
     // #420: the total hold cap off: these test an earlier hold rule, not the cap.
-    options: { holdCap: false, adapt: true, enemyDeploy: 3 },
+    options: { holdCap: false, adapt: true, sureStrikes: false, enemyDeploy: 3 },
     ...(relations ? { relations } : {}),
   });
   const capped = (borderCap: number) => truce({ coveredMine: [5], coveredTheirs: [2], borderCap });
@@ -455,7 +455,7 @@ describe('B2 T5: a withdrawal never fills a capped border past its cap (B2a revi
     income: 5,
     settings: STD,
     game: { players: FFA, turn: 8 },
-    options: { adapt: true, enemyDeploy: 3 },
+    options: { adapt: true, sureStrikes: false, enemyDeploy: 3 },
     ...(relations ? { relations } : {}),
   });
   const capped = (borderCap: number, over: Partial<PlanRelation> = {}) => truce({ coveredMine: [1], borderCap, ...over });
@@ -510,7 +510,7 @@ describe('B2 T5: a hold deploy above the cap with no step behind is named in the
     income: 5,
     settings: STD,
     game: { players: FFA, turn: 8 },
-    options: { adapt: true, enemyDeploy: 5 },
+    options: { adapt: true, sureStrikes: false, enemyDeploy: 5 },
     relations: [truce({ borderCap: 25, trust: 'watch', watch: ['massing'] })],
   });
 
@@ -553,7 +553,7 @@ describe('B2 T4: the partner is no second front', () => {
     income: 11,
     settings: STD,
     game: { players: FFA, turn: 6 },
-    options: { opponents: 2, enemyDeploy: 5, reserve: 6, adapt: true },
+    options: { opponents: 2, enemyDeploy: 5, reserve: 6, adapt: true, sureStrikes: false },
     ...(relations ? { relations } : {}),
   });
 
@@ -604,7 +604,7 @@ describe('B2 T4: idle armies do not walk toward a covered territory (rule 6)', (
     income: 5,
     settings: STD,
     game: { players: FFA, turn: 8 },
-    options: { adapt: true, enemyDeploy: 3 },
+    options: { adapt: true, sureStrikes: false, enemyDeploy: 3 },
     ...(relations ? { relations } : {}),
   });
   const covering = truce({ coveredMine: [5], coveredTheirs: [2] });
@@ -673,7 +673,7 @@ describe('B2 T4: idle armies do not walk toward a covered territory (rule 6)', (
       income: 5,
       settings: R,
       game: { players: FFA, turn: 4 },
-      options: { adapt: true, enemyDeploy: 3 },
+      options: { adapt: true, sureStrikes: false, enemyDeploy: 3 },
       ...(relations ? { relations } : {}),
     });
     const plain = planTurn(stage());
@@ -947,7 +947,7 @@ describe('B2 T5: a capped border that also faces another opponent (B2a review)',
     income: 5,
     settings: STD,
     game: { players: FFA, turn: 8 },
-    options: { adapt: true, enemyDeploy: 5 },
+    options: { adapt: true, sureStrikes: false, enemyDeploy: 5 },
     ...(relations ? { relations } : {}),
   });
 
@@ -990,7 +990,7 @@ describe('B2 T5: Local Deployment leaves no room one step behind (B2a review)', 
       income: 5,
       settings: { ...STD, localDeployments: true },
       game: { players: FFA, turn: 8 },
-      options: { adapt: true, enemyDeploy: 5 },
+      options: { adapt: true, sureStrikes: false, enemyDeploy: 5 },
       relations: [truce({ borderCap: 0, trust: 'watch', watch: ['massing'] })],
     });
     expect(deployedTo(p, 3)).toBe(0);
@@ -1024,7 +1024,7 @@ describe('B2 T2: relaxed borders are not reported as sized for the full deploy (
     income,
     settings: STD,
     game: { players: FFA, turn: 8 },
-    options: { adapt: true, enemyDeploy: 5 },
+    options: { adapt: true, sureStrikes: false, enemyDeploy: 5 },
     ...(relations ? { relations } : {}),
   });
 
@@ -1090,7 +1090,7 @@ describe('B2 T2 in the #118 floor tier: the relaxed border is never charged to t
       income: 17,
       settings: STD,
       game: { players: FFA, turn: 8 },
-      options: { enemyDeploy: 30, adapt: true },
+      options: { enemyDeploy: 30, adapt: true, sureStrikes: false },
       ...(relations ? { relations } : {}),
     });
   it('the floor warning names only the full-hold border of the unit, and the deploy still reaches it there', () => {

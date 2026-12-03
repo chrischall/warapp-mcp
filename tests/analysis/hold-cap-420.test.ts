@@ -51,7 +51,7 @@ const input = (income: number, t1: number, options: PlanInput['options'] = {}): 
   income,
   settings: STD,
   game: { players: [{ id: ME }, { id: FOE }], turn: 8 },
-  options: { adapt: true, ...options },
+  options: { adapt: true, sureStrikes: false, ...options },
 });
 
 describe('#420: the total hold cap', () => {
@@ -107,7 +107,7 @@ const gate = (holdCap?: false): PlanInput => ({
   income: 12,
   settings: STD,
   game: { players: [{ id: ME }, { id: FOE }], turn: 8 },
-  options: { adapt: true, enemyDeploy: 5, ...(holdCap === false ? { holdCap } : {}) },
+  options: { adapt: true, sureStrikes: false, enemyDeploy: 5, ...(holdCap === false ? { holdCap } : {}) },
 });
 
 describe('#420: a held bonus\'s gate is funded first, outside the cap', () => {

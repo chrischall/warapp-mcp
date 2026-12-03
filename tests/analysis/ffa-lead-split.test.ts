@@ -56,7 +56,7 @@ const input = (stack: number): PlanInput => ({
   income: 10,
   settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
   game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 12 },
-  options: { adapt: true, enemyDeploy: 24 },
+  options: { adapt: true, sureStrikes: false, enemyDeploy: 24 },
 });
 
 describe('#774: lead strikes share the owner\'s one deploy', () => {

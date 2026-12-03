@@ -74,7 +74,7 @@ const input = (options: PlanOptions): PlanInput => ({
   settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
   game: { players: [{ id: ME }, { id: TARGET }, { id: OTHER }], turn: 28 },
   // Each opponent deploys 12: my 20 is 1.67× the target's, under the siege's 1.8× trigger.
-  options: { adapt: true, enemyDeploy: 12, ...options },
+  options: { adapt: true, sureStrikes: false, enemyDeploy: 12, ...options },
 });
 
 describe('#772: a siege not yet ready presses its target', () => {
@@ -127,7 +127,7 @@ describe("#772: a siege takes its target's territory where the default plan does
     income: 0,
     settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
     game: { players: [{ id: ME }, { id: TARGET }, { id: OTHER }], turn: 28 },
-    options: { adapt: true, enemyDeploy: 3, ...options },
+    options: { adapt: true, sureStrikes: false, enemyDeploy: 3, ...options },
   });
   const to = (p: TurnPlan) => attacks(p).map((m) => m.to).sort();
 

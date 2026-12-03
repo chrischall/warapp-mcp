@@ -237,7 +237,7 @@ describe('behind on income in a 1v1 means strike', () => {
     ),
   );
   const s = board([mine(1, 9), mine(2, 1), mine(11, 15), neutral(3, 3), neutral(4, 4), enemy(5, 6), enemy(6, 2), enemy(9, 16)]);
-  const input = (players: number[], options: PlanInput['options'] = { adapt: true }): PlanInput => ({
+  const input = (players: number[], options: PlanInput['options'] = { adapt: true, sureStrikes: false }): PlanInput => ({
     graph: g,
     board: s,
     me: ME,
@@ -295,7 +295,7 @@ describe('behind on armies: no trade below even', () => {
       income: 5,
       settings: STD,
       game: { players: [{ id: ME }, { id: ENEMY }] },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
 
   it('level on armies (20 against 12): the combined break is made', () => {
@@ -329,7 +329,7 @@ describe('behind on armies: no trade below even', () => {
       income: 5,
       settings: STD,
       game: { players: [{ id: ME }, { id: ENEMY }] },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     expect(why(p)).not.toMatch(/Behind on armies/);
   });
@@ -359,7 +359,7 @@ describe('behind on armies: no trade below even', () => {
       income: 5,
       settings: { offensiveKillRate, defensiveKillRate, oneArmyStandsGuard: true },
       game: { players: [{ id: ME }, { id: ENEMY }] },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     expect(why(p)).toMatch(/Behind on armies \(10 visible against player 20's 33\)/);
     expect(attacks(p).map((m) => [m.from, m.to])).toEqual([[1, 5]]);
@@ -401,7 +401,7 @@ describe('concentrate the spare deploys on the strongest opponent', () => {
   });
 
   it('adapting in an FFA: no strike stack (a 1v1 rule); the leftover goes as before', () => {
-    const p = planTurn(input({ adapt: true }));
+    const p = planTurn(input({ adapt: true, sureStrikes: false }));
     expect(p.profile).toMatchObject({ format: 'ffa', standing: 'even' });
     expect(p.deploys).toEqual([{ territoryId: 1, armies: 10 }]);
     expect(why(p)).not.toMatch(/strike stack/);
@@ -410,7 +410,7 @@ describe('concentrate the spare deploys on the strongest opponent', () => {
   it('adapting in a 1v1: one strike stack on the border facing the opponent, and the rationale names it', () => {
     const one = board([mine(1, 20), mine(2, 30), enemy(5, 2), enemy(6, 2), fogged(7), enemy(8, 2), enemy(9, 2)]);
     const p = planTurn({
-      ...input({ adapt: true }),
+      ...input({ adapt: true, sureStrikes: false }),
       board: one,
       tracks: [track(ENEMY, 12)],
       game: { players: [{ id: ME }, { id: ENEMY }] },
@@ -424,7 +424,7 @@ describe('concentrate the spare deploys on the strongest opponent', () => {
   it('adapting in a 1v1 while an opponent may hold a Bomb (#163): the strike stack is not split', () => {
     const one = board([mine(1, 20), mine(2, 30), enemy(5, 2), enemy(6, 2), fogged(7), enemy(8, 2), enemy(9, 2)]);
     const p = planTurn({
-      ...input({ adapt: true, opponentsMayHoldBomb: true }),
+      ...input({ adapt: true, sureStrikes: false, opponentsMayHoldBomb: true }),
       board: one,
       tracks: [track(ENEMY, 12)],
       game: { players: [{ id: ME }, { id: ENEMY }] },
@@ -470,14 +470,14 @@ describe('concentrate outranks a comfort margin on a held bonus border', () => {
   });
 
   it('adapting in an FFA: no strike stack, the comfort margin on the held border keeps it', () => {
-    const p = planTurn(input({ adapt: true }));
+    const p = planTurn(input({ adapt: true, sureStrikes: false }));
     expect(p.profile.format).toBe('ffa');
     expect(p.deploys).toEqual([{ territoryId: 3, armies: 10 }]);
     expect(why(p)).not.toMatch(/strike stack/);
   });
 
   it('adapting in an FFA while behind (goal defend): no strike stack, the comfort margin keeps it', () => {
-    const p = planTurn({ ...input({ adapt: true }), tracks: [track(THIRD, 20)] });
+    const p = planTurn({ ...input({ adapt: true, sureStrikes: false }), tracks: [track(THIRD, 20)] });
     expect(p.profile).toMatchObject({ format: 'ffa', standing: 'behind' });
     expect(p.goal).toBe('defend');
     expect(p.deploys).toEqual([{ territoryId: 3, armies: 10 }]);
@@ -675,7 +675,7 @@ describe('a kept or falling border is garrisoned before the strike stack', () =>
   });
 
   it('adapting: the kept border is garrisoned first, and the bonus is not warned as falling', () => {
-    const p = planTurn(input({ adapt: true }));
+    const p = planTurn(input({ adapt: true, sureStrikes: false }));
     // 2 + 6 = 8 armies need 13 to take: above 1.25 × the ~10 threat. The stack gets the other 2.
     expect(p.deploys).toEqual([
       { territoryId: 1, armies: 6 },
@@ -701,7 +701,7 @@ describe('standing from tracked income under fog (#97)', () => {
     settings: STD,
     tracks: [track(ENEMY, trackedIncome)],
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   });
 
   it('behind on tracked income: standing behind (tracked), not unknown', () => {
