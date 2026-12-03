@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.34.0](https://github.com/chrischall/warapp-mcp/compare/v0.33.0...v0.34.0) (2026-12-03)
+
+
+### Features
+
+* **chat:** warn in the send preview when a message would disclose a private agreement, our plans, or another channel's words ([#835](https://github.com/chrischall/warapp-mcp/issues/835)) ([0155c5f](https://github.com/chrischall/warapp-mcp/commit/0155c5ff0ab3ffd9efb7b60b0ef100c15ece2e8f))
+* **diplomacy:** a cross-game diplomacy board: open proposals, partner promises due this turn, and allies' recent moves ([#820](https://github.com/chrischall/warapp-mcp/issues/820)) ([aece9b1](https://github.com/chrischall/warapp-mcp/commit/aece9b1d7ab1ec8f84095019437435c320427e66))
+* **plan:** a multi-turn elimination route: how many turns and armies to knock out a weak player, and the first step now ([#825](https://github.com/chrischall/warapp-mcp/issues/825)) ([3af4f76](https://github.com/chrischall/warapp-mcp/commit/3af4f7662d6f0e834302642fe9856948057a860e))
+* **planner:** strike enemy stacks the plan can beat for sure, even if the owner reinforces ([#828](https://github.com/chrischall/warapp-mcp/issues/828)) ([aeac011](https://github.com/chrischall/warapp-mcp/commit/aeac0115a2918a9683eeb382639993e937f3683f))
+* **plan:** strike options against enemy stacks: certain-win sizes, what each kills or breaks, and the counter-risk ([#819](https://github.com/chrischall/warapp-mcp/issues/819)) ([c596654](https://github.com/chrischall/warapp-mcp/commit/c596654e99f0bca325b951d4bb9ed2a2bc7930b9))
+* **tools:** build valid orders from intents (take / hold / strike / move), so a model-made plan never trips submit's rules ([#822](https://github.com/chrischall/warapp-mcp/issues/822)) ([50dd9dc](https://github.com/chrischall/warapp-mcp/commit/50dd9dc73e5cb6c52d4d01480bc6d3bf97db19bb))
+* **tools:** one call that returns a compact brief for every game waiting on me, boot-soonest first ([#823](https://github.com/chrischall/warapp-mcp/issues/823)) ([1d758ed](https://github.com/chrischall/warapp-mcp/commit/1d758edb6253f7527cbd52e4b38d95be79191731))
+
+
+### Bug Fixes
+
+* **build-orders:** never emit an order pair submit refuses, and check truces, commander safety and No-Split like submit does ([#830](https://github.com/chrischall/warapp-mcp/issues/830)) ([976a438](https://github.com/chrischall/warapp-mcp/commit/976a438a0fb8dddb28bca1605446642434c525df))
+* **diplomacy-board:** read only real move timings, cover all my games, and keep the turn queue's plans and chat on separate timeouts ([#831](https://github.com/chrischall/warapp-mcp/issues/831)) ([e63ba8e](https://github.com/chrischall/warapp-mcp/commit/e63ba8e6f7529a99d033b3161511f3052e62a36c))
+* **planner:** keep a struck stack's threat in the rest of the plan, and filter truce partners and fog out of strike reports ([#834](https://github.com/chrischall/warapp-mcp/issues/834)) ([221a897](https://github.com/chrischall/warapp-mcp/commit/221a897b51fa511573ec2ff6af9aa0c32ba8ec6c))
+* **turn-queue:** name the time the game-list read actually waited when it times out ([#836](https://github.com/chrischall/warapp-mcp/issues/836)) ([dcec597](https://github.com/chrischall/warapp-mcp/commit/dcec597adde073e6122b85990a4abac145533922))
+
 ## [0.33.0](https://github.com/chrischall/warapp-mcp/compare/v0.32.0...v0.33.0) (2026-12-03)
 
 
