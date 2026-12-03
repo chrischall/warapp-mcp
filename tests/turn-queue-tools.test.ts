@@ -313,6 +313,15 @@ describe('warapp_turn_queue (#816)', () => {
     expect(String((soon.diplomacy as Record<string, unknown>).reason)).toMatch(/chat read took longer/);
   });
 
+  it('#832: the list timeout names the time it actually waited, not the floor left after it', async () => {
+    turnQueueTiming.secondMs = 10;
+    turnQueueTiming.minReadMs = 50;
+    h = await harness(tmp(), { delay: { [Method.GetMyGames]: 1_000 } });
+    const r = (await h.call('warapp_turn_queue', { time_budget_seconds: 20 })) as { isError?: boolean };
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/did not answer within 20 s/);
+  });
+
   it('#829 item 14: the game list read is bounded by the budget: a list that does not answer is a clear refusal', async () => {
     turnQueueTiming.secondMs = 1;
     turnQueueTiming.minReadMs = 50;
