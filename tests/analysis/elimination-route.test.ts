@@ -98,6 +98,20 @@ describe('eliminationRoute (#818)', () => {
     expect(eliminationRoute(input(MAP, ENTRIES, { target: 99 }))).toBeUndefined();
   });
 
+  it('takes its land from two stacks of mine at once, the first step deploying on each in id order', () => {
+    // 4 ─ 3 ─ 2 ─ 1 laid as a line: 1 and 4 mine (1 army each), 2 and 3 its (2 each).
+    const r = eliminationRoute(input(line(4), [mine(4, 1), foe(3, 2), foe(2, 2), mine(1, 1)], { income: 20, targetIncome: 0 }))!;
+    expect(r.eliminatedOn).toBe(1);
+    expect(r.firstStep.deploys).toEqual([
+      { territoryId: 1, armies: take(2) },
+      { territoryId: 4, armies: take(2) },
+    ]);
+    expect(r.firstStep.moves.map((m) => [m.from, m.to]).sort()).toEqual([
+      [1, 2],
+      [4, 3],
+    ]);
+  });
+
   it('never spends more than the income in a turn, and is deterministic', () => {
     const map = line(6, [[1, 3], [1, 4]]);
     const entries = [mine(1, 6), foe(2, 3), foe(3, 2), foe(4, 2), foe(5, 1), neutral(6, 2)];
@@ -127,6 +141,22 @@ describe('weakestNeighbours (#818)', () => {
     });
     expect(rows.map((r) => r.player)).toEqual([FOE]);
     expect(rows[0]!.ratio).toBeCloseTo((20 + 5) / (2 + 4), 2);
+  });
+
+  it('ranks two weak neighbours, the one I beat by most first', () => {
+    // 2 ─ 1 ─ 3: me on 1 (20), FOE on 2 (2), player 40 on 3 (1).
+    const map = line(3, [[1, 3]]);
+    const rows = weakestNeighbours({
+      graph: buildGraph(map),
+      board: board([mine(1, 20), foe(2, 2), foe(3, 1, 40)]),
+      me: ME,
+      income: 5,
+      incomes: new Map([
+        [FOE, { estimate: 3 }],
+        [40, { estimate: 2 }],
+      ]),
+    });
+    expect(rows.map((r) => r.player)).toEqual([40, FOE]);
   });
 
   it('leaves a neighbour out when its likely high closes the gap', () => {

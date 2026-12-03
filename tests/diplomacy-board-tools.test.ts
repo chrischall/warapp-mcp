@@ -1,0 +1,207 @@
+// #817: warapp_diplomacy_board — open proposals, what binds this turn, partners' timing statements, their moves last
+// turn and my orders checked against all of it, across games. Synthetic ids and names only; nothing is sent.
+import { utimes } from 'node:fs/promises';
+import { afterEach, describe, expect, it } from 'vitest';
+import { newAgreement, transitionAgreement, type Agreement } from '../src/analysis/relations.js';
+import type { BoardState } from '../src/board.js';
+import { normalizeMap } from '../src/normalize.js';
+import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
+import { Method } from '../src/protocol/methods.js';
+import { relationsPath, writeLedger } from '../src/relations-store.js';
+import { untrustedText } from '../src/tools/common.js';
+import { writeBoardCache } from '../src/trend.js';
+import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
+import { writeLatestGameInfo, type SyntheticOrder, type SyntheticTerritory } from './protocol/live-bundle.js';
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await h?.harness.close();
+  h = undefined;
+});
+
+const GAME = 12345678;
+const OTHER_GAME = 22345678;
+const ME = { feed: 3312345644, inGame: 123456 };
+const PAL = { feed: 7176543229, inGame: 765432 };
+const FOE = { feed: 5524681357, inGame: 246813 };
+const SIGNED_IN = { 'https://war.app/InviteToken': `<p>Your invite token is ${ME.feed}</p>` };
+const map = normalizeMap(lobbyFixture().map);
+const NAME = (id: number) => untrustedText(map.territories.find((t) => t.id === id)!.name);
+const data = (r: unknown) => payload<{ data: Record<string, unknown> }>(r).data;
+
+function game(id = GAME, opts: { state?: string; chat?: unknown[] } = {}): Record<string, unknown> {
+  const base = { isAI: 'False', humanTurnedIntoAI: 'False', state: 'Playing', hasCommittedOrders: 'True' };
+  return {
+    ...lobbyFixture(),
+    id: String(id),
+    name: 'Synthetic Skirmish',
+    state: opts.state ?? 'Playing',
+    numberOfTurns: '9',
+    players: [
+      { ...base, id: String(ME.feed), name: 'Me' },
+      { ...base, id: String(PAL.feed), name: 'Pal' },
+      { ...base, id: String(FOE.feed), name: 'Foe' },
+      { ...base, id: '9912121299', name: 'Fourth' },
+    ],
+    chat: opts.chat ?? [
+      { playerID: PAL.inGame, message: 'I will leave Bolton Moors this turn, move 4 or earlier', turn: 9 },
+      { playerID: PAL.inGame, message: 'hello', turn: 9 },
+      { playerID: FOE.inGame, message: 'move 2 next turn', turn: 9 },
+    ],
+  };
+}
+
+// Live board, turn 10: Pal now holds 157 (mine on turn 9's board) and 158; Foe holds 2.
+const LIVE: SyntheticTerritory[] = [
+  { id: 159, fogLevel: 1, owner: ME.inGame, armies: 6 },
+  { id: 161, fogLevel: 1, owner: ME.inGame, armies: 5 },
+  { id: 157, fogLevel: 1, owner: PAL.inGame, armies: 3 },
+  { id: 158, fogLevel: 1, owner: PAL.inGame, armies: 2 },
+  { id: 2, fogLevel: 1, owner: FOE.inGame, armies: 2 },
+];
+const own = (id: number, playerId: number | 'neutral', armies = 2) => ({
+  territoryId: id,
+  owner: playerId === 'neutral' ? ({ kind: 'neutral' } as const) : ({ kind: 'player', playerId } as const),
+  armies,
+});
+const TURN9: BoardState = {
+  source: 'browser',
+  verified: true,
+  territories: [own(159, ME.feed), own(161, ME.feed), own(157, ME.feed), own(158, PAL.feed), own(2, FOE.feed)],
+};
+// Move 1 attacks Pal (the truce), move 2 attacks Foe's 2 (promised and coordinated).
+const ORDERS: SyntheticOrder[] = [
+  { kind: 'deploy', territory: 159, armies: 5 },
+  { kind: 'move', from: 159, to: 158, armies: 10 },
+  { kind: 'move', from: 161, to: 2, armies: 4 },
+];
+const latest = (req: DecodedRequest): Partial<ReplyFrame> => {
+  if (req.method !== Method.GetLatestGameInfo) throw new Error(`unexpected method ${req.method}`);
+  return {
+    body: (w) =>
+      writeLatestGameInfo(w, LIVE, [ME.inGame, PAL.inGame, FOE.inGame], {}, undefined, undefined, undefined, { player: ME.inGame, orders: ORDERS }),
+  };
+};
+
+const truce = (): Agreement =>
+  (transitionAgreement(newAgreement('a1', PAL.feed, 'proposed-by-me', 4, { scope: 'all', noticeTurns: 1 }), 'agreed', 5) as { agreement: Agreement }).agreement;
+
+async function seed(dir: string): Promise<void> {
+  await writeLedger(dir, {
+    gameId: GAME,
+    playerId: ME.feed,
+    agreements: [truce(), newAgreement('a2', 9912121299, 'proposed-by-me', 8, { scope: 'all', noticeTurns: 1 })],
+    usage: {},
+    commitments: [{ id: 'c1', sentTurn: 9, kind: 'will-attack', territory: 2, turn: 10 }],
+    coordination: [{ id: 'k1', with: PAL.feed, target: FOE.feed, mine: [2], theirs: [], turn: 10, recordedTurn: 9 }],
+  });
+  // A game whose ledger holds nothing open: not on the board.
+  await writeLedger(dir, {
+    gameId: OTHER_GAME,
+    playerId: ME.feed,
+    agreements: [{ ...truce(), status: 'ended', endedTurn: 6 }],
+    usage: {},
+  });
+  await writeBoardCache(dir, GAME, ME.feed, 9, TURN9);
+}
+
+describe('warapp_diplomacy_board', () => {
+  it('is read-only and says it sends nothing', async () => {
+    h = await liveHarness();
+    const tool = (await h.harness.client.listTools()).tools.find((t) => t.name === 'warapp_diplomacy_board')!;
+    expect(tool.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tool.description).toMatch(/sends nothing/);
+  });
+
+  it('lists proposals, what is due, a partner timing statement, last turn and checks my orders, for the ledger games', async () => {
+    h = await liveHarness({ pages: SIGNED_IN, feed: [game()], warapp: latest });
+    await seed(h.dataDir);
+    const r = await h.call('warapp_diplomacy_board', {});
+    expect(payload(r).untrusted_content).toBe(true);
+    const p = data(r);
+    const games = p.games as Record<string, unknown>[];
+    expect(games.map((g) => g.id)).toEqual([GAME]);
+    const g = games[0]!;
+    expect(g.turn).toBe(10);
+    expect(g.proposals).toEqual([{ id: 'a2', by: 'me', with: [9912121299], sinceTurn: 8, ageTurns: 2 }]);
+    expect(g.due).toEqual([
+      { kind: 'truce', agreement: 'a1', with: PAL.feed, state: 'active', scope: 'all' },
+      { kind: 'will-attack', commitment: 'c1', territory: 2 },
+      { kind: 'coordination', id: 'k1', with: PAL.feed, target: FOE.feed, mine: [2], theirs: [], turn: 10 },
+    ]);
+    const statements = g.statements as Record<string, unknown>[];
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatchObject({ from: PAL.feed, sentTurn: 10, forTurn: 10, territories: [158], unverified: true });
+    expect(String(statements[0]!.text)).toContain('move 4 or earlier');
+    expect(g.lastTurn).toEqual([{ with: PAL.feed, kind: 'took-from-me', territories: [157] }]);
+    expect(g.orders).toEqual({
+      source: 'committed',
+      checks: [
+        { item: 'a1', verdict: 'breaks', orders: [1] },
+        { item: 'c1', verdict: 'honours', orders: [2] },
+        { item: 'k1', verdict: 'honours', orders: [2] },
+        { item: 'line 0', verdict: 'timing', orders: [1], theirMove: 4, runs: ['before'] },
+      ],
+    });
+    const names = g.names as { players: Record<string, string>; territories: Record<string, string> };
+    expect(names.players[String(PAL.feed)]).toBe(untrustedText('Pal'));
+    expect(names.territories['157']).toBe(NAME(157));
+    // Read-only: one game read and one board read; nothing sent.
+    expect(h.calls).toHaveLength(1);
+    expect(h.exchanges.map((e) => e.path)).not.toContainEqual(expect.stringMatching(/Send|Commit/));
+    // Compact enough to read every turn.
+    expect(JSON.stringify(p).length).toBeLessThan(4000);
+  });
+
+  it('with orders: false reads no live board', async () => {
+    h = await liveHarness({ pages: SIGNED_IN, feed: [game()], warapp: latest });
+    await seed(h.dataDir);
+    const p = data(await h.call('warapp_diplomacy_board', { orders: false }));
+    const g = (p.games as Record<string, unknown>[])[0]!;
+    expect(g.orders).toBeUndefined();
+    expect(g.lastTurn).toBeUndefined();
+    expect(h.exchanges.filter((e) => /GetLatestGameInfo/i.test(String(e.path)))).toHaveLength(0);
+  });
+
+  it('skips a game not in play, and says when the ledger has nothing open', async () => {
+    h = await liveHarness({ pages: SIGNED_IN, feed: [game(OTHER_GAME, { state: 'Finished' })], warapp: latest });
+    const p = data(await h.call('warapp_diplomacy_board', { game_ids: [OTHER_GAME] }));
+    expect(p.games).toEqual([]);
+    expect(p.skipped).toEqual([{ id: OTHER_GAME, skipped: 'game state Finished' }]);
+    const q = data(await h.call('warapp_diplomacy_board', {}));
+    expect(String(q.empty)).toMatch(/anything open/);
+  });
+
+  it('finds the ledger games with only a coordination or a promise open, the most recently written first', async () => {
+    const THIRD = 32345678;
+    h = await liveHarness({ pages: SIGNED_IN, feed: [game(OTHER_GAME), game(GAME)], warapp: latest });
+    const over = { ...truce(), status: 'ended' as const, endedTurn: 6 };
+    // GAME: every agreement over, one open coordination. OTHER_GAME: a promise only. THIRD: a coordination done.
+    await writeLedger(h.dataDir, {
+      gameId: GAME,
+      playerId: ME.feed,
+      agreements: [over],
+      usage: {},
+      coordination: [{ id: 'k1', with: PAL.feed, target: FOE.feed, mine: [2], theirs: [], recordedTurn: 9 }],
+    });
+    await writeLedger(h.dataDir, { gameId: OTHER_GAME, playerId: ME.feed, agreements: [], usage: {}, commitments: [{ id: 'c1', sentTurn: 9, kind: 'no-attack', with: FOE.feed, scope: 'all', fromTurn: 9, toTurn: 12 }] });
+    await writeLedger(h.dataDir, {
+      gameId: THIRD,
+      playerId: ME.feed,
+      agreements: [over],
+      usage: {},
+      coordination: [{ id: 'k1', with: PAL.feed, target: FOE.feed, mine: [2], theirs: [], recordedTurn: 5, doneTurn: 6 }],
+    });
+    await utimes(relationsPath(h.dataDir, GAME, ME.feed), 1_000, 1_000);
+    await utimes(relationsPath(h.dataDir, OTHER_GAME, ME.feed), 2_000, 2_000);
+    const p = data(await h.call('warapp_diplomacy_board', { orders: false }));
+    expect((p.games as Record<string, unknown>[]).map((g) => g.id)).toEqual([OTHER_GAME, GAME]);
+  });
+
+  it('refuses when the signed-in account cannot be read', async () => {
+    h = await liveHarness({ feed: [game()], warapp: latest });
+    const r = (await h.call('warapp_diplomacy_board', {})) as { isError?: boolean };
+    expect(r.isError).toBe(true);
+    expect(h.calls).toHaveLength(0);
+  });
+});

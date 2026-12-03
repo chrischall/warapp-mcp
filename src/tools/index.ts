@@ -40,6 +40,7 @@ import { registerRelationsTools } from './relations.js';
 import { registerGameNoteTool } from './game-note.js';
 import { registerTurnQueueTool } from './turn-queue.js';
 import { registerDiplomacyTool } from './diplomacy.js';
+import { registerDiplomacyBoardTool } from './diplomacy-board.js';
 import { registerModAlliancesTool } from './mod-alliances.js';
 import { registerRouteTool } from './route.js';
 import { registerMoveTimingTool } from './move-timing.js';
@@ -219,6 +220,8 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerTurnQueueTool(server, live, deps.env ? { env: deps.env } : {});
   // B3: truce advice (read-only): prices a deal by planning with and without it; reads no chat.
   registerDiplomacyTool(server, live, deps.env ? { env: deps.env } : {});
+  // #817: the cross-game diplomacy board (read-only; sends nothing).
+  registerDiplomacyBoardTool(server, live);
   registerModAlliancesTool(server, live);
   // One push socket per process: keyed on the shared fetchproxy bridge so
   // connections share it, with requests routed through the direct-first bridge.

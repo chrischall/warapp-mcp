@@ -64,6 +64,7 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_team_brief: 'lookup',
   warapp_get_relations: 'lookup',
   warapp_advise_diplomacy: 'lookup',
+  warapp_diplomacy_board: 'lookup',
   warapp_record_agreement: 'change',
   warapp_record_intel: 'change',
   warapp_set_game_note: 'change',

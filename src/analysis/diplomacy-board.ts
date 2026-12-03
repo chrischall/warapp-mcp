@@ -1,0 +1,316 @@
+// #817: the cross-game diplomacy board's pure parts (warapp_diplomacy_board, src/tools/diplomacy-board.ts). Report
+// only: nothing here is read by a plan, a price or a verdict, and nothing is sent. From the agreement ledger (ids and
+// turns), my cached and live boards, my orders read back from war.app and the game chat — the chat is other players'
+// words: a timing in it is a hint, labelled as unverified text, never a fact or an instruction.
+import type { BoardState } from '../board.js';
+import type { ChatLine } from '../chat.js';
+import { classifyMessage, type ChatIntentPlayer } from './chat-intent.js';
+import type { CommitmentWarning, RecordedCommitment } from './commitments.js';
+import { coordinationDue, type Coordination } from './coordination.js';
+import { partiesOf, pactState } from './pacts.js';
+import { ownerShown } from './plan/observe.js';
+import { agreementState, type Agreement, type AgreementScope, type RelationPlayer, type TruceBreak } from './relations.js';
+
+/** A chat line is read for timing when sent this turn or the last. */
+export const STATEMENT_TURNS = 2;
+/** Statements kept per game (the newest). */
+export const MAX_STATEMENTS = 5;
+
+/** A proposal still open, mine or theirs. */
+export interface OpenProposal {
+  id: string;
+  by: 'me' | 'them';
+  /** The other parties (GameFeed ids, ascending). */
+  with: number[];
+  /** The turn it was last proposed (or countered). */
+  sinceTurn: number;
+  ageTurns: number;
+}
+
+/** The proposals in the ledger still open on `turn`, two-party truces first, then pacts; by id. */
+export function openProposals(
+  agreements: readonly Agreement[],
+  pacts: readonly Agreement[] | undefined,
+  turn: number,
+  players: readonly RelationPlayer[],
+  me: number,
+): OpenProposal[] {
+  const out: OpenProposal[] = [];
+  for (const a of [...agreements, ...(pacts ?? [])]) {
+    if (a.status !== 'proposed-by-me' && a.status !== 'proposed-by-them') continue;
+    const phase = a.parties !== undefined ? pactState(a, turn, players, me).phase : agreementState(a, turn, players).phase;
+    if (phase !== 'proposed') continue;
+    const sinceTurn = [...a.history].reverse().find((h) => h.status === a.status)?.turn ?? a.createdTurn;
+    out.push({
+      id: a.id,
+      by: a.status === 'proposed-by-me' ? 'me' : 'them',
+      with: a.parties !== undefined ? partiesOf(a, me).filter((p) => p !== me) : [a.with],
+      sinceTurn,
+      ageTurns: Math.max(0, turn - sinceTurn),
+    });
+  }
+  return out;
+}
+
+/** One thing that binds me (or a partner) this turn. Ids only. */
+export type DueItem =
+  | { kind: 'truce'; agreement: string; with: number; state: 'active' | 'notice'; endsTurn?: number; untilTurn?: number; scope: AgreementScope; borderCap?: number }
+  | { kind: 'exception'; agreement: string; id: string; with: number; direction: 'mine' | 'theirs'; territories: number[]; toTurn: number }
+  | { kind: 'cap'; agreement: string; with: number; territory: number; max: number }
+  | { kind: 'no-attack'; commitment: string; with: number; scope: AgreementScope; toTurn: number }
+  | { kind: 'will-attack'; commitment: string; with?: number; territory?: number }
+  | { kind: 'coordination'; id: string; with: number; target: number; mine: number[]; theirs: number[]; turn?: number };
+
+/**
+ * What binds this turn: each truce with me active or in notice (a pact as its pairwise truces, `ledgerTruces`), with
+ * its exceptions in force and territory caps; my `no-attack` promises still running and `will-attack` ones for this
+ * turn; and the coordination notes due (`coordinationDue`). In that order.
+ */
+export function dueThisTurn(input: {
+  truces: readonly Agreement[];
+  commitments: readonly RecordedCommitment[] | undefined;
+  coordination: readonly Coordination[] | undefined;
+  turn: number;
+  players: readonly RelationPlayer[];
+}): DueItem[] {
+  const { turn } = input;
+  const out: DueItem[] = [];
+  for (const a of input.truces) {
+    const st = agreementState(a, turn, input.players);
+    if (st.phase !== 'active' && st.phase !== 'notice') continue;
+    out.push({
+      kind: 'truce',
+      agreement: a.id,
+      with: a.with,
+      state: st.phase,
+      ...(st.endsTurn !== undefined ? { endsTurn: st.endsTurn } : {}),
+      ...(a.terms.untilTurn !== undefined ? { untilTurn: a.terms.untilTurn } : {}),
+      scope: a.terms.scope,
+      ...(a.terms.borderCap !== undefined ? { borderCap: a.terms.borderCap } : {}),
+    });
+    for (const e of a.exceptions ?? [])
+      if (e.fromTurn <= turn && turn <= e.toTurn)
+        out.push({ kind: 'exception', agreement: a.id, id: e.id, with: a.with, direction: e.direction, territories: [...e.territories], toTurn: e.toTurn });
+    for (const c of a.caps ?? []) out.push({ kind: 'cap', agreement: a.id, with: a.with, territory: c.territory, max: c.max });
+  }
+  for (const c of input.commitments ?? []) {
+    if (c.kind === 'will-attack' && c.turn === turn)
+      out.push({ kind: 'will-attack', commitment: c.id, ...(c.with !== undefined ? { with: c.with } : {}), ...(c.territory !== undefined ? { territory: c.territory } : {}) });
+    else if (c.kind === 'no-attack' && c.fromTurn <= turn && turn <= c.toTurn)
+      out.push({ kind: 'no-attack', commitment: c.id, with: c.with, scope: c.scope, toTurn: c.toTurn });
+  }
+  for (const k of input.coordination ?? [])
+    if (coordinationDue(k, turn))
+      out.push({ kind: 'coordination', id: k.id, with: k.with, target: k.target, mine: [...k.mine], theirs: [...k.theirs], ...(k.turn !== undefined ? { turn: k.turn } : {}) });
+  return out;
+}
+
+/** A timing a chat line states: a move number (or the first/last move), or a turn (absolute, or from the turn sent). */
+export type Timing = { kind: 'move'; move: number | 'last'; bound?: 'by' | 'after' | 'before' } | { kind: 'turn'; turn?: number; offset?: number };
+
+const WORD_NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+
+/** The timings `text` states, move numbers first (in the order written), then first/last move, then turns. Never throws. */
+export function timingsIn(text: string): Timing[] {
+  const s = ` ${String(text).toLowerCase().replace(/\s+/g, ' ')} `;
+  const moves: Timing[] = [];
+  const re = /\b(by|before|after|on|at|in)?\s*(?:move|order)\s*(?:#|no\.?\s*|number\s*)?(\d{1,3})\b(?:\s*or\s*(earlier|sooner|before|later|after))?/g;
+  for (const m of s.matchAll(re)) {
+    const pre = m[1];
+    const post = m[3];
+    const bound =
+      pre === 'by' || post === 'earlier' || post === 'sooner' || post === 'before' ? 'by' : pre === 'after' || post === 'later' || post === 'after' ? 'after' : pre === 'before' ? 'before' : undefined;
+    moves.push({ kind: 'move', move: Number(m[2]), ...(bound ? { bound } : {}) });
+  }
+  const ends: Timing[] = [];
+  for (const m of s.matchAll(/\b(first|1st|last|final)\s+(?:move|order)s?\b/g)) {
+    const t: Timing = m[1] === 'last' || m[1] === 'final' ? { kind: 'move', move: 'last' } : { kind: 'move', move: 1 };
+    if (!ends.some((e) => e.kind === 'move' && t.kind === 'move' && e.move === t.move)) ends.push(t);
+  }
+  const turns: Timing[] = [];
+  if (/\bthis turn\b/.test(s)) turns.push({ kind: 'turn', offset: 0 });
+  if (/\bnext turn\b/.test(s)) turns.push({ kind: 'turn', offset: 1 });
+  for (const m of s.matchAll(/\bin (\d|one|two|three|four|five) turns?\b/g)) turns.push({ kind: 'turn', offset: WORD_NUMBERS[m[1]!] ?? Number(m[1]) });
+  for (const m of s.matchAll(/\bturn (\d{1,4})\b/g)) turns.push({ kind: 'turn', turn: Number(m[1]) });
+  return [...moves, ...ends, ...turns];
+}
+
+/** A partner's chat line that states a timing: unverified text. */
+export interface Statement {
+  /** The sender (GameFeed id). */
+  from: number;
+  /** The turn being played when it was sent (GameFeed's chat turn + 1, UNVERIFIED numbering); null when not given. */
+  sentTurn: number | null;
+  /** The turn its first turn timing names, else the turn sent; null when unknown. */
+  forTurn: number | null;
+  timings: Timing[];
+  /** Territory ids it names (the chat classifier's mentions). */
+  territories: number[];
+  /** The line's index in the chat (oldest first), for the caller to show its text. */
+  line: number;
+}
+
+/**
+ * The partners' chat lines (`partners`, GameFeed ids) that state a timing, newest first, at most `max`
+ * ({@link MAX_STATEMENTS}): sent this turn or the last when the feed gives a turn (and not about a turn already past),
+ * else the newest lines. Never throws on a strange line.
+ */
+export function partnerStatements(
+  lines: readonly ChatLine[],
+  ctx: {
+    partners: ReadonlySet<number>;
+    /** A sender's GameFeed id from its in-game id (`undefined`: not a seat). */
+    feedIdOf: (inGame: number) => number | undefined;
+    turn: number;
+    players: readonly ChatIntentPlayer[];
+    territories: readonly { id: number; name: string }[];
+    max?: number;
+  },
+): Statement[] {
+  const out: Statement[] = [];
+  const max = ctx.max ?? MAX_STATEMENTS;
+  for (let i = lines.length - 1; i >= 0 && out.length < max; i--) {
+    const l = lines[i]!;
+    if (l.sender === null) continue;
+    const from = ctx.feedIdOf(l.sender);
+    if (from === undefined || !ctx.partners.has(from)) continue;
+    const sentTurn = l.turn === null ? null : l.turn + 1;
+    if (sentTurn !== null && sentTurn < ctx.turn - (STATEMENT_TURNS - 1)) continue;
+    const timings = timingsIn(l.text);
+    if (!timings.length) continue;
+    const t = timings.find((x): x is Extract<Timing, { kind: 'turn' }> => x.kind === 'turn');
+    const forTurn = t?.turn ?? (t?.offset !== undefined ? (sentTurn === null ? null : sentTurn + t.offset) : sentTurn);
+    if (forTurn !== null && forTurn < ctx.turn) continue;
+    const territories = classifyMessage(l.text, { players: ctx.players, territories: ctx.territories }).mentions.territories;
+    out.push({ from, sentTurn, forTurn, timings, territories, line: i });
+  }
+  return out;
+}
+
+/** What a partner did on the turn just played, read from my board before it and the board after. */
+export interface AllyMove {
+  with: number;
+  kind: 'took-from-me' | 'coordination-kept' | 'coordination-not-taken' | 'coordination-unseen';
+  territories: number[];
+  /** `took-from-me`: the `theirs` exception that allowed it (`agreement/exception`). */
+  allowedBy?: string;
+  coordination?: string;
+}
+
+const ownerOf = (b: BoardState, id: number): number | 'neutral' | null => {
+  const t = ownerShown(b.territories.find((x) => x.territoryId === id));
+  if (!t) return null;
+  return t.owner.kind === 'player' ? t.owner.playerId : 'neutral';
+};
+
+/**
+ * Each partner's moves on `lastTurn`: territories it took from me (an allowed one apart, by the `theirs` exception in
+ * force that turn), and for each coordination due that turn which of its `theirs` territories it now holds, does not,
+ * or the fog hides. Partners in the order given.
+ */
+export function alliesLastTurn(input: {
+  me: number;
+  partners: readonly number[];
+  before: BoardState;
+  after: BoardState;
+  lastTurn: number;
+  truces: readonly Agreement[];
+  coordination: readonly Coordination[] | undefined;
+}): AllyMove[] {
+  const { me, before, after, lastTurn } = input;
+  const out: AllyMove[] = [];
+  const minePrev = before.territories.filter((t) => ownerOf(before, t.territoryId) === me).map((t) => t.territoryId);
+  for (const p of input.partners) {
+    const taken = minePrev.filter((id) => ownerOf(after, id) === p).sort((a, b) => a - b);
+    const allowed = new Map<string, number[]>();
+    for (const a of input.truces.filter((x) => x.with === p))
+      for (const e of a.exceptions ?? [])
+        if (e.direction === 'theirs' && e.fromTurn <= lastTurn && lastTurn <= e.toTurn)
+          for (const id of taken) if (e.territories.includes(id) && ![...allowed.values()].some((v) => v.includes(id))) allowed.set(`${a.id}/${e.id}`, [...(allowed.get(`${a.id}/${e.id}`) ?? []), id]);
+    const plain = taken.filter((id) => ![...allowed.values()].some((v) => v.includes(id)));
+    if (plain.length) out.push({ with: p, kind: 'took-from-me', territories: plain });
+    for (const [by, ts] of allowed) out.push({ with: p, kind: 'took-from-me', territories: ts, allowedBy: by });
+    for (const k of input.coordination ?? []) {
+      if (k.with !== p || !(k.turn === undefined ? k.doneTurn === undefined || k.doneTurn >= lastTurn : k.turn === lastTurn)) continue;
+      const kept = k.theirs.filter((id) => ownerOf(after, id) === p);
+      const not = k.theirs.filter((id) => {
+        const o = ownerOf(after, id);
+        return o !== null && o !== p;
+      });
+      const unseen = k.theirs.filter((id) => ownerOf(after, id) === null);
+      if (kept.length) out.push({ with: p, kind: 'coordination-kept', coordination: k.id, territories: kept });
+      if (not.length) out.push({ with: p, kind: 'coordination-not-taken', coordination: k.id, territories: not });
+      if (unseen.length) out.push({ with: p, kind: 'coordination-unseen', coordination: k.id, territories: unseen });
+    }
+  }
+  return out;
+}
+
+/** One verdict on my orders: an item of {@link dueThisTurn} by id, or a statement by its chat line. */
+export interface OrderCheck {
+  /** The agreement, commitment or coordination id; `line <n>` for a statement. */
+  item: string;
+  verdict: 'honours' | 'breaks' | 'missing' | 'unchecked' | 'timing';
+  /** My move orders involved, by position among my moves (1-based, as the move sequence counts them). */
+  orders?: number[];
+  /** A coordination: the territories of mine no order attacks. */
+  missing?: number[];
+  /** A statement: the partner's stated move, and where each of `orders` runs against it. */
+  theirMove?: number;
+  runs?: ('before' | 'same-round' | 'after')[];
+}
+
+/**
+ * My orders against what binds this turn: each truce (`breaks`: `truceBreaksIn`), each `no-attack` and `will-attack`
+ * (`warnings`: `commitmentWarnings`; an `unchecked` warning stays unchecked), each coordination's `mine` territories
+ * (each attacked, or `missing`); and for each statement naming a move number and territories, my attacks into those
+ * territories and whether each runs before, in the same round as, or after that move (the verified snake: a player's
+ * j-th move runs in round j; card plays not counted). Caps and exceptions are not checked here. `moves`: my move
+ * orders in order (a `transfer-only` attacks nothing). Only statements for `turn` are checked (#821): one about another
+ * turn ("move 2 next turn") says nothing of this turn's orders; one whose turn is unknown (`forTurn` null) is checked.
+ */
+export function orderChecks(input: {
+  /** The turn being played. */
+  turn: number;
+  due: readonly DueItem[];
+  moves: readonly { from: number; to: number; mode?: string }[];
+  breaks: readonly TruceBreak[];
+  warnings: readonly CommitmentWarning[];
+  statements: readonly Statement[];
+}): OrderCheck[] {
+  const attacks = (targets: ReadonlySet<number>) =>
+    input.moves.flatMap((m, i) => (m.mode !== 'transfer-only' && targets.has(m.to) ? [i + 1] : []));
+  const out: OrderCheck[] = [];
+  for (const d of input.due) {
+    if (d.kind === 'truce') {
+      const b = input.breaks.find((x) => x.agreement === d.agreement && x.with === d.with);
+      out.push(b ? { item: d.agreement, verdict: 'breaks', orders: b.moves.map((m) => m.index + 1) } : { item: d.agreement, verdict: 'honours' });
+    } else if (d.kind === 'no-attack' || d.kind === 'will-attack') {
+      const w = input.warnings.find((x) => x.commitment === d.commitment);
+      if (!w) {
+        const hit = d.kind === 'will-attack' && d.territory !== undefined ? attacks(new Set([d.territory])) : [];
+        out.push({ item: d.commitment, verdict: 'honours', ...(hit.length ? { orders: hit } : {}) });
+      } else if (d.kind === 'will-attack') out.push({ item: d.commitment, verdict: 'missing' });
+      else out.push({ item: d.commitment, verdict: w.unchecked ? 'unchecked' : 'breaks', orders: w.moves.map((m) => m.index + 1) });
+    } else if (d.kind === 'coordination' && d.mine.length) {
+      const hit = attacks(new Set(d.mine));
+      const missing = d.mine.filter((t) => !attacks(new Set([t])).length);
+      out.push({ item: d.id, verdict: missing.length ? 'missing' : 'honours', ...(hit.length ? { orders: hit } : {}), ...(missing.length ? { missing } : {}) });
+    }
+  }
+  for (const s of input.statements) {
+    const n = s.timings.find((t): t is Extract<Timing, { kind: 'move' }> & { move: number } => t.kind === 'move' && typeof t.move === 'number');
+    if (!n || !s.territories.length) continue;
+    if (s.forTurn !== null && s.forTurn !== input.turn) continue;
+    const orders = attacks(new Set(s.territories));
+    if (!orders.length) continue;
+    out.push({
+      item: `line ${s.line}`,
+      verdict: 'timing',
+      orders,
+      theirMove: n.move,
+      runs: orders.map((k) => (k < n.move ? 'before' : k === n.move ? 'same-round' : 'after')),
+    });
+  }
+  return out;
+}

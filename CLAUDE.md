@@ -75,7 +75,7 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   agent's own reply is gated, below); D3 the honesty line is the plan's
   default (no false statement of fact, no promise the plan does not intend, withholding is free, never
   claim to be human, a truce ends with the agreed notice). Every other tool
-  is read-only, `warapp_plan_turn`, `warapp_track_opponents`, `warapp_advise_diplomacy`, `warapp_turn_queue` (#816: every game waiting on me in one call, each a compact brief; it plans as `warapp_plan_turn` does, so it writes what that tool writes; `src/tools/CLAUDE.md`), `warapp_build_orders` (#814: intents in, submit-ready orders out; `src/tools/CLAUDE.md`) and `warapp_move_order` (#791: where
+  is read-only, `warapp_plan_turn`, `warapp_track_opponents`, `warapp_advise_diplomacy`, `warapp_diplomacy_board` (#817: open proposals, what binds this turn, partners' timing statements and last moves, my orders checked, across games; `src/tools/diplomacy-board.ts`), `warapp_turn_queue` (#816: every game waiting on me in one call, each a compact brief; it plans as `warapp_plan_turn` does, so it writes what that tool writes; `src/tools/CLAUDE.md`), `warapp_build_orders` (#814: intents in, submit-ready orders out; `src/tools/CLAUDE.md`) and `warapp_move_order` (#791: where
   each of my moves falls in the turn's move sequence; `src/tools/CLAUDE.md`) included. The two-step token
   confirmation verifies no person — on a client that cannot prompt it is advisory (the model itself
   supplies the token) — so a write preview's sentences name things by id only, and every

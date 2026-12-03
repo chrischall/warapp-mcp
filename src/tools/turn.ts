@@ -3403,6 +3403,7 @@ function planTurnInput() {
               'land; `wholeInView`: neither, the only routes that came true in the arena), per turn for up to 4 turns the captures [territory, defenders, attackers, from, deploy] at your income plus your stacks ' +
               'beside it, it deploying its whole estimate on its biggest stack beside you each turn, `eliminatedOn` (null: not within 4 turns), ' +
               'the attackers and income it takes, `incomeElsewhere`, and `firstStep` (this turn\'s orders for it; an intent, not checked). ' +
+              'Your own id or a teammate\'s gives `notTarget` (`me` / `teammate`) and a `reason`; a player with nothing in view, `inView: false`. ' +
               'Report only: the plan\'s orders do not change.',
           ),
   });

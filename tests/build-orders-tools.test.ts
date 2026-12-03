@@ -5,7 +5,7 @@ import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { armiesToTake } from '../src/analysis/combat.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
-import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
+import { writeLatestGameInfo, type SyntheticCard, type SyntheticTerritory } from './protocol/live-bundle.js';
 import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
 
 let h: Harness | undefined;
@@ -19,12 +19,12 @@ const ANN = { feed: '3312345644', inGame: 123456 };
 const BOB = { feed: '7176543229', inGame: 765432 };
 const ME_PAGE = { 'https://war.app/InviteToken': `<p>Your invite token is ${ANN.feed}</p>` };
 
-function game(): Record<string, unknown> {
+function game(settings?: Record<string, unknown>): Record<string, unknown> {
   const f = lobbyFixture();
   const players = (f.players as Array<Record<string, string>>).map((p, i) =>
     i === 0 ? { ...p, id: ANN.feed, name: 'Ann' } : i === 1 ? { ...p, id: BOB.feed, name: 'Bob' } : p,
   );
-  return { ...f, state: 'Playing', numberOfTurns: '2', players };
+  return { ...f, state: 'Playing', numberOfTurns: '2', players, ...(settings ? { settings } : {}) };
 }
 
 // Fixture map: 159 – 161 – 157 form bonus 118 (+2); 158 borders all three; 135 borders 159 and 158.
@@ -36,12 +36,12 @@ const BOARD: SyntheticTerritory[] = [
   { id: 135, fogLevel: 4, owner: -1, armies: 0, fogged: true },
 ];
 
-async function harness(): Promise<Harness> {
+async function harness(cards?: { hand: SyntheticCard[]; settings: Record<string, unknown> }): Promise<Harness> {
   return liveHarness({
-    feed: [game()],
+    feed: [game(cards?.settings)],
     pages: ME_PAGE,
     warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
-      if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame]) };
+      if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame], cards ? { [ANN.inGame]: cards.hand } : {}) };
       if (req.method === Method.GameRefresh) return { body: (w) => writeGameDetailsAndChat(w, null, [{ id: ANN.inGame }, { id: BOB.inGame }]) };
       throw new Error(`unexpected method ${req.method}`);
     },
@@ -106,5 +106,55 @@ describe('warapp_build_orders (#814)', () => {
     const res = await h.call('warapp_build_orders', { game_id: GAME, intents: [{ kind: 'take', territory: 157 }], cards: ['Reinforcement'] });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/No card "Reinforcement"/);
+  });
+
+  describe('cards', () => {
+    const R1 = 'abababababababababababababababab';
+    const R2 = 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd';
+    const AIR = '55555555666666667777777788888888';
+    const piece = { NumPieces: 4, InitialPieces: 0, MinimumPiecesPerTurn: 0, Weight: 1.0 };
+    const settings = (max: number) => ({
+      ...(lobbyFixture().settings as Record<string, unknown>),
+      AirliftCard: piece,
+      ReinforcementCard: { ...piece, FixedArmies: 5 },
+      MaxCardsHold: max,
+    });
+    const hand: SyntheticCard[] = [
+      { id: R1, type: 1, armies: 5 },
+      { id: R2, type: 1, armies: 5 },
+      { id: AIR, type: 6 },
+    ];
+    const deployed = (o: Out) => o.orders.filter((x) => x.kind === 'deploy').reduce((n, d) => n + d.armies, 0);
+
+    it('plays the Reinforcement cards named, by name or id, their armies deployed, and warns of a hand left over the limit', async () => {
+      h = await harness({ hand, settings: settings(1) });
+      const none = await build({ intents: [{ kind: 'take', territory: 157 }], cards: [] });
+      const out = await build({ intents: [{ kind: 'take', territory: 157 }], cards: ['Reinforcement', R2] });
+      expect(out.income).toBe(none.income + 10);
+      expect(deployed(out)).toBe(out.income);
+      expect(out.orders.filter((o) => o.kind === 'card')).toEqual([
+        { kind: 'card', card: R1 },
+        { kind: 'card', card: R2 },
+      ]);
+      expect(out.valid).toBe(true);
+      const kept = payload<{ warnings?: string[] }>(await h.call('warapp_build_orders', { game_id: GAME, intents: [{ kind: 'take', territory: 157 }], cards: [] }));
+      expect(JSON.stringify(kept.warnings)).toMatch(/over the card limit/);
+    });
+
+    it('refuses a targeted card, and by default plays and sheds as warapp_plan_turn does', async () => {
+      const AIR2 = '55555555666666667777777799999999';
+      h = await harness({ hand: [{ id: R1, type: 1, armies: 5 }, { id: AIR, type: 6 }, { id: AIR2, type: 6 }], settings: settings(1) });
+      const res = await h.call('warapp_build_orders', { game_id: GAME, intents: [{ kind: 'take', territory: 157 }], cards: ['Airlift'] });
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(/needs a target/);
+      const out = await build({ intents: [{ kind: 'take', territory: 157 }] });
+      // Over the limit of 1: the Reinforcement played, one Airlift discarded, both before any deploy.
+      const kinds = out.orders.map((o) => o.kind);
+      expect(kinds.filter((k) => k === 'card')).toHaveLength(1);
+      expect(kinds.filter((k) => k === 'discard')).toHaveLength(1);
+      expect(kinds.indexOf('deploy')).toBeGreaterThan(Math.max(kinds.indexOf('discard'), kinds.indexOf('card')));
+      expect(out.valid).toBe(true);
+      expect(deployed(out)).toBe(out.income);
+    });
   });
 });

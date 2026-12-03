@@ -116,6 +116,15 @@ describe('buildOrders (#814)', () => {
     expect(poor.unfunded).toEqual([expect.objectContaining({ kind: 'hold', territory: 2, need, have: 3 + 1, short: need - 4 })]);
   });
 
+  it('an unfunded hold reserves nothing: a later move still sees the armies there (#824)', () => {
+    // The hold on 2 is refused (income 1); its 3 armies, less the guard, are still free to move.
+    const r = buildOrders(input({ income: 1, intents: [{ kind: 'hold', territory: 2 }, { kind: 'move', from: 2, to: 1, armies: 'all' }] }));
+    expect(r.unfunded).toEqual([expect.objectContaining({ intent: 0, kind: 'hold', territory: 2 })]);
+    expect(r.rows[1]).toMatchObject({ status: 'ok' });
+    expect(r.moves).toEqual([expect.objectContaining({ from: 2, to: 1 })]);
+    expect(r.moves[0]!.armies).toBeGreaterThanOrEqual(2);
+  });
+
   it('never moves armies that moved in this turn (without Multi-Attack); under Multi-Attack they move on', () => {
     // 1 sends its 4 to 2; 2 then attacks 3 with 9: only 2's own 2 (and deploys) count.
     const intents = [
