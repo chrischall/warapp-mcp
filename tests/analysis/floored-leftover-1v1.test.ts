@@ -77,9 +77,14 @@ const deployedTo = (p: TurnPlan, id: number) => p.deploys.filter((d) => d.territ
 const advances = (p: TurnPlan) => p.moves.filter((m) => m.kind === 'attack' && m.to === 21);
 
 describe('lost 1v1: a floored home bonus takes the leftover before a far advance', () => {
-  for (const income of [17, 22]) {
-    describe(`income ${income}`, () => {
-      const p = plan(income);
+  // #789: at income 17 the spread saves nothing (the ~30 deploy breaks all three either way), so the default plan now
+  // keeps the floors only and advances (below); `legacy-contact-holds` restores the spread there.
+  for (const [income, options] of [
+    [17, { experiments: ['legacy-contact-holds'] }],
+    [22, {}],
+  ] as [number, PlanOptions][]) {
+    describe(`income ${income}${options.experiments ? ' (legacy-contact-holds)' : ''}`, () => {
+      const p = plan(income, options);
       it('makes no advance into the far bonus', () => {
         expect(advances(p)).toEqual([]);
         expect(deployedTo(p, 6)).toBe(0);
@@ -100,6 +105,16 @@ describe('lost 1v1: a floored home bonus takes the leftover before a far advance
     expect(plan(22).warnings).toContain(
       "Player 20's ~30 deploy can still break 2 of bonuses B601 (#601), B602 (#602) and B603 (#603) (20 of it needed): +8 at risk this turn.",
     );
+  });
+
+  it('#789: at income 17 the spread saves nothing, so the floors stay and the rest advances', () => {
+    const p = plan(17);
+    expect(advances(p).length).toBe(1);
+    expect(p.conceded).toEqual([]);
+    expect(p.rationale.join('\n')).toMatch(
+      /1v1 in contact \(#789\): the opponent's one deploy breaks bonuses B601 \(#601\) \(\+4\), B602 \(#602\) \(\+4\) and B603 \(#603\) \(\+4\) as surely with all 11 armies left spread over their borders as without them/,
+    );
+    expect(p.rationale.join('\n')).not.toMatch(/what is left goes to the borders of/);
   });
 
   it('leaves a free-for-all as it was: the advance still goes ahead', () => {
