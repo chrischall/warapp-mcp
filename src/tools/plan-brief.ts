@@ -188,7 +188,7 @@ export function eliminationOf(a: {
   board: BoardState;
   me: number;
   friends: ReadonlySet<number>;
-  /** What I deploy each turn (Reinforcement card armies played this turn included). */
+  /** What I deploy each turn: the income with this turn's Reinforcement card armies out (turn.ts passes `myIncome`). */
   income: number;
   estimates: readonly EnemyDeployEstimate[];
   settings: BriefSettings;
@@ -198,8 +198,10 @@ export function eliminationOf(a: {
   const incomes = new Map(a.estimates.map((e) => [e.playerId, { estimate: e.estimate, ...(e.thinEvidence ? { high: e.thinEvidence.upper } : {}) }]));
   const weakest = weakestNeighbours({ graph: a.graph, board: a.board, me: a.me, friends: a.friends, income: a.income, incomes });
   const target = a.target ?? weakest[0]?.player;
+  // #826: my own id or a teammate's is no target; said so, never "out of view".
+  const notTarget = target === undefined ? undefined : target === a.me ? ('me' as const) : a.friends.has(target) ? ('teammate' as const) : undefined;
   const route =
-    target === undefined
+    target === undefined || notTarget
       ? undefined
       : eliminationRoute({
           graph: a.graph,
@@ -215,7 +217,9 @@ export function eliminationOf(a: {
     weakest: weakest.map((w) => ({ player: w.player, ratio: w.ratio, armies: w.armies, income: w.income })),
     ...(route
       ? { elimination: eliminationView(route, incomes.has(route.target)) }
-      : target !== undefined
+      : notTarget && target !== undefined
+        ? { elimination: { player: target, notTarget, reason: notTarget === 'me' ? 'that is you' : 'a teammate: no elimination route' } }
+        : target !== undefined
         ? { elimination: { player: target, inView: false as const } }
         : {}),
   };

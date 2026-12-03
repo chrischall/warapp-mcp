@@ -50,6 +50,9 @@ describe('timingsIn', () => {
     expect(timingsIn('see you on turn 12')).toEqual([{ kind: 'turn', turn: 12 }]);
     expect(timingsIn('hello there')).toEqual([]);
   });
+  it('names "first move" once however often a line says it', () => {
+    expect(timingsIn('first move, I repeat: my 1st move')).toEqual([{ kind: 'move', move: 1 }]);
+  });
 });
 
 describe('openProposals', () => {
@@ -61,6 +64,10 @@ describe('openProposals', () => {
       { id: 'a1', by: 'me', with: [P], sinceTurn: 5, ageTurns: 3 },
       { id: 'a2', by: 'them', with: [Q], sinceTurn: 7, ageTurns: 1 },
     ]);
+  });
+  it('lists a pact proposal with every other party, never me', () => {
+    const pact: Agreement = { ...newAgreement('p1', P, 'proposed-by-them', 6, { scope: 'all', noticeTurns: 1 }), parties: [ME, P, Q], source: 'ledger' };
+    expect(openProposals([], [pact], 8, players, ME)).toEqual([{ id: 'p1', by: 'them', with: [P, Q], sinceTurn: 6, ageTurns: 2 }]);
   });
 });
 
@@ -166,6 +173,20 @@ describe('alliesLastTurn', () => {
       { with: P, kind: 'coordination-unseen', coordination: 'k1', territories: [12] },
     ]);
   });
+  it('credits a take two exceptions allow to the first one only, and gathers one exception\'s takes', () => {
+    const before = board(t(1, ME), t(2, ME), t(3, ME));
+    const after = board(t(1, P), t(2, P), t(3, ME));
+    const a = {
+      ...agreed('a1', P, 3),
+      exceptions: [
+        { id: 'e1', direction: 'theirs' as const, territories: [1, 2], fromTurn: 7, toTurn: 7, recordedTurn: 6 },
+        { id: 'e2', direction: 'theirs' as const, territories: [2], fromTurn: 7, toTurn: 7, recordedTurn: 6 },
+      ],
+    };
+    expect(alliesLastTurn({ me: ME, partners: [P], before, after, lastTurn: 7, truces: [a] })).toEqual([
+      { with: P, kind: 'took-from-me', territories: [1, 2], allowedBy: 'a1/e1' },
+    ]);
+  });
 });
 
 describe('orderChecks', () => {
@@ -186,6 +207,7 @@ describe('orderChecks', () => {
       { from: 3, to: 12 },
     ];
     const got = orderChecks({
+      turn: 8,
       due,
       moves,
       breaks: [{ agreement: 'a1', with: P, state: 'active', moves: [{ index: 1, from: 2, to: 5 }] }],
@@ -207,6 +229,7 @@ describe('orderChecks', () => {
   });
   it('a move at their move number runs in the same round; after it, later', () => {
     const got = orderChecks({
+      turn: 8,
       due: [],
       moves: [{ from: 1, to: 2 }, { from: 1, to: 2 }, { from: 1, to: 5 }],
       breaks: [],
@@ -214,5 +237,17 @@ describe('orderChecks', () => {
       statements: [{ from: P, sentTurn: 8, forTurn: 8, timings: [{ kind: 'move', move: 'last' }, { kind: 'move', move: 2 }], territories: [2, 5], line: 1 }],
     });
     expect(got).toEqual([{ item: 'line 1', verdict: 'timing', orders: [1, 2, 3], theirMove: 2, runs: ['before', 'same-round', 'after'] }]);
+  });
+  it('checks only statements for this turn: "move 2 next turn" is not held against this turn\'s orders (#821)', () => {
+    const at = (forTurn: number | null, line: number) => ({ from: P, sentTurn: 8, forTurn, timings: [{ kind: 'move' as const, move: 2 }], territories: [2], line });
+    const got = orderChecks({
+      turn: 8,
+      due: [],
+      moves: [{ from: 1, to: 2 }],
+      breaks: [],
+      warnings: [],
+      statements: [at(9, 0), at(8, 1), at(null, 2)],
+    });
+    expect(got.map((c) => c.item)).toEqual(['line 1', 'line 2']);
   });
 });

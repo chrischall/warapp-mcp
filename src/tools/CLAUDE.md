@@ -98,7 +98,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   took from me (a `theirs` exception in force apart, `allowedBy`), and a coordination due that turn's `theirs` targets kept, not taken, or
   unseen (a failed attack leaves no trace); `orderChecks`: `truceBreaksIn` and `commitmentWarnings` on my orders (Bombs included) give each
   truce, promise and coordination `honours` / `breaks` / `missing` / `unchecked`, my moves by position among my move orders (1-based); a
-  statement with a move number and territories gives where each of my attacks into them runs (`before` / `same-round` / `after`, the
+  statement for this turn (#821: one about another turn is skipped) with a move number and territories gives where each of my attacks into them runs (`before` / `same-round` / `after`, the
   verified snake: my k-th move against their N-th; card plays not counted). Caps are listed, not checked (warapp_check_plan does). Ids in
   each entry, names once in `names` (through `untrustedText`). ~2.2 KB of data on the test fixture (one game, 4 items, one statement).
   **Where my k-th move falls (#791 item 7, `warapp_move_order`, read-only; `src/analysis/move-timing.ts` pure,
@@ -1269,7 +1269,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   the owner's estimate; the source the named one or the stack beside it with the most armies free (its own and deploys,
   less what left, the guard and any `hold`'s reserve; Multi-Attack adds armies transferred in earlier), the shortfall
   deployed there if the income and the Local Deployment pools (`deployPools`/`chargeDeploys`) allow; `hold` deploys up to
-  `holdAgainst` the strongest opponent's stacks beside it (+ its estimate by default, or `against`) and reserves it;
+  `holdAgainst` the strongest opponent's stacks beside it (+ its estimate by default, or `against`) and reserves it (only once funded: a refused hold reserves nothing, #824);
   `move` as given (`all` = free). An intent not funded in full is not ordered (no partial attack, nothing deployed) and is
   in `unfunded` (`need`, `have`, `short`, `reason`: `income` or `local-deployment` among others). No-Split: one order per
   source. Moves by `scheduleMoves` (transfers, strikes, neutrals, attacks into stacks), `late` territories' moves after
@@ -1305,7 +1305,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   high — thin evidence's upper bound, else the estimate) and `elimination` for `eliminate` (a GameFeed id), else the first
   of `weakest` (absent when neither): the route at my income (card armies out) and its estimate, territories by id only,
   `wholeInView` (no hidden armies or fog beside its land: the only routes that came true on time in the arena), each turn's captures as `[territory, defenders, attackers, from, deploy]` arrays, `firstStep` as `orders`-shaped deploy
-  and move intents (not checked, never added to `orders`); a player with nothing in view is `{ player, inView: false }`.
+  and move intents (not checked, never added to `orders`); a player with nothing in view is `{ player, inView: false }`;
+  my own id or a teammate's is `{ player, notTarget: 'me' | 'teammate', reason }` (#826), never "out of view".
   The board is the brief's (static seats as neutrals). Not a tool of its own: it reads only what the plan already holds.
   On the tools' fixture, `elimination` for the one opponent is ~0.5 KB.
   tools' fixture: compact 13.4 KB, full 21.8 KB, structured 2.2 KB (one strike, 0.5 KB).

@@ -279,7 +279,6 @@ export function buildOrders(input: BuildInput): BuildResult {
         continue;
       }
       const need = Math.max(0, d - specialUnitStrength(here.specialUnits));
-      reserved.set(t, Math.max(reserved.get(t) ?? 0, need));
       const now = standing(t);
       const short = Math.max(0, need - now);
       const can = deployable(t, short);
@@ -287,6 +286,8 @@ export function buildOrders(input: BuildInput): BuildResult {
         refuse(i, 'hold', t, shortReason(short), { need, have: now + can, short: short - can, ...(hidden ? { hidden: true as const } : {}) });
         continue;
       }
+      // Reserved only once funded (#824): a refused hold leaves its armies free for later intents.
+      reserved.set(t, Math.max(reserved.get(t) ?? 0, need));
       deploy(t, short);
       rows.push({ intent: i, kind: 'hold', territory: t, status: 'ok', armies: need, ...(short ? { deploy: short } : {}), need, ...(hidden ? { hidden: true as const } : {}) });
       continue;

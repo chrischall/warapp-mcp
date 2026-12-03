@@ -158,7 +158,7 @@ async function readGame(ctx: LiveContext, id: number, me: number, withOrders: bo
           turn,
           moves: moves.map((m): OrderMove => ({ from: m.from, to: m.to, ...(m.mode === 'transfer-only' ? { transferOnly: true } : {}) })),
         });
-        checks = orderChecks({ due, moves, breaks, warnings: warned, statements });
+        checks = orderChecks({ turn, due, moves, breaks, warnings: warned, statements });
         ordersSource = seat.hasCommittedOrders ? 'committed' : 'entered';
         if (read.unread.length) warnings.push(`${read.unread.length} order(s) war.app holds could not be read back: not checked.`);
       }

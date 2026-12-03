@@ -156,3 +156,18 @@ describe('stagingReport (#791 item 9)', () => {
     expect(r.find((e) => e.bonusId === 200)).toMatchObject({ costNow: null, fogged: true });
   });
 });
+
+describe('the step toward a member two away', () => {
+  it('goes through a member of the bonus before a cheaper territory outside it', () => {
+    // 1 mine; 2 (5, a member) and 3 (1, not) both lead to 4, the other member. Bonus 100 = {2, 4}.
+    const map = makeMap(4, [[1, 2], [1, 3], [2, 4], [3, 4]], [[100, 4, [2, 4]]]);
+    const after = new Map<number, SimTerritory>([
+      [1, terr(ME, 20)],
+      [2, terr('neutral', 5)],
+      [3, terr('neutral', 1)],
+      [4, terr('neutral', 2)],
+    ]);
+    const [entry] = stagingReport({ ...input(), graph: buildGraph(map), after });
+    expect(entry).toMatchObject({ bonusId: 100, steps: 2, capturesNow: [2] });
+  });
+});

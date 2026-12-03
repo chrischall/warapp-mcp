@@ -266,9 +266,12 @@ export interface OrderCheck {
  * (each attacked, or `missing`); and for each statement naming a move number and territories, my attacks into those
  * territories and whether each runs before, in the same round as, or after that move (the verified snake: a player's
  * j-th move runs in round j; card plays not counted). Caps and exceptions are not checked here. `moves`: my move
- * orders in order (a `transfer-only` attacks nothing).
+ * orders in order (a `transfer-only` attacks nothing). Only statements for `turn` are checked (#821): one about another
+ * turn ("move 2 next turn") says nothing of this turn's orders; one whose turn is unknown (`forTurn` null) is checked.
  */
 export function orderChecks(input: {
+  /** The turn being played. */
+  turn: number;
   due: readonly DueItem[];
   moves: readonly { from: number; to: number; mode?: string }[];
   breaks: readonly TruceBreak[];
@@ -298,6 +301,7 @@ export function orderChecks(input: {
   for (const s of input.statements) {
     const n = s.timings.find((t): t is Extract<Timing, { kind: 'move' }> & { move: number } => t.kind === 'move' && typeof t.move === 'number');
     if (!n || !s.territories.length) continue;
+    if (s.forTurn !== null && s.forTurn !== input.turn) continue;
     const orders = attacks(new Set(s.territories));
     if (!orders.length) continue;
     out.push({
