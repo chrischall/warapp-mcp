@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.34.3](https://github.com/chrischall/warapp-mcp/compare/v0.34.2...v0.34.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **chat:** keep reading past a phrasal verb for a target, and catch counts stated after "at" ([#853](https://github.com/chrischall/warapp-mcp/issues/853)) ([4b101fc](https://github.com/chrischall/warapp-mcp/commit/4b101fc4114058e262da032f0cf8a5b446e1ecea))
+* **tools:** name the game id on every brief line, and carry the outlook in the structured plan ([#854](https://github.com/chrischall/warapp-mcp/issues/854)) ([05f26c5](https://github.com/chrischall/warapp-mcp/commit/05f26c521b0ccf2d57d3645cc9096208ca3793b4))
+
 ## [0.34.2](https://github.com/chrischall/warapp-mcp/compare/v0.34.1...v0.34.2) (2026-12-03)
 
 
