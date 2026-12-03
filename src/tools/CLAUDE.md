@@ -94,7 +94,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `cards` (mine or others') apply the client's own card help text, read from the bundle 2026-12-03, NOT verified live:
   Order Priority sorts its players first (more cards first; equal keeps the drawn order); an Order Delay above move d
   holds that player's moves d.. until the others' have run, and both players' delayed moves mix as the snake would have
-  run them (one Delay per player). Any card makes the answer `approximate` with `CARD_NOTE`. One GameFeed read
+  run them (one Delay per player). Any card makes the answer `approximate` with `CARD_NOTE`. `players` filters what is
+  listed only: every opponent still playing is timed, so `slot` is my place among all of them (#793). One GameFeed read
   (`GetMap=false`), no board read; the account is the decision log's, else the signed-in one.
 - **Chat has channels (part A1 of `docs/PLAN-TEAMS.md`).** The `GameRefresh` read of **public** messages is
   VERIFIED LIVE 2026-11-14 (count, time, turn, sender and channel matched GameFeed `GetChat=true`); team and

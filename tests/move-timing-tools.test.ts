@@ -75,6 +75,19 @@ describe('warapp_move_order', () => {
     expect(p.moves[0]!.players.find((x) => x.player === B)!.theirMovesBefore).toBe(1);
   });
 
+  it('#793: with `players`, lists only those but places my move among every opponent still playing', async () => {
+    h = await liveHarness({ feed: [playing()], pages: SIGNED_IN });
+    const p = payload<Out>(await h.call('warapp_move_order', { game_id: GAME, moves: [1, 2], move_order: [B, ME, A], players: [A] }));
+    expect(p.basis.map((b) => b.player)).toEqual([A]);
+    expect(p.moves[0]!.players.map((x) => x.player)).toEqual([A]);
+    // B moves before me in round 1 (second of three), after me in round 2 (first of three), whatever the filter.
+    expect(p.moves[0]!.slot).toEqual({ position: 2, of: 3 });
+    expect(p.moves[1]!.slot).toEqual({ position: 2, of: 3 });
+    // The other filter: A first, me second whichever player is listed.
+    const q = payload<Out>(await h.call('warapp_move_order', { game_id: GAME, moves: [1], move_order: [A, ME, B], players: [B] }));
+    expect(q.moves[0]!.slot).toEqual({ position: 2, of: 3 });
+  });
+
   it('applies card plays and says the card rule is the client help text, not verified live', async () => {
     h = await liveHarness({ feed: [playing()], pages: SIGNED_IN });
     const p = payload<Out>(
