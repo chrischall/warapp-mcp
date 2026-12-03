@@ -1,11 +1,24 @@
 // #814: warapp_build_orders — intents in, the orders warapp_submit_turn accepts out. Synthetic board on the anonymized
 // lobby fixture's map; no war.app traffic.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// #837 item 7: the income warapp_build_orders hands the commander check, recorded (the check itself runs unchanged).
+const commanderIncomes = vi.hoisted(() => [] as number[]);
+vi.mock('../src/tools/turn.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/tools/turn.js')>();
+  return {
+    ...real,
+    commanderCheck: (...a: Parameters<typeof real.commanderCheck>) => {
+      commanderIncomes.push(a[1].income);
+      return real.commanderCheck(...a);
+    },
+  };
+});
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { armiesToTake } from '../src/analysis/combat.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
-import { writeLatestGameInfo, type SyntheticCard, type SyntheticTerritory } from './protocol/live-bundle.js';
+import { writeLatestGameInfo, type SyntheticActiveCard, type SyntheticCard, type SyntheticTerritory } from './protocol/live-bundle.js';
 import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
 
 let h: Harness | undefined;
@@ -36,12 +49,16 @@ const BOARD: SyntheticTerritory[] = [
   { id: 135, fogLevel: 4, owner: -1, armies: 0, fogged: true },
 ];
 
-async function harness(cards?: { hand: SyntheticCard[]; settings: Record<string, unknown> }, board: SyntheticTerritory[] = BOARD): Promise<Harness> {
+async function harness(
+  cards?: { hand: SyntheticCard[]; settings: Record<string, unknown> },
+  board: SyntheticTerritory[] = BOARD,
+  active?: SyntheticActiveCard[],
+): Promise<Harness> {
   return liveHarness({
     feed: [game(cards?.settings)],
     pages: ME_PAGE,
     warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
-      if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, board, [ANN.inGame], cards ? { [ANN.inGame]: cards.hand } : {}) };
+      if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, board, [ANN.inGame, ...(active ? [BOB.inGame] : [])], cards ? { [ANN.inGame]: cards.hand } : {}, undefined, active) };
       if (req.method === Method.GameRefresh) return { body: (w) => writeGameDetailsAndChat(w, null, [{ id: ANN.inGame }, { id: BOB.inGame }]) };
       throw new Error(`unexpected method ${req.method}`);
     },
@@ -206,6 +223,20 @@ describe('warapp_build_orders (#814)', () => {
       expect(away.refusal).toMatch(/commander on territory 159/);
       const home = await build({ intents: [{ kind: 'deploy', territory: 159, armies: 7 }] });
       expect(home.valid).toBe(true);
+    });
+
+    it("#837 item 7: under Sanctions on me the commander check reads the submit's income (the cut one), not the board's", async () => {
+      const CMDR = '0123456789abcdef0123456789abcdef';
+      const board: SyntheticTerritory[] = [{ ...BOARD[0]!, units: [{ kind: 'commander', id: CMDR, owner: ANN.inGame }] }, ...BOARD.slice(1)];
+      // The lobby fixture: Sanctions 60% for 1 turn; numberOfTurns 2, so turn 3, the card running until turn 4.
+      const san: SyntheticActiveCard = { card: 'Sanctions', target: ANN.inGame, by: BOB.inGame, guid: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', expiresAfterTurn: 3 };
+      h = await harness({ hand: [], settings: { ...(lobbyFixture().settings as Record<string, unknown>), Commanders: true } }, board, [san]);
+      commanderIncomes.length = 0;
+      const out = await build({ intents: [{ kind: 'deploy', territory: 159, armies: 2 }] });
+      // warapp_submit_turn checks the commander at `sanction.income` (5 cut to 2 at 60%), and so does this.
+      expect(out.income).toBe(2);
+      expect(commanderIncomes).toEqual([2]);
+      expect(out.valid).toBe(true);
     });
   });
 });

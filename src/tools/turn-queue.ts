@@ -118,6 +118,9 @@ export function compactPlan(s: Rec, includeOrders: boolean): Rec {
     needIfReinforced: r.needIfReinforced,
     valuePerArmy: r.valuePerArmy,
     ...(r.eliminates !== undefined ? { eliminates: r.eliminates } : {}),
+    // #837 item 1: an unsure strike says so, with how many neighbours the fog hides; a sure one carries neither field.
+    ...(r.sure === false ? { sure: false } : {}),
+    ...(Array.isArray(r.unseen) && r.unseen.length ? { unseen: r.unseen.length } : {}),
   }));
   const strikesMore = Math.max(0, strikes.length - QUEUE_STRIKES_MAX) + (typeof s.strikesMore === 'number' ? s.strikesMore : 0);
   const orders = Array.isArray(s.orders) ? s.orders : [];

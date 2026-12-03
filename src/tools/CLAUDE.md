@@ -1300,7 +1300,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   in `unfunded` (`need`, `have`, `short`, `reason`: `income` or `local-deployment` among others); #829: a `deploy` places
   the part the income or its pool allows (`deploy` on its row) instead of sending it all to the leftover. #829: two
   intents on one source and target are one order (the later row's `mergedWith`), since the submit refuses a pair listed
-  twice. No-Split: one order per source, sized for the whole stack once every deploy has landed (war.app moves it all);
+  twice; #837 item 2: every capture row in it reports the whole order's `winChance` (its armies against what that row was
+  sized for), not its own share's. No-Split: one order per source, sized for the whole stack once every deploy has landed (war.app moves it all);
   a hold on a territory and an order out of it are never both ordered — the later is `unfunded` with `no-split`.
   Moves by `scheduleMoves` (transfers, strikes, neutrals, attacks into stacks), `late` territories' moves after
   all. Every army is deployed (`leftover`: each pool's rest inside it, then `leftover_to`, else the busiest deploy).
@@ -1309,7 +1310,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `refusals` (`code`, `text`, `override`; `refusal` the first's text): `orders` (`validateTurn`), `must-use-card` (the
   hand over the limit, error 51, the team's as the submit counts it), `truce` (`truceBreaksIn` on the ledger,
   `break_agreement`), `attack-ally` (`attacksOnAllies`, Diplomacy 2 only, `attack_ally`) and `commander-risk` (the
-  submit's `commanderCheck` in a Commanders game, `accept_commander_risk`). Nothing is ordered differently for them:
+  submit's `commanderCheck` in a Commanders game, `accept_commander_risk`; #837 item 7: at the submit's own income — what
+  my gold buys in a commerce game, else the board's income after the Sanctions on me — which the deploy total uses too). Nothing is ordered differently for them:
   the intents stay the caller's. Territories by id only. Not done: running warapp_check_plan on the
   result (pass `orders` to it), multi-source captures, captures counted as Multi-Attack sources.
 - **What the orders stage for next turn (#791 item 9; report only, `src/analysis/staging.ts`).** With `staging: true`
@@ -1382,7 +1384,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   nextIncome(+Low), firstMover's `who`, opponents (id, estimate, source, range, coverage), `weakBorders` (the borders whose
   `holdable` is not true), free captures (+ the bonuses each completes), bonus holds, bonusesAtRisk ids, conceded and
   warnings counts, `strikes` (#829 item 9: the #815 strike options, `QUEUE_STRIKES_MAX` (3) — territory, owner, need,
-  needIfReinforced, valuePerArmy, eliminates — `strikesMore` counting the rest) and the orders' count (`include_orders`: the orders, outside the size cap). `outlook` is read back from
+  needIfReinforced, valuePerArmy, eliminates; #837 item 1: an unsure strike adds `sure: false` and `unseen`, the count of
+  hidden neighbours, a sure one neither — `strikesMore` counting the rest) and the orders' count (`include_orders`: the orders, outside the size cap). `outlook` is read back from
   the outlook log the plan just wrote (`latest.state`/`lean` + `storedPlanOf`). Where the list flags private, team or group
   chat (`diplomacy` default true) one chat read (`readChat` + the cursor's `chatUnread`, never marked seen; "unread" is THIS
   machine's chat cursor, not war.app's read marks, #829 item 14) gives other

@@ -142,7 +142,9 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
 
       // The cards: as warapp_plan_turn plays them, or the ones named.
       const warnings: string[] = [];
-      const base = setup.income - setup.cards.extraArmies;
+      // #837 item 7: the income warapp_submit_turn checks (`modelled`): what my gold buys in a commerce game, else the
+      // board's income after the Sanctions on me. The deploy total and the commander check both read it.
+      const base = setup.commerce ? setup.commerce.armies : setup.sanction.income;
       let plays: Card[] = setup.cards.plays;
       let discards: Card[] = setup.cards.discards;
       if (cardRefs) {
