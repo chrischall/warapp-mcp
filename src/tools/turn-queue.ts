@@ -1,0 +1,418 @@
+// warapp_turn_queue (#816): one read-only call that briefs every game waiting on me, boot-soonest first, so a play loop
+// spends one call per tick instead of the game list, a plan per game and a prompt restating each game.
+//
+// Each brief is built from what the other tools already compute: the game list (warapp_my_games' fetchMyGames: the
+// boot clock, the unread flags), my strategy note (src/game-note-store.ts), warapp_plan_turn's own `structured: true`
+// answer (`runPlanTurn`, so every side effect of a plan runs as it does for that tool), the outlook log that plan just
+// wrote (`storedPlanOf`, as the triage rows read it) and, where war.app flags unread private, team or group chat, the
+// unread messages of other players there (readChat + the chat cursor, never marked seen). Bounded: at most `max_games`
+// plans per call, one game at a time, each under its own timeout and all under one time budget; a game that fails or
+// times out is a partial result with its reason, never a failed call. Each brief is cut to MAX_BRIEF_CHARS, saying what
+// was cut.
+import type { McpServer } from '@modelcontextprotocol/server';
+import type { EnvSource } from '@chrischall/mcp-utils';
+import { z } from 'zod';
+import { isFinished, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
+import { readOutlookLog } from '../outlook-log.js';
+import { readGameNote } from '../game-note-store.js';
+import { isRecord } from '../scalars.js';
+import { playersByInGameId } from '../live.js';
+import { readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
+import { mintMeta } from './hints.js';
+import type { LiveContext } from './live-context.js';
+import { BRIDGE_NOTE } from './live.js';
+import { fetchMyGames, storedPlanOf } from './my-games.js';
+import { runPlanTurn } from './turn.js';
+import { chatMe, chatUnread, readChat, shown } from './chat.js';
+
+/** The most games one call plans (and the default). */
+export const MAX_QUEUE_GAMES = 10;
+/** The most characters one game's brief takes as JSON (orders asked for with `include_orders` aside). */
+export const MAX_BRIEF_CHARS = 2048;
+/** The most rows each list of a brief keeps before it is cut further. */
+export const QUEUE_LIST_MAX = 5;
+/** The most unread diplomacy messages a brief shows, and the characters each keeps. */
+export const MAX_DIPLOMACY_MESSAGES = 3;
+export const DIPLOMACY_TEXT_MAX = 200;
+/** The characters of my strategy note a brief keeps (the whole note is in warapp_plan_turn). */
+export const QUEUE_NOTE_MAX = 600;
+/** Defaults (seconds): one game's plan, and the whole call. */
+export const QUEUE_GAME_TIMEOUT_S = 30;
+export const QUEUE_TIME_BUDGET_S = 45;
+/** The length of a second, in ms; tests shorten it. */
+export const turnQueueTiming = { secondMs: 1000 };
+
+const PICKS_STATE = 'DistributingTerritories';
+
+/** What `queueOrder` sorts on. */
+interface Orderable {
+  id: number;
+  turn: number | null;
+  boot?: { leftMinutes: number | null; opening?: true } | undefined;
+}
+
+/** The queue's order: the least boot time left first (unknown last), then opening turns, then by id. */
+export function queueOrder<T extends Orderable>(games: readonly T[]): T[] {
+  const left = (g: T) => {
+    const m = g.boot?.leftMinutes;
+    return m === undefined || m === null ? Number.POSITIVE_INFINITY : m;
+  };
+  return [...games].sort((a, b) => left(a) - left(b) || Number(b.boot?.opening === true) - Number(a.boot?.opening === true) || a.id - b.id);
+}
+
+/** The game's format from the list: teams when two or more teams show, 1v1 with two seats, else ffa. */
+function formatOf(raw: RawMyGame | undefined): 'teams' | '1v1' | 'ffa' | null {
+  if (!raw) return null;
+  const teams = new Set(raw.players.map((p) => p.team).filter((t) => t !== undefined && t >= 0));
+  if (teams.size >= 2) return 'teams';
+  return raw.players.length === 2 ? '1v1' : 'ffa';
+}
+
+const unreadChannels = (g: MyGame): string[] => {
+  const u = g.unreadChat;
+  return u ? (['private', 'team', 'group', 'public'] as const).filter((c) => u[c]) : [];
+};
+
+type Rec = Record<string, unknown>;
+const arr = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRecord) : []);
+const ref = (v: unknown): string | null => (isRecord(v) && typeof v.id === 'number' ? `${String(v.name ?? v.id)} (${v.id})` : null);
+
+/** warapp_plan_turn's structured answer, compacted: figures and ids, the lists cut to `QUEUE_LIST_MAX`. */
+export function compactPlan(s: Rec, includeOrders: boolean): Rec {
+  const opponents = arr(s.opponents).map((o) => ({
+    id: isRecord(o.player) ? o.player.id : null,
+    estimate: o.estimate,
+    source: o.source,
+    ...(isRecord(o.range) ? { range: [o.range.low, o.range.high] } : {}),
+    ...(o.coverage !== undefined ? { coverage: o.coverage } : {}),
+  }));
+  // Only the borders that do not hold against the full deploy (or cannot be judged): the ones that need a decision.
+  const weak = arr(s.borders).filter((b) => b.holdable !== true);
+  const weakBorders = weak.map((b) => ({
+    territory: ref(b.territory),
+    armies: b.armies,
+    opponent: b.opponent,
+    short: b.shortVsDeploy,
+    holdable: b.holdable,
+  }));
+  const captures = arr(s.freeCaptures).map((c) => {
+    const completes = arr(c.bonuses).filter((b) => b.completes === true).map((b) => ref(b.bonus) ?? ref(b));
+    return { territory: ref(c.territory), attackers: c.attackers, from: ref(c.from), ...(completes.length ? { completes } : {}) };
+  });
+  const holds = arr(s.bonusHolds).map((b) => ({ bonus: ref(b.bonus), value: b.value, status: b.status, holdable: b.holdable }));
+  const orders = Array.isArray(s.orders) ? s.orders : [];
+  return {
+    income: s.income,
+    ...(s.cardArmies !== undefined ? { cardArmies: s.cardArmies } : {}),
+    nextIncome: s.nextIncome,
+    ...(s.nextIncomeLow !== undefined ? { nextIncomeLow: s.nextIncomeLow } : {}),
+    ...(isRecord(s.firstMover) && s.firstMover.who !== undefined ? { firstMover: s.firstMover.who } : {}),
+    opponents,
+    weakBorders: weakBorders.slice(0, QUEUE_LIST_MAX),
+    ...(weakBorders.length > QUEUE_LIST_MAX ? { weakBordersMore: weakBorders.length - QUEUE_LIST_MAX } : {}),
+    ...(typeof s.bordersMore === 'number' ? { bordersUnlisted: s.bordersMore } : {}),
+    freeCaptures: captures.slice(0, QUEUE_LIST_MAX),
+    ...(captures.length > QUEUE_LIST_MAX || typeof s.freeCapturesMore === 'number'
+      ? { freeCapturesMore: Math.max(0, captures.length - QUEUE_LIST_MAX) + (typeof s.freeCapturesMore === 'number' ? s.freeCapturesMore : 0) }
+      : {}),
+    bonusHolds: holds.slice(0, QUEUE_LIST_MAX),
+    ...(holds.length > QUEUE_LIST_MAX ? { bonusHoldsMore: holds.length - QUEUE_LIST_MAX } : {}),
+    bonusesAtRisk: arr(s.bonusesAtRisk).map((b) => b.id),
+    conceded: Array.isArray(s.conceded) ? s.conceded.length : 0,
+    ...(isRecord(s.commander) ? { commander: s.commander } : {}),
+    warnings: s.warnings,
+    orders: includeOrders ? orders : orders.length,
+  };
+}
+
+/** One way a brief is cut: a list (in `plan` or `diplomacy`) down to `keep` rows, or the note down to `keep` code points. */
+type Cut = { name: string; keep: number } & ({ list: string; in: 'plan' | 'diplomacy'; more: string } | { list?: undefined });
+
+/** The ways a brief is cut, in order, until it fits. */
+const CUTS: readonly Cut[] = [
+  { name: 'freeCaptures', in: 'plan', list: 'freeCaptures', more: 'freeCapturesMore', keep: 2 },
+  { name: 'bonusHolds', in: 'plan', list: 'bonusHolds', more: 'bonusHoldsMore', keep: 2 },
+  { name: 'weakBorders', in: 'plan', list: 'weakBorders', more: 'weakBordersMore', keep: 2 },
+  { name: 'diplomacy', in: 'diplomacy', list: 'messages', more: 'more', keep: 1 },
+  { name: 'note', keep: 200 },
+  { name: 'opponents', in: 'plan', list: 'opponents', more: 'opponentsMore', keep: 2 },
+  { name: 'freeCaptures', in: 'plan', list: 'freeCaptures', more: 'freeCapturesMore', keep: 0 },
+  { name: 'bonusHolds', in: 'plan', list: 'bonusHolds', more: 'bonusHoldsMore', keep: 0 },
+  { name: 'weakBorders', in: 'plan', list: 'weakBorders', more: 'weakBordersMore', keep: 0 },
+  { name: 'diplomacy', in: 'diplomacy', list: 'messages', more: 'more', keep: 0 },
+  { name: 'note', keep: 60 },
+  { name: 'opponents', in: 'plan', list: 'opponents', more: 'opponentsMore', keep: 0 },
+];
+
+/** Apply one cut; false when it had nothing to cut. */
+const applyCut = (b: Rec, c: Cut): boolean => (c.list === undefined ? cutNote(b, c.keep) : cutList(b[c.in], c.list, c.more, c.keep));
+
+function cutList(owner: unknown, key: string, moreKey: string, keep: number): boolean {
+  if (!isRecord(owner) || !Array.isArray(owner[key]) || (owner[key] as unknown[]).length <= keep) return false;
+  const list = owner[key] as unknown[];
+  owner[moreKey] = (typeof owner[moreKey] === 'number' ? (owner[moreKey] as number) : 0) + list.length - keep;
+  owner[key] = list.slice(0, keep);
+  return true;
+}
+
+function cutNote(b: Rec, keep: number): boolean {
+  const n = b.note;
+  if (!isRecord(n) || typeof n.text !== 'string') return false;
+  const cps = [...n.text];
+  if (cps.length <= keep) return false;
+  n.text = `${cps.slice(0, keep).join('')}…`;
+  n.cut = (typeof n.cut === 'number' ? n.cut : 0) + cps.length - keep;
+  return true;
+}
+
+/** `brief` cut until its JSON (orders aside) is at most `max` characters; `cut` names what was cut. */
+export function fitBrief(brief: Rec, max = MAX_BRIEF_CHARS): Rec {
+  const plan = isRecord(brief.plan) ? brief.plan : undefined;
+  const orders = plan && Array.isArray(plan.orders) ? plan.orders : undefined;
+  if (plan && orders) plan.orders = orders.length;
+  const cut = new Set<string>();
+  for (const c of CUTS) {
+    if (JSON.stringify(brief).length <= max) break;
+    if (applyCut(brief, c)) cut.add(c.name);
+  }
+  if (cut.size) brief.cut = [...cut];
+  if (plan && orders) plan.orders = orders;
+  return brief;
+}
+
+/** A per-game failure's reason, one line, bounded. */
+const reasonOf = (e: unknown): string => {
+  const m = e instanceof Error ? e.message : String(e);
+  return m.replace(/\s+/g, ' ').slice(0, 240);
+};
+
+class QueueTimeout extends Error {}
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new QueueTimeout()), ms);
+  });
+  // The plan keeps running after a timeout (nothing cancels it); its rejection, if any, is swallowed.
+  work.catch(() => undefined);
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** The unread messages of other players on a game's private, team and group channels (cursor-new, never marked). */
+async function readDiplomacy(ctx: LiveContext, gameId: number): Promise<Rec | undefined> {
+  const game = await ctx.client.getGame(gameId, { chat: true, map: false });
+  const me = await chatMe(ctx);
+  const read = await readChat(ctx, game, me);
+  if (!read) return { unread: 'unreadable' };
+  const { fresh } = await chatUnread(ctx, game.id, me, read.lines);
+  const byInGame = playersByInGameId(game.players);
+  const lines = read.lines
+    .map((line, i) => ({ line, i }))
+    .filter(({ line, i }) => fresh[i] && line.channel !== 'public' && line.sender !== null && !(me && line.sender === me.inGameId));
+  const newest = lines.slice(-MAX_DIPLOMACY_MESSAGES);
+  const messages = newest.map(({ line }) => {
+    const s = shown(line, true, game.players, byInGame, me);
+    return {
+      fromId: s.fromId,
+      channel: s.channel,
+      ...(s.group !== undefined ? { group: s.group } : {}),
+      ...(s.toMe ? { toMe: true } : {}),
+      turn: s.turn,
+      text: untrustedText(line.text, DIPLOMACY_TEXT_MAX),
+    };
+  });
+  return {
+    messages,
+    ...(lines.length > newest.length ? { more: lines.length - newest.length } : {}),
+    ...(read.source === 'gamefeed' ? { source: 'gamefeed' } : {}),
+  };
+}
+
+/** The note the answer carries. */
+export const QUEUE_NOTE =
+  'One brief per game waiting on you, the least boot time left first (bootMinutes: boot + bank − your turn so far, ' +
+  'UNVERIFIED live), then opening turns. status: planned (plan below), picks (territory picking: warapp_plan_picks), ' +
+  'timeout / failed (reason; ask warapp_plan_turn for that game). plan: warapp_plan_turn `structured: true`, compacted — ' +
+  'income, nextIncome(+Low), opponents (id, estimate, source, range under thin evidence), weakBorders (borders that do not ' +
+  'hold against the full deploy, or cannot be judged), freeCaptures, bonusHolds, bonusesAtRisk (ids), conceded (count), ' +
+  'warnings (count), orders (a count; include_orders gives them, exactly what warapp_submit_turn takes). Each plan runs as ' +
+  'warapp_plan_turn does, side effects included: the board cache, the decision log, the outlook log, the move order and ' +
+  'the fog history are written; a plan that timed out may still finish and write them. outlook: what that plan logged ' +
+  '(state, lean, your income against the strongest side\'s estimate, the advice-only surrender line). note: your ' +
+  'strategy note (warapp_set_game_note). unread: the channels war.app flags; diplomacy: other players\' unread messages ' +
+  'there (private, team, group), newest first cut, by this machine\'s chat cursor, never marked seen. A brief over ' +
+  `${MAX_BRIEF_CHARS} characters is cut (\`cut\` names the parts, each list's \`…More\` counts the rest). more: waiting ` +
+  'games left for another call (pass them as game_ids).';
+
+export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource } = {}): void {
+  server.registerTool(
+    'warapp_turn_queue',
+    {
+      title: 'Brief every war.app game waiting on me',
+      description: untrustedDescription(
+        'One call for a play loop: every war.app (Warzone) game waiting on your turn, the least boot time left first, each ' +
+          'with a compact brief — id, name, format, turn, boot minutes left, your strategy note, the plan as data ' +
+          "(warapp_plan_turn's structured answer, compacted: incomes, opponents' estimates, weak borders, free captures, " +
+          'bonus holds, warnings and orders counts), the outlook that plan logged (state, income against the strongest, ' +
+          "surrender line) and other players' unread private, team or group messages where war.app flags them. Bounded: " +
+          `at most \`max_games\` plans (default and most ${MAX_QUEUE_GAMES}), one game at a time, each under ` +
+          `\`per_game_timeout_seconds\` (default ${QUEUE_GAME_TIMEOUT_S}) and all under \`time_budget_seconds\` (default ` +
+          `${QUEUE_TIME_BUDGET_S}); a game that fails or times out carries its reason, the rest are named in \`more\`. Each ` +
+          `brief stays under ${MAX_BRIEF_CHARS} characters (\`cut\` says what was cut). Each plan runs exactly as ` +
+          'warapp_plan_turn does, so it writes what that tool writes (board cache, decision log, outlook log) and nothing ' +
+          `to war.app. ${BRIDGE_NOTE} Read-only on war.app; it never submits orders.`,
+      ),
+      _meta: mintMeta('whats-new', ['turn queue', 'brief my games', 'what needs my turn', 'plan all my games']),
+      annotations: readAnnotations('Brief my waiting war.app games'),
+      inputSchema: z.object({
+        max_games: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_QUEUE_GAMES)
+          .optional()
+          .describe(`The most games planned in this call (default ${MAX_QUEUE_GAMES}); the rest are named in \`more\`.`),
+        game_ids: z
+          .array(z.number().int().positive())
+          .max(50)
+          .optional()
+          .describe('Only these games (still only those waiting on you), e.g. `more` from the last call.'),
+        per_game_timeout_seconds: z
+          .number()
+          .int()
+          .min(5)
+          .max(120)
+          .optional()
+          .describe(`How long one game's plan may take (default ${QUEUE_GAME_TIMEOUT_S}); past it the game is \`timeout\`.`),
+        time_budget_seconds: z
+          .number()
+          .int()
+          .min(10)
+          .max(600)
+          .optional()
+          .describe(
+            `No new plan starts after this long (default ${QUEUE_TIME_BUDGET_S}: an MCP client may give up on a call after about a minute); ` +
+              'the games left go to `more`.',
+          ),
+        include_orders: z
+          .boolean()
+          .optional()
+          .describe('Give each plan\'s orders (exactly what warapp_submit_turn takes) instead of their count. Default false; the orders do not count toward the size cap.'),
+        diplomacy: z
+          .boolean()
+          .optional()
+          .describe('Read the unread private, team and group messages where war.app flags them (one chat read per such game). Default true.'),
+      }),
+    },
+    async ({ max_games, game_ids, per_game_timeout_seconds, time_budget_seconds, include_orders, diplomacy }) => {
+      const second = turnQueueTiming.secondMs;
+      const started = Date.now();
+      const budgetMs = (time_budget_seconds ?? QUEUE_TIME_BUDGET_S) * second;
+      const perGameS = per_game_timeout_seconds ?? QUEUE_GAME_TIMEOUT_S;
+      const { me, games: raw, partial } = await fetchMyGames(ctx);
+      const rawById = new Map(raw.map((g) => [g.id, g]));
+      const summary = summarizeMyGames(
+        raw.filter((g) => !isFinished(g)),
+        me,
+      );
+      const wanted = game_ids ? new Set(game_ids) : undefined;
+      const waiting = queueOrder(summary.filter((g) => g.waitingOnYou && (!wanted || wanted.has(g.id))));
+      const notWaiting = game_ids ? game_ids.filter((id) => !waiting.some((g) => g.id === id)) : [];
+      const token = ctx.dataDir ? await ctx.myInviteToken().catch(() => undefined) : undefined;
+      const limit = max_games ?? MAX_QUEUE_GAMES;
+      const briefs: Rec[] = [];
+      const more: number[] = [];
+      let outOfTime = false;
+      for (const g of waiting) {
+        const plans = briefs.filter((b) => b.status !== 'picks').length;
+        if (plans >= limit && g.state !== PICKS_STATE) {
+          more.push(g.id);
+          continue;
+        }
+        // The first game is always briefed: a call that answers with nothing is no use, however slow the list read was.
+        if (briefs.length > 0 && Date.now() - started >= budgetMs) {
+          outOfTime = true;
+          more.push(g.id);
+          continue;
+        }
+        briefs.push(await briefOf(g));
+      }
+
+      async function briefOf(g: MyGame): Promise<Rec> {
+        const left = g.boot?.leftMinutes;
+        const unread = unreadChannels(g);
+        const note = ctx.dataDir && token !== undefined ? await readGameNote(ctx.dataDir, g.id, token) : undefined;
+        const base: Rec = {
+          id: g.id,
+          name: untrustedText(g.name),
+          format: formatOf(rawById.get(g.id)),
+          turn: g.turn,
+          ...(left !== undefined && left !== null ? { bootMinutes: left, ...(g.boot?.soon ? { bootSoon: true } : {}) } : {}),
+          ...(g.boot?.opening ? { opening: true } : {}),
+          ...(g.boot?.realTime ? { realTime: true } : {}),
+          left: g.players.filter((p) => p.state === 'Playing').length,
+          ...(unread.length ? { unread } : {}),
+          ...(note ? { note: { text: [...note.text].length > QUEUE_NOTE_MAX ? `${[...note.text].slice(0, QUEUE_NOTE_MAX).join('')}…` : note.text, turn: note.turn } } : {}),
+        };
+        if (isRecord(base.note) && note && [...note.text].length > QUEUE_NOTE_MAX) base.note.cut = [...note.text].length - QUEUE_NOTE_MAX;
+        if (g.state === PICKS_STATE) return { ...base, status: 'picks', reason: 'Territories are being picked: warapp_plan_picks, then warapp_submit_picks.' };
+        const remaining = Math.max(5 * second, budgetMs - (Date.now() - started));
+        const timeoutMs = Math.min(perGameS * second, remaining);
+        const readsChat = diplomacy !== false && unread.some((c) => c !== 'public');
+        const work = Promise.all([
+          runPlanTurn(ctx, opts, { game_id: g.id, structured: true }),
+          readsChat ? readDiplomacy(ctx, g.id).catch((e: unknown) => ({ unread: 'unreadable', reason: reasonOf(e) })) : Promise.resolve(undefined),
+        ]);
+        let result: Awaited<typeof work>;
+        try {
+          result = await withTimeout(work, timeoutMs);
+        } catch (e) {
+          if (e instanceof QueueTimeout)
+            return fitBrief({ ...base, status: 'timeout', reason: `The plan took longer than ${Math.round(timeoutMs / second)} s; it may still finish and write its logs.` });
+          return fitBrief({ ...base, status: 'failed', reason: reasonOf(e) });
+        }
+        const [planResult, dip] = result;
+        const text = (planResult.content as Array<{ type: string; text?: string }>)[0]?.text;
+        let structured: Rec | undefined;
+        try {
+          const parsed: unknown = text ? JSON.parse(text) : undefined;
+          structured = isRecord(parsed) ? parsed : undefined;
+        } catch {
+          structured = undefined;
+        }
+        if (planResult.isError || !structured)
+          return fitBrief({ ...base, status: 'failed', reason: reasonOf(text ?? 'warapp_plan_turn gave no answer') });
+        const log = ctx.dataDir && token !== undefined ? await readOutlookLog(ctx.dataDir, g.id, token) : undefined;
+        const stored = storedPlanOf(log);
+        const latest = log?.latest;
+        const outlook =
+          latest || stored
+            ? {
+                ...(latest ? { state: latest.state, ...(latest.lean ? { lean: latest.lean } : {}) } : {}),
+                ...(stored ?? {}),
+              }
+            : undefined;
+        return fitBrief({
+          ...base,
+          status: 'planned',
+          plan: compactPlan(structured, include_orders === true),
+          ...(outlook ? { outlook } : {}),
+          ...(dip ? { diplomacy: dip } : {}),
+        });
+      }
+
+      return respond(undefined, ['compact'], () => ({
+        games: briefs,
+        count: briefs.length,
+        waitingOnYou: summary.filter((g) => g.waitingOnYou).length,
+        ...(more.length ? { more } : {}),
+        ...(outOfTime ? { outOfTime: true } : {}),
+        ...(notWaiting.length ? { notWaiting } : {}),
+        listed: raw.length,
+        complete: !partial,
+        queueNote: QUEUE_NOTE,
+        ...(partial ? { warning: `The list may be partial: war.app returned ${raw.length} games, the most this server asks for.` } : {}),
+      }));
+    },
+  );
+}

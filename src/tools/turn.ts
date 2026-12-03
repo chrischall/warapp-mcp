@@ -2,7 +2,7 @@
 // user's confirmation — submit one. The plan's `orders` array is the exact
 // input shape of warapp_submit_turn.
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
-import type { McpServer } from '@modelcontextprotocol/server';
+import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
   CARD_BLOCKADE,
@@ -3230,7 +3230,15 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
       ),
       _meta: lookupMeta(['plan my turn', 'warzone turn plan', 'what should i deploy', 'suggest my orders']),
       annotations: readAnnotations('Plan a war.app turn'),
-      inputSchema: z.object({
+      inputSchema: planTurnInput(),
+    },
+    (args) => runPlanTurn(ctx, opts, args),
+  );
+}
+
+/** warapp_plan_turn's arguments (a function, so every module constant it reads is defined when it is built). */
+function planTurnInput() {
+  return z.object({
         game_id: gameIdArg,
         player: playerArg,
         goal: z
@@ -3398,9 +3406,17 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
               'Your own id or a teammate\'s gives `notTarget` (`me` / `teammate`) and a `reason`; a player with nothing in view, `inView: false`. ' +
               'Report only: the plan\'s orders do not change.',
           ),
-      }),
-    },
-    async ({ game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }) => {
+  });
+}
+
+/** warapp_plan_turn's arguments. */
+export type PlanTurnArgs = z.infer<ReturnType<typeof planTurnInput>>;
+
+/**
+ * One warapp_plan_turn call, answered as the tool answers it (every side effect included): the tool itself, and
+ * #816's warapp_turn_queue, which asks it for each game waiting on me.
+ */
+export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs): Promise<CallToolResult> {
       // The chat comes in the same GameFeed read: the fallback for the unread counts (part A1).
       const feed = await ctx.client.getGame(game_id, { settings: true, chat: true });
       requireTurnPhase(feed);
@@ -4499,8 +4515,6 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
             }
           : {}),
       }));
-    },
-  );
 }
 
 /** `warapp_submit_turn` (confirm-gated): validate the orders on the live board, send them and read the outcome back. */

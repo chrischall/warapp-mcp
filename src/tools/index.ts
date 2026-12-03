@@ -38,6 +38,7 @@ import { registerPickTools } from './picks.js';
 import { registerPushTools } from './push.js';
 import { registerRelationsTools } from './relations.js';
 import { registerGameNoteTool } from './game-note.js';
+import { registerTurnQueueTool } from './turn-queue.js';
 import { registerDiplomacyTool } from './diplomacy.js';
 import { registerDiplomacyBoardTool } from './diplomacy-board.js';
 import { registerModAlliancesTool } from './mod-alliances.js';
@@ -215,6 +216,8 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerRelationsTools(server, live, deps.env ? { env: deps.env } : {});
   // #791 item 8: the per-game strategy note; writes only this server's own data (not confirm-gated).
   registerGameNoteTool(server, live);
+  // #816: every game waiting on me in one call, each a compact brief (read-only on war.app; plans as warapp_plan_turn does).
+  registerTurnQueueTool(server, live, deps.env ? { env: deps.env } : {});
   // B3: truce advice (read-only): prices a deal by planning with and without it; reads no chat.
   registerDiplomacyTool(server, live, deps.env ? { env: deps.env } : {});
   // #817: the cross-game diplomacy board (read-only; sends nothing).
