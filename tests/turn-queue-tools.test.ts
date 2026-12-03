@@ -280,6 +280,17 @@ describe('warapp_turn_queue (#816)', () => {
     expect(q).toMatchObject({ outOfTime: true, more: [GAME] });
   });
 
+  it('briefs the first game even when the list read alone spends the whole budget', async () => {
+    turnQueueTiming.secondMs = 1;
+    h = await harness(tmp(), {
+      beforeFeed: async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      },
+    });
+    const q = await queue({ time_budget_seconds: 10 });
+    expect(q.games.length).toBeGreaterThanOrEqual(1);
+  });
+
   it('a game still picking is listed with a pointer to the pick tools, not planned', async () => {
     h = await harness(tmp(), {
       games: [...listOf(), { id: PICKS, name: 'Picking', lastTurn: -1, state: 5, players: [seat(false), bob], bootTimeMs: 24 * HOUR }],

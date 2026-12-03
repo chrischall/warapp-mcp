@@ -329,7 +329,8 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
           more.push(g.id);
           continue;
         }
-        if (Date.now() - started >= budgetMs) {
+        // The first game is always briefed: a call that answers with nothing is no use, however slow the list read was.
+        if (briefs.length > 0 && Date.now() - started >= budgetMs) {
           outOfTime = true;
           more.push(g.id);
           continue;
