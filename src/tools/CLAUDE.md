@@ -1271,12 +1271,20 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   deployed there if the income and the Local Deployment pools (`deployPools`/`chargeDeploys`) allow; `hold` deploys up to
   `holdAgainst` the strongest opponent's stacks beside it (+ its estimate by default, or `against`) and reserves it (only once funded: a refused hold reserves nothing, #824);
   `move` as given (`all` = free). An intent not funded in full is not ordered (no partial attack, nothing deployed) and is
-  in `unfunded` (`need`, `have`, `short`, `reason`: `income` or `local-deployment` among others). No-Split: one order per
-  source. Moves by `scheduleMoves` (transfers, strikes, neutrals, attacks into stacks), `late` territories' moves after
+  in `unfunded` (`need`, `have`, `short`, `reason`: `income` or `local-deployment` among others); #829: a `deploy` places
+  the part the income or its pool allows (`deploy` on its row) instead of sending it all to the leftover. #829: two
+  intents on one source and target are one order (the later row's `mergedWith`), since the submit refuses a pair listed
+  twice. No-Split: one order per source, sized for the whole stack once every deploy has landed (war.app moves it all);
+  a hold on a territory and an order out of it are never both ordered — the later is `unfunded` with `no-split`.
+  Moves by `scheduleMoves` (transfers, strikes, neutrals, attacks into stacks), `late` territories' moves after
   all. Every army is deployed (`leftover`: each pool's rest inside it, then `leftover_to`, else the busiest deploy).
   `cards` plays Reinforcement/Order Priority by name or id (default: warapp_plan_turn's plays and forced discards; a
-  targeted card is refused, to be added by hand; a hand left over the limit is a warning). The result is checked by the
-  submit's own `validateTurn` (`valid`, `refusal`). Territories by id only. Not done: running warapp_check_plan on the
+  targeted card is refused, to be added by hand). #829: `valid` mirrors warapp_submit_turn's refusals, each in
+  `refusals` (`code`, `text`, `override`; `refusal` the first's text): `orders` (`validateTurn`), `must-use-card` (the
+  hand over the limit, error 51, the team's as the submit counts it), `truce` (`truceBreaksIn` on the ledger,
+  `break_agreement`), `attack-ally` (`attacksOnAllies`, Diplomacy 2 only, `attack_ally`) and `commander-risk` (the
+  submit's `commanderCheck` in a Commanders game, `accept_commander_risk`). Nothing is ordered differently for them:
+  the intents stay the caller's. Territories by id only. Not done: running warapp_check_plan on the
   result (pass `orders` to it), multi-source captures, captures counted as Multi-Attack sources.
 - **What the orders stage for next turn (#791 item 9; report only, `src/analysis/staging.ts`).** With `staging: true`
   (#808 item 10: off by default, ~1 KB a call otherwise; not even computed without it) `warapp_check_plan` adds

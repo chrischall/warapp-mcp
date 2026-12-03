@@ -17,7 +17,31 @@ import { BRIDGE_NOTE, resolveMe } from './live.js';
 import { mapOf } from './map.js';
 import { resolveTerritory } from './resolve.js';
 import { resolveTeamsFor } from './team-source.js';
-import { boardHistory, currentTurn, friendsOf, livePlanSetup, requirePlayingSeat, requireTurnPhase, validateTurn } from './turn.js';
+import { truceBreaksIn } from '../analysis/relations.js';
+import { ledgerTruces, readLedger } from '../relations-store.js';
+import { teamCardLimit } from '../team-cards.js';
+import { teammatesOf } from '../teams.js';
+import { allyAttackLine, attacksOnAllies, readModAlliances } from './mod-alliances.js';
+import {
+  boardHistory,
+  breaksText,
+  commanderCheck,
+  currentTurn,
+  friendsOf,
+  livePlanSetup,
+  mustPlayCard,
+  requirePlayingSeat,
+  requireTurnPhase,
+  validateTurn,
+} from './turn.js';
+
+/**
+ * #829: why warapp_submit_turn would refuse the built orders, by the submit's own checks: `orders` its validator
+ * (`validateTurn`), `must-use-card` the hand left over the limit (error 51), `truce` an attack on a territory an active
+ * or in-notice agreement covers, `attack-ally` one on a Diplomacy 2 ally, `commander-risk` my commander left takeable.
+ * `override` names the submit argument that sends them anyway (ask the owner first).
+ */
+export type BuildRefusalCode = 'orders' | 'must-use-card' | 'truce' | 'attack-ally' | 'commander-risk';
 
 const VIEWS = ['compact', 'full'] as const;
 /** The most intents one call takes. */
@@ -79,12 +103,17 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
           '`move` (a transfer or attack as given; "all" = what is free to move), `deploy`. Deploys stay within the income ' +
           '(the card armies played included) and, under Local Deployment, within each held bonus\'s pool; one army stays as ' +
           'the guard; without Multi-Attack armies that moved in this turn never move on; under No-Split one order per ' +
-          'territory. Moves are ordered: transfers, sure captures, neutrals, attacks into stacks, then `late` territories\' ' +
+          'territory, sized for its whole stack (a hold there and an order out of it are never both ordered). Two intents ' +
+          'on one source and target are sent as one order. Moves are ordered: transfers, sure captures, neutrals, attacks into stacks, then `late` territories\' ' +
           'moves last. `cards` plays Reinforcement / Order Priority cards by name or id (default: what warapp_plan_turn plays, ' +
           'forced discards included); targeted cards go into the orders by hand. Every army of the income is deployed ' +
           '(`leftover`: inside each pool, then on `leftover_to`, else your busiest deploy). Returns `orders`, `unfunded` ' +
-          '(each intent not ordered: what it needs, the most it could have, the shortfall, why — nothing is spent on it), ' +
-          '`leftover`, and `valid` from warapp_submit_turn\'s own validator (`refusal` when it would refuse). Read-only. ' +
+          '(each intent not ordered: what it needs, the most it could have, the shortfall, why — nothing is spent on it, ' +
+          'but a `deploy` places the part the income or its pool allows), `leftover`, and `valid`: false when ' +
+          'warapp_submit_turn would refuse the orders, by its own checks — `refusals` (code `orders` its validator, ' +
+          '`must-use-card` the hand over the limit, `truce` a truce-covered target, `attack-ally` a Diplomacy 2 ally, ' +
+          '`commander-risk` the commander left takeable; `override` names the submit argument that sends them anyway) and ' +
+          '`refusal` (the first). Read-only. ' +
           BRIDGE_NOTE,
       ),
       _meta: lookupMeta(['build orders', 'make orders', 'orders from intents', 'size my attacks', 'valid orders']),
@@ -130,9 +159,6 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
             });
           plays.push(card);
         }
-        const shed = cardsToShed(setup.myHand, setup.rules);
-        if (plays.length < shed)
-          warnings.push(`Your hand is over the card limit: play or discard ${shed - plays.length} more (warapp_submit_turn refuses otherwise, error 51).`);
       }
       const cardArmies = plays.reduce((s, c) => s + (c.type === CARD_REINFORCEMENT ? (reinforcementArmies(c, setup.rules) ?? 0) : 0), 0);
       const income = base + cardArmies;
@@ -171,8 +197,69 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
         ...built.deploys.map((d) => ({ kind: 'deploy' as const, territory: d.territory, armies: d.armies })),
         ...built.moves.map((m) => ({ kind: 'move' as const, from: m.from, to: m.to, armies: m.armies })),
       ];
-      // warapp_submit_turn's own validator on the result (its deploy total, pools, sources, guard, No-Split).
-      let refusal: string | undefined;
+      // warapp_submit_turn's own checks on the result (#829): the validator (its deploy total, pools, sources, guard,
+      // No-Split), the hand limit, the truces, the Diplomacy 2 allies and the commander's safety, as the submit runs them.
+      const refusals: { code: BuildRefusalCode; text: string; override?: string }[] = [];
+      // The hand limit (error 51): the team's in a team game, binding only on the last to commit, as the submit counts it.
+      const used = plays.length + discards.length;
+      const teamLimit =
+        setup.owners.length > 1 ? teamCardLimit(setup.hand, setup.rules, teammatesOf(game.players, me), setup.seen.teammateOrders) : undefined;
+      const shed = teamLimit ? (teamLimit.binding ? teamLimit.shed : 0) : cardsToShed(setup.hand, setup.rules);
+      if (used < shed)
+        refusals.push({ code: 'must-use-card', text: mustPlayCard(teamLimit ? teamLimit.left : setup.hand, setup.rules, shed, used, teamLimit !== undefined).message });
+      const sentMoves = built.moves.map((m) => ({ from: m.from, to: m.to }));
+      if (ctx.dataDir && turn !== null) {
+        const breaks = truceBreaksIn({
+          agreements: ledgerTruces(await readLedger(ctx.dataDir, game.id, me.id)),
+          graph: setup.graph,
+          board: setup.seen,
+          me: me.id,
+          turn,
+          players: game.players.map((p) => ({
+            id: p.id,
+            isAI: p.isAI,
+            humanTurnedIntoAI: p.humanTurnedIntoAI,
+            ...(p.state !== undefined ? { state: p.state } : {}),
+            ...(p.team !== undefined ? { team: p.team } : {}),
+          })),
+          moves: sentMoves,
+          bombs: [],
+        });
+        if (breaks.length)
+          refusals.push({
+            code: 'truce',
+            text: breaksText(breaks, built.moves.map((m) => ({ from: { id: m.from }, to: { id: m.to } }))),
+            override: 'break_agreement',
+          });
+      }
+      const allyOwner = (id: number) => {
+        const o = setup.seen.territories.find((t) => t.territoryId === id)?.owner;
+        return o?.kind === 'player' ? o.playerId : undefined;
+      };
+      const allyHits = attacksOnAllies(await readModAlliances(ctx, game, me), sentMoves, allyOwner);
+      if (allyHits.length)
+        refusals.push({
+          code: 'attack-ally',
+          text: `These orders attack a Diplomacy 2 ally: ${allyHits.map((a) => allyAttackLine(a, (t) => `${t}`)).join('; ')}.`,
+          override: 'attack_ally',
+        });
+      if (game.settings?.commanders === true) {
+        const checked = await commanderCheck(ctx, {
+          game,
+          me,
+          map,
+          seen: setup.seen,
+          turn,
+          info,
+          hand: setup.hand,
+          income: base,
+          ...(teamsKnown ? {} : { teamsKnown: false }),
+          deploys: built.deploys.map((d) => ({ territoryId: d.territory, armies: d.armies })),
+          moves: built.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies })),
+          orderPriority: plays.some((c) => c.type === CARD_ORDER_PRIORITY),
+        });
+        if (checked?.risk && checked.text) refusals.push({ code: 'commander-risk', text: checked.text, override: 'accept_commander_risk' });
+      }
       const myInGameId = inGameOf(me);
       if (myInGameId !== undefined) {
         try {
@@ -190,7 +277,7 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
           });
           warnings.push(...v.warnings);
         } catch (e) {
-          refusal = e instanceof Error ? e.message : String(e);
+          refusals.unshift({ code: 'orders', text: e instanceof Error ? e.message : String(e) });
         }
       }
       return respond(view, VIEWS, (v) => ({
@@ -201,8 +288,8 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
         orders,
         unfunded: built.unfunded.map(({ status: _s, ...u }) => u),
         ...(built.leftover.length ? { leftover: built.leftover } : {}),
-        valid: myInGameId === undefined ? null : refusal === undefined,
-        ...(refusal !== undefined ? { refusal } : {}),
+        valid: refusals.length ? false : myInGameId === undefined ? null : true,
+        ...(refusals.length ? { refusal: refusals[0]!.text, refusals } : {}),
         ...(warnings.length ? { warnings } : {}),
         ...(v === 'full' ? { intents: built.rows } : {}),
       }));

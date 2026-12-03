@@ -186,4 +186,59 @@ describe('buildOrders (#814)', () => {
     const over = buildOrders(input({ income: 5, intents: [{ kind: 'deploy', territory: 2, armies: 9 }] }));
     expect(over.unfunded).toEqual([expect.objectContaining({ kind: 'deploy', need: 9, have: 5, short: 4 })]);
   });
+
+  describe('#829', () => {
+    it('item 3: merges two intents on one source and target into one order, so no pair is listed twice', () => {
+      // take 4 from 1, then move 1 → 4 (2 more): one attack of need + 2, never two 1 → 4 orders.
+      const need = armiesToTake(2, STD)!;
+      const r = buildOrders(input({ income: 10, intents: [{ kind: 'take', territory: 4 }, { kind: 'move', from: 1, to: 4, armies: 2 }] }));
+      expect(r.moves).toEqual([{ from: 1, to: 4, armies: need + 2 }]);
+      expect(r.unfunded).toEqual([]);
+      expect(r.rows[1]).toMatchObject({ status: 'ok', from: 1, armies: 2, mergedWith: 0 });
+      // Two takes of one target from the same best source: one order too.
+      const twice = buildOrders(input({ income: 10, intents: [{ kind: 'take', territory: 4 }, { kind: 'take', territory: 4, armies: 1 }] }));
+      expect(twice.moves).toEqual([{ from: 1, to: 4, armies: need + 1 }]);
+      // Transfers merge the same way.
+      const t = buildOrders(input({ income: 10, intents: [{ kind: 'move', from: 1, to: 2, armies: 1 }, { kind: 'move', from: 1, to: 2, armies: 2 }] }));
+      expect(t.moves).toEqual([{ from: 1, to: 2, armies: 3 }]);
+      const pairs = (rr: ReturnType<typeof buildOrders>) => new Set(rr.moves.map((m) => `${m.from}>${m.to}`)).size;
+      for (const x of [r, twice, t]) expect(pairs(x)).toBe(x.moves.length);
+    });
+
+    it('item 5: under No-Split an order moves the whole stack, and a hold and a move out of one territory are never both ok', () => {
+      const ns = { ...STD, noSplit: true };
+      // 1 holds 5, the income 5 lands where the take needs it or as leftover: the order carries all 1 has, less the guard.
+      const r = buildOrders(input({ income: 5, leftover: 1, settings: ns, intents: [{ kind: 'take', territory: 4 }] }));
+      const onOne = r.deploys.find((d) => d.territory === 1)?.armies ?? 0;
+      expect(r.moves).toEqual([{ from: 1, to: 4, armies: 5 + onOne - 1 }]);
+      expect(r.rows[0]).toMatchObject({ status: 'ok', armies: 5 + onOne - 1 });
+      // A hold on 1, then a take from 1: the take would carry the held stack away.
+      const held = buildOrders(input({ income: 20, settings: ns, intents: [{ kind: 'hold', territory: 1, against: 3 }, { kind: 'take', territory: 4, from: 1 }] }));
+      expect(held.rows[0]).toMatchObject({ status: 'ok' });
+      expect(held.unfunded).toEqual([expect.objectContaining({ intent: 1, kind: 'take', reason: 'no-split' })]);
+      expect(held.moves).toEqual([]);
+      // Unnamed, the take looks for another source and finds none beside 4.
+      const auto = buildOrders(input({ income: 20, settings: ns, intents: [{ kind: 'hold', territory: 1, against: 3 }, { kind: 'take', territory: 4 }] }));
+      expect(auto.unfunded).toEqual([expect.objectContaining({ intent: 1, reason: 'no-split' })]);
+      // A take from 1, then a hold on 1: the stack has left, so the hold is refused.
+      const after = buildOrders(input({ income: 20, settings: ns, intents: [{ kind: 'take', territory: 4 }, { kind: 'hold', territory: 1, against: 3 }] }));
+      expect(after.rows[0]).toMatchObject({ status: 'ok' });
+      expect(after.unfunded).toEqual([expect.objectContaining({ intent: 1, kind: 'hold', reason: 'no-split' })]);
+      // Without No-Split nothing changes: the take sends its need.
+      const plain = buildOrders(input({ income: 5, settings: STD, intents: [{ kind: 'take', territory: 4 }] }));
+      expect(plain.moves).toEqual([{ from: 1, to: 4, armies: armiesToTake(2, STD) }]);
+    });
+
+    it('item 13: a Local Deployment deploy too big for its pool places what the pool allows and reports the rest', () => {
+      // 1, 2 mine (bonus 300, +4); 3 mine, in no bonus: only the 2 free armies may land on 3.
+      const map = makeMap(4, [[1, 2], [2, 3], [3, 4]], [[300, 4, [1, 2]]]);
+      const entries = [mine(1, 2), mine(2, 2), mine(3, 1), neutral(4, 4)];
+      const r = buildOrders(input({ income: 6, settings: { ...STD, localDeployments: true }, intents: [{ kind: 'deploy', territory: 3, armies: 5 }] }, entries, map));
+      expect(r.deploys.find((d) => d.territory === 3)).toEqual({ territory: 3, armies: 2 });
+      expect(r.unfunded).toEqual([expect.objectContaining({ kind: 'deploy', territory: 3, need: 5, have: 2, short: 3, deploy: 2, reason: 'local-deployment' })]);
+      // The pool's 4 still go inside the bonus; nothing more lands on 3.
+      expect(r.deploys.filter((d) => d.territory === 1 || d.territory === 2).reduce((s, d) => s + d.armies, 0)).toBe(4);
+      expect(deployed(r)).toBe(6);
+    });
+  });
 });

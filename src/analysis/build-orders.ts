@@ -14,11 +14,15 @@
 // - the moves are put in the order to send them (`scheduleMoves`: transfers first, captures that land even if the
 //   owner deploys there, filler neutrals, attacks into stacks last; a move out of a territory after the moves into
 //   it), and the `late` territories' moves after everything;
+// - two intents on one source and target are one order carrying both (#829: war.app refuses a pair listed twice);
+// - under No-Split a territory sends one order, sized for its whole stack once every deploy has landed (war.app moves
+//   it all), and a hold on it and an order out of it are never both ordered: the later one is refused (#829);
 // - every army of the income is deployed: what the intents leave goes inside each pool, then where asked.
 //
 // An intent that cannot be ordered in full is not ordered at all (no partial attack, no deploy spent on it) and is
-// reported in `unfunded` with what it needs, what it could have and the shortfall. Pure and deterministic (ties on
-// ascending ids); no planner decision reads it.
+// reported in `unfunded` with what it needs, what it could have and the shortfall; the one exception is a `deploy`,
+// which places the part the income or its Local Deployment pool allows (`deploy` on its row, #829). Pure and
+// deterministic (ties on ascending ids); no planner decision reads it.
 
 import type { BoardState, TerritoryState } from '../board.js';
 import { armiesForChance, specialUnitStrength, winChance } from './combat.js';
@@ -94,6 +98,11 @@ export interface BuildRow {
   reason?: BuildRefusal;
   /** A hold beside armies the board hides: judged on what is seen. */
   hidden?: true;
+  /**
+   * #829: sent in the order of this earlier intent (same source and target): war.app refuses a pair listed twice, so
+   * the two are one order carrying both armies (`armies` here is this intent's share).
+   */
+  mergedWith?: number;
 }
 
 export interface BuildMove {
@@ -114,6 +123,11 @@ export interface BuildResult {
 interface Pending extends BuildMove {
   kind: 'attack' | 'transfer';
   slot: MoveSlot;
+  /** The intent that opened the order, and its row (No-Split resizes both). */
+  intent: number;
+  row: BuildRow;
+  /** The defenders a capture was sized for, its chance read again after a merge or a No-Split resize. */
+  sizedFor?: number;
 }
 
 /** After every other slot: the `late` moves. */
@@ -179,7 +193,7 @@ export function buildOrders(input: BuildInput): BuildResult {
     rows.push({ intent: i, kind, territory, status: 'unfunded', reason, ...extra });
 
   /** Send `need` from `src` to `to`, deploying the shortfall there; false (and a row) when it cannot be funded. */
-  const send = (i: number, kind: BuildIntent['kind'], src: number, to: number, need: number, row: Partial<BuildRow>): boolean => {
+  const send = (i: number, kind: BuildIntent['kind'], src: number, to: number, need: number, row: Partial<BuildRow>, sizedFor?: number): boolean => {
     const own = free(src);
     const short = Math.max(0, need - own);
     const can = deployable(src, short);
@@ -203,18 +217,30 @@ export function buildOrders(input: BuildInput): BuildResult {
         : target?.owner.kind === 'neutral'
           ? MoveSlot.Filler
           : MoveSlot.Last;
-    pending.push({ from: src, to, armies: need, kind: transfer ? 'transfer' : 'attack', slot });
-    rows.push({ intent: i, kind, territory: to, status: 'ok', from: src, armies: need, ...(short ? { deploy: short } : {}), ...row });
+    // #829: a second intent on the same source and target joins the first's order (war.app refuses a pair listed
+    // twice). Both are attacks or both transfers (the start-of-turn owner decides), so the sum keeps the meaning.
+    const same = pending.find((p) => p.from === src && p.to === to);
+    if (same) {
+      same.armies += need;
+      if (same.row.winChance !== undefined && same.sizedFor !== undefined) same.row.winChance = winChance(same.armies, same.sizedFor, combat);
+      rows.push({ intent: i, kind, territory: to, status: 'ok', from: src, armies: need, ...(short ? { deploy: short } : {}), ...row, mergedWith: same.intent });
+      return true;
+    }
+    const made: BuildRow = { intent: i, kind, territory: to, status: 'ok', from: src, armies: need, ...(short ? { deploy: short } : {}), ...row };
+    pending.push({ from: src, to, armies: need, kind: transfer ? 'transfer' : 'attack', slot, intent: i, row: made, ...(sizedFor !== undefined ? { sizedFor } : {}) });
+    rows.push(made);
     return true;
   };
 
   /** The best source beside `to`: the named one, else the stack with the most free armies (ties: lower id). */
   const sourceFor = (to: number, named: number | undefined): { src?: number; reason?: BuildRefusal } => {
-    const ok = (s: number) => canSource(s) && !(settings.noSplit && movedFrom.has(s));
+    // No-Split (#829): an order carries the whole stack, so a territory that sent one, or must stand as a hold, sends no other.
+    const splitBlocked = (s: number) => settings.noSplit === true && (movedFrom.has(s) || (reserved.get(s) ?? 0) > 0);
+    const ok = (s: number) => canSource(s) && !splitBlocked(s);
     if (named !== undefined) {
       if (!canSource(named)) return { reason: 'not-mine' };
       if (!neighborsOf(graph, named).includes(to)) return { reason: 'not-adjacent' };
-      if (settings.noSplit && movedFrom.has(named)) return { reason: 'no-split' };
+      if (splitBlocked(named)) return { reason: 'no-split' };
       return { src: named };
     }
     const beside = neighborsOf(graph, to).filter(canSource);
@@ -234,8 +260,13 @@ export function buildOrders(input: BuildInput): BuildResult {
       else if (!mineAtStart.has(t)) refuse(i, 'deploy', t, 'not-mine');
       else {
         const can = deployable(t, intent.armies);
-        if (can < intent.armies) refuse(i, 'deploy', t, shortReason(intent.armies), { need: intent.armies, have: can, short: intent.armies - can });
-        else {
+        if (can < intent.armies) {
+          // #829: what the income (or the pool) allows is placed here and the rest reported, rather than all of it
+          // going to the leftover.
+          const reason = shortReason(intent.armies);
+          deploy(t, can);
+          refuse(i, 'deploy', t, reason, { need: intent.armies, have: can, short: intent.armies - can, ...(can ? { deploy: can } : {}) });
+        } else {
           deploy(t, intent.armies);
           rows.push({ intent: i, kind: 'deploy', territory: t, status: 'ok', deploy: intent.armies });
         }
@@ -251,6 +282,11 @@ export function buildOrders(input: BuildInput): BuildResult {
       }
       if (!mineAtStart.has(t)) {
         refuse(i, 'hold', t, 'not-mine');
+        continue;
+      }
+      // No-Split (#829): an order out of it takes the whole stack, its deploys too: nothing can stand there.
+      if (settings.noSplit && movedFrom.has(t)) {
+        refuse(i, 'hold', t, 'no-split');
         continue;
       }
       const against = intent.against ?? 'deploy';
@@ -311,7 +347,7 @@ export function buildOrders(input: BuildInput): BuildResult {
       const target = at.get(to)!;
       const capture = !isMine(target) && !isFriend(target) && target.armies !== null;
       const defenders = capture ? target.armies! + specialUnitStrength(target.specialUnits) : 0;
-      send(i, 'move', from, to, armies, capture ? { winChance: winChance(armies, defenders, combat) } : {});
+      send(i, 'move', from, to, armies, capture ? { winChance: winChance(armies, defenders, combat) } : {}, capture ? defenders : undefined);
       continue;
     }
     // take / strike
@@ -337,7 +373,7 @@ export function buildOrders(input: BuildInput): BuildResult {
         refuse(i, kind, to, 'cannot-win', { from: s.src });
         continue;
       }
-      send(i, kind, s.src, to, need, target.armies === null ? {} : { winChance: winChance(need, sizedFor, combat) });
+      send(i, kind, s.src, to, need, target.armies === null ? {} : { winChance: winChance(need, sizedFor, combat) }, target.armies === null ? undefined : sizedFor);
     }
   }
 
@@ -373,6 +409,20 @@ export function buildOrders(input: BuildInput): BuildResult {
     for (const t of [...cands, ...preferred([...mineAtStart])]) {
       if (total >= income) break;
       place(t, income - total);
+    }
+  }
+
+  // No-Split (#829): war.app sends the whole stack, whatever the order says, so each order carries what stands on its
+  // source once every deploy (the leftover's included) has landed, less the guard. A source entered earlier under
+  // Multi-Attack is left as sized: what moves on there is an attack's survivors.
+  if (settings.noSplit) {
+    for (const p of pending) {
+      if (!mineAtStart.has(p.from)) continue;
+      const whole = Math.max(p.armies, (at.get(p.from)?.armies ?? 0) + (deployed.get(p.from) ?? 0) - guard);
+      if (whole === p.armies) continue;
+      p.armies = whole;
+      p.row.armies = whole;
+      if (p.row.winChance !== undefined && p.sizedFor !== undefined) p.row.winChance = winChance(whole, p.sizedFor, combat);
     }
   }
 
