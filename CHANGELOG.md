@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.34.1](https://github.com/chrischall/warapp-mcp/compare/v0.34.0...v0.34.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **chat:** fewer false disclosure warnings, page the diplomacy board past 8 games and show who knows each agreement ([#839](https://github.com/chrischall/warapp-mcp/issues/839)) ([d392dd8](https://github.com/chrischall/warapp-mcp/commit/d392dd8a1b677ee39cac9b124473c65f7861bd54))
+* **check-plan:** enforce Local Deployment pools, report ignored arguments, and keep strike certainty honest ([#843](https://github.com/chrischall/warapp-mcp/issues/843)) ([b60f3d8](https://github.com/chrischall/warapp-mcp/commit/b60f3d826e19fdd69ce8abd0d2055dd387e957a6))
+* **tools:** keep strike certainty in the turn queue, and report merged orders' win chance and submit's income in build_orders ([#838](https://github.com/chrischall/warapp-mcp/issues/838)) ([5f00848](https://github.com/chrischall/warapp-mcp/commit/5f008485452834a3588908a8dc937541bf008914))
+* **transport:** log a missing war.app session once, and a repeated wall only when it changes ([#840](https://github.com/chrischall/warapp-mcp/issues/840)) ([9d5b14a](https://github.com/chrischall/warapp-mcp/commit/9d5b14ac5c5b510b9d02b376ec0bf3bdac330b5c))
+
 ## [0.34.0](https://github.com/chrischall/warapp-mcp/compare/v0.33.0...v0.34.0) (2026-12-03)
 
 
