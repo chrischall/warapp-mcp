@@ -12,7 +12,8 @@ import { mailSignal } from '../mail.js';
 import { untrustedEnvelope, type EnvSource } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { BOOT_NOTE, briefGameLine, gameStateName, isFinished, readMyGames, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
+import { anyUnreadChat, BOOT_NOTE, briefGameLine, gameStateName, isFinished, readMyGames, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
+import { readOutlookLog, type OutlookLog } from '../outlook-log.js';
 import { Method, MY_GAMES_DEFAULT_SORT, MyGamesFilterType, writeGetMyGamesParams, type MyGamesFilters } from '../protocol/methods.js';
 import { readAnnotations, respond, untrustedDescription, untrustedText, WARAPP_UNTRUSTED_NOTE } from './common.js';
 import { canonicalMeta } from './hints.js';
@@ -25,7 +26,67 @@ import { rememberPace } from './pace.js';
 import { endVotesOf, pendingSurrenders, surrenderOwed, teamSurrenderOf, type DetailsSeat } from '../surrender-pending.js';
 import { readDetailsSeats, SURRENDER_PENDING_NOTE, surrenderMayBePending, type PendingSurrenderView } from './surrender-pending.js';
 
-const VIEWS = ['compact', 'brief'] as const;
+const VIEWS = ['compact', 'brief', 'triage'] as const;
+
+/** #791: the unread channels of a game in the list, in a fixed order (empty when none, or the flags did not read). */
+const unreadChannels = (g: Pick<MyGame, 'unreadChat'>): string[] => {
+  const u = g.unreadChat;
+  return u ? (['private', 'team', 'group', 'public'] as const).filter((c) => u[c]) : [];
+};
+
+/**
+ * #791: what the last plan this server stored for a game said (the outlook log's newest turn, figures only): my income
+ * against the strongest opponent side's by estimate, and the surrender line while under it. `undefined` without one.
+ */
+export function storedPlanOf(log: OutlookLog | undefined): Record<string, unknown> | undefined {
+  const latest = log?.latest;
+  if (!log || !latest || typeof latest.turn !== 'number') return undefined;
+  const t = log.turns[String(latest.turn)];
+  const out: Record<string, unknown> = {};
+  if (t?.income) {
+    const i = t.income;
+    out.plan = { turn: latest.turn, myIncome: i.mine, strongest: { estimate: i.estimate, low: i.low, high: i.high, calibrated: i.calibrated } };
+  } else if (t?.figures) {
+    // Before #436 the log kept only the incomes in view.
+    out.plan = { turn: latest.turn, myIncome: t.figures.mine.income, strongest: t.figures.strongest ? { inView: t.figures.strongest.income } : null };
+  }
+  if (latest.surrenderLine) out.surrenderLine = { crossed: latest.surrenderLine.crossed, turnsBelow: latest.surrenderLine.turnsBelow };
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** #791: one short triage row of a game, no names: what a caller choosing which game to open next needs. */
+export function triageRow(
+  g: MyGame & { surrenderPending: PendingSurrenderView[] | null },
+  stored?: Record<string, unknown>,
+): Record<string, unknown> {
+  const unread = unreadChannels(g);
+  const left = g.boot?.leftMinutes;
+  return {
+    id: g.id,
+    turn: g.turn,
+    ...(g.state !== 'Playing' ? { state: g.state } : {}),
+    ...(g.waitingOnYou ? { waiting: true } : {}),
+    ...(surrenderOwed(g.surrenderPending) ? { surrenderOwed: true } : {}),
+    ...(left !== undefined && left !== null ? { bootMinutes: left, ...(g.boot?.soon ? { bootSoon: true } : {}) } : {}),
+    left: g.players.filter((p) => p.state === 'Playing').length,
+    ...(unread.length ? { unread } : {}),
+    ...(stored ?? {}),
+  };
+}
+
+/** The note the triage view carries. */
+export const TRIAGE_NOTE =
+  'One row per game: turn; waiting (your turn); surrenderOwed (a surrender waits on your acceptance); bootMinutes (your time ' +
+  'left while the turn waits on you; bootSoon: close to a boot); left (players still playing); unread (the chat channels war.app ' +
+  'flags unread: flags, not counts; warapp_chat_inbox reads them); plan (from the last turn this server planned for the game, kept ' +
+  "on this machine: its turn, your income and the strongest opponent side's estimate with its range) and surrenderLine (on that " +
+  'plan, under the advice-only surrender line: crossed, turns below). A field left out: none, or nothing stored.';
+
+/** #791: whether a game passes `waiting_only` / `unread_only` (both given: either). No filter: every game. */
+function passes(waiting: boolean, unread: boolean, waitingOnly?: boolean, unreadOnly?: boolean): boolean {
+  if (!waitingOnly && !unreadOnly) return true;
+  return (waitingOnly === true && waiting) || (unreadOnly === true && unread);
+}
 
 /** The note line a brief answer ends with when the list may be partial (a `-- ` line is never a game). */
 const partialLine = (listed: number) =>
@@ -242,7 +303,10 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           .enum(VIEWS)
           .optional()
           .describe(
-            '"compact" (default): the games as described. "brief": one line per game — name — "turn N" (or the ' +
+            '"compact" (default): the games as described. "triage": one short row per game, no names (id, turn, waiting, ' +
+              'surrenderOwed, bootMinutes/bootSoon, players left, unread channels, and from the last plan this server stored for ' +
+              "the game, read from this machine with no war.app request, your income against the strongest opponent's estimate " +
+              'and the surrender line), from the same reads as compact. "brief": one line per game — name — "turn N" (or the ' +
               'state when not being played) — "waiting on you" or "waiting on others", then " — unread private" and ' +
               '" — unread public, team, group" when war.app shows unread chat there, inside the untrusted-data ' +
               'envelope as data: string[]; "-- none" when there are no games, and a last "-- the list may be ' +
@@ -252,9 +316,21 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           .boolean()
           .optional()
           .describe('List finished games too (default false: lobbies and games being picked or played).'),
+        waiting_only: z
+          .boolean()
+          .optional()
+          .describe(
+            'Only the games waiting on you: your turn, or (not in brief, which reads no details) a surrender waiting on your ' +
+              'acceptance. With unread_only, a game passing either. Default false; the top-level counts still cover every game ' +
+              'and `filteredOut` says how many were left out.',
+          ),
+        unread_only: z
+          .boolean()
+          .optional()
+          .describe('Only the games where war.app flags unread chat on any channel. With waiting_only, a game passing either. Default false.'),
       }),
     },
-    async ({ view, include_finished }) => {
+    async ({ view, include_finished, waiting_only, unread_only }) => {
       const { me, games: raw, partial } = await fetchMyGames(ctx);
       // #312: the end-of-game sweep, bounded per call; best effort, never throws.
       const token = ctx.dataDir ? await ctx.myInviteToken().catch(() => undefined) : undefined;
@@ -265,7 +341,10 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
       const summary = summarizeMyGames(kept, me);
       // #629: the unread-mail check war.app piggybacked on the list's replies (no extra request).
       const mail = mailSignal(ctx.rpc.unreadMail);
-      if (view === 'brief') return briefResult(summary, partial ? raw.length : undefined, mail.flagged);
+      if (view === 'brief') {
+        const shown = summary.filter((g) => passes(g.waitingOnYou, anyUnreadChat(g.unreadChat ?? undefined), waiting_only, unread_only));
+        return briefResult(shown, partial ? raw.length : undefined, mail.flagged);
+      }
       const finishedLeftOut = raw.length - kept.length;
       // #317: the surrenders pending in each game (the game details; null: not read or unreadable, never "none";
       // #327: [] without a read where none can wait on me).
@@ -274,29 +353,53 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
       const withSurrenders = summary.map((g) => ({ ...g, surrenderPending: byGame.get(g.id) ?? null, ...(votes.get(g.id) ?? {}) }));
       // A game waiting on my acceptance waits on me too: it goes first with the turns waiting on me.
       const first = (g: (typeof withSurrenders)[number]) => g.waitingOnYou || surrenderOwed(g.surrenderPending);
-      const games = [...withSurrenders.filter(first), ...withSurrenders.filter((g) => !first(g))];
-      const unread = games.filter((g) => g.surrenderPending === null && byGame.has(g.id)).length;
+      const all = [...withSurrenders.filter(first), ...withSurrenders.filter((g) => !first(g))];
+      // #791: the filters keep the order; the top-level counts still cover every game.
+      const games = all.filter((g) => passes(first(g), anyUnreadChat(g.unreadChat ?? undefined), waiting_only, unread_only));
+      const filteredOut = all.length - games.length;
+      const unread = all.filter((g) => g.surrenderPending === null && byGame.has(g.id)).length;
+      if (view === 'triage') {
+        // #791: the last stored plan per game, from this machine's outlook log as the signed-in account (no request).
+        const dir = ctx.dataDir;
+        const logs = dir && token !== undefined ? await Promise.all(games.map((g) => readOutlookLog(dir, g.id, token))) : [];
+        return respond(undefined, ['compact'], () => ({
+          games: games.map((g, i) => triageRow(g, storedPlanOf(logs[i]))),
+          count: games.length,
+          ...(filteredOut ? { filteredOut } : {}),
+          waitingOnYou: all.filter((g) => g.waitingOnYou).length,
+          unreadGames: all.filter((g) => anyUnreadChat(g.unreadChat ?? undefined)).length,
+          surrenderPending: all.filter((g) => surrenderOwed(g.surrenderPending)).length,
+          ...(all.some((g) => g.boot?.soon) ? { bootSoon: all.filter((g) => g.boot?.soon).length } : {}),
+          ...(mail.flagged === true ? { mailFlagged: true } : {}),
+          listed: raw.length,
+          complete: !partial,
+          ...endOfGame,
+          triageNote: TRIAGE_NOTE,
+          ...(partial ? { warning: `The list may be partial: war.app returned ${raw.length} games, the most this server asks for.` } : {}),
+        }));
+      }
       return respond(undefined, ['compact'], () => ({
         games,
         count: games.length,
-        waitingOnYou: games.filter((g) => g.waitingOnYou).length,
-        unreadPrivateGames: games.filter((g) => g.unreadChat?.private === true).length,
+        ...(filteredOut ? { filteredOut } : {}),
+        waitingOnYou: all.filter((g) => g.waitingOnYou).length,
+        unreadPrivateGames: all.filter((g) => g.unreadChat?.private === true).length,
         mail,
         // Pace: games close to a boot (boot time plus bank, less my turn so far): under six hours in a multi-day game,
         // and (#504) an opening or real-time turn from a quarter of its time left.
-        ...(games.some((g) => g.boot)
+        ...(all.some((g) => g.boot)
           ? {
-              bootSoon: games.filter((g) => g.boot?.soon).length,
-              ...(games.some((g) => g.boot?.openingSoon) ? { openingBootSoon: games.filter((g) => g.boot?.openingSoon).length } : {}),
+              bootSoon: all.filter((g) => g.boot?.soon).length,
+              ...(all.some((g) => g.boot?.openingSoon) ? { openingBootSoon: all.filter((g) => g.boot?.openingSoon).length } : {}),
               bootNote: BOOT_NOTE,
             }
           : {}),
-        surrenderPending: games.filter((g) => surrenderOwed(g.surrenderPending)).length,
+        surrenderPending: all.filter((g) => surrenderOwed(g.surrenderPending)).length,
         surrenderNote:
           SURRENDER_PENDING_NOTE +
           (unread ? ` The details of ${unread} game(s) could not be read.` : '') +
           (skipped ? ` ${skipped} more game(s) were not read (at most ${MAX_SURRENDER_READS} per call).` : ''),
-        ...(games.some((g) => 'teamSurrender' in g || 'endVotes' in g) ? { votesNote: VOTES_NOTE } : {}),
+        ...(all.some((g) => 'teamSurrender' in g || 'endVotes' in g) ? { votesNote: VOTES_NOTE } : {}),
         listed: raw.length,
         ...(finishedLeftOut ? { finishedLeftOut } : {}),
         complete: !partial,

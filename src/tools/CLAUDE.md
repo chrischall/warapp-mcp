@@ -1150,6 +1150,16 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   widest is filled or a wider read fails. Every caller gets that list (`warapp_my_games`, the chat inbox,
   the turn wait's default, the team fallback, the join/leave read-backs). `warapp_my_games` leaves finished
   games out unless `include_finished` and reports `listed` and `complete` (a `warning` when partial).
+  **Triage and filters (#791 item 1).** `waiting_only` (my turn, or a surrender owed by me — brief reads no details, so
+  there only my turn) and `unread_only` (any channel's unread flag) filter every view; both given, a game passing either.
+  The filters keep the order; the top-level counts still cover every game and `filteredOut` says how many were left out
+  (absent without a filter, so the default answer is unchanged). `view: 'triage'` makes the same requests as compact and
+  answers one short row per game, no names (`triageRow`): `id`, `turn`, `state` (when not Playing), `waiting`,
+  `surrenderOwed`, `bootMinutes`/`bootSoon` (only while the turn waits on me), `left` (players still Playing), `unread`
+  (the flagged channels: flags, not counts), and from the outlook log as the signed-in account (`storedPlanOf`, a disk
+  read, no request) `plan` (the newest planned turn, my income and the strongest side's `estimate`/`low`/`high`/
+  `calibrated`; a log from before #436 gives the in-view incomes) and `surrenderLine` (`crossed`, `turnsBelow`, while
+  under it). A 30-game synthetic list: about 14% of compact's characters.
   UNVERIFIED live: `All` with a count above 10.
 - **Scouting reads two server-rendered pages** through the bridge (GETs the extension makes):
   `https://war.app/Profile?p=<invite token>` (level, games played, last seen, boots, ranked
@@ -1183,6 +1193,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   worth 0 or less as targets while still routing through them; the one gap was `recordFromGame`
   (map stats), which now applies the game's overrides (records cached before keep their old reading).
   `warapp_get_map` `income_map: true` (`incomeMap`) lists only the paying bonuses with members and size.
+  **`neighbours_of` (#791 item 6, `neighboursOf`, pure):** a territory (id or name) and its neighbours, each with its
+  id, map name and the ids of the bonuses it is a direct member of (a superbonus listing it directly included); in a
+  game Playing or DistributingTerritories, unless `board: false`, one live-board read adds each one's `owner` (the
+  player name as warapp_get_live_board gives it, `neutral`, `pickable`, `fogged`; `null` when the board does not list
+  it), `ownerId` (GameFeed id) and `armies` (`null` when fogged). `board` says `live`, `none` or `unread` (a failed
+  read: the map rows stand and `boardUnread` says why, with the frozen-tab hint after a bridged timeout).
 - **Map statistics are opt-in and local-only** (`warapp_map_stats`, `src/stats.ts`): off unless
   `WARAPP_STATS=1`, always off when hosted (recognised by mcp-host's child-only variables —
   `HOSTED_MARKERS` in `src/hosted.ts`), and `mint.yaml` never sets `WARAPP_STATS`. GameIDFeed + GameFeed

@@ -5,10 +5,13 @@ import { analyzeBonuses, applyBonusOverrides, findChokepoints, type BonusAnalysi
 import { bonusTerritories } from '../analysis/bonuses.js';
 import { gameBaseIncome } from '../analysis/player.js';
 import type { WarappClient } from '../client.js';
+import { OWNER_NEUTRAL, OWNER_PICKABLE, playersByInGameId, type LiveTerritory } from '../live.js';
 import type { Game, GameMap, GameSettings } from '../normalize.js';
 import { gameIdArg, graphOf, mapSummary, readAnnotations, respond, round2, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
-import { modeRow, withModeTerritories, type MapDetailsContext } from './map-details.js';
+import { failureText, loadLiveTerritories, type LiveContext } from './live-context.js';
+import { modeRow, withModeTerritories } from './map-details.js';
+import { resolveTerritory } from './resolve.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const DEFAULT_LIMIT = 25;
@@ -101,6 +104,36 @@ export function incomeMap(g: MapGraph, settings: GameSettings | undefined, opts:
   };
 }
 
+/** #791: the game states whose live board `neighbours_of` reads (a lobby or a finished game has none to read). */
+const BOARD_STATES: ReadonlySet<string> = new Set(['Playing', 'DistributingTerritories']);
+
+/** #791: a territory's owner and armies on the live board (as warapp_get_live_board names them); unknown when not on it. */
+function boardCell(t: LiveTerritory | undefined, byInGame: ReturnType<typeof playersByInGameId>) {
+  if (!t) return { owner: null, ownerId: null, armies: null };
+  if (t.fogged) return { owner: 'fogged', ownerId: null, armies: null, fogged: true };
+  const player = t.owner > 0 ? byInGame.get(t.owner) : undefined;
+  const owner =
+    t.owner === OWNER_NEUTRAL ? 'neutral' : t.owner === OWNER_PICKABLE ? 'pickable' : t.owner > 0 ? (player?.name ?? `player ${t.owner}`) : 'unknown';
+  return { owner, ownerId: player?.id ?? null, armies: t.armies };
+}
+
+/**
+ * #791: `territoryId`'s neighbours (ascending id), each with its name and the bonuses it is a direct member of, and with a
+ * board (the live territories) each one's owner and armies under fog. Pure.
+ */
+export function neighboursOf(g: MapGraph, game: Pick<Game, 'players'>, territoryId: number, board?: readonly LiveTerritory[]) {
+  const bonusIds = (id: number) => g.map.bonuses.filter((b) => b.territoryIds.includes(id)).map((b) => b.id);
+  const cells = board ? new Map(board.map((t) => [t.territoryId, t])) : undefined;
+  const byInGame = playersByInGameId(game.players);
+  const row = (id: number) => ({
+    id,
+    name: g.territoryById.get(id)?.name ?? String(id),
+    bonusIds: bonusIds(id),
+    ...(cells ? boardCell(cells.get(id), byInGame) : {}),
+  });
+  return { territory: row(territoryId), neighbours: (g.neighbors.get(territoryId) ?? []).map(row) };
+}
+
 function chokepoints(g: MapGraph, limit?: number) {
   const all = findChokepoints(g);
   const bonusName = (id: number | null) => (id === null ? null : (g.bonusById.get(id)?.name ?? String(id)));
@@ -114,7 +147,7 @@ function chokepoints(g: MapGraph, limit?: number) {
   }));
 }
 
-export function registerMapTool(server: McpServer, client: WarappClient, live: MapDetailsContext): void {
+export function registerMapTool(server: McpServer, client: WarappClient, live: LiveContext): void {
   server.registerTool(
     'warapp_get_map',
     {
@@ -130,7 +163,11 @@ export function registerMapTool(server: McpServer, client: WarappClient, live: M
           'overridden bonus values; a bonus overridden to 0 pays nothing but can still be crossed), each with its value, size and member ' +
           'territories, highest value first, and the base income (MinimumArmyBonus) every player gets on top. ' +
           'Every view uses the game\'s overridden bonus values, not the map\'s defaults. ' +
-          'Map-only — needs no board, so it works in a lobby. Read-only.',
+          '`neighbours_of` (a territory id or name) answers only that territory and its neighbours, each with its id, name and the ' +
+          'ids of the bonuses it is a direct member of, and — in a game being played or picked, unless `board: false` — its owner ' +
+          '(a player name, "neutral", "pickable" or "fogged"; null when the board does not list it), the owner\'s GameFeed id and ' +
+          'its armies from the live board as you see it, fog included (one live-board read through the web-client channel). ' +
+          'Map-only otherwise — needs no board, so it works in a lobby. Read-only.',
       ),
       _meta: lookupMeta(['warzone map', 'best bonuses', 'easiest bonus', 'chokepoints']),
       annotations: readAnnotations('Get a war.app map'),
@@ -146,6 +183,14 @@ export function registerMapTool(server: McpServer, client: WarappClient, live: M
           .optional()
           .describe("Only the income map: the bonuses that pay at this game's values, with members and size, and the base income (default false)."),
         limit: z.coerce.number().int().min(1).max(1000).optional().describe(`Max bonus rows (default ${DEFAULT_LIMIT} on compact; all on full).`),
+        neighbours_of: z
+          .union([z.string(), z.number()])
+          .optional()
+          .describe('Only this territory (id or name) and its neighbours, with bonus ids, and owners and armies from the live board in a game in play.'),
+        board: z
+          .boolean()
+          .optional()
+          .describe('With neighbours_of: read the live board for owners and armies (default true in a game being played or picked).'),
         view: viewArg(
           VIEWS,
           `compact (default) keeps positive-value bonuses as one-line rows (counts, value per territory, score) and the top ${COMPACT_CHOKEPOINTS} chokepoints; ` +
@@ -154,11 +199,29 @@ export function registerMapTool(server: McpServer, client: WarappClient, live: M
         ),
       }),
     },
-    async ({ game_id, bonus, sort, limit, view, income_map }) => {
+    async ({ game_id, bonus, sort, limit, view, income_map, neighbours_of, board }) => {
       // Settings carry the game's overridden bonus values, which the bonus table reports.
       const game = await client.getGame(game_id, { settings: true });
       const map = mapOf(game);
       const g = graphOf(map);
+      if (neighbours_of !== undefined && String(neighbours_of).trim() !== '') {
+        const id = resolveTerritory(map, neighbours_of).id;
+        let territories: LiveTerritory[] | undefined;
+        let boardUnread: string | undefined;
+        if (board !== false && BOARD_STATES.has(game.state)) {
+          try {
+            territories = await loadLiveTerritories(live, game);
+          } catch (e) {
+            boardUnread = failureText(e);
+          }
+        }
+        return respond(undefined, ['compact'], () => ({
+          map: mapSummary(map),
+          ...neighboursOf(g, game, id, territories),
+          board: territories ? 'live' : boardUnread !== undefined ? 'unread' : 'none',
+          ...(boardUnread !== undefined ? { boardUnread } : {}),
+        }));
+      }
       if (income_map) {
         return respond(undefined, ['compact'], () => ({
           map: mapSummary(map),
