@@ -11,13 +11,15 @@
  *   `level: 'low'` ("gg charlie", a name that is an everyday word), listed after every other warning.
  * - `numbers`: a sentence in the first person with a number beside an army word (income, armies, stack, deploy, …),
  *   or (#844 item 4) a number on/at/in a territory or bonus named ("I have 40 on Alaska"; not "on turn 5"; #849: also
- *   near/beside/next to/by/around, and never with a time unit between, "40 minutes in Kenya");
+ *   near/beside/next to/by/around, and never with a time unit between, "40 minutes in Kenya"; #851: "at 40 on Alaska");
  *   a bonus value ("+5 bonus") is public and never counts (#837 item 5).
  * - `plans`: a sentence announcing my attack (I will / I'm going to … attack, hit, take, break, …) with a target after
  *   the attack word (#844: a territory, bonus, link token, player, pronoun or game noun such as "bonus" or "east"; never
  *   "take a short break") whose target, a player it names, is a reader or a reader's partner (an agreement or pact
  *   between them), or any such sentence posted publicly. #849 item 3: with no target but a time or turn ("I will attack
  *   next turn") it is `level: 'low'`, on any channel, listed last; a pronoun then "up" is no target ("take you up on").
+ *   #851: past "up" the sentence is still read ("hit you up in Alaska"); an attack word with no object and a place or
+ *   player named later is a full plan ("move on turn 40 in Peru"); the low weight needs a real attack verb (not "finish").
  * - `quote`: a run of `QUOTE_RUN` (6) or more words, or `QUOTE_SHARE` (60%) of the word trigrams, of a line on a
  *   private, team or group channel — another player's or (#837 item 8) my own — that some reader of this message did not read.
  *
@@ -136,13 +138,19 @@ const GAME_NOUN =
  * A number of mine on a place ("I have 40 on Alaska"): at most two words between it and the preposition (#844 item 4);
  * #849 item 6: "near", "beside", "next to", "by" and "around" count like on/at/in ("I have 40 near Alaska").
  */
-const COUNT_ON = /(?<![\p{L}\p{N}+.])(\d{1,5})\s+((?:[\p{L}']+\s+){0,2}?)(?:on|at|in|near|beside|next\s+to|by|around)\s+(?:the\s+)?/giu;
+const COUNT_ON = /(?<![\p{L}\p{N}+.])(\d{1,5})\s+((?:[\p{L}']+\s+){0,2}?)(on|at|in|near|beside|next\s+to|by|around)\s+(?:the\s+)?/giu;
 /**
  * A word that makes the number after it a turn, a move or a clock time, not armies ("on turn 5 at Alaska", #849: "back
  * by 5 around Alaska").
  */
 const NOT_ARMIES_BEFORE = /(?:^|[^\p{L}])(?:turns?|moves?|rounds?|orders?|#|no\.?|by|at|around|until|till|before|after)\s*$/iu;
 /** #849 item 4: a time unit between the number and the place makes it no army count ("40 minutes in Kenya"). */
+/**
+ * #851 item 3: "at" right before the number, the number straight before on/in/near, is a count ("I'm at 40 on Alaska"),
+ * once a territory or bonus follows; a clock time names no place ("at 5 in the morning", "at 9 on Friday").
+ */
+const AT_BEFORE = /(?:^|[^\p{L}])at\s*$/iu;
+const AT_COUNT_PREP = /^(?:on|in|near)$/iu;
 const TIME_UNIT = /^(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|turns?|rounds?|moves?|am|pm|o'clock)$/iu;
 /**
  * #849 item 3: a time or turn in the sentence ("next turn", "on turn 6", "in 2 turns", "tomorrow"), which makes an attack
@@ -154,8 +162,17 @@ const TIME_WORD =
 const NO_OBJECT = /^(?:$|[.!?,;:)]|(?:(?:on|in|by|at)\s+)?(?:(?:next|this|coming|following|same)\s+(?:turn|round|move)|turns?\s+\d+|(?:\d+|a|one|two|three)\s+turns?|tomorrow|tonight|today|soon|now|later|asap|shortly)\b)/iu;
 /** #849 item 3: a determiner (and one word) before an attack word makes it a noun ("a short break", "my push"). */
 const AS_NOUN = /(?:^|[^\p{L}'])(?:a|an|the|my|our|your|his|her|their|some|another|that|this)\s+(?:[\p{L}']+\s+)?$/iu;
-/** #849 item 5: a pronoun then "up" is a phrasal verb, not a target ("take you up on that", "hit you up"). */
+/**
+ * #849 item 5: a pronoun then "up" is a phrasal verb, not a target ("take you up on that", "hit you up"). #851 item 1: the
+ * rest of the sentence is still read for a target ("hit you up in Alaska", "hit them up north").
+ */
 const PHRASAL_UP = /^(?:him|her|them|you|u|'em|me|us)\s+up(?![\p{L}\p{N}_])/iu;
+/**
+ * #851 item 2: the attack words that make a low-weight plan with no target ("I will attack next turn"); "finish", "push",
+ * "move on" or "wipe" alone are everyday words ("I'll finish soon", "I will push later"), "push" counts with a direction.
+ */
+const UNTARGETED_ATTACK =
+  /\b(?:attack\w*|hit(?:s|ting)?|strik(?:e|es|ing)|invad\w*|take|taking|break(?:s|ing)?|push(?:es|ing)?\s+(?:in|into|through|forward|ahead|on))\b/giu;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A whole-word, case-insensitive matcher for `name` (letters, digits or an apostrophe never touch it). */
@@ -313,7 +330,10 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
   /** #844 item 4: a number of mine on a territory or bonus named ("I have 40 on Alaska"), not after "turn" or "move". */
   const countOnPlace = (s: string): boolean => {
     for (const m of s.matchAll(COUNT_ON)) {
-      if (NOT_ARMIES_BEFORE.test(s.slice(0, m.index))) continue;
+      const before = s.slice(0, m.index);
+      // #851 item 3: "at 40 on Alaska" is a count; any other word before the number still makes it no army count.
+      const atCount = AT_BEFORE.test(before) && !m[2] && AT_COUNT_PREP.test(m[3] ?? '');
+      if (NOT_ARMIES_BEFORE.test(before) && !atCount) continue;
       if ((m[2] ?? '').split(/\s+/).some((w) => TIME_UNIT.test(w))) continue;
       if (placeAt(s.slice(m.index + m[0].length))) return true;
     }
@@ -340,9 +360,25 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
    * name (bare or possessive), a player pronoun, or a game noun ("bonus", "stack", a direction) — after an optional
    * particle ("through", "into", "out") and determiner ("the", "his"). Ordinary nouns are not ("a short break").
    */
+  /** #851: a link token, a territory or bonus name, or a player named anywhere in `rest`. */
+  const namedIn = (rest: string): boolean => {
+    if (/<a [tb]=\d+>/.test(rest)) return true;
+    const has = (name: string | undefined) => {
+      const n = name?.trim();
+      return !!n && n.length >= MIN_NAME_LENGTH && wordRe(n).test(rest);
+    };
+    for (const n of input.territories?.values() ?? []) if (has(n)) return true;
+    for (const b of input.bonuses?.values() ?? []) if (has(b.name)) return true;
+    return playersNamed(rest, others).size > 0;
+  };
   const targetFollows = (after: string): boolean => {
     let rest = after.trim().replace(PARTICLE, '');
-    if (PHRASAL_UP.test(rest)) return false;
+    // #851 item 1: past the phrasal, a target right after it ("up north") or named anywhere later ("up in Alaska").
+    const up = PHRASAL_UP.exec(rest);
+    if (up) {
+      const tail = rest.slice(up[0].length);
+      return namedIn(tail) || (!PHRASAL_UP.test(tail.trim()) && targetFollows(tail));
+    }
     if (PRONOUN.test(rest)) return true;
     const det = DETERMINER.exec(rest);
     if (det) rest = rest.slice(det[0].length);
@@ -366,12 +402,17 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
    * #849 item 3: an attack word with no object after it ("attack next turn", "attack."), used as a verb: never after a
    * determiner ("take a short break next turn").
    */
-  const attacksUntargeted = (s: string) =>
-    [...s.matchAll(ATTACK)].some((m) => !AS_NOUN.test(s.slice(0, m.index)) && NO_OBJECT.test(s.slice(m.index + m[0].length).trim()));
+  const untargeted = (s: string, re: RegExp, also: (rest: string) => boolean = () => true) =>
+    [...s.matchAll(re)].some((m) => {
+      const rest = s.slice(m.index + m[0].length).trim();
+      return !AS_NOUN.test(s.slice(0, m.index)) && NO_OBJECT.test(rest) && also(rest);
+    });
+  /** #851 item 2: an attack word with no object, then a territory, bonus or player named later ("move on turn 40 in Peru"). */
+  const attacksNamedLater = (s: string) => untargeted(s, ATTACK, namedIn);
   for (const s of sentences) {
     if (!INTENT.test(s)) continue;
-    if (!attacksTarget(s)) {
-      if (TIME_WORD.test(s) && attacksUntargeted(s)) {
+    if (!attacksTarget(s) && !attacksNamedLater(s)) {
+      if (TIME_WORD.test(s) && untargeted(s, UNTARGETED_ATTACK)) {
         const publicly = input.readers === 'public';
         lowWeight.push({
           kind: 'plans',
