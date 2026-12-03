@@ -1256,11 +1256,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **The plan as data (#791 items 2–4; report only).** `warapp_plan_turn` `structured: true`
   answers in place of `view` with data only, no prose (`src/tools/plan-brief.ts`): `income` (card armies out), `nextIncome`
   (+ `nextIncomeLow`), `opponents` (estimate, source, visible and tracked income, thin evidence's `range`, coverage),
-  `borders`, `freeCaptures`, `bonusHolds` (the pure `src/analysis/turn-brief.ts`), `bonusesAtRisk`, `conceded`, `commander`,
+  `borders`, `freeCaptures`, `bonusHolds` (the pure `src/analysis/turn-brief.ts`), `strikes`, `bonusesAtRisk`, `conceded`, `commander`,
   a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. #808: a border or bonus beside
   armies the board hides reads `holdable: null` with `unknown` (`reason`, the hidden territories named), and the brief's
   income counts the Reinforcement card armies the plan plays this turn (`cardArmies`; the answer's `income` stays card
-  armies out). Every side effect of a plan runs
+  armies out). #815: `strikes` (`strikesView`, the pure `src/analysis/strikes.ts`), structured only: the first
+  `STRIKES_MAX` (8) strike options against enemy stacks, each with its first `STRIKE_SOURCES_MAX` (2) sources
+  (`strikesMore` / `sourcesMore` count the rest), players by id, a field that says nothing left out. Every side effect of a plan runs
   as for any view; the full view adds `freeCaptures` and `bonusHolds`; the default compact view is unchanged. On the
   tools' fixture: compact 13.4 KB, full 21.8 KB, structured 1.6 KB.
   **The elimination route (#818; `src/analysis/elimination-route.ts`, `eliminationOf` in `src/tools/plan-brief.ts`;
@@ -1272,6 +1274,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and move intents (not checked, never added to `orders`); a player with nothing in view is `{ player, inView: false }`.
   The board is the brief's (static seats as neutrals). Not a tool of its own: it reads only what the plan already holds.
   On the tools' fixture, `elimination` for the one opponent is ~0.5 KB.
+  tools' fixture: compact 13.4 KB, full 21.8 KB, structured 2.2 KB (one strike, 0.5 KB).
 - **A per-game strategy note (#791 item 8, `src/game-note-store.ts`, `src/tools/game-note.ts`; report only).**
   `warapp_set_game_note` (game id, note; empty clears) keeps the model's own running intent for a game at
   `<dataDir>/game-notes/<gameId>-<playerId>.json` (`{ version: 1, gameId, playerId, text, turn, updatedAt }`; the
