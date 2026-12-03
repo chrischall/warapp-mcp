@@ -59,7 +59,7 @@ describe('#201: behind, holds are sized for the expected attack', () => {
   it('the expected attack counts the whole deploy on each border: one stack beside two borders gambles neither', () => {
     // Player 20's one 6-stack on T2 can take its ~15 deploy and split it over T1 and T3: holding
     // either against the stack alone would understate a sure loss, so each is sized for all ~20.
-    const p = planTurn(input({ adapt: true }));
+    const p = planTurn(input({ adapt: true, sureStrikes: false }));
     expect(p.profile.standing).toBe('behind');
     const w = p.warnings.join('\n');
     expect(w).not.toMatch(/Behind \(#201\)/);
@@ -100,7 +100,7 @@ describe('#201: behind, holds are sized for the expected attack', () => {
       income: 12,
       settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 9 },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     expect(p.profile.standing).toBe('behind');
     const w = p.warnings.join('\n');
@@ -143,7 +143,7 @@ describe('#201: behind, holds are sized for the expected attack', () => {
       income: 5,
       settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     expect(p.profile.standing).toBe('behind');
     expect(p.moves.some((m) => m.kind === 'attack' && m.to === 2)).toBe(true);
@@ -201,7 +201,7 @@ describe('#201: behind, holds are sized for the expected attack', () => {
       income: 6,
       settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: false, luckModifier: 0.16 },
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }, { id: 40 }], turn: 21, cards: true, fog: 'LightFog', reinforcement: { firstTurn: 6, armies: 8, turnsPerCard: null } },
-      options: { adapt: true, rememberedNeutrals: new Map([[13, 3], [14, 0]]), cardPieceValue: 5.74 },
+      options: { adapt: true, sureStrikes: false, rememberedNeutrals: new Map([[13, 3], [14, 0]]), cardPieceValue: 5.74 },
     });
     expect(p.profile.standing).toBe('behind');
     const w = p.warnings.join('\n');
@@ -240,7 +240,7 @@ describe('#201: behind, holds are sized for the expected attack', () => {
       income: 5,
       settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 9 },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     expect(p.profile.standing).toBe('behind');
     const w = p.warnings.join('\n');
@@ -249,7 +249,7 @@ describe('#201: behind, holds are sized for the expected attack', () => {
   });
 
   it('never gambles my commander\'s territory: rule 1k holds it against the whole deploy', () => {
-    const withCommander = input({ adapt: true });
+    const withCommander = input({ adapt: true, sureStrikes: false });
     withCommander.board = board([
       { ...mine(1, 3), specialUnits: [{ kind: 'commander', id: 'c', playerId: ME }] },
       enemy(2, 6),
@@ -305,7 +305,7 @@ describe('#201: ahead, a held bonus never waits behind the expansion share', () 
       income: 8,
       settings: { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true },
       game: { players: [{ id: ME }, { id: 20 }], turn: 9 },
-      options: { adapt: true, enemyDeploy: 5 },
+      options: { adapt: true, sureStrikes: false, enemyDeploy: 5 },
     });
     expect(p.profile.standing).toBe('ahead');
     expect(p.rationale.join('\n')).toMatch(/Ahead \(#201\): every held bonus is held for the worst case/);

@@ -60,7 +60,7 @@ describe('#235: the FFA leader never concedes a border on two opponents together
     income: 10,
     settings: STD,
     game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-    options: adapt ? { adapt: true, enemyDeploy: 5 } : { goal: 'balanced', enemyDeploy: 5 },
+    options: adapt ? { adapt: true, sureStrikes: false, enemyDeploy: 5 } : { goal: 'balanced', enemyDeploy: 5 },
   });
 
   it('leading: held against each alone, not conceded, nothing withdrawn', () => {
@@ -178,7 +178,7 @@ describe('#235 review: the FFA leader judges a held bonus on the strongest singl
       income: 5,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: { adapt: true, enemyDeploy: 5 },
+      options: { adapt: true, sureStrikes: false, enemyDeploy: 5 },
     });
 
   it('without a bonus: T1 holds against each alone (the baseline)', () => {
@@ -218,7 +218,7 @@ describe('#235 review sweep: a held bonus never leaves its border less protected
       income,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: { adapt: true, enemyDeploy: 5 },
+      options: { adapt: true, sureStrikes: false, enemyDeploy: 5 },
     });
 
   it('over enemies 8–20, T1 5–40, income 5 or 10: the bonus run concedes T1 only when the plain run does', () => {
@@ -268,7 +268,7 @@ describe('#235 review 2: a held bonus whose other member cannot be held', () => 
       income: o.income,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }, { id: 40 }], turn: 8 },
-      options: { adapt: true, enemyDeploy: 5 },
+      options: { adapt: true, sureStrikes: false, enemyDeploy: 5 },
     });
 
   it('the repro: T1 is kept with the bonus as without it', () => {

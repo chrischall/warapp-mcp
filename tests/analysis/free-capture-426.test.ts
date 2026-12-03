@@ -8,7 +8,7 @@ import { buildGraph } from '../../src/analysis/graph.js';
 import { planTurn, type PlanInput, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
 import { syntheticInput } from './golden/corpus.js';
-import { board } from './helpers.js';
+import { board, noSureStrikes } from './helpers.js';
 
 const ME = 10;
 const STD: PlannerSettings = { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true };
@@ -56,7 +56,7 @@ function input(sc: Scenario): PlanInput {
     me: ME,
     income: sc.income,
     settings: sc.settings ?? STD,
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
     game: { players: [ME, 20, 30].map((id) => ({ id })), turn: sc.turn ?? 6, fog: 'Foggy' },
     turn: sc.turn ?? 6,
   };
@@ -111,7 +111,7 @@ describe('#426 rule 4d lets a no-loss capture through when only the fog faces it
   // none of, and only the fog beside it. Taking it raises the frontier's next-turn hold from 2 to 15 against a
   // next income of 13 — over the income, so rule 4d stopped it, but the 13 it adds are within it (1×, the cap).
   it('takes it when the hold its new border adds is within the next income, and says why', () => {
-    const p = planTurn(syntheticInput(602));
+    const p = planTurn(noSureStrikes(syntheticInput(602))); // #813: the rule under test, alone
     expect(attacked(p, 23)).toBe(true);
     expect(why(p)).toMatch(/Take T23 \(#23\).*only the fog faces its new border.*#426/);
   });

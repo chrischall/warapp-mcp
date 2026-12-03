@@ -638,7 +638,7 @@ describe('#107: in contact, never stand still either', () => {
       income: 5,
       settings: o.settings ?? STD,
       game: EIGHT,
-      options: { adapt: o.adapt ?? false },
+      options: { adapt: o.adapt ?? false, sureStrikes: false },
     });
 
   it('the arithmetic: a 15-neutral takes 25, a 4-army stack 6, an empty one 1', () => {

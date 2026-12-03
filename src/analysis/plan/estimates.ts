@@ -364,7 +364,7 @@ function opponentsCtx(input: PlanInput): OpponentsCtx {
   // #253: what I earn before the army cap's cut. The fog prior and the standing compare economies,
   // and the cap is mine alone, so they read it; what I deploy (`income`) is what the cap leaves.
   const capCut = input.incomeCap ? Math.max(0, Math.floor(input.incomeCap.uncapped - input.incomeCap.received)) : 0;
-  const earnedIncome = income + capCut;
+  const earnedIncome = income + capCut + Math.max(0, Math.floor(input.committed ?? 0));
   const ctx = input.game ?? {};
   /** My teammates (#128): players on my team, never a threat, a target or an estimate. */
   const allies = alliesOf(me, ctx.players);
@@ -622,7 +622,7 @@ function boardCtx(input: PlanInput, o: OpponentsCtx): BoardCtx {
    */
   const incomeGain = (after: ReadonlySet<number>): number => boardIncome(g, after, incomeRulesNow).total - boardIncomeNow;
   /** Next income after a change of `gain`: this turn's, less its card armies, moved by `gain`. */
-  const nextIncomeWith = (gain: number) => Math.max(0, income - cardArmies + gain);
+  const nextIncomeWith = (gain: number) => Math.max(0, income + Math.max(0, Math.floor(input.committed ?? 0)) - cardArmies + gain);
   const incomeAfter = (after: ReadonlySet<number>) => nextIncomeWith(incomeGain(after));
   const armiesOf = (id: number) => state.get(id)?.armies ?? 0;
   // #274: where my commander stands, and its step toward safety when it walks this turn: within

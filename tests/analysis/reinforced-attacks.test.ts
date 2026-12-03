@@ -86,7 +86,7 @@ describe('an attack out of a big stack is sized for the owner deploying there fi
       income: 8,
       settings: STD,
       game: { players: [{ id: ME }, { id: ENEMY }] },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     };
     const p = planTurn(input);
     expect(p.enemyDeploy).toBe(8);
@@ -112,7 +112,7 @@ describe('an attack out of a big stack is sized for the owner deploying there fi
       income: 8,
       settings: STD,
       game: { players: [{ id: ME }, { id: ENEMY }] },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     };
     const p = planTurn(input);
     const a = attacks(p).find((m) => m.to === 2)!;
@@ -133,7 +133,7 @@ describe('an attack out of a big stack is sized for the owner deploying there fi
       income: 3,
       settings: STD,
       game: { players: [{ id: ME }, { id: ENEMY }] },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     };
     const p = planTurn(input);
     const a = attacks(p).find((m) => m.to === 2)!;
@@ -173,7 +173,7 @@ describe('the strike stack goes where it can strike (#120)', () => {
     income: 40,
     settings: STD,
     game: { players: [{ id: ME }, { id: ENEMY }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   };
 
   it('deploys on B and attacks the 25-stack with at least 50', () => {
@@ -229,7 +229,7 @@ describe('fog pressure paid from idle armies is not priced against expansion (#1
     income: 8,
     settings: STD,
     game: { players: [{ id: ME }, { id: ENEMY }, { id: THIRD }] },
-    options: { adapt: true },
+    options: { adapt: true, sureStrikes: false },
   });
 
   it('a 50-stack pressures the 1-army territory', () => {

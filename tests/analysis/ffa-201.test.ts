@@ -97,7 +97,7 @@ describe('#201: absorb a smaller neighbour only when it closes the gap to the le
       income: 5,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: adapt ? { adapt: true } : { goal: 'balanced' },
+      options: adapt ? { adapt: true, sureStrikes: false } : { goal: 'balanced' },
     });
 
   it('my income plus its income short of the leader: not finished off', () => {
@@ -125,7 +125,7 @@ describe('#201: absorb a smaller neighbour only when it closes the gap to the le
       income: 5,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     expect(attacks(p).some((m) => m.to === 2)).toBe(false);
     expect(p.rationale.join('\n')).not.toMatch(/Absorb player 20/);
@@ -157,7 +157,7 @@ describe('#201: absorb a smaller neighbour only when it closes the gap to the le
       income: 5,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: { adapt: true },
+      options: { adapt: true, sureStrikes: false },
     });
     expect(attacks(p).some((m) => m.to === 2)).toBe(false);
     expect(p.rationale.join('\n')).toMatch(/Not finishing off player 20 \(#201\)/);
@@ -192,7 +192,7 @@ describe('#201: the FFA leader holds against every adjacent opponent together', 
       income: 10,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: adapt ? { adapt: true, enemyDeploy: 5 } : { goal: 'balanced', enemyDeploy: 5 },
+      options: adapt ? { adapt: true, sureStrikes: false, enemyDeploy: 5 } : { goal: 'balanced', enemyDeploy: 5 },
     });
   const at = (p: TurnPlan, t: number) => p.deploys.filter((d) => d.territoryId === t).reduce((n, d) => n + d.armies, 0);
 
@@ -233,7 +233,7 @@ describe('#201: the FFA leader sizes a break to land against one deploy', () => 
       income: 12,
       settings: STD,
       game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
-      options: adapt ? { adapt: true, enemyDeploy: 6 } : { goal: 'balanced', enemyDeploy: 6 },
+      options: adapt ? { adapt: true, sureStrikes: false, enemyDeploy: 6 } : { goal: 'balanced', enemyDeploy: 6 },
     });
 
   it('leading: the break attack takes 2 + 6 defenders for certain', () => {

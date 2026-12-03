@@ -327,6 +327,12 @@ export interface PlanOptions {
    * OPENING_GUARD_LAST); tests of other rules on 1v1 opening boards use it. Default on.
    */
   openingGuard?: boolean;
+  /**
+   * #813: `false` turns the sure strikes off (plan/sure-strikes.ts: an enemy stack beside my land beaten for sure even
+   * if its owner reinforces it, struck after my commander's and held bonuses' holds). They run only when adapting
+   * (`adapt`, as warapp_plan_turn plans); tests of other rules on adapting boards use this. Default on.
+   */
+  sureStrikes?: boolean;
   /** Research only (the arena, scripts/arena.mjs): named experimental rule changes, off by default. */
   experiments?: readonly string[];
   /**
@@ -566,6 +572,12 @@ export interface PlanInput {
    * earned again next turn, so `expected.nextIncome` leaves it out. Default 0.
    */
   cardArmies?: number;
+  /**
+   * #813: armies of this turn's income the sure strikes already deployed (plan/sure-strikes.ts): the rest of the
+   * plan is made on `income` less them, and they still count as earned — in the fog prior, the profile's standing
+   * and next turn's income. Default 0.
+   */
+  committed?: number;
   /**
    * The same player's view one turn earlier, when known: enemy stacks next to me
    * that grew since then project their growth into next turn's threat.
