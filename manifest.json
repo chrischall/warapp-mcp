@@ -224,6 +224,10 @@
       "description": "Shortest path between two territories on a game's map"
     },
     {
+      "name": "warapp_move_order",
+      "description": "Where each of my orders falls in this turn's move order against every other player's moves"
+    },
+    {
       "name": "warapp_get_live_board",
       "description": "The live board through your war.app tab: owners, armies, fog, pickable territories"
     },

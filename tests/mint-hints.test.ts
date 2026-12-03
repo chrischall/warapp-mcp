@@ -23,6 +23,7 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_map_stats: 'lookup',
   warapp_analyze_board: 'lookup',
   warapp_plan_route: 'lookup',
+  warapp_move_order: 'lookup',
   warapp_get_live_board: 'lookup',
   warapp_get_my_picks: 'lookup',
   warapp_get_my_orders: 'lookup',
