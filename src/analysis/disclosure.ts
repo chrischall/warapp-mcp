@@ -9,11 +9,13 @@
  *   (`reported`) counts only beside deal words (truce, pact, peace, …): naming a player is otherwise everyday talk.
  *   #837 item 5: a party named with no deal word (besides the parties' own names) and no covered territory or bonus is
  *   `level: 'low'` ("gg charlie", a name that is an everyday word), listed after every other warning.
- * - `numbers`: a sentence in the first person with a number beside an army word (income, armies, stack, deploy, …);
+ * - `numbers`: a sentence in the first person with a number beside an army word (income, armies, stack, deploy, …),
+ *   or (#844 item 4) a number on/at/in a territory or bonus named ("I have 40 on Alaska"; not "on turn 5");
  *   a bonus value ("+5 bonus") is public and never counts (#837 item 5).
- * - `plans`: a sentence announcing my attack (I will / I'm going to … attack, hit, take, …; "break" only before a bonus,
- *   a territory or a player's possessive, #837 item 5) whose target, a player it names, is a reader or a reader's
- *   partner (an agreement or pact between them), or any such sentence posted publicly.
+ * - `plans`: a sentence announcing my attack (I will / I'm going to … attack, hit, take, break, …) with a target after
+ *   the attack word (#844: a territory, bonus, link token, player, pronoun or game noun such as "bonus" or "east"; never
+ *   "take a short break") whose target, a player it names, is a reader or a reader's partner (an agreement or pact
+ *   between them), or any such sentence posted publicly.
  * - `quote`: a run of `QUOTE_RUN` (6) or more words, or `QUOTE_SHARE` (60%) of the word trigrams, of a line on a
  *   private, team or group channel — another player's or (#837 item 8) my own — that some reader of this message did not read.
  *
@@ -104,9 +106,25 @@ const NUMBER_BESIDE = new RegExp(
 );
 const INTENT =
   /\b(?:(?:i|we)\s*(?:'ll|will|shall|am going to|'m going to|are going to|'re going to|plan to|intend to|am about to|'m about to|gonna|want to|mean to)|(?:i'm|i am|we're|we are|im)\s+(?:attacking|hitting|taking|striking|invading|going after|moving on|pushing|hunting|finishing)|(?:my|our) (?:plan|next move|target) is|next turn (?:i|we))\b/i;
-const ATTACK = /\b(attack\w*|hit\w*|take|taking|strike\w*|invad\w*|push\w*|kill\w*|eliminat\w*|crush\w*|go(?:ing)? after|move on|move into|hunt\w*|finish\w*|wipe\w*)\b/i;
-/** #837 item 5: "break" is an attack word only before a bonus or territory ("a short break", "breakfast" are not). */
-const BREAK = /\bbreak(?:s|ing)?\s+(?:up\s+)?(?:(?:the|his|her|their|your|that|this|its)\s+)?(.+)$/iu;
+/**
+ * #844 items 2 and 5: an attack word counts only with a target after it (`targetFollows`): "take a short break",
+ * "hit the sack" and "break for lunch" are no plans.
+ */
+const ATTACK =
+  /\b(?:attack\w*|hit\w*|take|taking|strike\w*|invad\w*|push\w*|kill\w*|eliminat\w*|crush\w*|go(?:ing)? after|mov(?:e|ing) on|mov(?:e|ing) into|hunt\w*|finish\w*|wipe\w*|break(?:s|ing)?)\b/giu;
+/** A particle between the attack word and its target ("break through", "take out", "attack in the east"). */
+const PARTICLE = /^(?:through|into|in|over|out|down|up|on|at|across|off)\s+/iu;
+/** A determiner before the target ("the", a possessive pronoun). */
+const DETERMINER = /^(?:the|his|her|their|your|that|this|those|these|its)\s+/iu;
+/** A player as a pronoun ("finish him off"); "her" only where it cannot be a determiner ("finish her off", "hit her."). */
+const PRONOUN = /^(?:(?:him|them|you|u|'em)(?![\p{L}\p{N}_'])|her(?=\s+(?:off|out|down|up|next|now|first|hard|too|again)\b|\s*[.!?,;]|\s*$))/iu;
+/** A game noun that is a target ("their bonus", "his stack", "in the east"). */
+const GAME_NOUN =
+  /^(?:bonus(?:es)?|stacks?|armies|army|troops|territor(?:y|ies)|lands?|borders?|capital|base|front|lines?|flanks?|commander|king|(?:north|south)(?:east|west)?|east|west|cent(?:er|re)|middle)(?![\p{L}\p{N}_])/iu;
+/** A number of mine on a place ("I have 40 on Alaska"): at most two words between it and the preposition (#844 item 4). */
+const COUNT_ON = /(?<![\p{L}\p{N}+.])(\d{1,5})\s+(?:[\p{L}']+\s+){0,2}?(?:on|at|in)\s+(?:the\s+)?/giu;
+/** A word that makes the number after it a turn or a move, not armies ("on turn 5 at Alaska"). */
+const NOT_ARMIES_BEFORE = /(?:^|[^\p{L}])(?:turns?|moves?|rounds?|orders?|#|no\.?)\s*$/iu;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A whole-word, case-insensitive matcher for `name` (letters, digits or an apostrophe never touch it). */
@@ -250,8 +268,33 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
   }
 
   const sentences = sentencesOf(text);
+  /** `rest` starts with a link token or the name of a territory or bonus of the map. */
+  const placeAt = (rest: string): boolean => {
+    if (/^<a [tb]=\d+>/.test(rest)) return true;
+    const starts = (name: string | undefined) => {
+      const n = name?.trim();
+      return !!n && n.length >= MIN_NAME_LENGTH && new RegExp(`^${wordRe(n).source}`, 'iu').test(rest);
+    };
+    for (const n of input.territories?.values() ?? []) if (starts(n)) return true;
+    for (const b of input.bonuses?.values() ?? []) if (starts(b.name)) return true;
+    return false;
+  };
+  /** #844 item 4: a number of mine on a territory or bonus named ("I have 40 on Alaska"), not after "turn" or "move". */
+  const countOnPlace = (s: string): boolean => {
+    for (const m of s.matchAll(COUNT_ON)) {
+      if (NOT_ARMIES_BEFORE.test(s.slice(0, m.index))) continue;
+      if (placeAt(s.slice(m.index + m[0].length))) return true;
+    }
+    return false;
+  };
   // 2. My numbers.
-  const phrases = sentences.filter((s) => FIRST_PERSON.test(s) && NUMBER_BESIDE.test(s.replace(BONUS_VALUE, ' '))).map((s) => (s.length > 80 ? `${s.slice(0, 79)}…` : s));
+  const phrases = sentences
+    .filter((s) => {
+      if (!FIRST_PERSON.test(s)) return false;
+      const t = s.replace(BONUS_VALUE, ' ');
+      return NUMBER_BESIDE.test(t) || countOnPlace(t);
+    })
+    .map((s) => (s.length > 80 ? `${s.slice(0, 79)}…` : s));
   if (phrases.length) {
     out.push({
       kind: 'numbers',
@@ -260,22 +303,24 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
     });
   }
 
-  /** "break" followed by a link token, a bonus or territory name, "bonus", or a player's possessive (#837 item 5). */
-  const breaksNamed = (s: string): boolean => {
-    const rest = BREAK.exec(s)?.[1]?.trim();
+  /**
+   * #844 items 2 and 5: what follows an attack word is a target — a link token, a territory or bonus name, a player's
+   * name (bare or possessive), a player pronoun, or a game noun ("bonus", "stack", a direction) — after an optional
+   * particle ("through", "into", "out") and determiner ("the", "his"). Ordinary nouns are not ("a short break").
+   */
+  const targetFollows = (after: string): boolean => {
+    let rest = after.trim().replace(PARTICLE, '');
+    if (PRONOUN.test(rest)) return true;
+    const det = DETERMINER.exec(rest);
+    if (det) rest = rest.slice(det[0].length);
     if (!rest) return false;
-    const starts = (name: string | undefined) => {
-      const n = name?.trim();
-      return !!n && n.length >= MIN_NAME_LENGTH && new RegExp(`^${wordRe(n).source}`, 'iu').test(rest);
-    };
-    if (/^<a [tb]=\d+>/.test(rest) || /^bonus(?:es)?\b/i.test(rest)) return true;
-    for (const n of input.territories?.values() ?? []) if (starts(n)) return true;
-    for (const b of input.bonuses?.values() ?? []) if (starts(b.name)) return true;
+    if (placeAt(rest) || GAME_NOUN.test(rest)) return true;
     return others.some((p) => {
       const n = p.name.trim();
-      return n.length >= MIN_NAME_LENGTH && new RegExp(`^${escapeRe(n)}'s?(?![\\p{L}\\p{N}_])`, 'iu').test(rest);
+      return n.length >= MIN_NAME_LENGTH && new RegExp(`^${escapeRe(n)}(?:'s?)?(?![\\p{L}\\p{N}_])`, 'iu').test(rest);
     });
   };
+  const attacksTarget = (s: string) => [...s.matchAll(ATTACK)].some((m) => targetFollows(s.slice(m.index + m[0].length)));
   // 3. My plans, against a reader or a reader's partner (or anyone, posted publicly).
   const partnersOf = (r: number) =>
     input.agreements
@@ -285,7 +330,7 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
         return parties.includes(r) ? parties.filter((p) => p !== r && p !== me) : [];
       });
   for (const s of sentences) {
-    if (!INTENT.test(s) || !(ATTACK.test(s) || breaksNamed(s))) continue;
+    if (!INTENT.test(s) || !attacksTarget(s)) continue;
     const targets = ascending([...playersNamed(s, others)]);
     const atReader = targets.filter((t) => readers.includes(t));
     const atPartner = targets.filter((t) => readers.some((r) => partnersOf(r).includes(t)));

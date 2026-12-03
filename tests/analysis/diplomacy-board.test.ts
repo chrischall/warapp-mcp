@@ -88,6 +88,12 @@ describe('timingsIn', () => {
     expect(timingsIn('your 2nd move that you made hurt')).toEqual([]);
     expect(timingsIn('on move 3 I took your land')).toEqual([]);
     expect(timingsIn('on move 3 you made a mess')).toEqual([]);
+    // #844 nit: a relative clause set off by commas is still the past.
+    expect(timingsIn('my last move, which I made, hit Tyrosh')).toEqual([]);
+    expect(timingsIn('my last move , that you made , was wrong')).toEqual([]);
+    expect(timingsIn('on move 3, I took your land')).toEqual([]);
+    expect(timingsIn('my last move, which I make next, will hit Tyrosh')).toEqual([{ kind: 'move', move: 'last' }]);
+    expect(timingsIn('by my last move, I will hit Tyrosh')).toEqual([{ kind: 'move', move: 'last', bound: 'by' }]);
     // Still a timing when it is ahead.
     expect(timingsIn('my last move will hit Tyrosh')).toEqual([{ kind: 'move', move: 'last' }]);
     expect(timingsIn('the last move I make goes there')).toEqual([{ kind: 'move', move: 'last' }]);

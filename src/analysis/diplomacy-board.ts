@@ -127,10 +127,11 @@ const AMOUNT = '(?!\\s*(?:armies|army|troops?|units?|men|soldiers|stacks?|guys)\
 const POST = '(?:\\s*or\\s*(earlier|sooner|before|later|after))?';
 /**
  * #837 item 6: a move told in the past tense ("the last move I made", "my last move was", "on move 3 you took") is no
- * timing: the phrase is followed by a subject and a past verb, or by was/were.
+ * timing: the phrase is followed by a subject and a past verb, or by was/were. #844: a comma may come first ("my last
+ * move, which I made, hit X"; "on move 3, I took").
  */
 const PAST =
-  "(?!\\s+(?:(?:that|which)\\s+)?(?:(?:i|you|he|she|they|we|it|u)\\s+(?:just\\s+)?(?:made|did|played|had|sent|took|used|hit|attacked|tried|moved|went)|was|were)\\b)";
+  "(?!\\s*,?\\s+(?:(?:that|which)\\s+)?(?:(?:i|you|he|she|they|we|it|u)\\s+(?:just\\s+)?(?:made|did|played|had|sent|took|used|hit|attacked|tried|moved|went)|was|were)\\b)";
 const NUMBERED = new RegExp(`\\b(?:${PREP}\\s+)?${OWNER}(?:move|order)\\s*(#\\s*|no\\.?\\s*|number\\s*)?(\\d{1,3})\\b${AMOUNT}${POST}${PAST}`, 'g');
 const ORDINAL = new RegExp(
   `\\b(?:${PREP}\\s+)?${OWNER}(first|1st|last|final|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|(\\d{1,2})(?:st|nd|rd|th))\\s+(?:move|order)s?\\b${POST}${PAST}`,
