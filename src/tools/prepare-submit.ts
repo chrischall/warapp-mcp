@@ -11,10 +11,16 @@ import { CONFIRM_TOOL, pendingCalls } from './confirm.js';
 import { outsideCallScope } from './game-refresh.js';
 
 /** What the token-bearing answer says of approval (the gameplay agent's condition 3). */
-export const NOT_APPROVAL =
+const NOT_PERMISSION =
   'This is a confirmation token, not permission. A check that passes is not approval: where the owner approves turns ' +
-  "(advice-only games), get the owner's yes to this preview before confirming. Confirm with warapp_confirm " +
-  '(confirmToken and expect_tool: "warapp_submit_turn") or warapp_submit_turn (the same game_id and orders, and player/income if given here, plus confirmToken).';
+  "(advice-only games), get the owner's yes to this preview before confirming.";
+export const NOT_APPROVAL =
+  `${NOT_PERMISSION} Confirm with warapp_confirm ` +
+  '(confirmToken and expect_tool: "warapp_submit_turn") or warapp_submit_turn (the same game_id and orders, and player/income/game_note if given here, plus confirmToken).';
+
+/** When the pending store could not keep the submit's arguments: the one way left to confirm. */
+export const FULL_CONFIRM_ONLY =
+  'confirm with warapp_submit_turn and the full arguments plus this confirmToken; warapp_confirm cannot finish this one';
 
 /** prepare_submit's refusal on a game whose turns the owner approves himself (the flag kept with the game note). */
 export const OWNER_APPROVES_REFUSAL =
@@ -26,6 +32,8 @@ export interface PrepareArgs {
   orders: unknown;
   player?: unknown;
   income?: number | undefined;
+  /** The strategy note to keep once the orders are sent (warapp_submit_turn's `game_note`). */
+  game_note?: string | undefined;
 }
 
 type Prepared = Record<string, unknown>;
@@ -42,6 +50,7 @@ export async function prepareSubmit(def: WriteDefinition, toolCtx: ServerContext
     orders: args.orders,
     ...(args.player !== undefined ? { player: args.player } : {}),
     ...(args.income !== undefined ? { income: args.income } : {}),
+    ...(args.game_note !== undefined ? { game_note: args.game_note } : {}),
   });
   if (!submitArgs.success) return { refused: `These orders are not ones warapp_submit_turn takes: ${submitArgs.error.issues[0]?.message ?? 'invalid'}.` };
   // A write reads fresh: its plan runs outside the check's call scope (no shared game details).
@@ -75,6 +84,9 @@ export async function prepareSubmit(def: WriteDefinition, toolCtx: ServerContext
     const kept = store.put(token, { tool: def.name, args: submitArgs.data as Record<string, unknown>, scope: '', expiresAt: Date.parse(String(body.expiresAt)) });
     if (!kept) store.take(token);
     const { confirmTool: _tool, instruction: _instruction, ...rest } = body;
-    return { ...rest, ...(kept ? { confirmTool: CONFIRM_TOOL, expectTool: def.name } : {}), approval: NOT_APPROVAL };
+    // Not kept (the store refused it): the token is still good, but only the full-argument confirm can use it.
+    return kept
+      ? { ...rest, confirmTool: CONFIRM_TOOL, expectTool: def.name, approval: NOT_APPROVAL }
+      : { ...rest, confirmWith: FULL_CONFIRM_ONLY, approval: NOT_PERMISSION };
   });
 }

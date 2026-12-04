@@ -719,7 +719,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `confirmToken`, `expiresAt`, `confirmTool`) plus `approval` (`NOT_APPROVAL`: a token is not permission; where the
   owner approves turns, his yes comes first); a submit refusal is `submit.refused` (+ `hint`), never thrown. It sends
   nothing, so the tool keeps its read-only annotation (two more reads: the submit plan's GameFeed and board). An
-  elicitation-capable client is still prompted when it confirms. tests/check-plan-prepare-submit.test.ts.
+  elicitation-capable client is still prompted when it confirms. tests/check-plan-prepare-submit.test.ts. `game_note`
+  (gameplay review of #886) rides into the kept submit arguments (its preview shows it; saved, as submit_turn saves it, once
+  the orders are sent through either confirm); without `prepare_submit` it is refused before any read. When the pending
+  store will not keep the submit (`put` false), `submit` still carries the token, no `confirmTool`, and `confirmWith`
+  (`FULL_CONFIRM_ONLY`: the full-argument warapp_submit_turn confirm only); tests/check-plan-hardening.test.ts.
 - **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found
   "nothing committed").** Every view, `structured: true` included, carries `committed: { committed, orderCount? }`
   (`committedView`, src/tools/turn.ts): GameFeed's `hasCommittedOrders` for my seat and, when true, the orders
