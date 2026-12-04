@@ -2,7 +2,7 @@
 // Synthetic maps only: every id and name here is made up.
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
-import { ffaPairedSummary, playArenaFfa, plannerBot, spreaderBot, type FfaArenaResult } from '../../src/analysis/arena.js';
+import { ffaPairedSummary, signTestP, playArenaFfa, plannerBot, spreaderBot, type FfaArenaResult } from '../../src/analysis/arena.js';
 import { buildGraph } from '../../src/analysis/graph.js';
 import { planTurn, type PlanInput, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
@@ -183,5 +183,23 @@ describe('#870 the FFA arena paired summary', () => {
     expect(s!.standing).toMatchObject({ better: 10, worse: 0 });
     // 2 * 0.5^10
     expect(s!.standing.p).toBeCloseTo(2 / 1024, 6);
+  });
+
+  it('keeps p finite for large counts (log space)', () => {
+    const p = signTestP(600, 500);
+    expect(Number.isFinite(p)).toBe(true);
+    expect(p).toBeGreaterThan(0.002);
+    expect(p).toBeLessThan(0.004);
+    expect(signTestP(0, 0)).toBe(1);
+    expect(signTestP(5, 5)).toBe(1);
+  });
+
+  it('pairs only lines of the same turn limit and fog', () => {
+    const rows = [
+      { ...row(1, -1, 'base', game(1, [seat(), seat(), seat()])), turns: 40, fog: true },
+      { ...row(1, 0, 'x', game(1, [seat({ income: 14 }), seat(), seat()])), turns: 40, fog: false },
+    ];
+    const [s] = ffaPairedSummary(rows);
+    expect(s).toMatchObject({ pairs: 0, unpaired: 1 });
   });
 });

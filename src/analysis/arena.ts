@@ -597,6 +597,9 @@ export interface FfaArenaLine {
   seed: number;
   seat: number;
   config: string;
+  /** The turn limit and fog the game ran with (lines written before these were recorded have neither). */
+  turns?: number;
+  fog?: boolean;
   result: FfaArenaResult;
 }
 
@@ -611,7 +614,7 @@ export interface PairedCounts {
 export interface FfaPairedSummary {
   config: string;
   players: number;
-  /** Variant games with their baseline (same players and seed). */
+  /** Variant games with their baseline (same players, seed, turn limit and fog). */
   pairs: number;
   /** Variant games with no baseline line, left out. */
   unpaired: number;
@@ -626,18 +629,23 @@ const FFA_SUMMARY_DEFINITIONS = {
   p: 'p: two-sided sign test over the better and worse games (same ones dropped)',
 };
 
-/** Two-sided sign test: P(|X - n/2| >= |k - n/2|) for X ~ Binomial(n, 1/2). */
+/**
+ * Two-sided sign test: P(|X - n/2| >= |k - n/2|) for X ~ Binomial(n, 1/2), summed in log space so large counts stay
+ * finite (2^n and the binomial terms overflow past n ≈ 1000).
+ */
 export function signTestP(better: number, worse: number): number {
   const n = better + worse;
   if (n === 0) return 1;
   const k = Math.min(better, worse);
-  let tail = 0;
-  let c = 1; // C(n, 0)
+  const logs: number[] = [];
+  let logC = 0; // log C(n, 0)
   for (let i = 0; i <= k; i++) {
-    tail += c;
-    c = (c * (n - i)) / (i + 1);
+    logs.push(logC);
+    logC += Math.log(n - i) - Math.log(i + 1);
   }
-  return Math.min(1, (2 * tail) / 2 ** n);
+  const top = Math.max(...logs);
+  const logTail = top + Math.log(logs.reduce((sum, l) => sum + Math.exp(l - top), 0));
+  return Math.min(1, Math.exp(Math.log(2) + logTail - n * Math.log(2)));
 }
 
 const cmpTuple = (a: readonly number[], b: readonly number[]): number => {
@@ -651,7 +659,8 @@ const cmpTuple = (a: readonly number[], b: readonly number[]): number => {
  */
 export function ffaPairedSummary(lines: readonly FfaArenaLine[]): FfaPairedSummary[] {
   const base = new Map<string, FfaArenaResult>();
-  for (const l of lines) if (l.seat < 0) base.set(`${l.players}:${l.seed}`, l.result);
+  const keyOf = (l: FfaArenaLine) => `${l.players}:${l.seed}:${l.turns ?? ''}:${l.fog ?? ''}`;
+  for (const l of lines) if (l.seat < 0) base.set(keyOf(l), l.result);
   const groups = new Map<string, FfaArenaLine[]>();
   for (const l of lines) {
     if (l.seat < 0) continue;
@@ -668,7 +677,7 @@ export function ffaPairedSummary(lines: readonly FfaArenaLine[]): FfaPairedSumma
     let pairs = 0;
     let unpaired = 0;
     for (const l of ls) {
-      const b = base.get(`${l.players}:${l.seed}`);
+      const b = base.get(keyOf(l));
       if (!b) {
         unpaired++;
         continue;
