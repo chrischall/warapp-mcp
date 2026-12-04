@@ -687,6 +687,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   golden-pinned, NOT yet verified live. It refuses outside a turn phase and when `hasCommittedOrders`
   is false, and reads the outcome from GameFeed (`uncommitted` / `unconfirmed`); a transport failure
   is `unknown`, never retried. `warapp_submit_turn`'s "already committed" refusal points to it.
+- **The token-only confirm, `warapp_confirm` (`src/tools/confirm.ts`; owner's efficiency plan, 2026-12-04: the confirm
+  call retyped every order, ~117k output characters a day).** mcp-utils' `registerConfirmTool`, registered last in
+  `registerEveryTool`: on the token rail, every confirm-gated write's phase 1 keeps its validated arguments in memory
+  (`processPendingCalls`, keyed by the token, until it expires; generic — every `defineGatedWrite`, send_chat's and the
+  state import's gates alike) and names `confirmTool: 'warapp_confirm'`; `warapp_confirm({ confirmToken })` takes the
+  entry and replays the ORIGINAL handler with it plus the token, so the gate checks everything a full confirm does (a
+  fresh plan's account, payload and preview; single use; expiry) and `execute` still runs `requireApprovedAccount`. No
+  entry (used, expired, a restart or hosted cold start) is `PENDING_NOT_FOUND`, nothing sent, telling the caller to
+  repeat the original call with its arguments plus the token, or preview again; that full-argument confirm keeps
+  working. An elicitation-capable client is still prompted on the replay. Annotated as the writes (destructive,
+  open-world); tests/confirm-token-only.test.ts.
 - **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found
   "nothing committed").** Every view, `structured: true` included, carries `committed: { committed, orderCount? }`
   (`committedView`, src/tools/turn.ts): GameFeed's `hasCommittedOrders` for my seat and, when true, the orders

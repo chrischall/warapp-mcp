@@ -25,6 +25,8 @@ const WRITES = [
   'warapp_vote_forum_post',
   'warapp_begin_turn',
   'warapp_boot_player',
+  // Confirms whichever write it is given the token of (#efficiency plan): annotated as the writes are.
+  'warapp_confirm',
   'warapp_team_surrender',
   'warapp_vote_to_end',
   'warapp_create_game',
@@ -89,6 +91,7 @@ describe('tool annotations', () => {
       'warapp_chat_inbox',
       'warapp_check_plan',
       'warapp_close_finished_game',
+      'warapp_confirm',
       'warapp_create_forum_thread',
       'warapp_create_game',
       'warapp_create_mail',

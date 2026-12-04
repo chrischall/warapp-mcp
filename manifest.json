@@ -240,6 +240,10 @@
       "description": "Your submitted territory picks in priority order"
     },
     {
+      "name": "warapp_confirm",
+      "description": "Confirm any previewed write with its confirmToken alone (the server kept the arguments); after a restart, repeat the original call with the token"
+    },
+    {
       "name": "warapp_get_my_orders",
       "description": "Your orders for the current turn read back from war.app, in warapp_submit_turn's shape, to resubmit after uncommitting"
     },
