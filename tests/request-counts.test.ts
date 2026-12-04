@@ -1,9 +1,10 @@
 // Request counts (the audit of 2026-12-04): a read one call makes twice is asked once, and a game fact that cannot
 // change once the game has started is asked once per process. Synthetic games only; every id is made up.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { DIPLOMACY2_MOD_ID } from '../src/mod-alliances.js';
+import { HISTORY_ASKED_TTL_MS } from '../src/tools/game-facts.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
@@ -131,7 +132,7 @@ describe("mod games: a started game's mod settings are read once per process", (
   });
 });
 
-describe('GetHistory is asked once per game, account and turn when it gives nothing', () => {
+describe('GetHistory that gave nothing is not asked again for a while (per game, account and turn)', () => {
   const historyReads = () => h!.calls.filter((c) => c.url.includes('GetHistory=true')).length;
   const NO_MODS: Routes = { [Method.GameRefresh]: details, [Method.GetLatestGameInfo]: board };
 
@@ -142,6 +143,23 @@ describe('GetHistory is asked once per game, account and turn when it gives noth
     await h.call('warapp_check_plan', { game_id: GAME, orders: [{ kind: 'deploy', territory: 159, armies: 5 }] });
     expect(second.moves).toEqual(first.moves);
     expect(historyReads()).toBe(1);
+  });
+
+  it('an empty answer is remembered for HISTORY_ASKED_TTL_MS only: a later plan of the same turn asks again', async () => {
+    const realNow = Date.now.bind(Date);
+    let skew = 0;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+    try {
+      h = await harness([game([])], NO_MODS);
+      await h.call('warapp_plan_turn', { game_id: GAME });
+      await h.call('warapp_plan_turn', { game_id: GAME });
+      expect(historyReads()).toBe(1);
+      skew = HISTORY_ASKED_TTL_MS + 1000;
+      await h.call('warapp_plan_turn', { game_id: GAME });
+      expect(historyReads()).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('a failed history read is not remembered: the next call asks again', async () => {

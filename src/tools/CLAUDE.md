@@ -1542,7 +1542,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   capped at `DIPLOMACY_TEXT_MAX` (200). Bounds: at most `max_games` (`MAX_QUEUE_GAMES` 10) plans, one game at a time; each
   game's plan under `per_game_timeout_seconds` (30) and its chat read, side by side, under its own `QUEUE_CHAT_TIMEOUT_S`
   (15, never past the plan's), so a slow chat read is `diplomacy: { unread: 'unreadable', reason }` beside a finished plan
-  (#829 item 10); no new game after `time_budget_seconds` (45), and the game list (`fetchMyGames`) and the account read
+  (#829 item 10). The game read they share (#878) is stopped with the plan; since the chat timeout never runs past the
+  plan's, that can only end a chat read that has already timed out; no new game after `time_budget_seconds` (45), and the game list (`fetchMyGames`) and the account read
   are bounded by what is left of it too (item 14: a list that does not answer is a refusal; an account read that does not,
   `accountWarning`, no notes or outlooks; `turnQueueTiming.minReadMs`, 10 s, is their floor). The rest
   are `more` (`outOfTime` when the budget stopped it). A timeout or a refusal is that game's `status: timeout | failed`
@@ -1607,9 +1608,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   visible orders on that turn's decision-log entry (`seen`, by `seenOrderOf`) and my own in the board cache where it has
   none (`mySeenOrders`: a turn submitted by hand). `captureSeenTurn` does the same for the turn just resolved. The threat
   trend (`boardHistory`) reads the decision log's exact boards and the capture's replay before GameFeed's in-progress
-  history, which is now asked only for the turns neither holds — and once per game, account and turn when it answers
-  with no board for them (`gameFacts.historyAsked`, `MAX_HISTORY_ASKED` 500; a failed read or one that filled a turn is
-  not remembered). `seen` moves carry `result` (attack and success flags,
+  history, which is now asked only for the turns neither holds — and, when it answers with no board for them, not again
+  for that game, account and turn for `HISTORY_ASKED_TTL_MS` (15 min: an empty answer may be transient, and a multi-day
+  turn must not lose the backfill; `gameFacts.historyAsked`, `MAX_HISTORY_ASKED` 500; a failed read or one that filled a
+  turn is not remembered). `seen` moves carry `result` (attack and success flags,
   attackers and defenders killed: the bundle's GameOrderAttackTransferResult read order, UNVERIFIED live) and card plays
   their `targets` (`cardTargetsOf`, shared with warapp_get_my_orders). The decision log keeps `commits` (`commitPace`: per
   seat, per turn, minutes into the turn when a GameFeed read first saw it committed, an upper bound; from every GameFeed
