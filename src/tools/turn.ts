@@ -5284,6 +5284,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           label,
           name: (id) => ({ id, name: map.territories.find((t) => t.id === id)?.name ?? String(id) }),
           teammates,
+          player: (id) => { const p = game.players.find((q) => inGameOf(q) === id); return p ? (p.feedId ?? p.id) : undefined; },
         });
         if (bait) warnings.push(bait);
         // #275 (c): a border of a held bonus these orders leave falling to a deploy below my own income.

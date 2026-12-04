@@ -25,6 +25,8 @@ export interface BaitInput {
   /** A territory id with its name. */
   name: (id: number) => Place;
   teammates?: ReadonlySet<number>;
+  /** The owner's GameFeed id for an in-game id (every other preview line names players by it); undefined keeps the in-game id. */
+  player?: (inGameId: number) => number | string | undefined;
 }
 
 /** The preview's warning, or `undefined` when no attack can be met that way. */
@@ -65,7 +67,7 @@ export function baitAttackWarning(input: BaitInput): string | undefined {
     const needs = armiesToTake(defenders, rates);
     if (needs !== null && a.armies >= needs) continue;
     parts.push(
-      `${label(a.from)} → ${label(a.to)} with ${a.armies}: player ${owner}'s stacks beside it can move in first (${stacks
+      `${label(a.from)} → ${label(a.to)} with ${a.armies}: player ${input.player?.(owner) ?? owner}'s stacks beside it can move in first (${stacks
         .map((s) => `${label(name(s.id))} ${s.moves}`)
         .join(', ')}), ${defenders} defenders before any deploy, which ${needs === null ? 'no attack can take' : `needs ${needs}`}`,
     );

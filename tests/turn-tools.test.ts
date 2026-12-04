@@ -3860,6 +3860,9 @@ describe('the submit preview sizes each attack (#130)', () => {
     );
     const warning = preview.preview.warnings?.find((w) => w.startsWith('Possible bait'));
     expect(warning).toMatch(/\(135\) 23\), 24 defenders before any deploy, which needs 40/);
+    // The opponent by its GameFeed id, as every other line of the preview names players, never its in-game id.
+    expect(warning).toContain(`player ${BOB.feed}'s stacks`);
+    expect(warning).not.toContain(`player ${BOB.inGame}`);
   });
 
   it('does not call a combined capture whose softener fails by design impossible (#250)', async () => {
