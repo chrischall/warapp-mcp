@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Reader, type ReplyEnvelope } from '../src/protocol/codec.js';
 import { BoundedMemo, createGameFacts, gameStarted, MAX_GAME_FACTS } from '../src/tools/game-facts.js';
-import { callScoped, inCallScope, requestGameDetails } from '../src/tools/game-refresh.js';
+import { callScoped, inCallScope, inOpenCallScope, outsideCallScope, requestGameDetails } from '../src/tools/game-refresh.js';
 import type { LiveContext } from '../src/tools/live-context.js';
 
 function fakeRpc() {
@@ -15,6 +15,24 @@ function fakeRpc() {
   };
   return { asked, ctx: { rpc } as unknown as Pick<LiveContext, 'rpc'> };
 }
+
+describe('outsideCallScope', () => {
+  it('runs a write\'s reads outside the scope it is called from: asked fresh, never memoized', async () => {
+    const { asked, ctx } = fakeRpc();
+    await inCallScope(async () => {
+      expect(inOpenCallScope()).toBe(true);
+      await requestGameDetails(ctx, 1);
+      await outsideCallScope(async () => {
+        expect(inOpenCallScope()).toBe(false);
+        await requestGameDetails(ctx, 1);
+        await requestGameDetails(ctx, 1);
+      });
+      expect(inOpenCallScope()).toBe(true);
+    });
+    expect(asked).toHaveLength(3);
+    expect(inOpenCallScope()).toBe(false);
+  });
+});
 
 describe('requestGameDetails', () => {
   it('outside a call scope asks every time', async () => {

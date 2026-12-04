@@ -612,7 +612,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   group reads):** inside a call scope (`inCallScope` / `callScoped`, opened only by warapp_plan_turn and warapp_check_plan)
   a game's details are asked once and each reader decodes its own fork of the reply — a mod game's plan made three, a
   check two (request audit 2026-12-04). The memo dies with the call; writes open no scope, so their plan, execute and
-  read-back steps always read fresh. A GameFeed id and
+  read-back steps always read fresh. `tests/write-scope-guard.test.ts` pins it (a gated write's plan
+  and execute see no open scope; plan_turn's do), and check_plan's `prepare_submit` runs the submit plan in `outsideCallScope`. A GameFeed id and
   an in-game id are never one field: results carry `player` (GameFeed id or `null`) beside `inGameId`, and the
   in-game id of a GameFeed player comes from one helper, `inGameOf` (`src/live.ts`).
 - **Diplomacy 2 mod alliances (mod 191; `src/mod-data.ts`, `src/mod-alliances.ts`, `src/tools/mod-alliances.ts`, its data
