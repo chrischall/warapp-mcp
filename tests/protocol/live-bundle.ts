@@ -35,8 +35,9 @@ export const LIVE_BUNDLE = [
   'Tq.Ha=function(a,b,d){var e=new Tq;e.n1=P.Ya(a);' +
     'e.n2=a.Ua()?P.ms(a,function(){return a.Ua()?Go.Ha(a,e,d):null}):null;' +
     'e.n3=a.Ua()?P.ms(a,function(){return P.Ya(a)}):null;return e};',
-  // GameOrder: a byte tag, the subclass's fields, then the base: player (in-game id), an optional result,
-  // an optional list of standing updates.
+  // GameOrder: a byte tag, the subclass's fields, then the base: player (in-game id), an optional result (an attack's:
+  // ActualArmies, attackers killed, defenders killed — each an Armies — then IsAttack, IsSuccessful), an optional list
+  // of standing updates.
   'function Go(){}function Gd(){}function Ga(){}function Gk(){}function Gr(){}function Gx(){}function Ge(){}',
   'W["warlight.shared.GameOrder"]=Go;',
   'Go.Ha=function(a,b,d){var e=a.bc();switch(e){case 1:return Ga.r(a,b,d);case 2:return Gd.r(a,b,d);' +
@@ -44,7 +45,9 @@ export const LIVE_BUNDLE = [
     'case 15:return Gz.r(a,b,d);case 11:return Gl.r(a,b,d);case 12:return Gf.r(a,b,d);case 13:return Gg.r(a,b,d);' +
     'case 18:return Gb.r(a,b,d);case 20:return Gm.r(a,b,d);case 8:return Gn.r(a,b,d);case 22:return Ge.r(a,b,d);' +
     'default:throw Y.sa(new Pa("unknown order "+e))}};',
-  'Go.base=function(a,b,d){b.o9=P.Ya(a);b.oa=a.Ua()?P.Ya(a):null;b.ob=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null};',
+  'function Rs(){}W["warlight.shared.GameOrderAttackTransferResult"]=Rs;' +
+    'Rs.Ha=function(a,b,d){var e=new Rs;e.r1=Am.Ha(a,e,d);e.r2=Am.Ha(a,e,d);e.r3=Am.Ha(a,e,d);e.r4=P.Yc(a);e.r5=P.Yc(a);return e};',
+  'Go.base=function(a,b,d){b.o9=P.Ya(a);b.oa=a.Ua()?Rs.Ha(a,b,d):null;b.ob=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null};',
   'W["warlight.shared.GameOrderDeploy"]=Gd;',
   'Gd.r=function(a,b,d){b=new Gd;b.o1=P.Ya(a);b.o2=P.Yc(a);b.o3=P.Ya(a);Go.base(a,b,d);return b};',
   'W["warlight.shared.GameOrderAttackTransfer"]=Ga;',
@@ -65,10 +68,11 @@ export const LIVE_BUNDLE = [
     'b.e5=a.Ua()?P.Sd(a,function(){return P.tL(a)}):null;b.e6=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.Ya(a)}):null;' +
     'b.e7=a.Ua()?P.Sd(a,function(){return a.Ua()?Tm.Ha(a,b,d):null}):null;b.e8=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
     'Go.base(a,b,d);return b};',
-  // TerritoryModification: AddArmies, special units added, a dict, special units removed, SetArmiesTo, SetOwner (each
-  // optional), a dict, then the territory id.
+  // TerritoryModification: AddArmies, special units added (a list of optional SpecialUnit records), a dict, the GUIDs of
+  // the special units removed (the client reads a set; decoded as a list), SetArmiesTo, SetOwner (each optional), a dict,
+  // then the territory id.
   'function Tm(){}W["warlight.shared.TerritoryModification"]=Tm;Tm.Ha=function(a,b,d){var e=new Tm;' +
-    'e.m0=a.Ua()?new Z(P.Ya(a)):new Z;e.m1=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
+    'e.m0=a.Ua()?new Z(P.Ya(a)):new Z;e.m1=a.Ua()?P.Sd(a,function(){return a.Ua()?Su.Ha(a,e):null}):null;' +
     'e.m2=a.Ua()?P.ef(a,function(){return P.wc(a)},function(){return P.Ya(a)}):null;e.m3=a.Ua()?P.Sd(a,function(){return P.tL(a)}):null;' +
     'e.m4=a.Ua()?new Z(P.Ya(a)):new Z;e.m5=a.Ua()?new Z(P.Ya(a)):new Z;' +
     'e.m6=a.Ua()?P.ef(a,function(){return P.wc(a)},function(){return P.Ya(a)}):null;e.m7=P.Ya(a);return e};',
@@ -195,6 +199,8 @@ export type SyntheticOrder =
       percent?: boolean;
       attackTeammates?: boolean;
       units?: readonly SyntheticUnit[];
+      /** The move's result, as the resolved turn carries it: whether it attacked and succeeded, the armies it moved. */
+      result?: { attack: boolean; success: boolean; actual?: number };
     }
   | { kind: 'card'; tag: 5 | 10 | 11; card: string }
   /** Gift (13): the recipient's in-game id, then the territory. Sanctions (15): the sanctioned player's in-game id. Blockade (18), Bomb (20), Emergency Blockade (8): the territory. */
@@ -214,6 +220,10 @@ export interface SyntheticTerritoryChange {
   addArmies?: number;
   setArmiesTo?: number;
   setOwner?: number;
+  /** Special units put on the territory (`null`: an empty slot in the list). */
+  addUnits?: readonly (SyntheticUnit | null)[];
+  /** The GUIDs of special units taken off it. */
+  removeUnits?: readonly string[];
 }
 
 const optInt = (w: Writer, n: number | undefined) => (n === undefined ? w.bool(false) : w.bool(true).int32(n));
@@ -234,7 +244,16 @@ function writeOrder(w: Writer, o: SyntheticOrder, player: number): void {
     else
       w.bool(true).list(o.changes, (cw, c) => {
         cw.bool(true);
-        optInt(cw, c.addArmies).bool(false).bool(false).bool(false);
+        optInt(cw, c.addArmies);
+        if (!c.addUnits) cw.bool(false);
+        else
+          cw.bool(true).list(c.addUnits, (uw, u) => {
+            if (u === null) uw.bool(false);
+            else writeUnit(uw.bool(true), u);
+          });
+        cw.bool(false);
+        if (!c.removeUnits) cw.bool(false);
+        else cw.bool(true).list(c.removeUnits, (gw, g) => gw.guid(g));
         optInt(cw, c.setArmiesTo);
         optInt(cw, c.setOwner).bool(false).int32(c.territory);
       });
@@ -257,7 +276,18 @@ function writeOrder(w: Writer, o: SyntheticOrder, player: number): void {
     w.guid(o.card);
   }
   else w.u8(9).guid(o.card);
-  w.int32(player).bool(false).bool(false);
+  w.int32(player);
+  const result = o.kind === 'move' ? o.result : undefined;
+  if (!result) w.bool(false);
+  else {
+    const armies = (n: number) => w.bool(false).int32(n).u8(0);
+    w.bool(true);
+    armies(result.actual ?? (o.kind === 'move' ? o.armies : 0));
+    armies(1);
+    armies(1);
+    w.bool(result.attack).bool(result.success);
+  }
+  w.bool(false);
 }
 
 /**

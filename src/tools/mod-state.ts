@@ -18,8 +18,12 @@ import {
   readModSettings,
   TERRITORY_PLACEHOLDER,
   type ModDataRead,
+  type ModEvent,
+  type UnitBefore,
 } from '../mod-state.js';
 import { FOG_LEVEL_YOU, playersByInGameId, previousStandingFromInfo, type LiveTerritory } from '../live.js';
+import { readBoardCache, readCachedOrders } from '../trend.js';
+import { readSeenTurn } from '../turn-orders.js';
 import { Method, writeGameRefreshParams, writeGetGameSettingsParams } from '../protocol/methods.js';
 import { untrustedText } from './common.js';
 import { failureText, readLatestBoard, type LiveContext } from './live-context.js';
@@ -118,9 +122,20 @@ export const MOD_EVENTS_NOTE =
   `made), at most ${MAX_MOD_EVENTS}: those changing a territory of yours first, then the rest in the order they ran ` +
   '(`eventsOmitted` counts the rest). `eventCounts` counts every event by the shape of its message — territory names ' +
   `and numbers replaced by ${TERRITORY_PLACEHOLDER} and ${NUMBER_PLACEHOLDER} — most first, at most ${MAX_EVENT_SHAPES} ` +
-  '(`eventCountsOther` counts the rest). `mine` says, from the events\' territory changes alone, what they did to each ' +
-  'territory of yours: how many changed it, its armies at the start of the turn when read (`armiesBefore`), after the ' +
-  'events (`armiesAfter`, or the net `armiesAdded`) and the owner it went to (`lostTo`). The custom units (a mod\'s ' +
+  '(`eventCountsOther` counts the rest). `mine` says what the events did to each territory of yours — held at the ' +
+  'start of the turn, or taken in the turn\'s orders (`capturedThisTurn`; a mod\'s end-of-turn effects run after every ' +
+  'order) — those lost first, then by the armies the events took: how many events changed it, its armies at the start ' +
+  'of the turn (`armiesBefore`), after the turn (`armiesAfter`; `armiesAfterBasis`: `board` the board\'s figure, ' +
+  '`events` the last SetArmiesTo plus later AddArmies, `ended-neutral` 0 inferred for land an event turned neutral), ' +
+  'the net AddArmies when no event set its armies (`armiesAdded`: relative to the armies it had after the turn\'s ' +
+  'orders, NOT to `armiesBefore`, so the two do not add up), the owner it went to (`lostTo`; on an `attempted` capture ' +
+  '`ownerAfterEvents` instead, sorted last: it may never have been yours) and the special units the events put on it ' +
+  '(`unitsAdded`; `unitsArrivedWithLoss` on land it lost) or took off it (`unitsRemoved`; `myUnitsRemoved` and ' +
+  '`commanderRemoved` for yours on the turn-start standing). A unit of yours removed and added again in the same change ' +
+  '(same kind and name, still yours) was damaged, not lost: `myUnitsDamaged`, with the copies\' health as ' +
+  '`damagedHealthAfter`, and in none of the counts above. An event\'s change shows the units it added (`unitsAdded`, the ' +
+  'first few as `addedUnits`, with `health` where it reads) ' +
+  'and how many it removed (`unitsRemoved`). The custom units (a mod\'s ' +
   `special units) on the live board, at most ${MAX_CUSTOM_UNITS}: those on or next to your territories first ` +
   '(`nearMe`), each group by `health` where it reads, then in board order (`customUnitsOmitted` counts the rest). ' +
   "Messages and names are the mod's or the map's text. UNVERIFIED live: read from the client bundle; which events a " +
@@ -131,10 +146,105 @@ const MINE_BASIS_NOTE = {
   'turn-start':
     "Your territories are those the board's previous standing shows as yours (the start of the turn; which turn that " +
     'standing shows is UNVERIFIED live).',
+  'cached-board':
+    'The board carried no previous standing, so your territories are those on the board warapp_plan_turn cached for the ' +
+    'start of this turn (read from disk, no request).',
   now:
-    'The board carried no previous standing, so your territories are those you hold now plus any an event filed under ' +
-    'you changed: a territory an event took from you is missed unless you hold it now, and no `armiesBefore` is read.',
+    'The board carried no previous standing and no board was cached for the start of this turn, so your territories are ' +
+    'those you hold now plus any an event filed under you changed: land a mod took from you is missed (a mod files its ' +
+    'events under no player), no `armiesBefore` is read and no removed unit can be told as yours. Run warapp_plan_turn ' +
+    'each turn to cache the board.',
 } as const;
+
+/** What `capturesBasis` says about the territories taken in the turn's orders. */
+const CAPTURES_BASIS_NOTE = {
+  'turn-orders': "The territories you took this turn are read from the resolved turn's orders and their results.",
+  'cached-orders':
+    "The resolved turn's orders carried no results, so the territories you attacked this turn are read from the orders " +
+    'this server sent for it: `capturedThisTurn: "attempted"` says the attack was sent, not that it succeeded, so such a ' +
+    'territory carries the owner the events gave it as `ownerAfterEvents`, never `lostTo`, and is listed after the rest.',
+  none: 'Neither the resolved turn nor this server\'s own orders said what you took this turn, so no capture is counted.',
+} as const;
+type CapturesBasis = keyof typeof CAPTURES_BASIS_NOTE;
+
+/**
+ * The territories I took in the resolved turn's orders and did not hold before it. From the turn's own orders when my
+ * moves there carry their results (the last successful attack on a territory decides it); else from the orders this
+ * server cached for that turn (`attempted`: sent, not known to succeed); else none. Never invents a capture.
+ */
+async function capturesThisTurn(
+  ctx: LiveContext,
+  game: Pick<Game, 'id' | 'players'>,
+  info: unknown,
+  me: number,
+  turn: number,
+  heldBefore: ReadonlySet<number>,
+): Promise<{ basis: CapturesBasis; captured: Map<number, true | 'attempted'> }> {
+  const captured = new Map<number, true | 'attempted'>();
+  const seen = readSeenTurn(info, game.players);
+  const moves = seen?.orders.filter((o) => o.kind === 'move') ?? [];
+  const mine = moves.filter((o) => o.player === me);
+  if (seen && (mine.length === 0 || mine.some((o) => o.result))) {
+    const owner = new Map<number, number | null>();
+    for (const o of moves) if (o.result?.attack && o.result.success && o.to !== undefined) owner.set(o.to, o.player);
+    for (const [t, p] of owner) if (p === me && !heldBefore.has(t)) captured.set(t, true);
+    return { basis: 'turn-orders', captured };
+  }
+  const orders = ctx.dataDir ? (await readCachedOrders(ctx.dataDir, game.id, me)).get(turn) : undefined;
+  if (!orders) return { basis: 'none', captured };
+  for (const m of orders.sent ?? orders.moves) if (!('transferOnly' in m && m.transferOnly) && !heldBefore.has(m.to)) captured.set(m.to, 'attempted');
+  return { basis: 'cached-orders', captured };
+}
+
+/** My territories at the start of the resolved turn, their armies and every special unit then, and where that came from. */
+interface HeldBefore {
+  basis: keyof typeof MINE_BASIS_NOTE;
+  held: Set<number>;
+  armies?: Map<number, number | null>;
+  units?: Map<string, UnitBefore>;
+}
+
+/**
+ * The turn-start standing (#860): the info's previous standing; else the board warapp_plan_turn cached for this game,
+ * this account and exactly the resolved turn (read from disk); else what I hold now plus what events filed under me
+ * changed.
+ */
+async function heldBeforeTurn(
+  ctx: LiveContext,
+  game: Pick<Game, 'id' | 'players'>,
+  prev: readonly LiveTerritory[] | null,
+  mineNow: readonly LiveTerritory[],
+  me: number | null,
+  turn: { turn: number; events: readonly ModEvent[] } | undefined,
+): Promise<HeldBefore> {
+  const byInGame = playersByInGameId(game.players);
+  if (prev) {
+    const mine = prev.filter((t) => t.fogLevel === FOG_LEVEL_YOU);
+    const units = new Map<string, UnitBefore>();
+    for (const t of prev) for (const u of t.specialUnits ?? []) units.set(u.id, { kind: u.kind, player: byInGame.get(u.owner)?.id ?? null, ...(u.name !== undefined ? { name: u.name } : {}) });
+    return {
+      basis: 'turn-start',
+      held: new Set(mine.map((t) => t.territoryId)),
+      armies: new Map(mine.map((t) => [t.territoryId, t.armies] as [number, number | null])),
+      units,
+    };
+  }
+  const cached = turn && me !== null && ctx.dataDir ? await readBoardCache(ctx.dataDir, game.id, me, turn.turn) : undefined;
+  if (cached && me !== null) {
+    const mine = cached.territories.filter((t) => t.owner.kind === 'player' && t.owner.playerId === me);
+    const units = new Map<string, UnitBefore>();
+    for (const t of cached.territories) for (const u of t.specialUnits ?? []) units.set(u.id, { kind: u.kind, player: u.playerId });
+    return {
+      basis: 'cached-board',
+      held: new Set(mine.map((t) => t.territoryId)),
+      armies: new Map(mine.map((t) => [t.territoryId, t.armies] as [number, number | null])),
+      units,
+    };
+  }
+  const held = new Set(mineNow.map((t) => t.territoryId));
+  if (me !== null) for (const e of turn?.events ?? []) if (e.player === me) for (const c of e.changes ?? []) held.add(c.territoryId);
+  return { basis: 'now', held };
+}
 
 /** What `unitsNearBasis` says about "near". */
 const NEAR_BASIS_NOTE = {
@@ -222,19 +332,24 @@ export async function readModActivity(
     const minePrev = prev?.filter((t) => t.fogLevel === FOG_LEVEL_YOU);
     const myInGame = commonOwner(minePrev?.length ? minePrev : mineNow);
     const me = myInGame === undefined ? null : (playersByInGameId(game.players).get(myInGame)?.id ?? null);
-    const basis: keyof typeof MINE_BASIS_NOTE = prev ? 'turn-start' : 'now';
-    const heldBefore = new Set((minePrev ?? mineNow).map((t) => t.territoryId));
-    if (!prev && me !== null)
-      for (const e of turn?.events ?? []) if (e.player === me) for (const c of e.changes ?? []) heldBefore.add(c.territoryId);
+    const before = await heldBeforeTurn(ctx, game, prev, mineNow, me, turn);
+    const captures =
+      turn && me !== null ? await capturesThisTurn(ctx, game, info, me, turn.turn, before.held) : { basis: 'none' as const, captured: new Map() };
     const names = map ? new Map(map.territories.map((t) => [t.id, t.name] as [number, string])) : undefined;
+    const armiesNow = new Map(
+      (territories ?? []).filter((t) => t.armies !== null).map((t) => [t.territoryId, t.armies] as [number, number]),
+    );
 
     const summary = turn
       ? modTurnSummary({
           events: turn.events,
-          heldBefore,
+          heldBefore: before.held,
+          captured: captures.captured,
           me,
+          armiesNow,
           ...(names ? { names } : {}),
-          ...(minePrev ? { armiesBefore: new Map(minePrev.map((t) => [t.territoryId, t.armies] as [number, number | null])) } : {}),
+          ...(before.armies ? { armiesBefore: before.armies } : {}),
+          ...(before.units ? { unitsBefore: before.units } : {}),
         })
       : undefined;
 
@@ -250,21 +365,36 @@ export async function readModActivity(
       ...(turn && summary
         ? {
             turn: turn.turn,
-            events: summary.events.map((e) => ({ ...e, message: e.message === null ? null : untrustedText(e.message, 400) })),
+            events: summary.events.map((e) => ({
+              ...e,
+              message: e.message === null ? null : untrustedText(e.message, 400),
+              ...(e.changes
+                ? {
+                    changes: e.changes.map((c) =>
+                      c.addedUnits ? { ...c, addedUnits: c.addedUnits.map((u) => (u.name === undefined ? u : { ...u, name: untrustedText(u.name) })) } : c,
+                    ),
+                  }
+                : {}),
+            })),
             ...(summary.omitted ? { eventsOmitted: summary.omitted } : {}),
             ...(turn.unread ? { eventsUnread: turn.unread } : {}),
             eventCounts: summary.counts.map((c) => ({ shape: c.shape === null ? null : untrustedText(c.shape, 200), count: c.count })),
             ...(summary.countsOther ? { eventCountsOther: summary.countsOther } : {}),
             mine: summary.mine.map((m) => (m.name === undefined ? m : { ...m, name: untrustedText(m.name) })),
             ...(summary.mineOmitted ? { mineOmitted: summary.mineOmitted } : {}),
-            mineBasis: basis,
+            mineBasis: before.basis,
+            capturesBasis: captures.basis,
           }
         : { events: null, eventsNote: 'The board carries no resolved turn (none played yet, or not sent).' }),
       customUnits: units ? units.units : null,
       ...(units?.omitted ? { customUnitsOmitted: units.omitted } : {}),
       ...(units ? { unitsNearBasis: units.nearBasis } : {}),
       ...(mapUnread ? { mapUnread } : {}),
-      note: [MOD_EVENTS_NOTE, ...(turn ? [MINE_BASIS_NOTE[basis]] : []), ...(units ? [NEAR_BASIS_NOTE[units.nearBasis]] : [])].join(' '),
+      note: [
+        MOD_EVENTS_NOTE,
+        ...(turn ? [MINE_BASIS_NOTE[before.basis], CAPTURES_BASIS_NOTE[captures.basis]] : []),
+        ...(units ? [NEAR_BASIS_NOTE[units.nearBasis]] : []),
+      ].join(' '),
     };
   } catch (e) {
     return { unread: failureText(e), note: MOD_EVENTS_NOTE };

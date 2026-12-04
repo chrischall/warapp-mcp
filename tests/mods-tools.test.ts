@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
-import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
+import { writeLatestGameInfo, type SyntheticOrder, type SyntheticTerritory } from './protocol/live-bundle.js';
+import { writeBoardCache, writeOrdersCache } from '../src/trend.js';
+import type { BoardState } from '../src/board.js';
 import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
 import { writeGameSettings } from './protocol/mods-bundle.js';
 
@@ -241,7 +243,8 @@ describe('warapp_recent_events: my territories and the units near me first (#860
     expect(a.events?.map((e) => e.changes?.[0]?.territoryId)).toEqual([161, 162, 157, 158]);
     expect(a.eventCounts).toEqual([{ shape: '⟦Meteor landed on <territory>⟧', count: 4 }]);
     expect(a.mineBasis).toBe('turn-start');
-    expect(a.mine).toEqual([{ territoryId: 161, name: '⟦Sheepshead Hills⟧', events: 1, armiesBefore: 9, armiesAfter: 1 }]);
+    // The board after the turn shows 161: its figure.
+    expect(a.mine).toEqual([{ territoryId: 161, name: '⟦Sheepshead Hills⟧', events: 1, armiesBefore: 9, armiesAfter: 1, armiesAfterBasis: 'board' }]);
     // Near me first (on or beside my land), by health; then the rest, by health where it reads, else in board order.
     expect(a.customUnits?.map((u) => [u.territoryId, u.health ?? null, u.nearMe ?? false])).toEqual([
       [157, 3, true],
@@ -257,8 +260,9 @@ describe('warapp_recent_events: my territories and the units near me first (#860
     const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
     expect(a.mineBasis).toBe('now');
     expect(a.events?.[0]?.changes?.[0]?.territoryId).toBe(161);
-    expect(a.mine).toEqual([{ territoryId: 161, name: '⟦Sheepshead Hills⟧', events: 1, armiesAfter: 1 }]);
+    expect(a.mine).toEqual([{ territoryId: 161, name: '⟦Sheepshead Hills⟧', events: 1, armiesAfter: 1, armiesAfterBasis: 'board' }]);
     expect(a.note).toMatch(/hold now/);
+    expect(a.note).toMatch(/land a mod took from you is missed/);
   });
 
   it('without the map, near means on my land, and says so', async () => {
@@ -274,8 +278,181 @@ describe('warapp_recent_events: my territories and the units near me first (#860
       [158, false],
     ]);
     // No names without the map; the shapes still count the numbers out.
-    expect(a.mine).toEqual([{ territoryId: 161, events: 1, armiesBefore: 9, armiesAfter: 1 }]);
+    expect(a.mine).toEqual([{ territoryId: 161, events: 1, armiesBefore: 9, armiesAfter: 1, armiesAfterBasis: 'board' }]);
     // One more GameFeed read for the map, which also had none.
     expect(h.calls).toHaveLength(2);
+  });
+});
+
+describe('warapp_recent_events: land and units a mod took at the end of the turn', () => {
+  interface Activity {
+    modActivity?: {
+      events?: Array<{ changes?: Array<Record<string, unknown>> }> | null;
+      mine?: Array<Record<string, unknown>>;
+      mineBasis?: string;
+      capturesBasis?: string;
+      note?: string;
+    };
+  }
+  const ANN_ID = Number(ANN.feed);
+  const COMMANDER = 'e'.repeat(32);
+  // A wipe as a mod makes it at the end of the turn: every army removed (relative to the armies after the orders),
+  // every unit removed, the territory turned neutral; filed under no player.
+  const wipe = (territory: number, armies: number, removeUnits?: string[]) => ({
+    player: 0,
+    order: {
+      kind: 'event' as const,
+      message: 'Meteor landed',
+      mod: 677,
+      changes: [{ territory, addArmies: -armies, setOwner: 0, ...(removeUnits ? { removeUnits } : {}) }],
+    },
+  });
+  const NOW: SyntheticTerritory[] = [
+    { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
+    { id: 157, fogLevel: 2, owner: 0, armies: 0 },
+    { id: 158, fogLevel: 2, owner: BOB.inGame, armies: 2 },
+  ];
+  const BEFORE: SyntheticTerritory[] = [
+    { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
+    { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 9 },
+  ];
+  const board =
+    (orders: { player: number; order: SyntheticOrder }[], previous?: SyntheticTerritory[], now: SyntheticTerritory[] = NOW) =>
+    () => ({
+      body: (w: Writer) =>
+        writeLatestGameInfo(w, now, [ANN.inGame, BOB.inGame], {}, undefined, undefined, { index: 1, orders }, undefined, previous),
+    });
+  const cachedBoard = (): BoardState => ({
+    source: 'browser',
+    verified: true,
+    territories: [
+      { territoryId: 159, owner: { kind: 'player', playerId: ANN_ID }, armies: 6 },
+      { territoryId: 163, owner: { kind: 'player', playerId: ANN_ID }, armies: 8, specialUnits: [{ kind: 'commander', id: COMMANDER, playerId: ANN_ID }] },
+      { territoryId: 158, owner: { kind: 'player', playerId: Number(BOB.feed) }, armies: 2 },
+    ],
+  });
+
+  it("without the info's previous standing, reads the start of the turn from the board warapp_plan_turn cached", async () => {
+    h = await harness({ [Method.GetLatestGameInfo]: board([wipe(163, 8, [COMMANDER])]) });
+    await writeBoardCache(h.dataDir, GAME, ANN_ID, 2, cachedBoard());
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.mineBasis).toBe('cached-board');
+    expect(a.note).toMatch(/cached for the start of this turn/);
+    // Fogged now: 0 inferred from an event that turned it neutral; my Commander there went with it.
+    expect(a.mine).toEqual([
+      {
+        territoryId: 163,
+        name: '⟦Lizard-Lions Great Mire⟧',
+        events: 1,
+        armiesBefore: 8,
+        armiesAfter: 0,
+        armiesAfterBasis: 'ended-neutral',
+        armiesAdded: -8,
+        lostTo: 'neutral',
+        unitsRemoved: 1,
+        myUnitsRemoved: 1,
+        commanderRemoved: true,
+      },
+    ]);
+    // The removed unit's GUID is never shown.
+    expect(JSON.stringify(a.events)).not.toMatch(/eeee/);
+  });
+
+  it('the board warapp_plan_turn cached while planning turn N is the one read for resolved turn N', async () => {
+    // The game has completed 2 turns, so warapp_plan_turn plans turn 3 and caches the board under 3 (currentTurn). Once
+    // turn 3 resolves, the board's GameTurn index is 2, read as turn 3: the same number, no other key.
+    let reads = 0;
+    const planned: SyntheticTerritory[] = [
+      { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
+      { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 3 },
+      { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 7 },
+    ];
+    h = await harness({
+      [Method.GetGameSettings]: settingsReply,
+      [Method.GameRefresh]: detailsReply,
+      [Method.GetLatestGameInfo]: () =>
+        reads++ === 0
+          ? { body: (w: Writer) => writeLatestGameInfo(w, planned, [ANN.inGame, BOB.inGame]) }
+          : {
+              body: (w: Writer) =>
+                writeLatestGameInfo(w, NOW, [ANN.inGame, BOB.inGame], {}, undefined, undefined, { index: 2, orders: [wipe(161, 3)] }),
+            },
+    });
+    await h.call('warapp_plan_turn', { game_id: GAME });
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.mineBasis).toBe('cached-board');
+    expect(a.mine).toEqual([
+      expect.objectContaining({ territoryId: 161, armiesBefore: 3, armiesAfter: 0, armiesAfterBasis: 'ended-neutral', lostTo: 'neutral' }),
+    ]);
+  });
+
+  it('a board cached for another turn is not used', async () => {
+    h = await harness({ [Method.GetLatestGameInfo]: board([wipe(163, 8)]) });
+    await writeBoardCache(h.dataDir, GAME, ANN_ID, 1, cachedBoard());
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.mineBasis).toBe('now');
+    expect(a.mine).toEqual([]);
+  });
+
+  it("counts land I took in the turn's orders and a mod then took, never a capture another player undid", async () => {
+    const attack = (from: number, to: number, success: boolean): SyntheticOrder => ({ kind: 'move', from, to, armies: 5, mode: 3, result: { attack: true, success } });
+    h = await harness({
+      [Method.GetLatestGameInfo]: board(
+        [
+          { player: ANN.inGame, order: attack(161, 157, true) },
+          { player: ANN.inGame, order: attack(159, 158, false) },
+          { player: ANN.inGame, order: attack(161, 162, true) },
+          { player: BOB.inGame, order: attack(158, 162, true) },
+          wipe(157, 4),
+          wipe(158, 2),
+          wipe(162, 1),
+          wipe(161, 3),
+        ],
+        BEFORE,
+      ),
+    });
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.capturesBasis).toBe('turn-orders');
+    // Losses first, by the armies the events took; 157 was mine after my attack, then the mod's. 158 failed and 162
+    // was retaken by Bob: neither is mine.
+    expect(a.mine?.map((m) => [m.territoryId, m.capturedThisTurn ?? false, m.armiesAfter, m.armiesAfterBasis])).toEqual([
+      [157, true, 0, 'board'],
+      [161, false, 0, 'ended-neutral'],
+    ]);
+    expect(a.note).toMatch(/resolved turn's orders and their results/);
+  });
+
+  it("without results in the turn's orders, counts the attacks this server sent as attempted, and says so", async () => {
+    h = await harness({
+      [Method.GetLatestGameInfo]: board([{ player: ANN.inGame, order: { kind: 'move', from: 161, to: 157, armies: 5 } }, wipe(157, 4)], BEFORE),
+    });
+    await writeOrdersCache(h.dataDir, GAME, ANN_ID, 2, { deploys: [], moves: [{ from: 161, to: 157, armies: 5 }] });
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.capturesBasis).toBe('cached-orders');
+    expect(a.mine).toEqual([expect.objectContaining({ territoryId: 157, capturedThisTurn: 'attempted', ownerAfterEvents: 'neutral' })]);
+    expect(a.mine?.[0]?.lostTo).toBeUndefined();
+    expect(a.note).toMatch(/attempted/);
+  });
+
+  it('with neither, counts no capture', async () => {
+    h = await harness({
+      [Method.GetLatestGameInfo]: board([{ player: ANN.inGame, order: { kind: 'move', from: 161, to: 157, armies: 5 } }, wipe(157, 4)], BEFORE),
+    });
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.capturesBasis).toBe('none');
+    expect(a.mine).toEqual([]);
+  });
+
+  it("shows the units an event added, their names delimited", async () => {
+    const order: SyntheticOrder = {
+      kind: 'event',
+      message: 'An alien landed',
+      mod: 677,
+      changes: [{ territory: 159, addUnits: [{ kind: 'custom', id: 'f'.repeat(32), owner: 0, health: 4, name: '{"Name":"Alien","ModID":677}' }] }],
+    };
+    h = await harness({ [Method.GetLatestGameInfo]: board([{ player: 0, order }], BEFORE) });
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.events?.[0]?.changes).toEqual([{ territoryId: 159, unitsAdded: 1, addedUnits: [{ kind: 'custom', name: '⟦Alien⟧', owner: 'neutral', health: 4 }] }]);
+    expect(a.mine).toEqual([{ territoryId: 159, name: '⟦Hornwood⟧', events: 1, armiesBefore: 6, armiesAfter: 6, armiesAfterBasis: 'board', unitsAdded: 1 }]);
   });
 });
