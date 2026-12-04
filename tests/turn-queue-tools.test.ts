@@ -285,6 +285,17 @@ describe('warapp_turn_queue (#816)', () => {
     expect((q.games[0]!.plan as { orders: unknown[] }).orders).toEqual(planned.orders);
   });
 
+  it('a game the owner approves still gives its orders for review: only the token path is closed (#892 review)', async () => {
+    const dir = tmp();
+    await writeGameNote(dir, SOON, Number(ANN.feed), { ownerApproves: true, turn: 9 });
+    h = await harness(dir);
+    const q = await queue({ include_orders: true, game_ids: [SOON] });
+    const planned = payload<{ orders: unknown[] }>(await h.call('warapp_plan_turn', { game_id: SOON, structured: true }));
+    expect(q.games[0]!.ownerApproves).toBe(true);
+    expect(planned.orders.length).toBeGreaterThan(0);
+    expect((q.games[0]!.plan as { orders: unknown[] }).orders).toEqual(planned.orders);
+  });
+
   it("the brief's outlook is warapp_plan_turn structured's, built by one function (#852)", async () => {
     h = await harness(tmp());
     const q = await queue({ game_ids: [GAME] });
