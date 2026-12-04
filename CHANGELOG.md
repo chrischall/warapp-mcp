@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.1](https://github.com/chrischall/warapp-mcp/compare/v0.36.0...v0.36.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **turn:** the submit preview's bait warning names the opponent by its GameFeed id ([#899](https://github.com/chrischall/warapp-mcp/issues/899)) ([147dc90](https://github.com/chrischall/warapp-mcp/commit/147dc90700b17a5e0204535dc6d6aa0b71dffd19))
+
 ## [0.36.0](https://github.com/chrischall/warapp-mcp/compare/v0.35.1...v0.36.0) (2026-12-04)
 
 
