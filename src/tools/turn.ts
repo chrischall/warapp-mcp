@@ -2,7 +2,7 @@
 // user's confirmation — submit one. The plan's `orders` array is the exact
 // input shape of warapp_submit_turn.
 import { createHash } from 'node:crypto';
-import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
+import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, type WriteDefinition } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
@@ -212,6 +212,7 @@ import { rememberBonusAttempts } from '../analysis/plan/bonus-attempts.js';
 import { rememberSiegeTurn, type SiegeMemory } from '../analysis/plan/siege.js';
 import { countsOf, fogSightings, ownersOf } from '../analysis/plan/vacated.js';
 import { GAME_NOTE_NOTE, gameNoteField } from './game-note.js';
+import { cleanNote, MAX_GAME_NOTE_CHARS, noteLength, writeGameNote } from '../game-note-store.js';
 import { resolveTeams, resolveTeamsFor } from './team-source.js';
 import { inCallScope } from './game-refresh.js';
 import type { RawMyGame } from '../my-games.js';
@@ -473,6 +474,8 @@ function ordersHash(named: readonly NamedOrder[]): string {
 
 interface TurnState {
   gameId: number;
+  /** `game_note`: the strategy note to keep once the orders are sent (as warapp_set_game_note keeps it). */
+  gameNote?: string;
   /** My in-game id (the id orders carry). */
   playerId: number;
   /** My GameFeed id (to find me again in the re-read). */
@@ -3109,6 +3112,17 @@ export function belowPlanWarning(below: BelowPlan | undefined): string | undefin
   );
 }
 
+/**
+ * Whether my orders for this turn are committed (GameFeed's `hasCommittedOrders`) and, when they are, how many war.app
+ * holds (LatestGameInfo's first field, the warapp_get_my_orders read; absent when it did not read). From reads the plan
+ * already made: no request of its own.
+ */
+export function committedView(me: Player, info: unknown, players: readonly Player[]): { committed: boolean; orderCount?: number } {
+  if (!me.hasCommittedOrders) return { committed: false };
+  const read = committedOrdersOf(info, players);
+  return read ? { committed: true, orderCount: read.orders.length + read.unread.length } : { committed: true };
+}
+
 export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource } = {}): void {
   registerPlanTurnTool(server, ctx, opts);
   registerSubmitTurnTool(server, ctx, opts);
@@ -3131,7 +3145,8 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '`nextIncomeLowFalls` the low end, the conceded borders and those the headroom says fall to less than their ' +
           "opponent's estimate gone), " +
           'the borders given up (`conceded`), the `frontier` budget, `incomeTrend` (my income over the last five turns, its slope per turn and whether it is flat; #303), in a 1v1 the `gates` (every border facing the opponent against its one floating deploy: what they need, what stands on them, the shortfall), your cards (plays and discards when you must), ' +
-          'warnings and the reasoning. Its `orders` array is exactly what warapp_submit_turn takes — review it with ' +
+          'warnings and the reasoning; `committed` says whether your orders are already in this turn (with `orderCount`). ' +
+          'Its `orders` array is exactly what warapp_submit_turn takes — review it with ' +
           'the user first. Every plan reads the game profile (`profile`: format 1v1/ffa/teams, phase, standing ' +
           'ahead/even/behind/unknown on income) and returns the `outlook` (winning/losing/even/stalemate from ' +
           'armies + 3 × income held over 3 turns of boards — and, #436, where that reads even, `lean` ahead/behind on my income against the strongest opponent\'s (its range, and its estimate calibrated on past games), or unknown when the range spans both lines or a lead rests on thin evidence; absent when the incomes read even too; `income`, `pace` (both incomes per turn) and `surrenderLine` (advice only: my income under 2/3 of the strongest estimate for 3 turns with no bonus in reach closing the gap, turns in the opening — 3, more on a map with many territories per seat — or with my strength at least theirs not counted, #623; never acted on) — and, #445, in a free-for-all of 3+ still playing once it is crossed, `coalition`: for 2 turns while the trailing players out-earn the leader (now or once a bonus of its we border breaks) and its lead is not growing, "Try a coalition first" replaces the surrender warning, with the viable partners ranked (bordering the leader, not at war with me, not a truce breaker on the record) and #415 `propose` drafts for the top 2 naming the bonus to break (never sent; `send` only with WARAPP_CHAT_AUTOMATION on, still confirm-gated) — #790: none in a game that turns private messages off (`privateMessaging: false` and `messagingNote`: a coalition against the leader posted publicly is read by the leader) — with its `basis` and `evidence`: the two incomes compared and how much of each opponent\'s frontier was read, `thin` when under half, so even is not safe; `leaning: behind` when even for 3 turns while a bonus of yours fell on each; thresholds unmeasured, so advice, not a verdict; ' +
@@ -4103,11 +4118,14 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       await fogCapture;
       await firstContact;
       // #791 item 2: the plan as data only (every side effect above has run as for any view).
+      // Whether my orders are in this turn (GameFeed's flag; the count from the board read above): no request of its own.
+      const committed = committedView(me, info, game.players);
       if (structured && brief)
         return respond('compact', VIEWS, () => ({
           game: { id: game.id, turn: currentTurn(game) },
           player: { id: me.id },
           ...gameNote,
+          committed,
           goal: plan.goal,
           income: myIncome,
           ...(cards.extraArmies ? { cardArmies: cards.extraArmies } : {}),
@@ -4134,6 +4152,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         player: { id: me.id, name: me.name },
         ...gameNote,
         ...(gameNote.gameNote ? { gameNoteNote: GAME_NOTE_NOTE } : {}),
+        committed,
         ...(scope.large
           ? {
               scale: {
@@ -4587,6 +4606,18 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
 }
 
 /** `warapp_submit_turn` (confirm-gated): validate the orders on the live board, send them and read the outcome back. */
+/** warapp_submit_turn's definition per context, so warapp_check_plan's `prepare_submit` runs its own plan step. */
+const submitTurnDefs = new WeakMap<LiveContext, WriteDefinition>();
+
+/** Keep `def` (warapp_submit_turn's) for {@link submitTurnDefinition}; returns it unchanged (an identity for inference). */
+function keepSubmitTurn<Schema extends z.ZodObject, State, Result>(ctx: LiveContext, def: WriteDefinition<Schema, State, Result>): WriteDefinition<Schema, State, Result> {
+  submitTurnDefs.set(ctx, def as unknown as WriteDefinition);
+  return def;
+}
+
+/** warapp_submit_turn's definition (schema, plan, execute) as registered on `ctx`; undefined before it is. */
+export const submitTurnDefinition = (ctx: LiveContext): WriteDefinition | undefined => submitTurnDefs.get(ctx);
+
 function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource }): void {
   /**
    * B2: after `warapp_submit_turn` with `break_agreement`, mark the agreements its orders broke
@@ -4609,6 +4640,18 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
     } catch (e) {
       return notRecorded(`re-reading the game failed (${failureText(e)}): record it with warapp_record_agreement (status broken-by-me)`);
     }
+  };
+  /**
+   * `game_note`: kept only once war.app took the orders (`confirmed`, or `unconfirmed`: accepted, not yet read back);
+   * no answer (`unknown`) may mean nothing was sent, so nothing is kept. Never throws.
+   */
+  const saveTurnNote = async (st: TurnState, outcome: string) => {
+    if (outcome !== 'confirmed' && outcome !== 'unconfirmed') {
+      return { status: 'not-saved' as const, why: 'war.app did not confirm it took the orders; set it with warapp_set_game_note once they show' };
+    }
+    if (!ctx.dataDir) return { status: 'not-saved' as const, why: 'this server keeps no data directory' };
+    const status = await writeGameNote(ctx.dataDir, st.gameId, st.feedPlayerId, { text: st.gameNote ?? '', turn: st.turnNumber });
+    return { status };
   };
   /**
    * `warapp_submit_turn` with `partner_approved`: record a one-turn exception on each agreement its orders
@@ -4715,6 +4758,14 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           '(warapp_get_chat mark_seen) clears the block too. Chat never changes the orders.',
       ),
 
+    game_note: z
+      .string()
+      .max(MAX_GAME_NOTE_CHARS * 4)
+      .optional()
+      .describe(
+        `Your strategy note for this game, kept as warapp_set_game_note keeps it (at most ${MAX_GAME_NOTE_CHARS} characters; ` +
+          'empty clears it), saved only once war.app has taken the orders: never on the preview, nor when nothing was sent.',
+      ),
     cities: z
       .array(
         z.object({
@@ -4738,7 +4789,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
       title: 'Submit my turn in a war.app game',
       _meta: mintMeta('change', ['submit my turn', 'commit orders', 'send my orders', 'end my turn']),
     },
-    {
+    keepSubmitTurn(ctx, {
       name: 'warapp_submit_turn',
       description:
         'Commit your orders for the current turn of a war.app (Warzone) game: card plays, deploys, then ' +
@@ -4793,7 +4844,9 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         'beside the turn\'s plan; when they differ from it, `override_reason` (and `override_by`) say why. Always sent as ' +
         'the signed-in war.app account; refuses if you have already committed this turn (to change committed orders: ' +
         'warapp_get_my_orders reads them back in this shape, warapp_uncommit_turn withdraws them, then resubmit). Success is confirmed from ' +
-        `game state (turn advanced, or your orders marked committed). ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        'game state (turn advanced, or your orders marked committed). `game_note` keeps your strategy note for the game (as ' +
+        'warapp_set_game_note) once war.app took the orders; the preview shows it. ' +
+        `${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Submit a war.app turn',
         readOnly: false,
@@ -4802,7 +4855,14 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         openWorld: true,
       }),
       inputSchema: submitSchema,
-      async plan({ game_id, player, orders, income: givenIncome, break_agreement, attack_ally, partner_approved, note, accept_commander_risk, cities, override_reason, override_by, chat_reviewed }) {
+      async plan({ game_id, player, orders, income: givenIncome, break_agreement, attack_ally, partner_approved, note, accept_commander_risk, cities, override_reason, override_by, chat_reviewed, game_note }) {
+        // The note is refused, never cut, before anything is read (warapp_set_game_note's rule).
+        if (game_note !== undefined && noteLength(game_note) > MAX_GAME_NOTE_CHARS) {
+          throw new McpToolError(
+            `game_note is ${noteLength(game_note).toLocaleString('en-US')} characters as kept, over the cap of ${MAX_GAME_NOTE_CHARS.toLocaleString('en-US')}: nothing was sent.`,
+            { hint: 'Shorten the note (or leave it out), then submit again.' },
+          );
+        }
         if (partner_approved === true && break_agreement === true) {
           throw new McpToolError('break_agreement and partner_approved are both true, so it is unclear whether this breaks the truce or is an exception the partner agreed to: nothing was sent.', {
             hint: 'Pass partner_approved: true when the partner agreed to these attacks (no break), or break_agreement: true to break it on purpose — not both.',
@@ -5447,11 +5507,13 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
               ...(warnings.length ? { warnings } : {}),
               ...(headroom.omittedPartners ? { headroomOmittedPartners: headroom.omittedPartners } : {}),
               ...(chatWarnings.length ? { chatWarnings } : {}),
+              ...(game_note !== undefined ? { gameNote: { text: cleanNote(game_note), saved: 'once the orders are sent' } } : {}),
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
           },
           state: {
             gameId: game.id,
+            ...(game_note !== undefined ? { gameNote: game_note } : {}),
             playerId,
             feedPlayerId: me.id,
             turnsBefore: game.numberOfTurns,
@@ -5553,7 +5615,8 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         });
         // #532: the game no longer waits on me: warapp_session_status's boot warning stops naming it.
         if (result.outcome === 'confirmed') forgetPaceGame(ctx, st.gameId);
-        const withChat = st.chatReviewed ? { ...result, chatReviewed: st.chatReviewed } : result;
+        const noted = st.gameNote === undefined ? result : { ...result, gameNote: await saveTurnNote(st, result.outcome) };
+        const withChat = st.chatReviewed ? { ...noted, chatReviewed: st.chatReviewed } : noted;
         const withRisk = st.commanderRisk ? { ...withChat, commanderRiskAccepted: st.commanderRisk } : withChat;
         const withExceptions = st.exceptions?.length ? { ...withRisk, exceptionsRecorded: await recordApproved(st, result.outcome === 'confirmed') } : withRisk;
         const final = st.breaks?.length ? { ...withExceptions, agreementsBroken: await recordBreaks(st, result.outcome === 'confirmed') } : withExceptions;
@@ -5624,6 +5687,6 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         };
 
       },
-    },
+    }),
   );
 }

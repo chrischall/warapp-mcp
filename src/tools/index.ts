@@ -79,6 +79,7 @@ import { createWarappBridge, type WarappBridge } from '../transport-bridge.js';
 import { readTimezone, withLocalTimes } from '../local-time.js';
 import { withArgumentReport } from './argument-report.js';
 import { withMinifiedJson } from './minify.js';
+import { registerWarappConfirmTool } from './confirm.js';
 
 type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' | 'mapCache'> & {
   /**
@@ -282,4 +283,6 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   // Hosted only: the war.app sign-in mcp-host's authFlow captures the AuthToken from (#333 part B).
   // Locally warapp_link_session stays the way to the direct transport.
   if (hosted) registerSignInTool(server, deps.signIn ? { signIn: deps.signIn } : {});
+  // Last: a confirm-gated write's phase 1 keeps its arguments so warapp_confirm finishes it with the token alone.
+  registerWarappConfirmTool(server);
 }

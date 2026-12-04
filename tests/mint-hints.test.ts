@@ -68,6 +68,7 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_record_agreement: 'change',
   warapp_record_intel: 'change',
   warapp_set_game_note: 'change',
+  warapp_confirm: 'change',
   warapp_backfill_history: 'change',
   warapp_scout_player: 'lookup',
   warapp_list_open_games: 'lookup',

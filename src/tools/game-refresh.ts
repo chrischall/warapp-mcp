@@ -39,6 +39,17 @@ export const callScoped =
   (...a: A): Promise<R> =>
     inCallScope(() => fn(...a));
 
+/**
+ * Run `fn` outside any call scope: what it reads is never shared through the memo. For a write's plan run from a
+ * read-only tool (warapp_check_plan's `prepare_submit`): a write always reads fresh.
+ */
+export function outsideCallScope<T>(fn: () => Promise<T>): Promise<T> {
+  return scope.exit(fn);
+}
+
+/** Whether a call scope is open here (tests: a write's plan and execute must never run in one). */
+export const inOpenCallScope = (): boolean => scope.getStore()?.open === true;
+
 /** The reply, from this call's memo when one is open (a failure is shared too: the call asks once). */
 function memo(key: string, ask: () => Promise<ReplyEnvelope>): Promise<ReplyEnvelope> {
   const s = scope.getStore();

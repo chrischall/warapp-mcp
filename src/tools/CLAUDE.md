@@ -615,7 +615,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   group reads):** inside a call scope (`inCallScope` / `callScoped`, opened only by warapp_plan_turn and warapp_check_plan)
   a game's details are asked once and each reader decodes its own fork of the reply — a mod game's plan made three, a
   check two (request audit 2026-12-04). The memo dies with the call; writes open no scope, so their plan, execute and
-  read-back steps always read fresh. A GameFeed id and
+  read-back steps always read fresh. `tests/write-scope-guard.test.ts` pins it (a gated write's plan
+  and execute see no open scope; plan_turn's do), and check_plan's `prepare_submit` runs the submit plan in `outsideCallScope`. A GameFeed id and
   an in-game id are never one field: results carry `player` (GameFeed id or `null`) beside `inGameId`, and the
   in-game id of a GameFeed player comes from one helper, `inGameOf` (`src/live.ts`).
 - **Diplomacy 2 mod alliances (mod 191; `src/mod-data.ts`, `src/mod-alliances.ts`, `src/tools/mod-alliances.ts`, its data
@@ -690,6 +691,34 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   golden-pinned, NOT yet verified live. It refuses outside a turn phase and when `hasCommittedOrders`
   is false, and reads the outcome from GameFeed (`uncommitted` / `unconfirmed`); a transport failure
   is `unknown`, never retried. `warapp_submit_turn`'s "already committed" refusal points to it.
+- **The token-only confirm, `warapp_confirm` (`src/tools/confirm.ts`; owner's efficiency plan, 2026-12-04: the confirm
+  call retyped every order, ~117k output characters a day).** mcp-utils' `registerConfirmTool`, registered last in
+  `registerEveryTool`: on the token rail, every confirm-gated write's phase 1 keeps its validated arguments in memory
+  (`processPendingCalls`, keyed by the token, until it expires; generic — every `defineGatedWrite`, send_chat's and the
+  state import's gates alike) and names `confirmTool: 'warapp_confirm'`; `warapp_confirm({ confirmToken })` takes the
+  entry and replays the ORIGINAL handler with it plus the token, so the gate checks everything a full confirm does (a
+  fresh plan's account, payload and preview; single use; expiry) and `execute` still runs `requireApprovedAccount`. No
+  entry (used, expired, a restart or hosted cold start) is `PENDING_NOT_FOUND`, nothing sent, telling the caller to
+  repeat the original call with its arguments plus the token, or preview again; that full-argument confirm keeps
+  working. An elicitation-capable client is still prompted on the replay. Annotated as the writes (destructive,
+  open-world); tests/confirm-token-only.test.ts.
+- **`warapp_check_plan`'s `prepare_submit` (`src/tools/prepare-submit.ts`; owner's efficiency plan, 2026-12-04: 83% of
+  submit previews directly followed a check of the same game).** Opt-in; refused with `alternatives` before any read.
+  After the check, warapp_submit_turn's OWN `plan` (its definition kept per context, `submitTurnDefinition`) runs on the
+  same game, orders, player and income — outside the check's call scope (`outsideCallScope`: a write reads fresh) — and
+  its gate is asked exactly as submit_turn asks it (`confirmWrite` with the same tool, account, payload, preview and
+  arguments, token rail only: `MCP_CONFIRM_ELICITATION` off for this call, so the check never prompts). The token is the
+  one submit_turn's gate mints (same binding, single use, expiry); the submit's arguments replace the check's in the
+  pending store, so warapp_confirm replays warapp_submit_turn. The answer's `submit` is that phase-1 answer (`preview`,
+  `confirmToken`, `expiresAt`, `confirmTool`) plus `approval` (`NOT_APPROVAL`: a token is not permission; where the
+  owner approves turns, his yes comes first); a submit refusal is `submit.refused` (+ `hint`), never thrown. It sends
+  nothing, so the tool keeps its read-only annotation (two more reads: the submit plan's GameFeed and board). An
+  elicitation-capable client is still prompted when it confirms. tests/check-plan-prepare-submit.test.ts.
+- **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found
+  "nothing committed").** Every view, `structured: true` included, carries `committed: { committed, orderCount? }`
+  (`committedView`, src/tools/turn.ts): GameFeed's `hasCommittedOrders` for my seat and, when true, the orders
+  LatestGameInfo's first field holds (the warapp_get_my_orders read, unread ones counted) — both from reads the plan
+  already makes, no request of its own. No time: war.app's reply carries none.
 - **My own orders this turn are read back by `warapp_get_my_orders` (read-only; `src/my-orders.ts`,
   `src/tools/my-orders.ts`).** They live in `LatestGameInfo`'s FIRST field, a list of `GameOrder` (the client's
   "active orders", from the game's `ActiveTurnOrders` entry for the asking player only — the list "Modify orders"
@@ -1540,7 +1569,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   updatedAt, turn }` right after `game` and `player` in every view, `structured: true` included (the compact and full
   views add `gameNoteNote`); the triage rows carry `note` (`notePreview`, one line, 80 characters). The note is read
   after the plan's inputs and never passed to the planner (asserted: the same orders with and without one). The state
-  bundle carries notes of games still in play (`gameNotes`).
+  bundle carries notes of games still in play (`gameNotes`). `warapp_submit_turn`'s `game_note` (owner's efficiency plan,
+  2026-12-04: a set_game_note followed 63 of 71 submits) is the same note, same cap (refused in plan, before any read):
+  the preview shows `gameNote: { text, saved }`, and execute writes it only when war.app took the orders (outcome
+  `confirmed` or `unconfirmed`); no answer (`unknown`) or a refusal writes nothing. The result carries
+  `gameNote: { status }` (`not-saved` with `why`).
 - **The turn queue (#816, `src/tools/turn-queue.ts`, `warapp_turn_queue`; read-only on war.app).** One call for a play loop:
   the games `fetchMyGames` lists waiting on me (`waitingOnYou`; `game_ids` narrows it, ids not waiting are `notWaiting`),
   ordered by `queueOrder` — the least `boot.leftMinutes` first (unknown last), then opening turns, then id. Each game gets

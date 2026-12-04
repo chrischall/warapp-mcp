@@ -101,6 +101,7 @@ describe('server boot (bundled artifact, no node_modules)', () => {
       'warapp_chat_inbox',
       'warapp_check_plan',
       'warapp_close_finished_game',
+      'warapp_confirm',
       'warapp_create_forum_thread',
       'warapp_create_game',
       'warapp_create_mail',
