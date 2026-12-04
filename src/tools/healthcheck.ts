@@ -11,6 +11,7 @@ import { readSessionSync } from '../direct/session.js';
 import { HOST_SIGN_IN_ADVICE, SessionExpiredError, type WarappDirectBridge } from '../direct/transport.js';
 import type { WarappBridge } from '../transport-bridge.js';
 import type { StandInWindow } from '../protocol/bundle.js';
+import { SERVER_INFO } from '../version.js';
 
 /**
  * `warapp_healthcheck` — does war.app accept the configured email + token?
@@ -116,6 +117,8 @@ export function registerHealthcheckTool(
     server,
     prefix: 'warapp',
     hostLabel: 'war.app',
+    // Named here, not only through runMcp's record, so a server built another way (a test harness) reports it too.
+    serverInfo: SERVER_INFO,
     // The browser bridge is on the path only when THIS connection's
     // direct-first router is on its fetchproxy leg (it fell back, or is pinned
     // to fetchproxy) AND the bridge has carried a request. The fetchproxy

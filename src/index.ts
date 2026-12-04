@@ -22,7 +22,7 @@ import { envFilePath } from './config.js';
 import { runExportCli } from './state-cli.js';
 import { registerAllTools } from './tools/index.js';
 import { createWarappBridge } from './transport-bridge.js';
-import { VERSION } from './version.js';
+import { SERVER_NAME, VERSION } from './version.js';
 
 if (process.argv[2] === 'export-state') {
   process.exit(await runExportCli(process.argv.slice(3)));
@@ -36,7 +36,7 @@ const bridge = createWarappBridge();
 bridge.ready().catch(() => undefined);
 
 await runMcp({
-  name: 'warapp-mcp',
+  name: SERVER_NAME,
   version: VERSION,
   tools: [(server) => registerAllTools(server, { bridge })],
   shutdown: { onSignal: () => bridge.transport().close() },
