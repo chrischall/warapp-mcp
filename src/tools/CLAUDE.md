@@ -947,7 +947,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   sources and `turnOrder`, `guess`, the Airlift/Bomb/Blockade plans, `reads`, `pace`, `relations`, the team fields).
   The goals are described on the `goal` parameter. The recommended loop is the server's MCP `instructions`
   (`SERVER_INSTRUCTIONS`, `src/tools/instructions.ts`): turn queue → plan → check_plan `prepare_submit` (not on an
-  owner-approves game) → warapp_confirm with `expect_tool`, plus build_orders, diplomacy_board and chat_inbox.
+  owner-approves game) → warapp_confirm with `expect_tool`, plus build_orders, diplomacy_board and chat_inbox. #896 review:
+  confirming only once the user approved the preview or told the client to play their turns (owner-approves refuses even
+  that), the plan a starting point to question, picks to plan_picks, uncommit for a wrong commit, chat replies only with a yes.
   mcp-utils' `createMcpServer` takes no `instructions` option, so `registerAllTools` sets them on the low-level
   Server's `_instructions` before it connects (`applyServerInstructions`; false, and nothing changed, when an SDK keeps
   them elsewhere; the test reads them back with the client's `getInstructions()`).

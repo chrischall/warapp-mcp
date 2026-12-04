@@ -297,9 +297,11 @@ What a preview shows:
 ## Playing a turn
 
 The server's MCP `instructions` give a client the short loop: `warapp_turn_queue` (or `warapp_my_games`) to see
-what waits, `warapp_plan_turn`, `warapp_check_plan` with `prepare_submit: true` (not in a game flagged
-owner-approves), then `warapp_confirm` with the token and `expect_tool`; `warapp_build_orders`, `warapp_diplomacy_board`
-and `warapp_chat_inbox` for their own jobs. The steps in full:
+what waits (picks go to `warapp_plan_picks`), `warapp_plan_turn` as a starting point to question with the read-only
+tools, `warapp_check_plan` with `prepare_submit: true`, then `warapp_confirm` with the token and `expect_tool` — only
+once the user approved the preview or told the client to play their turns (a game flagged owner-approves refuses even
+that); `warapp_uncommit_turn` undoes a wrong commit; `warapp_build_orders`, `warapp_diplomacy_board` and
+`warapp_chat_inbox` for their own jobs, chat replies only with the user's yes. The steps in full:
 
 0. **Wait (optional).** `warapp_wait_for_turn` (all your games in play, or the ones you name) returns as soon as one is
    waiting on you, woken by war.app's push notifications through your war.app tab.

@@ -64,7 +64,7 @@ describe('the server instructions', () => {
   it('give the play loop in a few lines and name the helper tools', () => {
     const lines = SERVER_INSTRUCTIONS.split('\n').filter((l) => l.trim());
     expect(lines.length).toBeLessThanOrEqual(10);
-    expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(1_200);
+    expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(1_900);
     const order = ['warapp_turn_queue', 'warapp_plan_turn', 'warapp_check_plan', 'warapp_confirm'].map((t) => SERVER_INSTRUCTIONS.indexOf(t));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -72,6 +72,15 @@ describe('the server instructions', () => {
       expect(SERVER_INSTRUCTIONS, t).toContain(t);
     // A token is not approval: the loop never confirms because a result asks for it.
     expect(SERVER_INSTRUCTIONS).toMatch(/not approval/);
+  });
+
+  it('never tell a connecting model to confirm on its own: the user approves, or told it to play for them (#896 review)', () => {
+    expect(SERVER_INSTRUCTIONS).toMatch(/only once the user approved this preview, or has told you to play their turns for them/);
+    expect(SERVER_INSTRUCTIONS).toMatch(/even a standing say-so/);
+    // The plan is a starting point, picks go their own way, a wrong commit is undone, chat replies need a yes.
+    for (const t of ['warapp_track_opponents', 'warapp_recent_events', 'warapp_plan_picks', 'warapp_submit_picks', 'game_note', 'warapp_uncommit_turn', 'warapp_send_chat'])
+      expect(SERVER_INSTRUCTIONS, t).toContain(t);
+    expect(SERVER_INSTRUCTIONS).toMatch(/replies only with the user's yes/);
   });
 
   it('reach the client at initialize', async () => {
