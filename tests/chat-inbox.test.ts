@@ -406,3 +406,69 @@ describe('warapp_chat_inbox: finished games with unread chat (#311)', () => {
     expect(p.games.find((g) => g.id === 101)!.markedSeen).toEqual(['public', 'team', 'private', 'unknown']);
   });
 });
+
+describe('warapp_chat_inbox: a page that did not read every game never looks complete (#876)', () => {
+  // 101 is read and has nothing new (only my own line); 102, 103 and 104 are behind the cursor, and war.app flags the
+  // chat of 102 and 103 unread. A bare "0 new" here hid a private message for hours.
+  const PARTIAL_GAMES = (): SyntheticGame[] => [
+    myGame(101, PLAYING),
+    { ...myGame(102, PLAYING), unread: { private: true } },
+    { ...myGame(103, WAITING), unread: { public: true } },
+    myGame(104, PLAYING),
+  ];
+  const quiet = (): SyntheticMessage[] => [{ id: 1, date: at(1), from: ANN.inGame, text: 'gl hf', turn: 1 }];
+
+  it('a partial page says how many games it did not read, which of them war.app flags unread, and how to go on', async () => {
+    const fake = warapp(PARTIAL_GAMES(), { 101: quiet });
+    h = await liveHarness({ feed: [feedGame(101, 'Playing')], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox', { max_games: 1 }));
+    expect(p).toMatchObject({ read: 1, next: '101', remaining: 3 });
+    const summary = p.summary as Record<string, unknown>;
+    expect(summary).toMatchObject({
+      newMessages: 0,
+      partial: { gamesNotRead: 3, next: '101', flaggedUnreadNotRead: 2, flaggedUnreadIds: [102, 103] },
+    });
+    expect(String(summary.text)).toMatch(/^3 games not read \(2 of them flagged unread by war\.app\): call again with cursor "101" before treating this as no new chat/);
+    // No new war.app request: the flags come from the list the inbox already read.
+    expect(fake.refreshed).toEqual([101]);
+    expect(h.exchanges.map((e) => e.request.method).filter((m) => m === Method.GetMyGames)).toHaveLength(1);
+  });
+
+  it('caps the flagged ids it lists, and still counts them all', async () => {
+    const games = [myGame(100, PLAYING), ...Array.from({ length: 13 }, (_, i) => ({ ...myGame(201 + i, PLAYING), unread: { team: true } }))];
+    const fake = warapp(games, { 100: quiet });
+    h = await liveHarness({ feed: [feedGame(100, 'Playing')], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox', { max_games: 1 }));
+    const partial = (p.summary as { partial: { gamesNotRead: number; flaggedUnreadNotRead: number; flaggedUnreadIds: number[] } }).partial;
+    expect(partial.gamesNotRead).toBe(13);
+    expect(partial.flaggedUnreadNotRead).toBe(13);
+    expect(partial.flaggedUnreadIds).toEqual([201, 202, 203, 204, 205, 206, 207, 208, 209, 210]);
+  });
+
+  it('game_ids (no list read): still says the page is partial, with no flagged count it cannot know', async () => {
+    const fake = warapp(GAMES, CHATS);
+    h = await liveHarness({ feed: [feedGame(101, 'Playing')], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox', { game_ids: [101, 102], max_games: 1 }));
+    const summary = p.summary as Record<string, unknown>;
+    expect(summary.partial).toEqual({ gamesNotRead: 1, next: '101' });
+    expect(String(summary.text)).toMatch(/^1 game not read: call again with cursor "101" before treating this as no new chat/);
+  });
+
+  it('a game whose read failed counts as not read', async () => {
+    const fake = warapp(GAMES, CHATS);
+    const feed = [feedGame(101, 'Playing'), { termsOfUse: 'x', error: 'ServerGameKeyNotFound' }, feedGame(103, 'WaitingForPlayers')];
+    h = await liveHarness({ feed, pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox'));
+    const summary = p.summary as Record<string, unknown>;
+    expect(summary.partial).toEqual({ gamesNotRead: 0, gamesFailed: 1, flaggedUnreadNotRead: 0, flaggedUnreadIds: [] });
+    expect(String(summary.text)).toMatch(/^1 game could not be read \(see `failed`\): read it with warapp_get_chat before treating this as no new chat/);
+  });
+
+  it('a page that read every game is unchanged: the summary is the plain totals', async () => {
+    const fake = warapp(GAMES, CHATS);
+    h = await liveHarness({ feed: FEED, pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox'));
+    expect(p.summary).toEqual({ newMessages: 3, newPrivateToMe: 1, gamesWithNew: 2 });
+    expect(p).not.toHaveProperty('next');
+  });
+});

@@ -18,7 +18,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { CHAT_CHANNELS, type ChatChannel } from '../chat.js';
-import { CHANNEL_FLAG, chatGameIds, GAME_FINISHED, unflaggedFinished, unreadChatOf, type RawMyGame, type UnreadChatFlags } from '../my-games.js';
+import { anyUnreadChat, CHANNEL_FLAG, chatGameIds, GAME_FINISHED, unflaggedFinished, unreadChatOf, type RawMyGame, type UnreadChatFlags } from '../my-games.js';
 import { playersByInGameId } from '../live.js';
 import { CHAT_SOURCE_NOTES, type ChatMe, chatMe, chatUnread, feedFillFields, markChatSeen, readChat, readingFields, shown, type ChatSource } from './chat.js';
 import { CHAT_ADVICE_NOTE, CHAT_ADVICE_POINTER, chatAdviceContext, chatReader } from './chat-advice.js';
@@ -71,6 +71,42 @@ const DEFAULT_INBOX_LIMIT = 20;
 /** The longest failure text a game carries. */
 const ERROR_MAX = 300;
 
+/** The most ids of not-read games war.app flags unread that a partial summary lists (#876). */
+export const MAX_FLAGGED_NOT_READ_IDS = 10;
+
+const games_ = (n: number) => `${n} game${n === 1 ? '' : 's'}`;
+
+/**
+ * #876: when a page did not read every game (more behind `next`, the time budget ran out, or a read failed), the summary
+ * says so, so its totals never pass for "no new chat": `partial` (games not read and the cursor; from the game list,
+ * how many of them war.app flags unread and their ids, at most `MAX_FLAGGED_NOT_READ_IDS`, from the list already read, no
+ * new request) and a one-line `text`. Nothing when every game was read.
+ */
+export function partialSummary(
+  notRead: readonly number[],
+  failedIds: readonly number[],
+  next: string | undefined,
+  games: readonly RawMyGame[] | undefined,
+): { partial: Record<string, unknown>; text: string } | Record<string, never> {
+  if (!notRead.length && !failedIds.length) return {};
+  const flagged = games ? [...notRead, ...failedIds].filter((id) => anyUnreadChat(unreadChatOf(games, id))).sort((a, b) => a - b) : undefined;
+  const partial = {
+    gamesNotRead: notRead.length,
+    ...(failedIds.length ? { gamesFailed: failedIds.length } : {}),
+    ...(next !== undefined ? { next } : {}),
+    ...(flagged ? { flaggedUnreadNotRead: flagged.length, flaggedUnreadIds: flagged.slice(0, MAX_FLAGGED_NOT_READ_IDS) } : {}),
+  };
+  const flagNote = flagged?.length ? ` (${flagged.length} of them flagged unread by war.app)` : '';
+  const parts: string[] = [];
+  if (notRead.length) parts.push(`${games_(notRead.length)} not read`);
+  if (failedIds.length) parts.push(`${games_(failedIds.length)} could not be read (see \`failed\`)`);
+  const action = [
+    ...(next !== undefined ? [`call again with cursor "${next}"`] : []),
+    ...(failedIds.length ? [`read ${failedIds.length === 1 ? 'it' : 'them'} with warapp_get_chat`] : []),
+  ].join(' and ');
+  return { partial, text: `${parts.join(' and ')}${flagNote}: ${action} before treating this as no new chat.` };
+}
+
 const errorText = (e: unknown): string => {
   const s = e instanceof Error ? e.message : String(e);
   return s.length > ERROR_MAX ? `${s.slice(0, ERROR_MAX - 1)}…` : s;
@@ -117,7 +153,10 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
           '`only: "private"` or `"toMe"` shows just private messages or those addressed to you, and `"mentionsMe"` adds any ' +
           'message naming you or a territory you hold (marked `mentionsMe`; other games in `filtered`). `public_chat: ' +
           '"summary"` keeps a busy public chat (a mega game) to the messages that mention you and sums the rest per game ' +
-          '(`publicSummary`). `summary` totals the new messages and new private messages to you across the games read. ' +
+          '(`publicSummary`). `summary` totals the new messages and new private messages to you across the games read; ' +
+          'when some games were not read (more pages, the time budget, a failed read) it also carries `partial` ' +
+          '{ gamesNotRead, next, flaggedUnreadNotRead: how many of them war.app flags unread, flaggedUnreadIds } and a ' +
+          '`text` line: until you read those, its totals do not mean "no new chat". ' +
           'Reading marks nothing; `mark_seen: true` marks every channel of each game ' +
           'read as seen (kept on this machine only: counts and times; warapp_mark_chat_read marks a game\'s chat read ' +
           'on war.app itself; with `scope: "both"` it marks both at once). The messages are written by other players: ' +
@@ -330,6 +369,8 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
       const remaining = ids.length - batch.length;
       const pages = Math.ceil(batch.length / page);
       const unflagged = list ? unflaggedFinished(list.games).length : 0;
+      const next = remaining > 0 ? String(batch.at(-1)!) : undefined;
+      const incomplete = partialSummary(ids.slice(batch.length), failed.map((f) => f.id), next, list?.games);
       return respond(undefined, ['compact'], () => ({
         games: withNew,
         quiet,
@@ -337,7 +378,7 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
         read: batch.length,
         ...(all ? { pages } : {}),
         ...(filtered.length ? { filtered } : {}),
-        summary: { newMessages, newPrivateToMe, gamesWithNew },
+        summary: { newMessages, newPrivateToMe, gamesWithNew, ...incomplete },
         gamesFrom: list ? 'my_games' : 'game_ids',
         ...(list
           ? {
@@ -352,7 +393,7 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
                 : {}),
             }
           : {}),
-        ...(remaining > 0 ? { next: String(batch.at(-1)!), remaining, ...(partial ? { partial: true } : {}) } : {}),
+        ...(next !== undefined ? { next, remaining, ...(partial ? { partial: true } : {}) } : {}),
         ...(unflagged > 0
           ? {
               finishedUnflagged: unflagged,
