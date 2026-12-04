@@ -55,13 +55,31 @@ describe('warapp_get_live_board mine: true', () => {
       shown: 3,
     });
     expect(p.territories).toEqual([
-      { id: 157, name: "Widow's Watch", armies: 9, bordersEnemy: true, enemies: [Number(BOB.feed)], bonuses: [118, 212] },
-      { id: 159, name: 'Hornwood', armies: 6, bordersEnemy: true, enemies: [Number(BOB.feed)], bordersFog: true, bonuses: [118, 212] },
-      { id: 161, name: 'Sheepshead Hills', armies: 3, bordersEnemy: true, enemies: [Number(BOB.feed)], bonuses: [118, 212] },
+      { id: 157, name: "Widow's Watch", armies: 9, bordersEnemy: true, enemies: [Number(BOB.feed)], enemyArmiesAdjacent: 7, bonuses: [118, 212] },
+      { id: 159, name: 'Hornwood', armies: 6, bordersEnemy: true, enemies: [Number(BOB.feed)], enemyArmiesAdjacent: 7, bordersFog: true, bonuses: [118, 212] },
+      { id: 161, name: 'Sheepshead Hills', armies: 3, bordersEnemy: true, enemies: [Number(BOB.feed)], enemyArmiesAdjacent: 7, bonuses: [118, 212] },
     ]);
     // Bob's land and the neutral or fogged land are not listed.
     expect(p).not.toHaveProperty('players');
     expect(p.game).toMatchObject({ id: GAME, turn: 3 });
+  });
+
+  it('an enemy on owner-only land (Light Fog) borders me as an enemy, not fog; its hidden stack reads null (#883 review)', async () => {
+    const light: SyntheticTerritory[] = [
+      { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 3 },
+      { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
+      { id: 157, fogLevel: 1, owner: ANN.inGame, armies: 9 },
+      { id: 158, fogLevel: 3, owner: BOB.inGame, armies: 0 },
+      { id: 135, fogLevel: 1, owner: BOB.inGame, armies: 4 },
+    ];
+    h = await liveHarness({ feed: [game()], pages: SIGNED_IN_ANN, warapp: server(light) });
+    const rows = payload(await h.call('warapp_get_live_board', { game_id: GAME, mine: true })).territories as Array<Record<string, unknown>>;
+    const row = (id: number) => rows.find((r) => r.id === id)!;
+    // 157 borders only 158 (owner-only): an enemy, its count unknown.
+    expect(row(157)).toMatchObject({ bordersEnemy: true, enemies: [Number(BOB.feed)], enemyArmiesAdjacent: null });
+    expect(row(157)).not.toHaveProperty('bordersFog');
+    // 159 borders 158 (unknown) and 135 (4 in view): the largest seen, 4.
+    expect(row(159)).toMatchObject({ bordersEnemy: true, enemyArmiesAdjacent: 4 });
   });
 
   it('a territory with no enemy beside it is flagged false, with no enemies list', async () => {

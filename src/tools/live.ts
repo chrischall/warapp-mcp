@@ -225,6 +225,9 @@ function mineView(game: Game, territories: readonly LiveTerritory[], me: Player,
     .filter((t) => !t.fogged && t.owner === myInGame)
     .map((t) => {
       const enemies = new Set<number>();
+      // The largest enemy stack in view beside it (#883 review: what sizes a garrison); null when every enemy beside it
+      // hides its count (owner-only land, Light Fog).
+      let enemyArmies: number | null = null;
       let fog = false;
       for (const n of graph.neighbors.get(t.territoryId) ?? []) {
         const o = at.get(n);
@@ -232,7 +235,10 @@ function mineView(game: Game, territories: readonly LiveTerritory[], me: Player,
         if (o.fogged) fog = true;
         else if (o.owner > 0 && o.owner !== myInGame) {
           const p = byInGame.get(o.owner);
-          if (!p || !teammates.has(p.id)) enemies.add(p?.id ?? o.owner);
+          if (!p || !teammates.has(p.id)) {
+            enemies.add(p?.id ?? o.owner);
+            if (o.armies !== null) enemyArmies = Math.max(enemyArmies ?? 0, o.armies);
+          }
         }
       }
       const commander = (t.specialUnits ?? []).some((u) => u.kind === 'commander' && u.owner === myInGame);
@@ -242,7 +248,7 @@ function mineView(game: Game, territories: readonly LiveTerritory[], me: Player,
         name: name(t.territoryId),
         armies: t.armies,
         bordersEnemy: enemies.size > 0,
-        ...(enemies.size ? { enemies: [...enemies].sort((a, b) => a - b) } : {}),
+        ...(enemies.size ? { enemies: [...enemies].sort((a, b) => a - b), enemyArmiesAdjacent: enemyArmies } : {}),
         ...(fog ? { bordersFog: true as const } : {}),
         ...(commander ? { commander: true as const } : {}),
         ...(bonuses.length ? { bonuses } : {}),
@@ -281,7 +287,8 @@ export function registerLiveTools(server: McpServer, ctx: LiveContext): void {
           'eliminates you); plus each player\'s visible territory and army totals. Works in the pick ' +
           'phase and mid-game, where GameFeed has no board. On a large map, narrow it with `owner`, `territories` or ' +
           '`limit`/`offset` paging (the counts stay whole-board), or ask `mine: true` for a small view of your own ' +
-          'territories: most armies first, each with `bordersEnemy` (and `enemies`, their GameFeed ids), `bordersFog`, ' +
+          'territories: most armies first, each with `bordersEnemy` (and `enemies`, their GameFeed ids, and ' +
+          '`enemyArmiesAdjacent`, the largest enemy stack in view beside it, null when hidden), `bordersFog`, ' +
           `\`commander\` and the \`bonuses\` it is in, at most \`limit\` rows (default ${MINE_DEFAULT_LIMIT}). ${BRIDGE_NOTE} Read-only.`,
       ),
       _meta: lookupMeta(['warzone board', 'live board', 'who owns what', 'pickable territories', 'where is my commander']),
