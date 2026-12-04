@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.35.1](https://github.com/chrischall/warapp-mcp/compare/v0.35.0...v0.35.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **game:** keep warapp_get_game small in a mega game: count unknown turn order and seats out of play ([#866](https://github.com/chrischall/warapp-mcp/issues/866)) ([6d75157](https://github.com/chrischall/warapp-mcp/commit/6d75157e9b5224ee1f3fde609bace3e7db4ccab9))
+* **game:** list at most 20 leavers in warapp_get_game, the soonest boots first ([#865](https://github.com/chrischall/warapp-mcp/issues/865)) ([90fdc1a](https://github.com/chrischall/warapp-mcp/commit/90fdc1a139d0a8f77a7575af1c122877c8b43b88))
+* **mods:** count land and units a mod took at the end of the turn, captures included, with army figures that add up ([#867](https://github.com/chrischall/warapp-mcp/issues/867)) ([3d0388f](https://github.com/chrischall/warapp-mcp/commit/3d0388f2e6ca7e8f7e2385ba132d1c89aa79abac))
+* **mods:** put my territories' mod events and nearby units first, count events by kind, and say what recent events reads ([#863](https://github.com/chrischall/warapp-mcp/issues/863)) ([09359ba](https://github.com/chrischall/warapp-mcp/commit/09359bac3a7698fc1f454056b747f54b357f22ce))
+
 ## [0.35.0](https://github.com/chrischall/warapp-mcp/compare/v0.34.3...v0.35.0) (2026-12-04)
 
 
