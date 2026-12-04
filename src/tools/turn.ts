@@ -88,7 +88,7 @@ import { inferFirstMover } from '../move-order.js';
 import { KNOWN_MODS } from '../known-mods.js';
 import { readModsView } from './mod-state.js';
 import { assumedWarning, awardView, firstMoverFor, loadAward, openingThreat } from './award.js';
-import { turnOrderFor } from './turn-order.js';
+import { compactTurnOrder, turnOrderFor } from './turn-order.js';
 import type { TurnOrderRead } from '../analysis/turn-order.js';
 import { boardCardsInEffect, CARDS_IN_EFFECT_UNVERIFIED, sanctionMyIncome } from './card-effects.js';
 import { sanctionPercentage } from '../analysis/cards-in-effect.js';
@@ -3211,7 +3211,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           'cyclic order) — or "inferred" (#693: from the move order of earlier turns, any number of players, only when every ' +
           'opponent still playing moves on the same side of you; never verified, so it orders moves but sizes no hold). ' +
           'View "full" adds `turnOrder`: who moves before you on the last turns read, this one and the next five (as ' +
-          'warapp_get_game reports it). ' +
+          'warapp_get_game\'s compact view reports it: in a mega game a list of more than 10 ids is a count). ' +
           'When one opponent touches two or more of your borders and no fixed split of the deploys there holds them all, ' +
           '`guess` is a randomized split, weighted by what each border is worth, against an opponent who would read a fixed ' +
           'one, and `guessOrders` the plan\'s `orders` with that split — optional (the user chooses; `orders` stay the ' +
@@ -4222,7 +4222,8 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
         // #127: who moves first this turn and how it is known; null when unknown.
         firstMover: mover.view,
         // #693: who moves before me this turn and the next ones (full view only).
-        ...(rung === 'full' && setup.turnOrder ? { turnOrder: setup.turnOrder } : {}),
+        // A mega game's long id lists are counted (compactTurnOrder; a small game's is unchanged).
+        ...(rung === 'full' && setup.turnOrder ? { turnOrder: compactTurnOrder(setup.turnOrder) } : {}),
         // #166: what the award of picks showed (absent when no pick list is kept for this game).
         ...(award ? { award: awardView(award, game, turn, name) } : {}),
         trendSource: trend?.source ?? null,
