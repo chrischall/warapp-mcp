@@ -26,6 +26,23 @@ describe('customUnitsOn caps the list (#860)', () => {
     const out = customUnitsOn(boardWith(MAX_CUSTOM_UNITS + 7), []);
     expect(out.units).toHaveLength(MAX_CUSTOM_UNITS);
     expect(out.units[0]).toEqual({ name: '⟦Alien⟧', owner: 'neutral', territoryId: 1, mod: 677 });
+    expect(out.nearBasis).toBe('on-my-territories');
     expect(out.omitted).toBe(7);
+  });
+});
+
+describe('customUnitsOn puts the units near me first, then by health (#860)', () => {
+  it('keeps the units near me inside the cap, whatever their board order', () => {
+    const board = boardWith(MAX_CUSTOM_UNITS + 20);
+    board[MAX_CUSTOM_UNITS + 10]!.specialUnits![0]!.health = 4;
+    const mine = new Set([MAX_CUSTOM_UNITS + 11]);
+    const out = customUnitsOn(board, [], { mine, neighbours: (id) => (id === MAX_CUSTOM_UNITS + 11 ? [MAX_CUSTOM_UNITS + 12] : []) });
+    expect(out.units.slice(0, 2).map((u) => [u.territoryId, u.nearMe ?? false])).toEqual([
+      [MAX_CUSTOM_UNITS + 11, true],
+      [MAX_CUSTOM_UNITS + 12, true],
+    ]);
+    expect(out.units[0]!.health).toBe(4);
+    expect(out.nearBasis).toBe('map');
+    expect(out.omitted).toBe(20);
   });
 });

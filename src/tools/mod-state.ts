@@ -8,8 +8,18 @@
 import type { Game, Player } from '../normalize.js';
 import { KNOWN_MODS } from '../known-mods.js';
 import { modTableView, parseModTable } from '../mod-data.js';
-import { modEventsIn, readModData, readModSettings, type ModDataRead } from '../mod-state.js';
-import { playersByInGameId, type LiveTerritory } from '../live.js';
+import {
+  MAX_EVENT_SHAPES,
+  MAX_MOD_EVENTS,
+  modEventsIn,
+  modTurnSummary,
+  NUMBER_PLACEHOLDER,
+  readModData,
+  readModSettings,
+  TERRITORY_PLACEHOLDER,
+  type ModDataRead,
+} from '../mod-state.js';
+import { FOG_LEVEL_YOU, playersByInGameId, previousStandingFromInfo, type LiveTerritory } from '../live.js';
 import { Method, writeGameRefreshParams, writeGetGameSettingsParams } from '../protocol/methods.js';
 import { untrustedText } from './common.js';
 import { failureText, readLatestBoard, type LiveContext } from './live-context.js';
@@ -105,52 +115,156 @@ export const MAX_CUSTOM_UNITS = 100;
 /** How the mod events in warapp_recent_events say where they come from. */
 export const MOD_EVENTS_NOTE =
   "The last resolved turn's events (war.app's GameOrderEvent: what a mod posts in a turn, with the territory changes it " +
-  'made) and the custom units (a mod\'s special units) on the live board, as you can see them (the first ' +
-  `${MAX_CUSTOM_UNITS}; ` +
-  '`customUnitsOmitted` counts the rest). Messages and names are the ' +
-  "mod's text. UNVERIFIED live: read from the client bundle; which events a mod shows you depends on the mod. Players are " +
-  'GameFeed ids (`null`: not a player here; `neutral`: no owner).';
+  `made), at most ${MAX_MOD_EVENTS}: those changing a territory of yours first, then the rest in the order they ran ` +
+  '(`eventsOmitted` counts the rest). `eventCounts` counts every event by the shape of its message — territory names ' +
+  `and numbers replaced by ${TERRITORY_PLACEHOLDER} and ${NUMBER_PLACEHOLDER} — most first, at most ${MAX_EVENT_SHAPES} ` +
+  '(`eventCountsOther` counts the rest). `mine` says, from the events\' territory changes alone, what they did to each ' +
+  'territory of yours: how many changed it, its armies at the start of the turn when read (`armiesBefore`), after the ' +
+  'events (`armiesAfter`, or the net `armiesAdded`) and the owner it went to (`lostTo`). The custom units (a mod\'s ' +
+  `special units) on the live board, at most ${MAX_CUSTOM_UNITS}: those on or next to your territories first ` +
+  '(`nearMe`), each group by `health` where it reads, then in board order (`customUnitsOmitted` counts the rest). ' +
+  "Messages and names are the mod's or the map's text. UNVERIFIED live: read from the client bundle; which events a " +
+  'mod shows you depends on the mod. Players are GameFeed ids (`null`: not a player here; `neutral`: no owner).';
+
+/** What `mineBasis` says about which territories count as mine. */
+const MINE_BASIS_NOTE = {
+  'turn-start':
+    "Your territories are those the board's previous standing shows as yours (the start of the turn; which turn that " +
+    'standing shows is UNVERIFIED live).',
+  now:
+    'The board carried no previous standing, so your territories are those you hold now plus any an event filed under ' +
+    'you changed: a territory an event took from you is missed unless you hold it now, and no `armiesBefore` is read.',
+} as const;
+
+/** What `unitsNearBasis` says about "near". */
+const NEAR_BASIS_NOTE = {
+  map: 'Near: on a territory of yours or next to one (the map).',
+  'on-my-territories': 'The map could not be read, so near is on a territory of yours only.',
+} as const;
+
+/** warapp_recent_events' `modActivity` when the game itself could not be read (#862). */
+export const MODS_UNKNOWN_NOTE =
+  'The game could not be read from GameFeed, so whether it runs mods could not be read and nothing more was asked. ' +
+  'Retry warapp_recent_events with game_id.';
+
+/** #862: the `modActivity` for a game whose GameFeed read failed. */
+export function modsUnknown(gameId: number, e: unknown): { unread: string; note: string } {
+  return { unread: `Game ${gameId} could not be read, so whether it runs mods is not known: ${failureText(e)}`, note: MODS_UNKNOWN_NOTE };
+}
 
 /**
- * The custom units on a board: name, owner (GameFeed id, `neutral` or null), territory, mod — the first
- * {@link MAX_CUSTOM_UNITS} in board order, `omitted` counting the rest.
+ * The custom units on a board: name, owner (GameFeed id, `neutral` or null), territory, mod, health — at most
+ * {@link MAX_CUSTOM_UNITS}, `omitted` counting the rest. With `near`, those on a territory in `near.mine` or next to one
+ * (by `near.neighbours`, when given) come first, flagged `nearMe`; within each group the units whose health reads go
+ * first, highest first, then the rest in board order.
  */
-export function customUnitsOn(territories: readonly LiveTerritory[], players: readonly Player[]) {
+export function customUnitsOn(
+  territories: readonly LiveTerritory[],
+  players: readonly Player[],
+  near?: { mine: ReadonlySet<number>; neighbours?: (territoryId: number) => readonly number[] },
+) {
   const byInGame = playersByInGameId(players);
+  const nearSet = new Set(near?.mine ?? []);
+  if (near?.neighbours) for (const m of near.mine) for (const n of near.neighbours(m)) nearSet.add(n);
   const all = territories.flatMap((t) =>
-    (t.specialUnits ?? []).filter((u) => u.kind === 'custom').map((u) => ({ u, territoryId: t.territoryId })),
+    (t.specialUnits ?? []).filter((u) => u.kind === 'custom').map((u) => ({ u, territoryId: t.territoryId, near: nearSet.has(t.territoryId) })),
   );
-  const units = all.slice(0, MAX_CUSTOM_UNITS).map(({ u, territoryId }) => ({
+  const health = (x: (typeof all)[number]) => x.u.health ?? -Infinity;
+  const ordered = all
+    .map((x, i) => ({ ...x, i }))
+    .sort((a, b) => Number(b.near) - Number(a.near) || (health(b) === health(a) ? a.i - b.i : health(b) - health(a)));
+  const units = ordered.slice(0, MAX_CUSTOM_UNITS).map(({ u, territoryId, near: isNear }) => ({
     name: u.name === undefined ? null : untrustedText(u.name),
     owner: u.owner === 0 ? ('neutral' as const) : (byInGame.get(u.owner)?.id ?? null),
     territoryId,
     ...(u.mod !== undefined ? { mod: u.mod } : {}),
+    ...(u.health !== undefined ? { health: u.health } : {}),
+    ...(isNear ? { nearMe: true as const } : {}),
   }));
-  return { units, omitted: all.length - units.length };
+  return { units, omitted: all.length - units.length, nearBasis: near?.neighbours ? ('map' as const) : ('on-my-territories' as const) };
+}
+
+/** The in-game id most of these territories' owners share (my territories are the board's fog level You). */
+function commonOwner(territories: readonly LiveTerritory[]): number | undefined {
+  const n = new Map<number, number>();
+  for (const t of territories) n.set(t.owner, (n.get(t.owner) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
 /**
- * #860: the `modActivity` of warapp_recent_events for one game — the last turn's events and the custom units on the
- * board, from one live board read. `undefined` (no request) for a game without mods. Never throws.
+ * #860: the `modActivity` of warapp_recent_events for one game — the last turn's events (mine first, counted by shape,
+ * and what they did to my territories) and the custom units on the board (near me first), from one live board read and,
+ * when the game was read without its map and there is something to show, one GameFeed read for it. My territories are
+ * the board's own (fog level You): no account read. `undefined` (no request) for a game without mods. Never throws.
  */
-export async function readModActivity(ctx: LiveContext, game: Pick<Game, 'id' | 'settings' | 'players'>): Promise<Record<string, unknown> | undefined> {
+export async function readModActivity(
+  ctx: LiveContext,
+  game: Pick<Game, 'id' | 'settings' | 'players' | 'map'>,
+): Promise<Record<string, unknown> | undefined> {
   if (!modsOf(game).length) return undefined;
   try {
     const { info, territories } = await readLatestBoard(ctx, game.id);
     const turn = modEventsIn(info, game.players);
-    const units = territories ? customUnitsOn(territories, game.players) : null;
+    const hasUnits = territories?.some((t) => t.specialUnits?.some((u) => u.kind === 'custom')) ?? false;
+    let map = game.map;
+    let mapUnread: string | undefined;
+    if (!map && (turn?.events.length || hasUnits)) {
+      try {
+        map = (await ctx.client.getGame(game.id, { settings: true })).map;
+        if (!map) mapUnread = 'GameFeed sent no map';
+      } catch (e) {
+        mapUnread = failureText(e);
+      }
+    }
+
+    const prev = previousStandingFromInfo(info);
+    const mineNow = (territories ?? []).filter((t) => t.fogLevel === FOG_LEVEL_YOU);
+    const minePrev = prev?.filter((t) => t.fogLevel === FOG_LEVEL_YOU);
+    const myInGame = commonOwner(minePrev?.length ? minePrev : mineNow);
+    const me = myInGame === undefined ? null : (playersByInGameId(game.players).get(myInGame)?.id ?? null);
+    const basis: keyof typeof MINE_BASIS_NOTE = prev ? 'turn-start' : 'now';
+    const heldBefore = new Set((minePrev ?? mineNow).map((t) => t.territoryId));
+    if (!prev && me !== null)
+      for (const e of turn?.events ?? []) if (e.player === me) for (const c of e.changes ?? []) heldBefore.add(c.territoryId);
+    const names = map ? new Map(map.territories.map((t) => [t.id, t.name] as [number, string])) : undefined;
+
+    const summary = turn
+      ? modTurnSummary({
+          events: turn.events,
+          heldBefore,
+          me,
+          ...(names ? { names } : {}),
+          ...(minePrev ? { armiesBefore: new Map(minePrev.map((t) => [t.territoryId, t.armies] as [number, number | null])) } : {}),
+        })
+      : undefined;
+
+    const neighbours = map ? new Map(map.territories.map((t) => [t.id, t.connectedTo] as [number, number[]])) : undefined;
+    const units = territories
+      ? customUnitsOn(territories, game.players, {
+          mine: new Set(mineNow.map((t) => t.territoryId)),
+          ...(neighbours ? { neighbours: (id: number) => neighbours.get(id) ?? [] } : {}),
+        })
+      : null;
+
     return {
-      ...(turn
+      ...(turn && summary
         ? {
             turn: turn.turn,
-            events: turn.events.map((e) => ({ ...e, message: e.message === null ? null : untrustedText(e.message, 400) })),
-            ...(turn.omitted ? { eventsOmitted: turn.omitted } : {}),
+            events: summary.events.map((e) => ({ ...e, message: e.message === null ? null : untrustedText(e.message, 400) })),
+            ...(summary.omitted ? { eventsOmitted: summary.omitted } : {}),
             ...(turn.unread ? { eventsUnread: turn.unread } : {}),
+            eventCounts: summary.counts.map((c) => ({ shape: c.shape === null ? null : untrustedText(c.shape, 200), count: c.count })),
+            ...(summary.countsOther ? { eventCountsOther: summary.countsOther } : {}),
+            mine: summary.mine.map((m) => (m.name === undefined ? m : { ...m, name: untrustedText(m.name) })),
+            ...(summary.mineOmitted ? { mineOmitted: summary.mineOmitted } : {}),
+            mineBasis: basis,
           }
         : { events: null, eventsNote: 'The board carries no resolved turn (none played yet, or not sent).' }),
       customUnits: units ? units.units : null,
       ...(units?.omitted ? { customUnitsOmitted: units.omitted } : {}),
-      note: MOD_EVENTS_NOTE,
+      ...(units ? { unitsNearBasis: units.nearBasis } : {}),
+      ...(mapUnread ? { mapUnread } : {}),
+      note: [MOD_EVENTS_NOTE, ...(turn ? [MINE_BASIS_NOTE[basis]] : []), ...(units ? [NEAR_BASIS_NOTE[units.nearBasis]] : [])].join(' '),
     };
   } catch (e) {
     return { unread: failureText(e), note: MOD_EVENTS_NOTE };

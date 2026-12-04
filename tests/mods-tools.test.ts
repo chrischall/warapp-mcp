@@ -35,7 +35,7 @@ const PUBLIC = '<m><e k="s|NormalStormsLastTurn" v="i|1" /></m>';
 const BOARD: SyntheticTerritory[] = [
   { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
   { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 3 },
-  { id: 157, fogLevel: 2, owner: 0, armies: 0, units: [{ kind: 'custom', id: 'c'.repeat(32), owner: 0, power: 677, name: '{"Name":"Alien"}' }] },
+  { id: 157, fogLevel: 2, owner: 0, armies: 0, units: [{ kind: 'custom', id: 'c'.repeat(32), owner: 0, health: 5, name: '{"Name":"Alien","ModID":677}' }] },
   { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 7 },
 ];
 
@@ -66,9 +66,9 @@ const boardReply = () => ({
     }),
 });
 
-const harness = (r: Routes, mods: unknown[] = MODS) => {
+const harness = (r: Routes, mods: unknown[] = MODS, feed?: unknown[]) => {
   seen = [];
-  return liveHarness({ feed: [game(mods)], pages: ME_PAGE, warapp: routes(r) });
+  return liveHarness({ feed: feed ?? [game(mods)], pages: ME_PAGE, warapp: routes(r) });
 };
 
 interface ModsBlock {
@@ -135,6 +135,7 @@ describe('warapp_recent_events: mod events and custom units (#860)', () => {
       turn?: number;
       events?: Array<Record<string, unknown>> | null;
       customUnits?: Array<Record<string, unknown>> | null;
+      eventCounts?: Array<{ shape: string | null; count: number }>;
       unread?: string;
     };
   }
@@ -146,7 +147,9 @@ describe('warapp_recent_events: mod events and custom units (#860)', () => {
     expect(p.modActivity?.events).toEqual([
       { player: null, message: '⟦Meteor landed on 157⟧', mod: 677, changes: [{ territoryId: 157, setArmiesTo: 0 }] },
     ]);
-    expect(p.modActivity?.customUnits).toEqual([{ name: '⟦Alien⟧', owner: 'neutral', territoryId: 157, mod: 677 }]);
+    // 157 borders Ann's 161: a unit near me, its health read.
+    expect(p.modActivity?.customUnits).toEqual([{ name: '⟦Alien⟧', owner: 'neutral', territoryId: 157, mod: 677, health: 5, nearMe: true }]);
+    expect(p.modActivity?.eventCounts).toEqual([{ shape: '⟦Meteor landed on <n>⟧', count: 1 }]);
   });
 
   it('a game without mods, or no game, reads nothing more', async () => {
@@ -156,6 +159,22 @@ describe('warapp_recent_events: mod events and custom units (#860)', () => {
     expect(seen).toEqual([]);
   });
 
+  it('a failed GameFeed read says whether the game runs mods could not be read, never an error (#862)', async () => {
+    h = await harness({}, MODS, [{ termsOfUse: 'x', error: 'boom' }]);
+    const p = payload<Activity & { modActivity?: { note?: string } }>(await h.call('warapp_recent_events', { game_id: GAME }));
+    expect(p.modActivity?.unread).toMatch(/whether it runs mods/);
+    expect(p.modActivity?.note).toMatch(/could not be read/);
+    expect(seen).toEqual([]);
+  });
+
+  it('the description says what it reads (#862)', async () => {
+    h = await harness({}, []);
+    const tools = await h.harness.client.listTools();
+    const d = tools.tools.find((t) => t.name === 'warapp_recent_events')!.description!;
+    expect(d).toMatch(/one GameFeed read/);
+    expect(d).not.toMatch(/none for a game without mods/);
+  });
+
   it('a failed board read is said, never an error', async () => {
     h = await harness({
       [Method.GetLatestGameInfo]: () => {
@@ -163,5 +182,100 @@ describe('warapp_recent_events: mod events and custom units (#860)', () => {
       },
     });
     expect(payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity?.unread).toBeTruthy();
+  });
+});
+
+describe('warapp_recent_events: my territories and the units near me first (#860)', () => {
+  interface Activity {
+    modActivity?: {
+      turn?: number;
+      events?: Array<{ changes?: Array<{ territoryId: number }> }> | null;
+      eventsOmitted?: number;
+      eventCounts?: Array<{ shape: string | null; count: number }>;
+      mine?: Array<Record<string, unknown>>;
+      mineBasis?: string;
+      customUnits?: Array<Record<string, unknown>> | null;
+      unitsNearBasis?: string;
+      note?: string;
+    };
+  }
+  const alien = (id: string, health: number | null) =>
+    ({ kind: 'custom', id: id.repeat(32), owner: 0, health, name: '{"Name":"Alien","ModID":677}' }) as const;
+  // Board order puts the far unit first: 162 borders none of Ann's land; 158 and 157 border it, 159 is Ann's.
+  const NOW: SyntheticTerritory[] = [
+    { id: 162, fogLevel: 2, owner: 0, armies: 0, units: [alien('a', 20)] },
+    { id: 158, fogLevel: 2, owner: BOB.inGame, armies: 4, units: [alien('b', null)] },
+    { id: 157, fogLevel: 2, owner: 0, armies: 0, units: [alien('c', 3)] },
+    { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6, units: [alien('d', 1)] },
+    { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 1 },
+  ];
+  const BEFORE: SyntheticTerritory[] = [
+    { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
+    { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 9 },
+  ];
+  const meteor = (territory: number, name: string) => ({
+    player: 0,
+    order: { kind: 'event' as const, message: `Meteor landed on ${name}`, mod: 677, changes: [{ territory, setArmiesTo: territory === 161 ? 1 : 0 }] },
+  });
+  const board = (previous?: SyntheticTerritory[]) => () => ({
+    body: (w: Writer) =>
+      writeLatestGameInfo(
+        w,
+        NOW,
+        [ANN.inGame, BOB.inGame],
+        {},
+        undefined,
+        undefined,
+        {
+          index: 1,
+          orders: [meteor(162, "Moat Cailin's Approaches"), meteor(157, "Widow's Watch"), meteor(158, 'Bolton Moors'), meteor(161, 'Sheepshead Hills')],
+        },
+        undefined,
+        previous,
+      ),
+  });
+
+  it('puts the events on land I held at the start of the turn first, counts them by kind, and says what they did to me', async () => {
+    h = await harness({ [Method.GetLatestGameInfo]: board(BEFORE) });
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.events?.map((e) => e.changes?.[0]?.territoryId)).toEqual([161, 162, 157, 158]);
+    expect(a.eventCounts).toEqual([{ shape: '⟦Meteor landed on <territory>⟧', count: 4 }]);
+    expect(a.mineBasis).toBe('turn-start');
+    expect(a.mine).toEqual([{ territoryId: 161, name: '⟦Sheepshead Hills⟧', events: 1, armiesBefore: 9, armiesAfter: 1 }]);
+    // Near me first (on or beside my land), by health; then the rest, by health where it reads, else in board order.
+    expect(a.customUnits?.map((u) => [u.territoryId, u.health ?? null, u.nearMe ?? false])).toEqual([
+      [157, 3, true],
+      [159, 1, true],
+      [158, null, true],
+      [162, 20, false],
+    ]);
+    expect(a.unitsNearBasis).toBe('map');
+  });
+
+  it("without last turn's standing, judges my land by what I hold now, and says so", async () => {
+    h = await harness({ [Method.GetLatestGameInfo]: board() });
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.mineBasis).toBe('now');
+    expect(a.events?.[0]?.changes?.[0]?.territoryId).toBe(161);
+    expect(a.mine).toEqual([{ territoryId: 161, name: '⟦Sheepshead Hills⟧', events: 1, armiesAfter: 1 }]);
+    expect(a.note).toMatch(/hold now/);
+  });
+
+  it('without the map, near means on my land, and says so', async () => {
+    const noMap = { ...game() };
+    delete (noMap as { map?: unknown }).map;
+    h = await harness({ [Method.GetLatestGameInfo]: board(BEFORE) }, MODS, [noMap]);
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.unitsNearBasis).toBe('on-my-territories');
+    expect(a.customUnits?.map((u) => [u.territoryId, u.nearMe ?? false])).toEqual([
+      [159, true],
+      [162, false],
+      [157, false],
+      [158, false],
+    ]);
+    // No names without the map; the shapes still count the numbers out.
+    expect(a.mine).toEqual([{ territoryId: 161, events: 1, armiesBefore: 9, armiesAfter: 1 }]);
+    // One more GameFeed read for the map, which also had none.
+    expect(h.calls).toHaveLength(2);
   });
 });

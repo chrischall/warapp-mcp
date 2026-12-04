@@ -6,6 +6,7 @@ import {
   readLiveStanding,
   readLatestGameInfo,
   currentStanding,
+  previousStandingFromInfo,
   standingFromInfo,
   standingGold,
   boardStateFromLive,
@@ -325,6 +326,20 @@ describe('the current standing is the current field, not the first one present (
     ]);
   });
 
+  it("#860: reads the previous turn's standing beside the current one, never in its place", () => {
+    const info = readLatestGameInfo(twoStandings(), reply(true));
+    expect(previousStandingFromInfo(info)).toEqual([{ territoryId: 5, fogLevel: 1, fogged: false, owner: 123456, armies: 9 }]);
+    // Only the current standing sent: no previous one.
+    const one = new Writer();
+    one.bool(true).bool(true);
+    writeStanding(one, 5, 20);
+    one.int32(3).bool(false);
+    expect(previousStandingFromInfo(readLatestGameInfo(twoStandings(), new Reader(one.bytes())))).toBeNull();
+    // A reader that does not name the current field: which is the previous one cannot be told.
+    expect(previousStandingFromInfo({ $type: 'L', a: { $type: 'warlight.shared.GameStanding' } })).toBeNull();
+    expect(previousStandingFromInfo(null)).toBeNull();
+  });
+
   it('a withheld current standing is no board, not last turn’s', () => {
     const b = twoStandings();
     const info = readLatestGameInfo(b, reply(false));
@@ -346,7 +361,7 @@ describe('the current standing is the current field, not the first one present (
 
   it('the bundle names the fields its reader fills from a class, in read order', () => {
     expect(twoStandings().fieldsReadAs('warlight.shared.LatestGameInfo', 'warlight.shared.GameStanding')).toEqual(['cur', 'prev']);
-    expect(bundle.fieldsReadAs('warlight.shared.LatestGameInfo', 'warlight.shared.GameStanding')).toEqual(['k2']);
+    expect(bundle.fieldsReadAs('warlight.shared.LatestGameInfo', 'warlight.shared.GameStanding')).toEqual(['k2', 'k6']);
     expect(bundle.fieldsReadAs('warlight.shared.LatestGameInfo', 'warlight.shared.Nope')).toEqual([]);
   });
 });
@@ -397,16 +412,16 @@ describe('special units', () => {
         armies: 4,
         units: [
           { kind: 'boss', id: BOSS, owner: 123456, health: 400 },
-          { kind: 'custom', id: CUSTOM, owner: 123456, power: 9, name: 'Synthetic' },
-          { kind: 'custom', id: CMDR_B, owner: 123456, power: null, name: 'Other' },
+          { kind: 'custom', id: CUSTOM, owner: 123456, health: 9, name: 'Synthetic' },
+          { kind: 'custom', id: CMDR_B, owner: 123456, health: null, name: 'Other' },
           { kind: 'commander', id: CMDR_A, owner: 123456 },
         ],
       },
     ]);
     expect(readLiveStanding(bundle, r)![0]!.specialUnits).toEqual([
       { kind: 'boss', id: BOSS, owner: 123456 },
-      // #860: the custom unit's first field is the mod that made it (its metadata, not JSON here, gives no name).
-      { kind: 'custom', id: CUSTOM, owner: 123456, mod: 9 },
+      // #860: the custom unit's first field is its optional Health (its metadata, not JSON here, gives no name or mod).
+      { kind: 'custom', id: CUSTOM, owner: 123456, health: 9 },
       { kind: 'custom', id: CMDR_B, owner: 123456 },
       { kind: 'commander', id: CMDR_A, owner: 123456 },
     ]);

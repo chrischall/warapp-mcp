@@ -598,7 +598,7 @@ fields `GUID id, int32 ownerId` (in-game id):
 | 3 | `Boss2` | int32 |
 | 4 | `Boss3` | int32 |
 | 5 | `Boss4` | int32 health |
-| 6 | `CustomSpecialUnit` | bool present + int32, string metadata |
+| 6 | `CustomSpecialUnit` | bool present + int32 health, string metadata (JSON: Name, ModID, …) |
 
 Any other tag makes the client throw "Unexpected token". The board reader takes the kind from
 the class name and the GUID and owner from the last two fields; a fogged territory's units
@@ -1979,6 +1979,11 @@ client asks it only for the distribution standing (`[-1]`).
   (text), the posting mod's id (optional), an optional list of unit GUIDs, an optional dict, the territory modifications
   (an optional list of `TerritoryModification`: AddArmies, units added, a dict, units removed, SetArmiesTo, SetOwner,
   a dict, then the territory id), an optional list of who sees it, then the order base (player, result, updates).
-- **Custom units.** `warlight.shared.CustomSpecialUnit` (unit tag 6): the optional id of the mod that made it, a JSON
-  metadata string (`Name`, `AttackPower`, `DefensePower`, …), then the unit base (GUID, owner).
+- **Custom units.** `warlight.shared.CustomSpecialUnit` (unit tag 6): the unit's optional health (an int32; the
+  client's mod API answers `Health` from it), a JSON metadata string (`Name`, `AttackPower`, `DefensePower`, `ModID` —
+  the mod that made it —, …), then the unit base (GUID, owner). Read from the bundle 2026-12-04 (#860; #861 had taken
+  the int for the mod id); UNVERIFIED live.
+- **The previous standing.** `LatestGameInfo` fills two `GameStanding` fields, the current one first (#20); the other is
+  taken as the previous turn's (the start of the turn just resolved) and read only when the bundle names the current
+  field. UNVERIFIED live which turn it shows.
 

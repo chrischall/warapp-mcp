@@ -120,9 +120,15 @@ export function readModSettings(bundle: ClassReader, body: Reader): Map<number, 
   }
 }
 
-/** The most events, and changes per event, one read keeps. */
+/** The most events one view shows, and changes per event shown (all are read: a storm can post a thousand). */
 export const MAX_MOD_EVENTS = 100;
 export const MAX_EVENT_CHANGES = 50;
+/** The most message shapes counted by name, and territories of mine described, in one view. */
+export const MAX_EVENT_SHAPES = 20;
+export const MAX_MINE_CHANGES = 100;
+/** What stands for a territory's name, and for a number, in a message's shape. */
+export const TERRITORY_PLACEHOLDER = '<territory>';
+export const NUMBER_PLACEHOLDER = '<n>';
 
 /** One territory change an event made: its id and each figure it sets (owner: a GameFeed id, `neutral`, or `null`: not a player here). */
 export interface ModEventChange {
@@ -140,7 +146,7 @@ export interface ModEvent {
   /** The mod that posted it, when the event says. */
   mod?: number;
   changes?: ModEventChange[];
-  /** Changes past {@link MAX_EVENT_CHANGES}, not kept. */
+  /** Changes past {@link MAX_EVENT_CHANGES}, not shown. */
   changesOmitted?: number;
 }
 
@@ -179,21 +185,21 @@ function eventOf(o: DecodedRecord, owner: (inGame: number) => number | 'neutral'
   const list = f[EV.changes];
   if (Array.isArray(list) && list.length) {
     const changes = list.map((c) => changeOf(c, owner)).filter((c): c is ModEventChange => c !== undefined);
-    if (changes.length) ev.changes = changes.slice(0, MAX_EVENT_CHANGES);
-    if (changes.length > MAX_EVENT_CHANGES) ev.changesOmitted = changes.length - MAX_EVENT_CHANGES;
+    if (changes.length) ev.changes = changes;
   }
   return ev;
 }
 
 /**
  * The events of the turn just resolved in a decoded LatestGameInfo (any mod's, or war.app's own), oldest first, players
- * by GameFeed id: `{ turn (1-based), events }`, at most {@link MAX_MOD_EVENTS} kept (`omitted` counts the rest; an event
- * that does not read counts as `unread`). `undefined` when the info carries no last turn. Pure; never throws.
+ * by GameFeed id: `{ turn (1-based), events }`, every one with every change (an event that does not read counts as
+ * `unread`); {@link modTurnSummary} orders and bounds them for a view. `undefined` when the info carries no last turn.
+ * Pure; never throws.
  */
 export function modEventsIn(
   info: unknown,
   players: readonly Player[],
-): { turn: number; events: ModEvent[]; omitted?: number; unread?: number } | undefined {
+): { turn: number; events: ModEvent[]; unread?: number } | undefined {
   try {
     if (!isObj(info)) return undefined;
     const turn = fields(info).find((v): v is DecodedRecord => isObj(v) && typeof v.$type === 'string' && GAME_TURN.test(v.$type));
@@ -205,17 +211,182 @@ export function modEventsIn(
     const byInGame = playersByInGameId(players);
     const owner = (n: number): number | 'neutral' | null => (n === 0 ? 'neutral' : (byInGame.get(n)?.id ?? null));
     const events: ModEvent[] = [];
-    let omitted = 0;
     let unread = 0;
     for (const o of list) {
       if (!isObj(o) || o.$type !== GAME_ORDER_EVENT) continue;
       const ev = eventOf(o, owner);
-      if (!ev) unread++;
-      else if (events.length >= MAX_MOD_EVENTS) omitted++;
-      else events.push(ev);
+      if (ev) events.push(ev);
+      else unread++;
     }
-    return { turn: ints[0]! + 1, events, ...(omitted ? { omitted } : {}), ...(unread ? { unread } : {}) };
+    return { turn: ints[0]! + 1, events, ...(unread ? { unread } : {}) };
   } catch {
     return undefined;
   }
+}
+
+/** Territory names by their first word, longest first: finds any of them in a message without a pass per name. */
+export type NameIndex = ReadonlyMap<string, readonly string[]>;
+
+const WORD = /[\p{L}\p{N}]/u;
+const isWordChar = (c: string | undefined) => c !== undefined && WORD.test(c);
+/** The word starting at `i` (letters and digits). */
+function wordAt(s: string, i: number): string {
+  let j = i;
+  while (j < s.length && isWordChar(s[j])) j++;
+  return s.slice(i, j);
+}
+
+/** An index of a map's territory names (names under 3 characters, or not starting with a letter or digit, are left out). */
+export function nameIndex(names: Iterable<string>): NameIndex {
+  const out = new Map<string, string[]>();
+  for (const n of names) {
+    if (n.length < 3 || !isWordChar(n[0])) continue;
+    const key = wordAt(n, 0);
+    const list = out.get(key) ?? [];
+    list.push(n);
+    out.set(key, list);
+  }
+  for (const list of out.values()) list.sort((a, b) => b.length - a.length);
+  return out;
+}
+
+/**
+ * A message's shape (#860): the names given (an event's own territories) and, with an index, any territory name of the
+ * map — each a whole word — replaced by {@link TERRITORY_PLACEHOLDER}, then every run of digits by
+ * {@link NUMBER_PLACEHOLDER}, so a thousand "Meteor landed on X" lines count as one kind. `null` for no message. Pure.
+ */
+export function messageShape(message: string | null, names: readonly string[], index: NameIndex | undefined): string | null {
+  if (message === null) return null;
+  let s = message;
+  for (const n of [...names].filter((x) => x.length > 0).sort((a, b) => b.length - a.length)) {
+    const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    s = s.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'gu'), TERRITORY_PLACEHOLDER);
+  }
+  if (index?.size) {
+    let out = '';
+    let i = 0;
+    while (i < s.length) {
+      if (isWordChar(s[i]) && !isWordChar(s[i - 1])) {
+        const hit = index.get(wordAt(s, i))?.find((n) => s.startsWith(n, i) && !isWordChar(s[i + n.length]));
+        if (hit) {
+          out += TERRITORY_PLACEHOLDER;
+          i += hit.length;
+          continue;
+        }
+      }
+      out += s[i];
+      i++;
+    }
+    s = out;
+  }
+  return s.replace(/\d+/g, NUMBER_PLACEHOLDER);
+}
+
+/** What the turn's events did to one territory I held (#860), from their territory changes alone. */
+export interface MineChange {
+  territoryId: number;
+  /** Its name on the map (third-party text, not yet cleaned), when the map is at hand. */
+  name?: string;
+  /** How many events changed it. */
+  events: number;
+  /** Its armies at the start of the turn (the previous turn's standing), when given. */
+  armiesBefore?: number | null;
+  /** Its armies after the events: the last SetArmiesTo, plus any AddArmies after it. */
+  armiesAfter?: number;
+  /** The net AddArmies, when no event set its armies outright. */
+  armiesAdded?: number;
+  /** The owner the last SetOwner gave it, when that is not me (a GameFeed id, `neutral`, or `null`: not a player here). */
+  lostTo?: number | 'neutral' | null;
+}
+
+export interface ModTurnInput {
+  /** Every event of the turn, in order (as {@link modEventsIn} reads them). */
+  events: readonly ModEvent[];
+  /** The territories I held before the turn (or the stand-in the caller names). */
+  heldBefore: ReadonlySet<number>;
+  /** My GameFeed id, or `null` when it is not known (every SetOwner then reads as a loss). */
+  me: number | null;
+  /** Territory names by id (the map), when at hand. */
+  names?: ReadonlyMap<number, string>;
+  /** Armies on my territories at the start of the turn, when read. */
+  armiesBefore?: ReadonlyMap<number, number | null>;
+}
+
+export interface ModTurnSummary {
+  /** At most {@link MAX_MOD_EVENTS}: those touching a territory in `heldBefore` first, then the rest in their order; changes capped. */
+  events: ModEvent[];
+  omitted: number;
+  /** Events per message shape, most first (ties: first seen), at most {@link MAX_EVENT_SHAPES}. */
+  counts: { shape: string | null; count: number }[];
+  /** The shapes past that bound and their events. */
+  countsOther?: { shapes: number; events: number };
+  /** Each territory in `heldBefore` an event changed, by id, at most {@link MAX_MINE_CHANGES}. */
+  mine: MineChange[];
+  mineOmitted: number;
+}
+
+/**
+ * #860: one turn's events for a view — mine first, counted by shape, and what they did to my territories. Generic:
+ * nothing here reads a mod id or a message's words beyond the names it takes out. Pure; never throws on its input.
+ */
+export function modTurnSummary(input: ModTurnInput): ModTurnSummary {
+  const { events, heldBefore, me, names } = input;
+  const touchesMine = (e: ModEvent) => e.changes?.some((c) => heldBefore.has(c.territoryId)) ?? false;
+  const ordered = [...events.filter(touchesMine), ...events.filter((e) => !touchesMine(e))];
+  const shown = ordered.slice(0, MAX_MOD_EVENTS).map((e) => {
+    if (!e.changes || e.changes.length <= MAX_EVENT_CHANGES) return e;
+    return { ...e, changes: e.changes.slice(0, MAX_EVENT_CHANGES), changesOmitted: e.changes.length - MAX_EVENT_CHANGES };
+  });
+
+  const index = names ? nameIndex(names.values()) : undefined;
+  const byShape = new Map<string | null, number>();
+  for (const e of events) {
+    const own = (e.changes ?? []).map((c) => names?.get(c.territoryId)).filter((n): n is string => n !== undefined);
+    const shape = messageShape(e.message, own, index);
+    byShape.set(shape, (byShape.get(shape) ?? 0) + 1);
+  }
+  const shapes = [...byShape.entries()].map(([shape, count], i) => ({ shape, count, i }));
+  shapes.sort((a, b) => b.count - a.count || a.i - b.i);
+  const counts = shapes.slice(0, MAX_EVENT_SHAPES).map(({ shape, count }) => ({ shape, count }));
+  const rest = shapes.slice(MAX_EVENT_SHAPES);
+
+  const mine = new Map<number, { events: number; set?: number; added: number; owner?: number | 'neutral' | null }>();
+  for (const e of events) {
+    const seen = new Set<number>();
+    for (const c of e.changes ?? []) {
+      if (!heldBefore.has(c.territoryId)) continue;
+      const m = mine.get(c.territoryId) ?? { events: 0, added: 0 };
+      if (!seen.has(c.territoryId)) m.events++;
+      seen.add(c.territoryId);
+      if (c.setArmiesTo !== undefined) {
+        m.set = c.setArmiesTo;
+        m.added = 0;
+      }
+      if (c.addArmies !== undefined) m.added += c.addArmies;
+      if (c.setOwner !== undefined) m.owner = c.setOwner;
+      mine.set(c.territoryId, m);
+    }
+  }
+  const all = [...mine.entries()].sort(([a], [b]) => a - b);
+  const described = all.slice(0, MAX_MINE_CHANGES).map(([territoryId, m]): MineChange => {
+    const name = names?.get(territoryId);
+    const before = input.armiesBefore?.get(territoryId);
+    return {
+      territoryId,
+      ...(name !== undefined ? { name } : {}),
+      events: m.events,
+      ...(before !== undefined ? { armiesBefore: before } : {}),
+      ...(m.set !== undefined ? { armiesAfter: m.set + m.added } : m.added ? { armiesAdded: m.added } : {}),
+      ...(m.owner !== undefined && (me === null || m.owner !== me) ? { lostTo: m.owner } : {}),
+    };
+  });
+
+  return {
+    events: shown,
+    omitted: ordered.length - shown.length,
+    counts,
+    ...(rest.length ? { countsOther: { shapes: rest.length, events: rest.reduce((n, r) => n + r.count, 0) } } : {}),
+    mine: described,
+    mineOmitted: all.length - described.length,
+  };
 }
