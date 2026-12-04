@@ -7,11 +7,11 @@
 
 import type { Game, Player } from '../normalize.js';
 import { inGameOf } from '../live.js';
-import { Method, writeGameRefreshParams } from '../protocol/methods.js';
 import { pendingSurrenders, readGameDetailsSeats, type PendingSurrender } from '../surrender-pending.js';
 import { untrustedText } from './common.js';
 import type { LiveContext } from './live-context.js';
 import { captureGameEvent, turnOfGame } from './decision-capture.js';
+import { requestGameDetails } from './game-refresh.js';
 
 /** Where the read comes from, for a result's note. */
 export const SURRENDER_PENDING_NOTE =
@@ -39,9 +39,7 @@ export function surrenderMayBePending(state: string, mySeatState: string | undef
  * many times can stop asking (warapp_wait_for_turn: a frozen tab stalls every call until it times out).
  */
 export async function fetchDetailsSeats(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gameId: number) {
-  const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-    writeGameRefreshParams(w, { gameId, chat: false, nonChat: true, lobby: false }),
-  );
+  const env = await requestGameDetails(ctx, gameId);
   return readGameDetailsSeats(await ctx.bundle(), env.body);
 }
 

@@ -212,6 +212,8 @@ import { rememberSiegeTurn, type SiegeMemory } from '../analysis/plan/siege.js';
 import { countsOf, fogSightings, ownersOf } from '../analysis/plan/vacated.js';
 import { GAME_NOTE_NOTE, gameNoteField } from './game-note.js';
 import { resolveTeams, resolveTeamsFor } from './team-source.js';
+import { inCallScope } from './game-refresh.js';
+import type { RawMyGame } from '../my-games.js';
 import { forgetPaceGame } from './pace.js';
 import { stressOpponents } from './stress-opponents.js';
 import { myCommanderTerritory } from '../analysis/commander-safety.js';
@@ -1678,15 +1680,24 @@ export async function boardHistory(ctx: LiveContext, game: Game, me: Player, tur
   // and is not fetched at all when the last {@link TREND_TURNS} turns are cached: the threat trend
   // and tracked incomes (#94) need two earlier turns, not just the previous one (#131).
   const recent = Array.from({ length: Math.min(TREND_TURNS, turn - 1) }, (_, i) => turn - 1 - i);
-  if (!opts.cacheOnly && !recent.every((k) => byTurn.has(k))) {
+  // A history read that answered with no board for any turn it was asked for is not asked again for this game, account
+  // and turn in this process (the request audit of 2026-12-04: every plan, check and track asked it again for nothing).
+  // A failed read, or one that gave a board, is not remembered.
+  const askedKey = `${game.id}:${me.id}:${turn}`;
+  if (!opts.cacheOnly && !recent.every((k) => byTurn.has(k)) && !ctx.gameFacts?.historyAsked.has(askedKey)) {
     try {
       const withHistory = await ctx.client.getGame(game.id, { history: true });
       // Turn k is played on the board after k − 1 completed turns.
+      let filled = 0;
       for (let k = Math.max(1, turn - CACHED_TURNS); k < turn; k++) {
         if (byTurn.has(k)) continue;
         const board = boardFromHistory(withHistory.history, k - 1, game.players, withHistory.numberOfTurns !== undefined ? { numberOfTurns: withHistory.numberOfTurns } : {});
-        if (board) byTurn.set(k, { source: 'history', board });
+        if (board) {
+          byTurn.set(k, { source: 'history', board });
+          filled++;
+        }
       }
+      if (!filled) ctx.gameFacts?.historyAsked.set(askedKey, true);
       // #412 no-gaps rule (a): the turns filled from history join the decision log as observations
       // (never over a planned entry or a board already logged).
       await captureObservation(
@@ -3437,9 +3448,23 @@ const withOutlook = (o: Record<string, unknown> | undefined): { outlook?: Record
  * One warapp_plan_turn call, answered as the tool answers it (every side effect included): the tool itself, and
  * #816's warapp_turn_queue, which asks it for each game waiting on me.
  */
-export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs): Promise<CallToolResult> {
+export function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, args: PlanTurnArgs, pre: PlanPrefetch = {}): Promise<CallToolResult> {
+  return inCallScope(() => planTurnInScope(ctx, opts, args, pre));
+}
+
+/**
+ * Reads the caller already made or started in the same call, so the plan does not ask them again (warapp_turn_queue):
+ * `feed`, the game read exactly as the plan asks it (`settings` and `chat`, with the map); `myGames`, the game list
+ * read in this call, used for the teams instead of asking it again.
+ */
+export interface PlanPrefetch {
+  feed?: Promise<Game>;
+  myGames?: readonly RawMyGame[];
+}
+
+async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs, pre: PlanPrefetch): Promise<CallToolResult> {
       // The chat comes in the same GameFeed read: the fallback for the unread counts (part A1).
-      const feed = await ctx.client.getGame(game_id, { settings: true, chat: true });
+      const feed = await (pre.feed ?? ctx.client.getGame(game_id, { settings: true, chat: true }));
       requireTurnPhase(feed);
       const map = mapOf(feed);
       const focusBonusIds = (focus ?? []).map((b) => resolveBonus(map, b).id);
@@ -3453,7 +3478,7 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
       const seat = await resolveMe(ctx, feed.players, player);
       requirePlayingSeat(feed, seat);
       // The teams: GameFeed's, else the game list's (asked once per game, kept).
-      const { game, me, source: teamSource, known: teamsKnown } = await resolveTeamsFor(ctx, feed, seat);
+      const { game, me, source: teamSource, known: teamsKnown } = await resolveTeamsFor(ctx, feed, seat, pre.myGames ? { myGames: pre.myGames } : {});
       // The decision log, read once for the whole call (the audit of 2026-12-01: it was read whole five times).
       const planLog = ctx.dataDir ? planLogRead(ctx.dataDir, game.id, me.id) : undefined;
       // #791 item 8: my own strategy note for this game (this server's data); shown at the top, never a planner input.

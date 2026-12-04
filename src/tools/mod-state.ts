@@ -2,7 +2,8 @@
 // code here branches on a mod id. What the protocol carries and where: src/mod-state.ts. UNVERIFIED live.
 //
 // A game whose GameFeed settings list no mod costs nothing: no request. A game with mods costs one GameRefresh (the
-// stored data, as the Diplomacy 2 reader reads it) and one GetGameSettings (the settings) per view; a failed or
+// stored data, as the Diplomacy 2 reader reads it; shared within a plan or check call) and one GetGameSettings (the
+// settings; once per process for a started game, `gameFacts`) per view; a failed or
 // unreadable read is said (`settingsRead`/`publicDataRead` false with the reason), never an error.
 
 import type { Game, Player } from '../normalize.js';
@@ -24,7 +25,9 @@ import {
 import { FOG_LEVEL_YOU, playersByInGameId, previousStandingFromInfo, type LiveTerritory } from '../live.js';
 import { readBoardCache, readCachedOrders } from '../trend.js';
 import { readSeenTurn } from '../turn-orders.js';
-import { Method, writeGameRefreshParams, writeGetGameSettingsParams } from '../protocol/methods.js';
+import { Method, writeGetGameSettingsParams } from '../protocol/methods.js';
+import { requestGameDetails } from './game-refresh.js';
+import { gameStarted } from './game-facts.js';
 import { untrustedText } from './common.js';
 import { failureText, readLatestBoard, type LiveContext } from './live-context.js';
 
@@ -55,9 +58,7 @@ function modsOf(game: Pick<Game, 'settings'>): { id: number; name: string | null
 
 /** Every mod's stored data: one GameRefresh (details, no chat). Throws on a failed request; `undefined` when unreadable. */
 export async function fetchModData(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gameId: number): Promise<ModDataRead | undefined> {
-  const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-    writeGameRefreshParams(w, { gameId, chat: false, nonChat: true, lobby: false }),
-  );
+  const env = await requestGameDetails(ctx, gameId);
   return readModData(await ctx.bundle(), env.body);
 }
 
@@ -65,6 +66,19 @@ export async function fetchModData(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gam
 export async function fetchModSettings(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gameId: number): Promise<Map<number, string> | undefined> {
   const env = await ctx.rpc.call('GetGameSettings', Method.GetGameSettings, (w) => writeGetGameSettingsParams(w, gameId));
   return readModSettings(await ctx.bundle(), env.body);
+}
+
+/**
+ * {@link fetchModSettings}, remembered per game once the game has started (its settings are fixed then): asked once per
+ * process for a game in play or finished, every time for a lobby or a picking game. A failed or unreadable read is not kept.
+ */
+async function modSettingsOf(ctx: Pick<LiveContext, 'rpc' | 'bundle' | 'gameFacts'>, game: Pick<Game, 'id' | 'state'>): Promise<ReadonlyMap<number, string> | undefined> {
+  const facts = gameStarted(game.state) ? ctx.gameFacts : undefined;
+  const kept = facts?.modSettings.get(game.id);
+  if (kept) return kept;
+  const read = await fetchModSettings(ctx, game.id);
+  if (read && facts) facts.modSettings.set(game.id, read);
+  return read;
 }
 
 type Read<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -89,11 +103,14 @@ function tableView(xml: string | undefined, anyRoot: boolean): unknown {
  * when known, its settings and its public data as plain keys and values. `{}` (no request) for a game without mods.
  * Never throws.
  */
-export async function readModsView(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, game: Pick<Game, 'id' | 'settings'>): Promise<Record<string, unknown>> {
+export async function readModsView(
+  ctx: Pick<LiveContext, 'rpc' | 'bundle' | 'gameFacts'>,
+  game: Pick<Game, 'id' | 'settings' | 'state'>,
+): Promise<Record<string, unknown>> {
   const mods = modsOf(game);
   if (!mods.length) return {};
   const [settings, data] = await Promise.all([
-    attempt(() => fetchModSettings(ctx, game.id), 'game settings'),
+    attempt(() => modSettingsOf(ctx, game), 'game settings'),
     attempt(() => fetchModData(ctx, game.id), 'game details'),
   ]);
   return {

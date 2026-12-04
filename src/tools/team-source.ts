@@ -114,11 +114,12 @@ export function writeIncompleteMarker(dir: string, gameId: number, turn: number)
 }
 
 /** The game list; `undefined` when the read fails or the list does not hold the game. */
-async function myGamesWith(ctx: LiveContext, gameId: number): Promise<RawMyGame[] | undefined> {
+async function myGamesWith(ctx: LiveContext, gameId: number, given?: readonly RawMyGame[]): Promise<readonly RawMyGame[] | undefined> {
   try {
     // The account first: an unknown one asks nothing (fetchMyGames reuses the cached answer).
     if ((await ctx.myInGameId()) === undefined) return undefined;
-    const { games } = await fetchMyGames(ctx);
+    // A list the caller read in this same call is used as it is (no second GetMyGames).
+    const games = given ?? (await fetchMyGames(ctx)).games;
     return games.some((g) => g.id === gameId) ? games : undefined;
   } catch {
     return undefined;
@@ -178,13 +179,18 @@ export interface ResolvedTeams {
   known: boolean;
 }
 
+/** `myGames`: the game list the caller already read in this call (GetMyGames is then not asked again). */
+export interface TeamReadOptions {
+  myGames?: readonly RawMyGame[];
+}
+
 /**
  * The game with each player's team, and where the teams came from. GameFeed's when any player carries
  * one (`gamefeed`); else, in a game of more than two seats, GetMyGames' — from the per-game record when
  * kept, else asked once, judged against the seats and kept when trusted (`my-games`); else the game as
  * GameFeed sent it (`none`). Never throws.
  */
-export async function resolveTeams(ctx: LiveContext, game: Game): Promise<ResolvedTeams> {
+export async function resolveTeams(ctx: LiveContext, game: Game, opts: TeamReadOptions = {}): Promise<ResolvedTeams> {
   // A team on some seats but not all (GameFeed's team field is unverified): a seat without one may be
   // my teammate, so the teams are not known.
   if (isTeamGame(game.players)) return { game, source: 'gamefeed', known: game.players.every((p) => carriesTeam(p.team)) };
@@ -196,7 +202,7 @@ export async function resolveTeams(ctx: LiveContext, game: Game): Promise<Resolv
   if (kept && 'incompleteTurn' in kept && turn !== undefined && kept.incompleteTurn === turn) return none;
   let teams = kept && 'teams' in kept && coversSeats(game, kept.teams) ? kept.teams : undefined;
   if (!teams) {
-    const games = await myGamesWith(ctx, game.id);
+    const games = await myGamesWith(ctx, game.id, opts.myGames);
     if (!games) return none;
     const verdict = judgeList(games, game.id, [...playersByInGameId(game.players).keys()]);
     // Kept only once the seats are settled: a lobby can still fill.
@@ -229,7 +235,7 @@ export async function keptTeams(dataDir: string | undefined, game: Game): Promis
  * {@link resolveTeams} for a tool that has already found my seat (and refused a seat it refuses, so
  * that refusal asks no game list): the game, the source, and my seat in the resolved game.
  */
-export async function resolveTeamsFor(ctx: LiveContext, game: Game, me: Player): Promise<ResolvedTeams & { me: Player }> {
-  const r = await resolveTeams(ctx, game);
+export async function resolveTeamsFor(ctx: LiveContext, game: Game, me: Player, opts: TeamReadOptions = {}): Promise<ResolvedTeams & { me: Player }> {
+  const r = await resolveTeams(ctx, game, opts);
   return { ...r, me: r.game.players.find((p) => p.id === me.id) ?? me };
 }

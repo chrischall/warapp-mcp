@@ -451,4 +451,38 @@ describe('warapp_turn_queue (#816)', () => {
     // No unread flag on the other game: its chat is not read.
     expect(q.games.find((g) => g.id === GAME)).not.toHaveProperty('diplomacy');
   });
+
+  it('the diplomacy read uses the plan\'s own GameFeed read of the game: one chat read, not two', async () => {
+    const chat: SyntheticMessage[] = [{ id: 501, from: BOB.inGame, privateTo: ANN.inGame, text: 'Truce?', turn: 9 }];
+    h = await harness(tmp(), { games: listOf({ [SOON]: { unread: { private: true } } }), chat });
+    const q = await queue({ game_ids: [SOON] });
+    const soon = q.games.find((g) => g.id === SOON)!;
+    expect(soon.status).toBe('planned');
+    expect((soon.diplomacy as { messages: unknown[] }).messages).toHaveLength(1);
+    const chatReads = h.calls.filter((c) => c.url.includes(`GameID=${SOON}`) && /GetChat=true/.test(`${c.url} ${String(c.init.body ?? '')}`));
+    expect(chatReads).toHaveLength(1);
+  });
+
+  it('a game of more than two seats with no team record asks the game list once: the queue\'s own list is used for the teams', async () => {
+    let lists = 0;
+    // The game list's seats (GameFeed's game has more than two, none on a team): judged a free-for-all or not, it is read.
+    const three = listOf({ [SOON]: { players: [seat(false), bob, { id: 1004, name: 'Cat', state: 2, committed: true }] } });
+    h = await liveHarness({
+      feed: [feedGame()],
+      pages: SIGNED_IN,
+      dataDir: tmp(),
+      warapp: async (req: DecodedRequest): Promise<Partial<ReplyFrame>> => {
+        if (req.method === Method.GetMyGames) {
+          lists++;
+          return { body: (w: Writer) => writeMyGamesReturn(w, three) };
+        }
+        if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame]) };
+        if (req.method === Method.GameRefresh) return { body: (w) => writeGameDetailsAndChat(w, null, [{ id: ANN.inGame }, { id: BOB.inGame }]) };
+        throw new Error(`unexpected method ${req.method}`);
+      },
+    });
+    const q = await queue({ game_ids: [SOON] });
+    expect(q.games.find((g) => g.id === SOON)?.status).toBe('planned');
+    expect(lists).toBe(1);
+  });
 });

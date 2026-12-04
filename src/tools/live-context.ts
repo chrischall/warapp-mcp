@@ -22,6 +22,7 @@ import type { ReadyFetchBridge } from '../direct/transport.js';
 import { BRIDGE_DOMAINS } from '../transport-bridge.js';
 import { hostedSession } from '../direct/session.js';
 import { isHosted } from '../hosted.js';
+import { createGameFacts, type GameFacts } from './game-facts.js';
 
 export interface LiveContext {
   client: WarappClient;
@@ -66,6 +67,11 @@ export interface LiveContext {
   chatAutomation?: ChatAutomation;
   /** The chat-blocks-the-turn gate (#415 task 4b, `WARAPP_CHAT_BLOCKS_TURN`); absent: read from the process environment. */
   chatBlocksTurn?: ChatBlocksTurn;
+  /**
+   * What this process remembers about started games (mod settings and ids, history reads that gave nothing;
+   * `src/tools/game-facts.ts`): one set per server, shared by every context derived from it. Absent: nothing is kept.
+   */
+  gameFacts?: GameFacts;
   /** A hosted child (src/hosted.ts): no session is ever linked there, so no hint suggests linking one. */
   hosted?: boolean;
   /** A hosted child signed in by mcp-host (a captured WARAPP_AUTH_TOKEN, #333): hints point at its "Sign in". */
@@ -307,6 +313,7 @@ export function createLiveContext(opts: LiveContextOptions): LiveContext {
       cached = undefined;
       settled = started;
     },
+    gameFacts: createGameFacts(),
     cachedInviteToken: () => (cached && now() - cached.at < IDENTITY_TTL_MS ? Number(cached.token) : undefined),
     fetchPage: fetchText,
     dataDir: dir,

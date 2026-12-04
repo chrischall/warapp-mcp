@@ -71,6 +71,7 @@ import { CHAT_ADVICE_NOTE, chatAdviceContext, chatReader } from './chat-advice.j
 import { AUTOMATED_CHAT_OFF, chatAutomationMode } from '../chat-automation.js';
 import type { ChatReading } from '../analysis/chat-read.js';
 import { resolveTeams } from './team-source.js';
+import { requestGameDetails } from './game-refresh.js';
 
 const DEFAULT_LIMIT = 50;
 const MAX_CHAT_LENGTH = 2000;
@@ -205,9 +206,10 @@ async function existingGroup(
   let snap: ChatSnapshot | undefined;
   const read = async (chat: boolean) => {
     try {
-      const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-        writeGameRefreshParams(w, { gameId: game.id, chat, nonChat: !chat, lobby: game.state === 'WaitingForPlayers' }),
-      );
+      const lobby = game.state === 'WaitingForPlayers';
+      const env = chat
+        ? await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) => writeGameRefreshParams(w, { gameId: game.id, chat: true, nonChat: false, lobby }))
+        : await requestGameDetails(ctx, game.id, { lobby });
       const bundle = await ctx.bundle();
       const groups = readGameGroups(bundle, chat ? env.body.fork() : env.body);
       if (chat) {
@@ -415,9 +417,7 @@ async function withOlder(
     let ids = myGroupIds(lines, groups, game.id, me.inGameId);
     if (!ids.length && groups === undefined) {
       try {
-        const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-          writeGameRefreshParams(w, { gameId: game.id, chat: false, nonChat: true, lobby: game.state === 'WaitingForPlayers' }),
-        );
+        const env = await requestGameDetails(ctx, game.id, { lobby: game.state === 'WaitingForPlayers' });
         groups = readGameGroups(await ctx.bundle(), env.body);
       } catch {
         // No groups read: none asked.

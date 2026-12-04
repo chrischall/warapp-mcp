@@ -434,7 +434,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (plan_turn, check_plan, submit_turn, advise_diplomacy, get_relations, record_agreement, plan_picks,
   submit_picks, track/locate_opponents, send_chat to the team channel or with commitments, get_team): GameFeed's
   team when any player carries one (`gamefeed`); else, only in a game of more than two seats and only with the
-  signed-in account readable, GetMyGames' `GameInfoPlayer` team (`myGamesTeams`, by in-game id; `my-games`);
+  signed-in account readable, GetMyGames' `GameInfoPlayer` team (`myGamesTeams`, by in-game id; `my-games`; a list the
+  caller already read in the same call, `TeamReadOptions.myGames`, is used instead of asking again);
   else `none`. The list's answer is judged against GameFeed's seats first (`judgeList`): only every seat on a
   team with at least two distinct teams, or every seat listed without one (a free-for-all), is trusted; every
   seat on one team is not (a misread field reads that way) and is never kept; a seat left out, or teams on some
@@ -605,7 +606,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   unless `ignore_surrenders`; after one failed details read — a frozen tab stalls each until the bridge times
   out, and the rpc layer has no per-call timeout — it stops asking for the rest of that wait and says why once in
   `surrenderUnread`, with `FROZEN_TAB_HINT`) and `warapp_plan_turn` (`surrenderPending`, the first warning when
-  owed). Each read costs one GameRefresh; nothing is cached (a surrender can come any moment). A GameFeed id and
+  owed). Each read costs one GameRefresh; nothing is kept between calls (a surrender can come any moment). **The details
+  read is one helper, `requestGameDetails` (`src/tools/game-refresh.ts`; the surrender reads, `fetchModData`, the chat's
+  group reads):** inside a call scope (`inCallScope` / `callScoped`, opened only by warapp_plan_turn and warapp_check_plan)
+  a game's details are asked once and each reader decodes its own fork of the reply — a mod game's plan made three, a
+  check two (request audit 2026-12-04). The memo dies with the call; writes open no scope, so their plan, execute and
+  read-back steps always read fresh. A GameFeed id and
   an in-game id are never one field: results carry `player` (GameFeed id or `null`) beside `inGameId`, and the
   in-game id of a GameFeed player comes from one helper, `inGameOf` (`src/live.ts`).
 - **Diplomacy 2 mod alliances (mod 191; `src/mod-data.ts`, `src/mod-alliances.ts`, `src/tools/mod-alliances.ts`, its data
@@ -846,8 +852,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `readModsView` (warapp_get_game, the plan's non-structured answer) shows per GameFeed mod its name, `known` note, and
   `settings` / `publicData` through `modTableView` (≤ 40 entries a table, 200 in all, depth 4; strings and non-plain keys
   through `untrustedText`); two requests, none without mods; a failed read is `settingsUnread`/`publicDataUnread`.
+  The settings are remembered per game in-process once the game is `Playing` or `Finished` (`ctx.gameFacts`,
+  `src/tools/game-facts.ts`, `MAX_GAME_FACTS` 200, least recently used out; never a lobby or picking game, never a failed
+  read), so GetGameSettings goes once per started game, not on every plan and get_game.
   `warapp_recent_events` with `game_id` makes one GameFeed read (settings, `map: false`, a cached map attached) to see
-  whether the game runs mods; a failed one is `modActivity: { unread, note }` saying that could not be read (#862). On a
+  whether the game runs mods (a started game's `modIds` are remembered the same way: one known to run none is not read
+  again); a failed one is `modActivity: { unread, note }` saying that could not be read (#862). On a
   mod game it adds `modActivity` from one board read, plus one GameFeed read for the map only when none is cached and
   there are events or custom units. The last turn's `GameOrderEvent`s (`modEventsIn` reads them all: message 2, mod 4,
   territory modifications 7, player last int; a mod's own events use player 0 → `null`) go through `modTurnSummary`
@@ -1526,7 +1536,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   hidden neighbours, a sure one neither — `strikesMore` counting the rest) and the orders' count (`include_orders`: the orders, outside the size cap). `outlook` is read back from
   the outlook log the plan just wrote (`compactOutlookOf`, #852: the same function, so it equals the structured plan's). Where the list flags private, team or group
   chat (`diplomacy` default true) one chat read (`readChat` + the cursor's `chatUnread`, never marked seen; "unread" is THIS
-  machine's chat cursor, not war.app's read marks, #829 item 14) gives other
+  machine's chat cursor, not war.app's read marks, #829 item 14; it reads the game through the plan's own GameFeed read,
+  passed in as `PlanPrefetch.feed`, as is the queue's game list for the teams, `myGames`) gives other
   players' cursor-new messages off the public channel, newest `MAX_DIPLOMACY_MESSAGES` (3), text through `untrustedText`
   capped at `DIPLOMACY_TEXT_MAX` (200). Bounds: at most `max_games` (`MAX_QUEUE_GAMES` 10) plans, one game at a time; each
   game's plan under `per_game_timeout_seconds` (30) and its chat read, side by side, under its own `QUEUE_CHAT_TIMEOUT_S`
@@ -1596,7 +1607,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   visible orders on that turn's decision-log entry (`seen`, by `seenOrderOf`) and my own in the board cache where it has
   none (`mySeenOrders`: a turn submitted by hand). `captureSeenTurn` does the same for the turn just resolved. The threat
   trend (`boardHistory`) reads the decision log's exact boards and the capture's replay before GameFeed's in-progress
-  history, which is now asked only for the turns neither holds. `seen` moves carry `result` (attack and success flags,
+  history, which is now asked only for the turns neither holds — and once per game, account and turn when it answers
+  with no board for them (`gameFacts.historyAsked`, `MAX_HISTORY_ASKED` 500; a failed read or one that filled a turn is
+  not remembered). `seen` moves carry `result` (attack and success flags,
   attackers and defenders killed: the bundle's GameOrderAttackTransferResult read order, UNVERIFIED live) and card plays
   their `targets` (`cardTargetsOf`, shared with warapp_get_my_orders). The decision log keeps `commits` (`commitPace`: per
   seat, per turn, minutes into the turn when a GameFeed read first saw it committed, an upper bound; from every GameFeed
