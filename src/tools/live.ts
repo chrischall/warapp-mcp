@@ -318,7 +318,8 @@ export function registerLiveTools(server: McpServer, ctx: LiveContext): void {
           .optional()
           .describe(
             'Only your territories, most armies first, each flagged `bordersEnemy` (with the enemies beside it by GameFeed ' +
-              `id), \`bordersFog\`, \`commander\`, and its \`bonuses\`; at most \`limit\` rows (default ${MINE_DEFAULT_LIMIT}). ` +
+              'id, and `enemyArmiesAdjacent`, the largest enemy stack in view beside it, null when hidden), `bordersFog`, ' +
+              `\`commander\`, and its \`bonuses\`; at most \`limit\` rows (default ${MINE_DEFAULT_LIMIT}). ` +
               'Not with `owner`, `territories`, `offset` or `view`.',
           ),
       }),
