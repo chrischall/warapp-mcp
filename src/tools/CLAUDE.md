@@ -490,7 +490,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   capture, and an Airlift cached without its count — or card plays not recorded in a game that may have Airlift — leaves
   the shortfall open; the T8 warning and the price's `no` say a partner-approved move is a `theirs` exception; anything the
   fog leaves open is `massing`, never `broken`; #726: a capture of a covered territory my own orders that turn thinned to at most 1 by moving armies out — the only one that turn, no attack beside it — is the shape of an agreed handover, an open `massing` flag (`handover`) and the relation's `handover`, never `broken`: the truce stands, the submit is not refused, and the plan warns the owner to record a `theirs` exception or the break; massing reach is plain graph distance 2, not
-  `twoStepReaches`, which asks what a stack could take and hold, not where armies stand), `tacitTruces` (3 quiet turns, reported only), the endgame
+  `twoStepReaches`, which asks what a stack could take and hold, not where armies stand; a growth `massing` flag carries
+  `grown`, the partner's stacks that grew, and `byGrowth`, the covered territories within reach of them by that growth;
+  warapp_get_relations and warapp_advise_diplomacy show any flag past `MAX_FLAG_TERRITORIES` (5) territories as those 5
+  nearest the growth plus `territoryCount` / `territoriesOmitted`, and at most 5 `grown` (`grownCount`) —
+  `capFlagTerritories`, view only: a scope `all` truce's flag listed ~100; the verdicts read the whole flag), `tacitTruces` (3 quiet turns, reported only), the endgame
   (no other opponent ≥ 0.5 × the larger income) and `trust`. Refused: me, an AI, a player out, a
   teammate, a 1v1, two left, and no third player or team outside me, my team and the partner's; an
   `until_turn` before this turn. Massing needs its growing pairs to end at the newest board. The ledger's `usage`

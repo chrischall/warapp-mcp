@@ -161,6 +161,35 @@ function leaderOf(incomes: Incomes, partner: number): RecordLeader {
   return best.who;
 }
 
+/** The most territories a watch flag lists in a tool's answer; the rest are counted. */
+export const MAX_FLAG_TERRITORIES = 5;
+
+/**
+ * A watch flag as the tools show it: one on a scope `all` truce names the whole covered front (one listed ~100), so past
+ * {@link MAX_FLAG_TERRITORIES} it lists the covered territories nearest the partner's growth (`byGrowth`, else the
+ * lowest ids) with `territoryCount` and `territoriesOmitted`, and at most that many of the stacks that grew (`grown`,
+ * `grownCount` when cut). Its kind, turn, evidence and growth are unchanged, and the verdicts read the whole flag. A
+ * short flag is returned as it was.
+ */
+export function capFlagTerritories<F extends Pick<WatchFlag, 'territories' | 'grown' | 'byGrowth'>>(f: F): Omit<F, 'byGrowth'> & { territoryCount?: number; territoriesOmitted?: number; grownCount?: number } {
+  const { byGrowth, ...rest } = f;
+  const grownCut = (f.grown?.length ?? 0) > MAX_FLAG_TERRITORIES;
+  if (f.territories.length <= MAX_FLAG_TERRITORIES && !grownCut) return rest;
+  const out: Omit<F, 'byGrowth'> & { territoryCount?: number; territoriesOmitted?: number; grownCount?: number } = { ...rest };
+  if (f.territories.length > MAX_FLAG_TERRITORIES) {
+    const listed = new Set(f.territories);
+    const first = [...(byGrowth ?? []).filter((t) => listed.has(t)), ...f.territories].filter((t, i, all) => all.indexOf(t) === i);
+    out.territories = first.slice(0, MAX_FLAG_TERRITORIES);
+    out.territoryCount = f.territories.length;
+    out.territoriesOmitted = f.territories.length - MAX_FLAG_TERRITORIES;
+  }
+  if (grownCut) {
+    out.grown = f.grown!.slice(0, MAX_FLAG_TERRITORIES);
+    out.grownCount = f.grown!.length;
+  }
+  return out;
+}
+
 /** The strongest flag a break showed: broken, then over the cap, massing, outgrowing. */
 function strongestFlag(flags: readonly WatchFlag[]): WatchFlagKind | null {
   for (const kind of ['broken', 'cap-exceeded', 'massing', 'outgrowing'] as const) if (flags.some((f) => f.kind === kind)) return kind;
@@ -857,7 +886,7 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
             includesMe: true,
             ...agreementView(x.agreement, game, map, turn, rung),
             ...(x.trust ? { trust: x.trust, endgame: x.endgame } : {}),
-            flags: x.flags.map((f) => ({ ...f, territories: f.territories.map(name) })),
+            flags: x.flags.map(capFlagTerritories).map((f) => ({ ...f, territories: f.territories.map(name), ...(f.grown ? { grown: f.grown.map((g) => ({ ...name(g.territory), growth: g.growth })) } : {}) })),
             record: x.record,
             ...(rung === 'full' && x.entries ? { recordEntries: x.entries.map(entryView) } : {}),
           })),
@@ -872,7 +901,7 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
                       player: playerName(x.agreement.with),
                       state: agreementState(x.agreement, turn, relationPlayers(game.players)).phase,
                       ...(x.trust ? { trust: x.trust, endgame: x.endgame } : {}),
-                      flags: x.flags.map((f) => ({ ...f, territories: f.territories.map(name) })),
+                      flags: x.flags.map(capFlagTerritories).map((f) => ({ ...f, territories: f.territories.map(name), ...(f.grown ? { grown: f.grown.map((g) => ({ ...name(g.territory), growth: g.growth })) } : {}) })),
                       record: x.record,
                       ...(rung === 'full' && x.entries ? { recordEntries: x.entries.map(entryView) } : {}),
                     })),
@@ -895,7 +924,7 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
                 // #686 (owner, 2026-12-01): the pairs that broke with each other; the pact's other pairs still hold.
                 ...(k.brokenPairs ? { brokenPairs: k.brokenPairs.map((pr) => pr.map(playerName)) } : {}),
                 ...(k.flags?.length
-                  ? { flags: k.flags.map((f) => ({ ...f, by: playerName(f.by), against: playerName(f.against), territories: f.territories.map(name) })) }
+                  ? { flags: k.flags.map(capFlagTerritories).map((f) => ({ ...f, by: playerName(f.by), against: playerName(f.against), territories: f.territories.map(name) })) }
                   : {}),
               })),
             }
