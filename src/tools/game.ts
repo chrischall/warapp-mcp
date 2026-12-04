@@ -14,7 +14,7 @@ import { endOfGame, finishedAccount, type EndOfGameResult } from './end-of-game.
 import { foldFinished, type FinishedFold } from './profile-hook.js';
 import { NO_BOOT_MINUTES } from './boot-player.js';
 import { readDecisionLog } from '../decision-log.js';
-import { turnOrderFor } from './turn-order.js';
+import { compactTurnOrder, MAX_TURN_ORDER_IDS, turnOrderFor } from './turn-order.js';
 
 const VIEWS = ['compact', 'full', 'raw'] as const;
 
@@ -36,7 +36,43 @@ function soonestBoot(p: { autoBootInMinutes?: number; directBootInMinutes?: numb
   return Math.min(p.autoBootInMinutes ?? Number.POSITIVE_INFINITY, p.directBootInMinutes ?? Number.POSITIVE_INFINITY);
 }
 
-function compact(game: Game) {
+/**
+ * Above this many seats `warapp_get_game` compact lists only the seats still playing, the first this many in the game's
+ * order (my own seat always listed), and counts the rest (`playersOmitted`: by state, and the AIs among them). A
+ * 200-seat game listed every seat: 16 KB. `waitingOn` still names every human the game waits on.
+ */
+export const MAX_LISTED_PLAYERS = 40;
+
+function playerRow(p: Game['players'][number]): Record<string, unknown> {
+  const row: Record<string, unknown> = { id: p.id, name: p.name, state: p.state ?? null, committed: p.hasCommittedOrders };
+  if (p.isAI) row.ai = true;
+  if (p.humanTurnedIntoAI) row.turnedIntoAI = true;
+  return row;
+}
+
+/** `players` (and, past {@link MAX_LISTED_PLAYERS} seats, `playersOmitted`). `me`: the decision log's account, when known. */
+function listedPlayers(game: Game, me: number | undefined): Record<string, unknown> {
+  if (game.players.length <= MAX_LISTED_PLAYERS) return { players: game.players.map(playerRow) };
+  const listed = game.players.filter((p) => p.state === 'Playing').slice(0, MAX_LISTED_PLAYERS);
+  const mine = me === undefined ? undefined : game.players.find((p) => p.id === me);
+  if (mine && !listed.includes(mine)) listed.push(mine);
+  const omitted = game.players.filter((p) => !listed.includes(p));
+  const byState: Record<string, number> = {};
+  for (const p of omitted) byState[p.state ?? 'unknown'] = (byState[p.state ?? 'unknown'] ?? 0) + 1;
+  return {
+    players: listed.map(playerRow),
+    playersOmitted: {
+      count: omitted.length,
+      byState,
+      ai: omitted.filter((p) => p.isAI).length,
+      note:
+        `Over ${MAX_LISTED_PLAYERS} seats: only the first ${MAX_LISTED_PLAYERS} still playing are listed (mine too); ` +
+        'waitingOn names every human still to commit, and view "full" lists every seat.',
+    },
+  };
+}
+
+function compact(game: Game, me?: number) {
   const out: Record<string, unknown> = {
     game: {
       id: game.id,
@@ -48,12 +84,7 @@ function compact(game: Game) {
       created: game.created ?? null,
       lastTurnTime: game.lastTurnTime ?? null,
     },
-    players: game.players.map((p) => {
-      const row: Record<string, unknown> = { id: p.id, name: p.name, state: p.state ?? null, committed: p.hasCommittedOrders };
-      if (p.isAI) row.ai = true;
-      if (p.humanTurnedIntoAI) row.turnedIntoAI = true;
-      return row;
-    }),
+    ...listedPlayers(game, me),
     // Humans still to commit orders this turn (only meaningful while playing).
     waitingOn:
       game.state === 'Playing'
@@ -128,7 +159,9 @@ export function registerGameTool(
       title: 'Get a war.app (Warzone) game',
       description: untrustedDescription(
         'Look up one war.app (Warzone) multiplayer game by id: its state (lobby, distributing, playing, finished), ' +
-          'the turn being played (`turn`; `turnsCompleted` counts the finished ones), the players and who has committed orders (who the game is waiting on), and a digest of ' +
+          'the turn being played (`turn`; `turnsCompleted` counts the finished ones), the players and who has committed orders (who the game is waiting on; ' +
+          `over ${MAX_LISTED_PLAYERS} seats compact lists the first ${MAX_LISTED_PLAYERS} still playing, mine too, and \`playersOmitted\` counts the rest by state, ` +
+          '`waitingOn` still naming every human to commit), and a digest of ' +
           'its settings — fog, kill rates, luck, rounding, base income, army cap, enabled cards — plus which map it ' +
           'is on and whether the board is available for warapp_analyze_board; the end-of-game, boot and AI settings ' +
           '(`endRules`) and the humans who have not committed with the time left to each boot (`leavers`, when the game boots: ' +
@@ -164,6 +197,9 @@ export function registerGameTool(
           'turn (the last turns read, this one and the next five) the order when known, else `beforeMe`/`afterMe`/`unknown` by ' +
           'player id, each row `known` (read from that turn) or `projected` (Cycle: the order reverses every turn); ' +
           '`perOpponent` for this turn; `firstMover` only when every opponent agrees; Random games project nothing. ' +
+          `In compact a list of more than ${MAX_TURN_ORDER_IDS} ids is counted instead (\`unknownCount\`, \`beforeMeCount\`, ` +
+          '`afterMeCount`; a known whole `order` stays), and so are opponents not yet read (`perOpponentUnknown`, ' +
+          'leaving `perOpponent` the known ones); view "full" lists them all. ' +
           'A game with mods also gets `mods` (#860; two more requests, none without mods): per mod its name, this ' +
           'server\'s note when its source was read (`known`), and its `settings` (the host\'s configuration) and ' +
           '`publicData` as the mod\'s own keys and values, bounded; a failed read is `settingsUnread`/`publicDataUnread`, ' +
@@ -269,7 +305,8 @@ export function registerGameTool(
         return { game: { ...game, history: w.history }, ...(w.window ? { historyWindow: w.window } : {}) };
       };
       return respond(view, VIEWS, (rung) => {
-        if (rung === 'compact') return { ...compact(game), ...folded, ...historyRead };
+        // A mega game's unknown turn order is counted, not listed (compactTurnOrder); view "full" keeps it whole.
+        if (rung === 'compact') return { ...compact(game, log?.playerId), ...folded, ...(turnOrder ? { turnOrder: compactTurnOrder(turnOrder) } : {}), ...historyRead };
         // The history is for the server to store and analyse (the end-of-game pass reads it whole); the model gets its
         // summary (`historyRead`) unless it asks for the turns themselves with view "raw" (owner, 2026-12-01).
         if (rung === 'full') {

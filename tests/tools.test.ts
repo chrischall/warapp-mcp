@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { armiesToTake } from '../src/analysis/index.js';
-import { MAX_LEAVERS } from '../src/tools/game.js';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { recordSeenTurn } from '../src/decision-log.js';
+import { MAX_LEAVERS, MAX_LISTED_PLAYERS } from '../src/tools/game.js';
+import { MAX_TURN_ORDER_IDS } from '../src/tools/turn-order.js';
 import { readOutlookLog, recordOutlook } from '../src/outlook-log.js';
 import { harnessFor, liveHarness, lobbyFixture, payload, textOf, TOKEN, type Harness } from './helpers.js';
 
@@ -115,6 +120,82 @@ describe('warapp_get_game', () => {
     expect(soonest).toEqual([...soonest].sort((a, b) => a - b));
     // Every waiting human is still named in waitingOn.
     expect(p.waitingOn).toHaveLength(MAX_LEAVERS + 9);
+  });
+
+  describe('a 200-seat game on turn 1 (a mega game: 45815034 answered 63 KB)', () => {
+    const ME = 5150;
+    /** 200 seats: 170 playing (20 of them AIs; me the seat at index 150), 15 eliminated, 10 booted, 5 surrendered. */
+    function megaFixture(): Record<string, unknown> {
+      const f = playingFixture();
+      const base = (f.players as Array<Record<string, string>>)[0]!;
+      const stateOf = (i: number) => (i < 170 ? 'Playing' : i < 185 ? 'Eliminated' : i < 195 ? 'Booted' : 'SurrenderAccepted');
+      const isAI = (i: number) => i === 149 || (i > 150 && i < 170);
+      const players = Array.from({ length: 200 }, (_, i) => ({
+        ...base,
+        id: String(5000 + i),
+        name: `Seat number ${i}`,
+        state: stateOf(i),
+        isAI: isAI(i) ? 'True' : 'False',
+        hasCommittedOrders: i % 7 === 0 ? 'True' : 'False',
+      }));
+      return { ...f, players, numberOfTurns: '0', lastTurnTime: new Date(Date.now() - 60_000).toISOString().slice(0, 19) };
+    }
+
+    async function megaHarness(): Promise<Harness> {
+      const dataDir = mkdtempSync(join(tmpdir(), 'warapp-mega-'));
+      // A decision log of mine, so turnOrder is reported (nothing read yet: every seat unknown).
+      await recordSeenTurn(dataDir, GAME, ME, { turn: 0, orders: [] });
+      return liveHarness({ feed: [megaFixture()], dataDir });
+    }
+
+    it('keeps the compact reply well under 30,000 characters', async () => {
+      h = await megaHarness();
+      const p = payload(await h.call('warapp_get_game', { game_id: GAME }));
+      expect(p.turnOrder).toBeDefined();
+      const size = JSON.stringify(p).length;
+      // 35,941 before the cap on players and the counted turn order; 11,800 after.
+      expect(size).toBeLessThan(20_000);
+    });
+
+    it('lists the seats still playing, capped, me included, and counts the rest by state', async () => {
+      h = await megaHarness();
+      const p = payload(await h.call('warapp_get_game', { game_id: GAME }));
+      const players = p.players as Array<Record<string, unknown>>;
+      expect(players.every((x) => x.state === 'Playing')).toBe(true);
+      // The first MAX_LISTED_PLAYERS seats still playing, in the game's order, then me.
+      expect(players.map((x) => x.id)).toEqual([...Array.from({ length: MAX_LISTED_PLAYERS }, (_, i) => 5000 + i), ME]);
+      expect(p.playersOmitted).toEqual({
+        count: 200 - players.length,
+        byState: { Playing: 170 - players.length, Eliminated: 15, Booted: 10, SurrenderAccepted: 5 },
+        ai: 20,
+        note: expect.stringMatching(/waitingOn/),
+      });
+      // waitingOn still names every human still to commit.
+      const waiting = Array.from({ length: 170 }, (_, i) => i).filter((i) => i % 7 !== 0 && !(i === 149 || (i > 150 && i < 170)));
+      expect(p.waitingOn).toEqual(waiting.map((i) => `Seat number ${i}`));
+    });
+
+    it('counts the unknown turn order instead of listing every seat, and keeps only the known per-opponent rows', async () => {
+      h = await megaHarness();
+      const p = payload(await h.call('warapp_get_game', { game_id: GAME }));
+      const t = p.turnOrder as { turns: Array<Record<string, unknown>>; perOpponent: unknown[]; perOpponentUnknown?: number; firstMover: unknown };
+      expect(t.turns.length).toBeGreaterThan(0);
+      for (const row of t.turns) {
+        expect(row).not.toHaveProperty('unknown');
+        expect(row.unknownCount).toBe(169);
+        expect(row.beforeMe).toEqual([]);
+        expect(row.afterMe).toEqual([]);
+      }
+      expect(t.perOpponent).toEqual([]);
+      expect(t.perOpponentUnknown).toBe(169);
+      expect(t.firstMover).toBeNull();
+      // The full view stays exhaustive.
+      const full = payload(await h.call('warapp_get_game', { game_id: GAME, view: 'full' }));
+      const ft = full.turnOrder as { turns: Array<{ unknown: unknown[] }>; perOpponent: unknown[] };
+      expect(ft.turns[0]!.unknown).toHaveLength(169);
+      expect(ft.perOpponent).toHaveLength(169);
+      expect(MAX_TURN_ORDER_IDS).toBe(10);
+    });
   });
 
   it('compact lists no leavers in a game with no AutoBoot or DirectBoot: nobody is close to a boot (#178)', async () => {

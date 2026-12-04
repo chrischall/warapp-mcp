@@ -82,7 +82,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   disagreeing facts are a `conflict`, left unknown): rows for the last read turns (`known`), this one and the next
   `TURN_ORDER_HORIZON` (5) (`projected`; Random: `unknown`), `perOpponent` and `firstMover` only when every opponent
   still playing agrees. `warapp_get_game` reports it as `turnOrder` (the decision log's account; no request) and
-  `warapp_plan_turn`'s full view too; when no other source gives a first mover, the plan takes that `firstMover` as
+  `warapp_plan_turn`'s full view too, both through `compactTurnOrder` (a mega game, 200 seats: 199 unknown ids on six rows
+  and 199 empty `perOpponent` entries were 28 KB): a row's `beforeMe` / `afterMe` / `unknown` longer than
+  `MAX_TURN_ORDER_IDS` (10) becomes `beforeMeCount` / `afterMeCount` / `unknownCount` (a known whole `order` stays), and more
+  than 10 opponents unread (`thisTurn` null, no conflict) leave `perOpponent` for `perOpponentUnknown`; known relations,
+  conflicts, `firstMover` and the note stay, and nothing long returns the same object (small games byte-identical). Each
+  opponent's relation is in `perOpponent` and flips each turn, so a counted row loses nothing known. `warapp_get_game`'s
+  full view keeps the read whole (exhaustive by design); `warapp_move_order` reads `turnOrderFor` uncounted. When no other source gives a first mover, the plan takes that `firstMover` as
   `inferred`, never verified (it orders moves, never sizes a hold) and never written to the move-order store.
   **The diplomacy board (#817, `warapp_diplomacy_board`, read-only; `src/analysis/diplomacy-board.ts` pure, `src/tools/diplomacy-board.ts`).**
   Games: `game_ids` (#829 item 15: an entry that is not a game id is `skipped` with its reason, the rest are read), else (#829
@@ -651,7 +657,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   preview is hashed into the confirmation (mcp-utils `confirmWrite` binds `shown: preview`), so a clock-derived count
   refused every confirm made over a minute later as `DRAFT_CHANGED`. Every write preview keeps to stable values.
   `warapp_get_game`'s `leavers` (at most `MAX_LEAVERS`, 20, the soonest boots first, `omitted` counting the rest: a
-  200-seat game listed every uncommitted seat, 63 KB) adds `canBootNow` (+ `bootNote`) and `warapp_my_games` adds per game `teamSurrender` (an
+  200-seat game listed every uncommitted seat, 63 KB; and over `MAX_LISTED_PLAYERS` (40) seats its compact `players` lists only
+  the first 40 seats still `Playing` in the game's order, my seat — the decision log's account, when kept — always among them,
+  with `playersOmitted` `{ count, byState, ai, note }` for the rest; `waitingOn` names every human still, view "full" every
+  seat; 40 seats or fewer is byte-identical) adds `canBootNow` (+ `bootNote`) and `warapp_my_games` adds per game `teamSurrender` (an
   open proposal on my team, `owedByMe`) and `endVotes` (any vote cast) from its existing details read, with `votesNote`.
 - **Surrender is `Surrender` (68) via `warapp_surrender`, confirm-gated** (`undo` takes back a
   pending one). It refuses finished games and games the account is not playing, and reads the

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { recordSeenTurn } from '../src/decision-log.js';
 import type { Game } from '../src/normalize.js';
 import type { SeenOrder } from '../src/turn-orders.js';
-import { orderFacts, turnOrderFor } from '../src/tools/turn-order.js';
+import { compactTurnOrder, MAX_TURN_ORDER_IDS, orderFacts, turnOrderFor } from '../src/tools/turn-order.js';
 
 const ME = 1100001100;
 const A = 2200002200;
@@ -64,6 +64,42 @@ describe('turnOrderFor', () => {
     const out = game();
     out.players[0]!.state = 'Eliminated';
     expect(await turnOrderFor({ dataDir: dir, game: out, me: ME })).toBeUndefined();
+  });
+
+  it('compactTurnOrder leaves a small game as it is, object for object', async () => {
+    await recordSeenTurn(dir, 555, ME, { turn: 8, orders: [mv(A), mv(ME), mv(B)] });
+    const r = (await turnOrderFor({ dataDir: dir, game: game(), me: ME }))!;
+    expect(compactTurnOrder(r)).toBe(r);
+    expect(JSON.stringify(compactTurnOrder(r))).toBe(JSON.stringify(r));
+  });
+
+  it('compactTurnOrder counts a long id list and the unknown opponents, keeping every known relation and conflict', () => {
+    const ids = (n: number, from: number) => Array.from({ length: n }, (_, i) => from + i);
+    const r = {
+      moveOrder: 'Cycle',
+      cyclic: true,
+      turns: [
+        { turn: 8, status: 'known' as const, order: null, beforeMe: ids(12, 100), afterMe: [200], unknown: ids(11, 300), basis: 'orders' as const },
+        { turn: 9, status: 'projected' as const, order: ids(25, 100), beforeMe: ids(3, 100), afterMe: [], unknown: [300] },
+      ],
+      perOpponent: [
+        { player: 100, thisTurn: 'before' as const, basis: 'orders' as const, fromTurn: 8 },
+        { player: 101, thisTurn: null, basis: null, conflict: true as const },
+        ...ids(MAX_TURN_ORDER_IDS + 1, 300).map((player) => ({ player, thisTurn: null, basis: null })),
+      ],
+      firstMover: null,
+      note: 'n',
+    };
+    const c = compactTurnOrder(r);
+    expect(c.turns[0]).toEqual({ turn: 8, status: 'known', order: null, beforeMeCount: 12, afterMe: [200], unknownCount: 11, basis: 'orders' });
+    // The whole order is the information: kept; short lists stay lists.
+    expect(c.turns[1]).toEqual(r.turns[1]);
+    expect(c.perOpponent).toEqual(r.perOpponent.slice(0, 2));
+    expect(c.perOpponentUnknown).toBe(MAX_TURN_ORDER_IDS + 1);
+    expect(c.note).toBe('n');
+    // At the cap, the unknown opponents are still listed.
+    const atCap = { ...r, turns: [], perOpponent: r.perOpponent.slice(0, 2 + MAX_TURN_ORDER_IDS) };
+    expect(compactTurnOrder(atCap).perOpponent).toHaveLength(2 + MAX_TURN_ORDER_IDS);
   });
 
   it('reads nothing from a turn where fewer of my moves ran than I sent', () => {
