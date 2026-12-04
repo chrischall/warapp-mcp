@@ -5,7 +5,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { writeGameNote } from '../src/game-note-store.js';
@@ -17,6 +17,7 @@ import { writeMyGamesReturn, type SyntheticGame } from './protocol/my-games-bund
 
 let h: Harness | undefined;
 afterEach(async () => {
+  vi.restoreAllMocks();
   turnQueueTiming.secondMs = 1000;
   turnQueueTiming.minReadMs = 10_000;
   await h?.harness.close();
@@ -395,8 +396,14 @@ describe('warapp_turn_queue (#816)', () => {
 
   it('stops starting plans once the time budget is spent: the rest go to `more`', async () => {
     turnQueueTiming.secondMs = 1;
+    // The first plan's timeout is sized to end exactly at the budget, and a timer may fire a millisecond early, so the
+    // clock is moved on past the budget by the plan's own feed read: whether the budget is spent never rests on timer slop.
+    const realNow = Date.now.bind(Date);
+    let skew = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
     h = await harness(tmp(), {
       beforeFeed: async () => {
+        skew += 1000;
         await new Promise((r) => setTimeout(r, 40));
       },
     });
