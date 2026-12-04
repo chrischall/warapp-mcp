@@ -905,7 +905,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   The settings are remembered per game in-process once the game is `Playing` or `Finished` (`ctx.gameFacts`,
   `src/tools/game-facts.ts`, `MAX_GAME_FACTS` 200, least recently used out; never a lobby or picking game, never a failed
   read), so GetGameSettings goes once per started game, not on every plan and get_game.
-  `warapp_recent_events` with `game_id` makes one GameFeed read (settings, `map: false`, a cached map attached) to see
+  `warapp_recent_events` never calls an empty list complete when the push socket did not cover what was asked:
+  `eventsUnreadReason` (`push-not-started`, `push-not-connected`, `no-games-watched`, `game-not-watched` — a game is
+  listened to once its Subscribe went through, the listener's `listeningSince`, reset on a reconnect) gives
+  `eventsUnread: { reason, since, line }`, and with `game_id` `lastTurn` (`lastTurnFromCache`, no request: the two
+  newest consecutive cached boards through `sinceLastTurn`, territories lost and gained, bonuses broken, `current`; the
+  map GameFeed attached, else the stored one). A live socket listening to it gives a plain list and `listening.since`.
+  With `game_id` it also makes one GameFeed read (settings, `map: false`, a cached map attached) to see
   whether the game runs mods (a started game's `modIds` are remembered the same way: one known to run none is not read
   again); a failed one is `modActivity: { unread, note }` saying that could not be read (#862). On a
   mod game it adds `modActivity` from one board read, plus one GameFeed read for the map only when none is cached and
