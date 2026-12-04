@@ -33,6 +33,7 @@ import type { PushTransportName } from '../push/socketio.js';
 import { lookupMeta, mintMeta } from './hints.js';
 import { readAnnotations, respond, untrustedDescription } from './common.js';
 import { defineGatedWrite } from './write-kit.js';
+import { SERVER_INFO } from '../version.js';
 
 /** Which leg serves calls now, and whether the linked token went stale this run. */
 interface SessionTransportView {
@@ -160,7 +161,7 @@ export function registerSessionTools(server: McpServer, deps: SessionToolsDeps):
               'and, once a live board has been read, which client bundle decodes boards (a cached stand-in or not) and ' +
               'which of its reader helpers were verified. ' +
               'Never shows the session cookie. Read-only; use warapp_link_session to link or relink.') +
-          ' `pace` lists the multi-day games waiting on you whose boot is under 6 hours away (boot time plus your banked ' +
+          ' `server` names this server and its version (warapp-mcp and the release running). `pace` lists the multi-day games waiting on you whose boot is under 6 hours away (boot time plus your banked ' +
           'time, less your turn so far), and `bootWarning` names them: from the game list this server last read ' +
           '(warapp_my_games, the chat inbox), else it reads the list itself (one war.app request, over a working direct ' +
           'session only — never by waiting on the browser bridge); `paceUnread` says why when it could not. `mail` is war.app\'s ' +
@@ -188,6 +189,7 @@ export function registerSessionTools(server: McpServer, deps: SessionToolsDeps):
         const pt = deps.pushTransport?.();
         const wall = deps.transport.wall?.() ?? null;
         const base = {
+          server: SERVER_INFO,
           hosted: true,
           linked: true,
           linkedBy: 'host' as const,
@@ -205,6 +207,7 @@ export function registerSessionTools(server: McpServer, deps: SessionToolsDeps):
       if (hosted) {
         const pt = deps.pushTransport?.();
         return respond(undefined, ['compact'], () => ({
+          server: SERVER_INFO,
           hosted: true,
           linked: false,
           activeTransport: 'fetchproxy' as const,
@@ -216,11 +219,13 @@ export function registerSessionTools(server: McpServer, deps: SessionToolsDeps):
       }
       const pt = deps.pushTransport?.();
       const push = { ...(pt ? { pushTransport: pt } : {}), ...decoderView(), ...paceFields };
+      const server = SERVER_INFO;
       return respond(undefined, ['compact'], () => {
-        if (!session) return { linked: false, activeTransport, ...push, hint: HINT_NOT_LINKED };
+        if (!session) return { server, linked: false, activeTransport, ...push, hint: HINT_NOT_LINKED };
         const ageSeconds = Math.max(0, Math.round((now() - Date.parse(session.capturedAt)) / 1000));
         const wall = deps.transport.wall?.() ?? null;
         const base = {
+          server,
           linked: true,
           host: session.host,
           capturedAt: session.capturedAt,

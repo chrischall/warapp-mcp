@@ -1273,6 +1273,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   strength (`lineStrength`: its likely high under fog, its exact strength in full view). Both unmeasured; from a
   25-player game surrendered on turn 4 with 790 armies against 94 of the leader's in view, the estimate read
   off 16% of its frontier.
+- **The running version is reported (chrischall/mcp-utils#453, the fleet standard).** `warapp_healthcheck` (every arm, ok or
+  failing) and `warapp_session_status` (every shape, local and hosted) carry `server: { name, version }` from
+  `SERVER_INFO` (`src/version.ts`, the `VERSION` release-please bumps): a caller tells which release answers in one call.
+  The healthcheck passes it explicitly (`serverInfo`) as well as through `runMcp`'s record, so a test harness reports it too.
 - **One healthcheck for both transports** (`registerAdaptiveHealthcheckTool`): the credential
   probe while the direct leg serves (and until the bridge has carried a request), the bridge probe
   only when this connection's router is on the bridge leg (the fetchproxy bridge is shared
