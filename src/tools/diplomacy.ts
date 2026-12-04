@@ -41,7 +41,7 @@ import { lookupMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
 import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
 import { mapOf } from './map.js';
-import { recordFor, relationPlayers, scopeFrom } from './relations.js';
+import { capFlagTerritories, recordFor, relationPlayers, scopeFrom } from './relations.js';
 import { resolvePlayer } from './resolve.js';
 import { boardHistory, livePlanSetup, requirePlayingSeat, requireTurnPhase } from './turn.js';
 import { resolveTeamsFor } from './team-source.js';
@@ -390,7 +390,7 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
                   // #686: a party broke it in view: it no longer counts (report only).
                   ...(k.broken ? { broken: true } : {}),
                   ...(k.brokenPairs ? { brokenPairs: k.brokenPairs.map((pr) => pr.map(playerRef)) } : {}),
-                  ...(k.flags?.length ? { flags: k.flags.map((f) => ({ ...f, by: playerRef(f.by), against: playerRef(f.against), territories: f.territories.map(name) })) } : {}),
+                  ...(k.flags?.length ? { flags: k.flags.map(capFlagTerritories).map((f) => ({ ...f, by: playerRef(f.by), against: playerRef(f.against), territories: f.territories.map(name) })) } : {}),
                 })),
               }
             : {}),

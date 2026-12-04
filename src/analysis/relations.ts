@@ -509,6 +509,13 @@ export interface WatchFlag {
   cap?: number;
   /** `massing` (growth): the partner's visible growth over the turns compared. */
   growth?: number;
+  /** `massing` (growth): the partner's territories that grew over those turns, most growth first (then id). */
+  grown?: Array<{ territory: number; growth: number }>;
+  /**
+   * `massing` (growth): the covered territories within {@link TRUCE_MASSING_REACH} steps of a stack that grew, by the
+   * growth within reach of each (most first, then id) — the ones to watch when `territories` names a whole front.
+   */
+  byGrowth?: number[];
   /** `outgrowing`: the partner's income over mine. */
   ratio?: number;
   /** `kept`: consecutive quiet turns up to the newest board. */
@@ -560,6 +567,40 @@ export function capSelfCheck(a: Pick<Agreement, 'caps' | 'agreedTurn'>, boards: 
 }
 
 /**
+ * The partner's stacks that grew over the turns of a growth `massing` flag (net, positive only, most first), and the
+ * covered territories within {@link TRUCE_MASSING_REACH} steps of them, by the growth within reach of each: a scope `all`
+ * truce covers the whole front, so these say where to look.
+ */
+function growthNear(graph: MapGraph, covered: readonly number[], turns: ReadonlyArray<ReadonlyMap<number, number>>) {
+  const total = new Map<number, number>();
+  for (const m of turns) for (const [t, d] of m) total.set(t, (total.get(t) ?? 0) + d);
+  const grown = [...total]
+    .filter(([, g]) => g > 0)
+    .map(([territory, growth]) => ({ territory, growth }))
+    .sort((x, y) => y.growth - x.growth || x.territory - y.territory);
+  const isCovered = new Set(covered);
+  const near = new Map<number, number>();
+  for (const g of grown) {
+    // Every territory within reach of the stack, by a bounded walk (a whole-map search per stack is wasted on a big map).
+    const seen = new Set([g.territory]);
+    let ring = [g.territory];
+    for (let d = 1; d <= TRUCE_MASSING_REACH; d++) {
+      const next: number[] = [];
+      for (const t of ring)
+        for (const n of neighborsOf(graph, t))
+          if (!seen.has(n)) {
+            seen.add(n);
+            next.push(n);
+          }
+      ring = next;
+    }
+    for (const t of seen) if (isCovered.has(t)) near.set(t, (near.get(t) ?? 0) + g.growth);
+  }
+  const byGrowth = [...near].sort((x, y) => y[1] - x[1] || x[0] - y[0]).map(([t]) => t);
+  return { grown, byGrowth };
+}
+
+/**
  * What my boards say about the partner keeping `agreement`, over the consecutive turns from the
  * one it was agreed (and before it ended), as flags with their turn and evidence:
  * - `broken`: the partner took a covered territory of mine (not one my own Gift or Blockade handed
@@ -591,6 +632,8 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
     .filter((t) => byTurn.has(t + 1) && inWindow(t))
     .map((t) => ({ from: byTurn.get(t)!, to: byTurn.get(t + 1)! }));
   const growthByTurn = new Map<number, number>();
+  /** Per turn, the partner's growth on each territory near the covered border. */
+  const grownByTurn = new Map<number, Map<number, number>>();
   const eventTurns = new Set<number>();
   for (const { from, to } of pairs) {
     const was = territoryMap(from.board);
@@ -682,15 +725,19 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
     // Its visible armies near the covered border (both boards show them: no fog reveal counts).
     const zone = bfsDistances(graph, covered);
     let growth = 0;
+    const grownAt = new Map<number, number>();
     for (const [t, d] of zone) {
       if (d === 0 || d > TRUCE_MASSING_REACH) continue;
       const b = visibleState(was.get(t));
       const n = visibleState(now.get(t));
       if (!b || !n) continue;
       const armiesOf = (x: TerritoryState) => (ownerOn(x) === partner ? (x.armies ?? 0) : 0);
-      growth += armiesOf(n) - armiesOf(b);
+      const delta = armiesOf(n) - armiesOf(b);
+      growth += delta;
+      if (delta) grownAt.set(t, delta);
     }
     growthByTurn.set(turn, growth);
+    grownByTurn.set(turn, grownAt);
   }
   // Massing: growth on each of the last TRUCE_MASSING_TURNS consecutive pairs.
   // The pairs must run up to the newest board: growth followed by a gap is old news.
@@ -704,11 +751,14 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
     const growth = recent.reduce((s, t) => s + growthByTurn.get(t)!, 0);
     const last = recent.at(-1)!;
     const covered = coveredTerritories(graph, a.terms.scope, mineOn(byTurn.get(last + 1)!.board, me));
+    const { grown, byGrowth } = growthNear(graph, covered, recent.map((t) => grownByTurn.get(t)!));
     flags.push({
       kind: 'massing',
       turn: last,
       territories: covered,
       growth,
+      grown,
+      byGrowth,
       evidence: `its visible armies within ${TRUCE_MASSING_REACH} steps of the covered border grew by ${growth} over turns ${recent[0]}–${last}`,
     });
   }
