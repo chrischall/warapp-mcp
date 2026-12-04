@@ -345,7 +345,7 @@ export function eventsUnreadReason(
 }
 
 const UNREAD_WHY: Record<EventsUnreadReason, string> = {
-  'push-not-started': 'the push socket has not run in this server process (it starts with warapp_wait_for_turn)',
+  'push-not-started': 'the push socket has not run in this server process (it starts with warapp_wait_for_turn); warapp_turn_history, or warapp_plan_turn\'s sinceLastTurn, has the last turn',
   'push-not-connected': 'the push socket is not connected (no war.app tab paired, or the session is down)',
   'no-games-watched': 'no game is watched (only games a warapp_wait_for_turn holds are listened to)',
   'game-not-watched': 'this game is not watched now (only games a warapp_wait_for_turn holds are listened to)',
@@ -392,7 +392,8 @@ export async function lastTurnFromCache(dataDir: string | undefined, gameId: num
     bonusesBroken: since.bonusesBroken ?? [],
     basis:
       'The boards warapp_plan_turn cached at the start of each turn (no request): what changed hands between them, as far ' +
-      'as those boards showed (fog included). `current: false` means a later turn was not planned here.',
+      'as those boards showed (fog included). Both directions mix my orders and theirs: `territoriesGained` includes my own ' +
+      'captures, and `territoriesLost` land I moved off as well as land taken. `current: false` means a later turn was not planned here.',
   };
 }
 
