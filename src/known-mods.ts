@@ -58,12 +58,16 @@ const MODS: KnownMod[] = [
     name: 'Meteor Strike 2',
     turnRules: true,
     note:
-      'This game runs Meteor Strike 2 (mod 677): at the end of each turn, after every order, meteors hit random ' +
-      'territories (any owner, mine included) and take armies first; a territory whose armies and units are all ' +
-      'destroyed turns neutral, and at damage exactly equal to its armies it stays its owner\'s with 0. Optional neutral ' +
-      'alien units spawn on hit neutral territories and attack a random neighbour at each turn end. How many meteors fall, ' +
-      'how often and their damage are the host\'s settings: see this mod\'s settings in this output. The plan does not ' +
-      'model the meteors — size garrisons on what you cannot lose above the damage. Read from its published source ' +
+      'This game runs Meteor Strike 2 (mod 677): at the end of each turn, after every order, aliens move and then meteors ' +
+      'hit random territories (any owner, mine included; each at most once a turn unless the host allows repeats), taking ' +
+      'armies first. A territory turns neutral only when the damage is more than its armies plus its special units\' ' +
+      'health; at damage equal to that or less it stays its owner\'s with what is left (0 at exactly equal). Optional ' +
+      'neutral alien units spawn where a meteor hit a neutral territory or just made one neutral. Each turn end an alien ' +
+      'picks a random neighbour: a neutral one it moves into (merging with an alien there); a player\'s one it hits for ' +
+      'its health, taking no damage itself, and moves in only when that clears it (which turns it neutral). An alien ' +
+      'loses health only when a player attacks it. How many meteors fall, how often and their damage are the host\'s ' +
+      'settings: see this mod\'s settings in this output. The plan does not model the meteors or aliens — size garrisons ' +
+      'on what you cannot lose above the damage. Read from its published source ' +
       '(Meteor Strike Plus); that mod 677 runs that source is unverified.',
   },
 ];
