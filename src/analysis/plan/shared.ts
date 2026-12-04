@@ -1401,6 +1401,14 @@ export interface EnemyDeployEstimate {
    */
   priorHalved?: { prior: number; figure: number; evidence: number; share: number } | null;
   /**
+   * #731 (owner decision 2026-12-03): a free-for-all of `seats` ≥ `FFA_BIG_SEATS` whose fog prior (`prior`, the whole
+   * figure `prior` reports) is at least `FFA_BIG_PRIOR_RATIO` × `evidence` (the larger of its visible and tracked income),
+   * capped at that multiple (`figure`, never below `evidence`) before #235's blend and #368's thin evidence (whose upper
+   * bound, the past winners' pace included, it tops) used it, at any frontier coverage. Present only when it is the
+   * figure used: where `priorHalved`'s gate also holds, the lower one works and only it is reported.
+   */
+  priorCapped?: { prior: number; figure: number; evidence: number; seats: number } | null;
+  /**
    * G2 (PLAN-TEAMS D3): the Sanctions in effect on it that the decoder is sure of. `before`: the
    * estimate's income (card left out) before the cut; `after`: what it is now (`estimate` less its card).
    * `applied`: the figure was cut — any source, the fog prior included. `carried`: the figure was read

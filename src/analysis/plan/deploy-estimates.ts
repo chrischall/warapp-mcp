@@ -60,6 +60,20 @@ export const FFA_PRIOR_LEAD_RATIO = 1.5;
 /** #731: the frontier coverage share from which {@link FFA_PRIOR_LEAD_RATIO}'s gate halves the prior. */
 export const FFA_PRIOR_MIN_COVERAGE = 0.4;
 
+/**
+ * #731 (owner decision 2026-12-03): in a free-for-all of this many seats or more (me and the players out included), a
+ * fog prior at least {@link FFA_BIG_PRIOR_RATIO} × the evidence (the larger of its visible and tracked income) is capped
+ * at that multiple of the evidence, never below it, whatever share of its frontier is read, before #235's blend and
+ * #368's thin evidence use it; thin evidence's upper bound (the past winners' pace included) is capped there too. Where
+ * #783's halving ({@link FFA_PRIOR_LEAD_RATIO}) also holds, the lower figure works. On 18 finished FFAs (527 logged
+ * estimates) the trailers of the two 7+ seat games read 2.65× the truth; the cap changes 15 trailer estimates there and
+ * no top earner's (7-16 seats 2.65× → 2.51×, every share under ½ unchanged). Thin data: two games, no top earner inside
+ * the gate, and leaving one game out it missed by one estimate (see src/analysis/CLAUDE.md).
+ */
+export const FFA_BIG_SEATS = 7;
+/** #731: how many times the evidence a 7+ seat free-for-all's fog prior may be ({@link FFA_BIG_SEATS}). */
+export const FFA_BIG_PRIOR_RATIO = 1.5;
+
 /** #775: whether a format's lift is held back on an opponent I lead ({@link FFA_LEAD_INCOME_RATIO}): free-for-alls only. */
 export function trackCalibrationLeadGateFor(format: ProfileFormat): boolean {
   return format === 'ffa';
@@ -407,7 +421,7 @@ export function enemyDeployEstimates(
     // #731: in a free-for-all, a prior FFA_PRIOR_LEAD_RATIO times the evidence on a well-read frontier is halved (never
     // below the evidence) before the blend and thin evidence use it; `prior` still reports it whole.
     const evidence = Math.max(visible, tracked ?? 0);
-    const priorHalved: EnemyDeployEstimate['priorHalved'] =
+    const halved: EnemyDeployEstimate['priorHalved'] =
       prior?.format === 'ffa' &&
       priorFigure !== null &&
       tracked !== null &&
@@ -417,7 +431,16 @@ export function enemyDeployEstimates(
       priorFigure >= FFA_PRIOR_LEAD_RATIO * evidence
         ? { prior: priorFigure, figure: Math.max(evidence, Math.ceil(priorFigure / 2 - 1e-9)), evidence, share: coverage.share }
         : null;
-    const priorWorked = priorHalved ? priorHalved.figure : priorFigure;
+    // #731 (2026-12-03): in a 7+ seat free-for-all a prior FFA_BIG_PRIOR_RATIO times the evidence is capped there, at any
+    // coverage; with #783's halving too, the lower figure works.
+    const seats = prior?.format === 'ffa' ? 1 + (prior.opponents ?? 1) + (prior.out?.length ?? 0) : 0;
+    const capped: EnemyDeployEstimate['priorCapped'] =
+      seats >= FFA_BIG_SEATS && priorFigure !== null && tracked !== null && evidence > 0 && priorFigure >= FFA_BIG_PRIOR_RATIO * evidence
+        ? { prior: priorFigure, figure: Math.max(evidence, Math.ceil(FFA_BIG_PRIOR_RATIO * evidence - 1e-9)), evidence, seats }
+        : null;
+    const priorCapped = capped && (!halved || capped.figure < halved.figure) ? capped : null;
+    const priorHalved = priorCapped ? null : halved;
+    const priorWorked = priorCapped ? priorCapped.figure : priorHalved ? priorHalved.figure : priorFigure;
     // A usable track replaces the single-turn observed figure (S3; #235 1c: its newest reading too).
     const seenSource: EnemyDeployEstimate['source'] =
       tracked !== null
@@ -485,8 +508,10 @@ export function enemyDeployEstimates(
       if (thinCoverage || rising) {
         const trend = rising ? Math.min(couldEarn, rising[2]! + Math.ceil((rising[2]! - rising[0]!) / 2 - 1e-9)) : null;
         const lower = Math.min(couldEarn, Math.max(visible, tracked, trend ?? 0));
-        // #419: the top of its range is the larger of the prior and the past winners' pace.
-        const upper = Math.max(lower, Math.min(couldEarn, paceTop ?? priorWorked ?? couldEarn));
+        // #419: the top of its range is the larger of the prior and the past winners' pace (#731: not past a 7+ seat
+        // free-for-all's cap, which tops the pace too).
+        const paceUsed = priorCapped ? null : paceTop;
+        const upper = Math.max(lower, Math.min(couldEarn, paceUsed ?? priorWorked ?? couldEarn));
         const midpoint = lower + Math.ceil((upper - lower) / 2 - 1e-9);
         // What the evidence gives without thin evidence (the track, or #235's prior shrunk toward it),
         // never below the lower bound: the figure meets it at LOW_COVERAGE, so it does not jump there.
@@ -507,10 +532,10 @@ export function enemyDeployEstimates(
             toward,
             weight,
             figure,
-            ...(paceTop !== null && prior?.winnerPace
+            ...(paceUsed !== null && prior?.winnerPace
               ? {
                   pace: {
-                    figure: paceTop,
+                    figure: paceUsed,
                     basis: prior.winnerPace.basis,
                     afterTurn: prior.winnerPace.afterTurn,
                     games: prior.winnerPace.games,
@@ -588,6 +613,7 @@ export function enemyDeployEstimates(
       ...(trackCalibration ? { trackCalibration } : {}),
       ...(trackCalibrationHeld ? { trackCalibrationHeld } : {}),
       ...(priorHalved ? { priorHalved } : {}),
+      ...(priorCapped ? { priorCapped } : {}),
       ...(priorFull !== null && priorFigure! < priorFull ? { stated: { full: priorFull, scaled: priorFigure!, lower: seen, midpoint: statedMid } } : {}),
     };
   });
