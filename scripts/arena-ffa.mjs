@@ -4,9 +4,23 @@
 // Usage: npm run build && node scripts/arena-ffa.mjs --players 3 --seeds 1-100 --fog --config weak-cleanup [--turns 40]
 // `--config` is a comma list of `PlanOptions.experiments` names joined by `+` (`base` for the baseline alone).
 // Prints one JSON line per game: {players, seed, seat, config, result} (seat -1 for the baseline).
-import { playArenaFfa, plannerBot } from '../dist/analysis/arena.js';
+// Summary: node scripts/arena-ffa.mjs --summarize games.jsonl [more.jsonl …] prints one JSON line per config and
+// player count (`ffaPairedSummary`): each variant game against the same seat of the baseline game of its seed, as
+// `outcome` (won, then alive, then others eliminated) and `standing` (won > alive > out, then final income), each with
+// better/worse/same and a two-sided sign-test p; `definitions` spells both out.
+import { readFileSync } from 'node:fs';
+import { ffaPairedSummary, playArenaFfa, plannerBot } from '../dist/analysis/arena.js';
 
 const args = process.argv.slice(2);
+const at = args.indexOf('--summarize');
+if (at >= 0) {
+  const lines = args
+    .slice(at + 1)
+    .filter((f) => !f.startsWith('--'))
+    .flatMap((f) => readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+  for (const s of ffaPairedSummary(lines)) console.log(JSON.stringify(s));
+  process.exit(0);
+}
 const opt = (name, dflt) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : dflt;
