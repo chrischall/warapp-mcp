@@ -15,6 +15,7 @@ import { carriesTeam } from '../teams.js';
 import { opponentCanHold } from './card-advice.js';
 import { namer } from './common.js';
 import type { ChatTruce } from '../analysis/chat-read.js';
+import { agreementState, type Agreement, type RelationPlayer } from '../analysis/relations.js';
 import type { CardsInEffect } from '../analysis/cards-in-effect.js';
 import type { ModAlliancesRead } from './mod-alliances.js';
 
@@ -295,12 +296,39 @@ export interface HeadroomPartners {
 }
 
 /** {@link HeadroomPartners.ids}: my active or in-notice truce and pact partners, Diplomacy cards with me, Diplomacy 2 allies. */
-export function headroomPartnerIds(truces: ReadonlyMap<number, ChatTruce>, cards: Pick<CardsInEffect, 'diplomacy'>, mod: ModAlliancesRead): Set<number> {
+export function headroomPartnerIds(
+  truces: ReadonlyMap<number, ChatTruce>,
+  cards: Pick<CardsInEffect, 'diplomacy'>,
+  mod: ModAlliancesRead,
+  noticeEnding: ReadonlySet<number> = new Set(),
+): Set<number> {
   const ids = new Set<number>();
-  for (const [player, truce] of truces) if (truce === 'active' || truce === 'in-notice') ids.add(player);
+  for (const [player, truce] of truces) if (truce === 'active' || (truce === 'in-notice' && !noticeEnding.has(player))) ids.add(player);
   for (const d of cards.diplomacy) ids.add(d.player);
   if (mod.status === 'read') for (const a of mod.allies) ids.add(a);
   return ids;
+}
+
+/**
+ * Partners in notice whose notice ends by next turn (`endsTurn` ≤ turn + 1), with no other agreement still active: they
+ * may attack from next turn, so their headroom rows stay in the warning (#880 review). Empty when the turn is unknown.
+ */
+export function noticeEndingPartners(agreements: readonly Agreement[] | undefined, turn: number | null, players: readonly RelationPlayer[]): Set<number> {
+  const ending = new Set<number>();
+  const held = new Set<number>();
+  if (!Array.isArray(agreements) || turn === null) return ending;
+  for (const a of agreements) {
+    try {
+      if (!a || typeof a.with !== 'number' || a.enforced === true) continue;
+      const st = agreementState(a, turn, players);
+      if (st.phase === 'active') held.add(a.with);
+      else if (st.phase === 'notice' && st.endsTurn !== undefined && st.endsTurn <= turn + 1) ending.add(a.with);
+    } catch {
+      // Skip what cannot be read.
+    }
+  }
+  for (const id of held) ending.delete(id);
+  return ending;
 }
 
 /** The opponents' teams for the tripwire and the headroom table, from the players' team fields. */

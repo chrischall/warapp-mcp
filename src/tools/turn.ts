@@ -239,7 +239,7 @@ import { recordIncomeLow } from '../decision-log.js';
 import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
 import { scoutAtFirstContact } from './scout.js';
 import { cardsSeen } from '../card-state.js';
-import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
+import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
@@ -5331,7 +5331,14 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         };
         const headroomRows = safeHeadroom(headroomInput);
         // The warning leaves out a row whose only threat is a partner (truce or pact, a Diplomacy card, a Diplomacy 2 ally).
-        const partnerIds = headroomPartnerIds(chatTruces(ledger ? ledgerTruces(ledger) : undefined, turnNumber, game.players), boardCardsInEffect(game, me, turnNumber, info), modRead);
+        // A partner whose notice ends by next turn keeps its rows: it may attack from then (#880 review).
+        const agreementsWithMe = ledger ? ledgerTruces(ledger) : undefined;
+        const partnerIds = headroomPartnerIds(
+          chatTruces(agreementsWithMe, turnNumber, game.players),
+          boardCardsInEffect(game, me, turnNumber, info),
+          modRead,
+          noticeEndingPartners(agreementsWithMe, turnNumber, game.players),
+        );
         const headroom = headroomWarnings(headroomRows, modelled, !teamsKnown, {
           ids: partnerIds,
           rowsWithout: () => safeHeadroom({ ...headroomInput, staticSeats: new Map([...headroomInput.staticSeats, ...[...partnerIds].map((id) => [id, 'partner'] as const)]) }),

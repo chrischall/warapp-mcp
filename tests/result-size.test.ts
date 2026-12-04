@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { minifyResult, withMinifiedJson } from '../src/tools/minify.js';
 import { WARAPP_UNTRUSTED_NOTE } from '../src/tools/common.js';
-import { headroomPartnerIds, headroomWarnings } from '../src/tools/survival.js';
+import { headroomPartnerIds, headroomWarnings, noticeEndingPartners } from '../src/tools/survival.js';
 import type { HeadroomRow } from '../src/analysis/headroom.js';
 import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
 
@@ -216,5 +216,25 @@ describe('warapp_submit_turn headroom warning (#275 c), compact', () => {
     );
     expect([...ids].sort()).toEqual([1, 2, 4, 5]);
     expect([...headroomPartnerIds(new Map(), { diplomacy: [] }, { status: 'no-mod' })]).toEqual([]);
+  });
+
+  it('an in-notice partner whose notice ends by next turn is no partner: its rows are the warning that matters (#880 review)', () => {
+    const truces = new Map([
+      [2, 'in-notice'],
+      [6, 'in-notice'],
+    ] as const);
+    const ids = headroomPartnerIds(truces, { diplomacy: [] }, { status: 'no-mod' }, new Set([6]));
+    expect([...ids]).toEqual([2]);
+  });
+
+  it('noticeEndingPartners: in-notice agreements whose notice ends at turn + 1 or sooner, unless another agreement with that partner is active', () => {
+    const players = [10, 20, 30, 40].map((id) => ({ id, state: 'Playing' }));
+    const agreement = (withId: number, status: string, noticeTurn?: number) =>
+      ({ with: withId, status, terms: { noticeTurns: 2 }, ...(noticeTurn !== undefined ? { noticeTurn } : {}) }) as never;
+    // Turn 7: notice given on 6 ends on 8 (= 7 + 1); notice given on 7 ends on 9.
+    const ending = noticeEndingPartners([agreement(20, 'notice-by-them', 6), agreement(30, 'notice-by-me', 7), agreement(40, 'agreed'), agreement(40, 'notice-by-them', 6)], 7, players as never);
+    expect([...ending]).toEqual([20]);
+    expect([...noticeEndingPartners(undefined, 7, players as never)]).toEqual([]);
+    expect([...noticeEndingPartners([agreement(20, 'notice-by-them', 6)], null, players as never)]).toEqual([]);
   });
 });
