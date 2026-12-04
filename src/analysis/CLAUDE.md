@@ -1865,3 +1865,17 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   an FFA's non-primary borders at the stacks alone, without the deploy share), `legacy-frontier`
   (rule 4d's total sums every border's full need) and `legacy-contact-holds` (#789: a 1v1 in contact spreads what is
   left over floored borders even when that saves nothing) and `legacy-no-sure-strikes` (#813: no sure strikes). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
+  **The FFA arena (#870, `playArenaFfa`, `scripts/arena-ffa.mjs`):** 3 to 6 seats on a map of ~50 territories a seat,
+  the move order rotating; an elimination is credited to the seat that took the most of the loser's last land. One seat
+  plays a variant, the others today's planner, paired against the same seed with today's planner on every seat.
+  **#870's clean-up switch (`experiments: ['weak-cleanup']`, `src/analysis/plan/weak-cleanup.ts`, off by default, golden
+  byte-identical):** "weak" is `weakestNeighbours` on the planner's deploy estimates, in an FFA of two or more opponents,
+  never a truce partner, an enforced truce's player or a `truce.noTarget` territory. A weak opponent's territory beside
+  mine with at most `CLEANUP_MAX_ARMIES` (2) is a pass 3 capture through #281's empty-enemy path (guard on or off), sized
+  for its defenders + its stacks beside it + its deploy shared over its fronts, at that size or not at all. Arena (fog, 40
+  turns; 3p 60 seeds × 3 seats, 4p 10 seeds × 4 seats): 3p wins 60 → 63, my eliminations of others 42 → 46, lost 42 → 43,
+  better/worse 11/6, both seed halves up; 4p 10 → 10, 3 → 3. Within seed noise, so opt-in only. Measured and dropped:
+  acting on a weak opponent's #818 route (`reliable`, out within 2 turns) changed no game (under fog a weak player's land
+  almost always borders fog), and weighing its bonus break as a 1v1's left 3p wins at 60 → 60 and cut 4p eliminations
+  3 → 1. The arena under-samples the owner's case: its guard keeps every enemy territory at 1 or more and players rarely
+  collapse to a tiny income.
