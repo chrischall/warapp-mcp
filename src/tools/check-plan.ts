@@ -52,7 +52,9 @@ import {
 } from './turn.js';
 import { resolveTeamsFor } from './team-source.js';
 import { callScoped } from './game-refresh.js';
-import { prepareSubmit } from './prepare-submit.js';
+import { OWNER_APPROVES_REFUSAL, prepareSubmit } from './prepare-submit.js';
+import { ownerApproves } from './game-note.js';
+import { MAX_GAME_NOTE_CHARS } from '../game-note-store.js';
 import { pactPairs } from '../analysis/pacts.js';
 import { plannerSettings } from '../analysis/planner-settings.js';
 import { stressOpponents } from './stress-opponents.js';
@@ -237,7 +239,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           'a territory an ally holds (the game skips it; its armies sit idle). ' +
           `Refuses outside a turn phase. ${BRIDGE_NOTE} Read-only on ` +
           'war.app; it never submits orders. `prepare_submit: true` (single `orders` only) adds `submit`: warapp_submit_turn\'s own ' +
-          'preview and confirmToken for these orders (confirm with warapp_confirm); it only mints the token, and a token is not approval.',
+          'preview and confirmToken for these orders (confirm with warapp_confirm, expect_tool warapp_submit_turn); it only mints the token, and a token is not approval.',
       ),
       _meta: lookupMeta(['check my plan', 'stress test my orders', 'what can my opponent do to this turn', 'is this plan safe']),
       annotations: readAnnotations('Stress-test a war.app turn'),
@@ -327,13 +329,22 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
               'seen since) deploys that card on top of its estimate; "none": the replies are sized without it. Each ' +
               "`enemyDeploy` entry shows the card apart as `cardBonus`, so run both to see which risks rest on a guessed card.",
           ),
+        game_note: z
+          .string()
+          .max(MAX_GAME_NOTE_CHARS * 4)
+          .optional()
+          .describe(
+            'With prepare_submit only: warapp_submit_turn\'s `game_note`, kept in the prepared submit (its preview shows it) and saved ' +
+              'once the orders are sent. Refused without prepare_submit (a check saves nothing).',
+          ),
         prepare_submit: z
           .boolean()
           .optional()
           .describe(
             'true: also return warapp_submit_turn\'s preview of these orders and its confirmToken (`submit`), so the next call ' +
-              'can confirm (warapp_confirm with the token alone). Single `orders` only, never with `alternatives`. Sends nothing; ' +
-              'the token is not approval (`submit.approval`). A submit refusal is `submit.refused`.',
+              'can confirm (warapp_confirm with the token and expect_tool). Single `orders` only, never with `alternatives`. Sends nothing; ' +
+              'the token is not approval (`submit.approval`). A submit refusal is `submit.refused`; so is any game flagged `owner_approves` ' +
+              '(warapp_set_game_note).',
           ),
         view: viewArg(
           VIEWS,
@@ -342,7 +353,12 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ),
       }),
     },
-    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, prepare_submit, view }, toolCtx: ServerContext) => {
+    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, prepare_submit, game_note, view }, toolCtx: ServerContext) => {
+      if (game_note !== undefined && prepare_submit !== true) {
+        throw new McpToolError('game_note is saved only with the orders, so it needs prepare_submit: true (a check saves nothing): nothing was checked.', {
+          hint: 'Pass prepare_submit: true with it, or keep the note with warapp_set_game_note or warapp_submit_turn\'s game_note.',
+        });
+      }
       // A token for one order set only: refused before anything is read.
       if (prepare_submit === true && alternatives?.length) {
         throw new McpToolError('prepare_submit works with a single `orders` set, never with `alternatives`: nothing was checked.', {
@@ -1297,7 +1313,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
       const main = await runOrders(orders, true);
       if (!alternatives?.length) {
         const def = prepare_submit === true ? submitTurnDefinition(ctx) : undefined;
-        const submit = def ? await prepareSubmit(def, toolCtx, { game_id, orders, ...(player !== undefined ? { player } : {}), ...(givenIncome !== undefined ? { income: givenIncome } : {}) }) : undefined;
+        // The owner approves this game's turns: no token is minted here; he sees submit_turn's own preview.
+        const ownerOnly = def ? await ownerApproves(ctx.dataDir, game.id, me.id) : false;
+        const submit = ownerOnly ? { refused: OWNER_APPROVES_REFUSAL } : def ? await prepareSubmit(def, toolCtx, { game_id, orders, ...(player !== undefined ? { player } : {}), ...(givenIncome !== undefined ? { income: givenIncome } : {}), ...(game_note !== undefined ? { game_note } : {}) }) : undefined;
         return respond(view, VIEWS, (rung) => ({ ...main.build(rung), ...(submit ? { submit } : {}) }));
       }
       // #791 item 5: two or three order sets side by side; only the first is kept in the decision log.

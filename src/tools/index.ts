@@ -79,7 +79,7 @@ import { createWarappBridge, type WarappBridge } from '../transport-bridge.js';
 import { readTimezone, withLocalTimes } from '../local-time.js';
 import { withArgumentReport } from './argument-report.js';
 import { withMinifiedJson } from './minify.js';
-import { registerWarappConfirmTool } from './confirm.js';
+import { registerWarappConfirmTool, withExpectTool } from './confirm.js';
 
 type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' | 'mapCache'> & {
   /**
@@ -107,7 +107,7 @@ export function registerAllTools(server: McpServer, deps: ToolDeps = {}): void {
   // #842: every tool reports the arguments it does not take (warapp_check_plan refuses them).
   // Every tool's JSON text is minified, outermost so nothing re-indents it (src/tools/minify.ts).
   withMinifiedJson(server, () =>
-    withLocalTimes(server, readTimezone(deps.env ?? process.env), () => withArgumentReport(server, () => registerEveryTool(server, deps))),
+    withLocalTimes(server, readTimezone(deps.env ?? process.env), () => withArgumentReport(server, () => withExpectTool(server, () => registerEveryTool(server, deps)))),
   );
 }
 

@@ -24,11 +24,11 @@ describe('warapp_confirm: a confirm with the token alone', () => {
     const s = await harness();
     const preview = payload<Phase1>(await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD }));
     expect(preview.confirmTool).toBe('warapp_confirm');
-    const p = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: preview.confirmToken }));
+    const p = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: preview.confirmToken, expect_tool: 'warapp_submit_turn' }));
     expect(p).toMatchObject({ status: 'committed', outcome: 'confirmed', orderCount: 3 });
     expect(s.sent).toHaveLength(1);
     // One approval acts once: the token alone again finds nothing, and the full confirm is spent.
-    const again = await h!.call('warapp_confirm', { confirmToken: preview.confirmToken });
+    const again = await h!.call('warapp_confirm', { confirmToken: preview.confirmToken, expect_tool: 'warapp_submit_turn' });
     expect(again.isError).toBe(true);
     expect(textOf(again)).toMatch(/PENDING_NOT_FOUND/);
     const full = await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD, confirmToken: preview.confirmToken });
@@ -40,7 +40,7 @@ describe('warapp_confirm: a confirm with the token alone', () => {
     const s = await harness();
     const preview = payload<Phase1>(await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD }));
     processPendingCalls().clear();
-    const r = await h!.call('warapp_confirm', { confirmToken: preview.confirmToken });
+    const r = await h!.call('warapp_confirm', { confirmToken: preview.confirmToken, expect_tool: 'warapp_submit_turn' });
     expect(r.isError).toBe(true);
     expect(textOf(r)).toMatch(/Nothing was sent/);
     expect(textOf(r)).toMatch(/call the original tool again with the same arguments plus confirmToken/);
@@ -54,7 +54,7 @@ describe('warapp_confirm: a confirm with the token alone', () => {
     const s = await harness();
     const preview = payload<Phase1>(await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD }));
     Object.assign(s.pages, signedIn(BOB.feed));
-    const r = await h!.call('warapp_confirm', { confirmToken: preview.confirmToken });
+    const r = await h!.call('warapp_confirm', { confirmToken: preview.confirmToken, expect_tool: 'warapp_submit_turn' });
     expect(r.isError).toBe(true);
     expect(s.sent).toEqual([]);
   });

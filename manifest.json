@@ -241,7 +241,7 @@
     },
     {
       "name": "warapp_confirm",
-      "description": "Confirm any previewed write with its confirmToken alone (the server kept the arguments); after a restart, repeat the original call with the token"
+      "description": "Confirm any previewed write with its confirmToken alone and expect_tool (the server kept the arguments; another tool's token is refused); after a restart, repeat the original call with the token"
     },
     {
       "name": "warapp_get_my_orders",

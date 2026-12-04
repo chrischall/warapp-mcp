@@ -451,7 +451,8 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
           ...(g.boot?.realTime ? { realTime: true } : {}),
           left: g.players.filter((p) => p.state === 'Playing').length,
           ...(unread.length ? { unread } : {}),
-          ...(note ? { note: { text: [...note.text].length > QUEUE_NOTE_MAX ? `${[...note.text].slice(0, QUEUE_NOTE_MAX).join('')}…` : note.text, turn: note.turn } } : {}),
+          ...(note?.ownerApproves ? { ownerApproves: true } : {}),
+          ...(note?.text ? { note: { text: [...note.text].length > QUEUE_NOTE_MAX ? `${[...note.text].slice(0, QUEUE_NOTE_MAX).join('')}…` : note.text, turn: note.turn } } : {}),
         };
         if (isRecord(base.note) && note && [...note.text].length > QUEUE_NOTE_MAX) base.note.cut = [...note.text].length - QUEUE_NOTE_MAX;
         if (g.state === PICKS_STATE) return { ...base, status: 'picks', reason: 'Territories are being picked: warapp_plan_picks, then warapp_submit_picks.' };

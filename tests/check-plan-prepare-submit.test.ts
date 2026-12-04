@@ -40,6 +40,8 @@ describe('warapp_check_plan prepare_submit', () => {
     expect(p.safe).not.toBeUndefined();
     expect(p.submit.status).toBe('confirmation-required');
     expect(p.submit.confirmTool).toBe('warapp_confirm');
+    expect(p.submit).toMatchObject({ expectTool: 'warapp_submit_turn' });
+    expect(p.submit.approval).toMatch(/expect_tool/);
     expect(p.submit.approval).toMatch(/not permission/);
     expect(p.submit.approval).toMatch(/owner/);
     // The same preview submit_turn shows for the same orders.
@@ -47,7 +49,7 @@ describe('warapp_check_plan prepare_submit', () => {
     expect(p.submit.preview).toEqual(own.preview);
     expect(s.sent).toEqual([]);
     // The token-only confirm sends the checked orders once.
-    const done = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken }));
+    const done = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken, expect_tool: 'warapp_submit_turn' }));
     expect(done).toMatchObject({ status: 'committed', orderCount: 3 });
     expect(s.sent).toHaveLength(1);
   });
@@ -75,7 +77,7 @@ describe('warapp_check_plan prepare_submit', () => {
     // …and with another account signed in, neither confirm path sends.
     const r = await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD, confirmToken: p.submit.confirmToken });
     expect(r.isError).toBe(true);
-    const viaToken = await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken });
+    const viaToken = await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken, expect_tool: 'warapp_submit_turn' });
     expect(viaToken.isError).toBe(true);
     expect(s.sent).toEqual([]);
   });
