@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { WarappBundle } from '../src/protocol/bundle.js';
 import { Reader, Writer } from '../src/protocol/codec.js';
 import { modTableView, parseModTable } from '../src/mod-data.js';
-import { MAX_EVENT_SHAPES, MAX_MINE_CHANGES, MAX_MOD_EVENTS, messageShape, modEventsIn, modTurnSummary, readModSettings, type ModEvent } from '../src/mod-state.js';
+import { MAX_CHANGE_UNITS, MAX_EVENT_SHAPES, MAX_MINE_CHANGES, MAX_MOD_EVENTS, messageShape, modEventsIn, modTurnSummary, readModSettings, type ModEvent } from '../src/mod-state.js';
 import { readLatestGameInfo, standingFromInfo } from '../src/live.js';
 import { normalizeGame } from '../src/normalize.js';
 import { untrustedText } from '../src/tools/common.js';
@@ -127,6 +127,42 @@ describe('modEventsIn and custom units on the live board', () => {
     ]);
   });
 
+  it("reads each change's units: those added (kind, name, owner; the first few) and how many were removed", () => {
+    const alien = (c: string) => ({ kind: 'custom' as const, id: c.repeat(32), owner: annIn, health: 3, name: '{"Name":"Alien","ModID":677}' });
+    const info = readLatestGameInfo(
+      bundle,
+      bytes((w) =>
+        writeLatestGameInfo(w, [{ id: 5, fogLevel: 2, owner: 0, armies: 0 }], [annIn], {}, undefined, undefined, {
+          index: 3,
+          orders: [
+            {
+              player: 0,
+              order: {
+                kind: 'event',
+                message: 'm',
+                changes: [
+                  {
+                    territory: 5,
+                    addUnits: [alien('a'), null, alien('b'), alien('c'), alien('d'), alien('e'), alien('f')],
+                    removeUnits: ['1'.repeat(32), '2'.repeat(32)],
+                  },
+                  { territory: 6, addUnits: [{ kind: 'commander', id: '9'.repeat(32), owner: 0 }] },
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    const [a, b] = modEventsIn(info, players)!.events[0]!.changes!;
+    expect(a!.unitsAdded).toBe(6);
+    expect(a!.addedUnits).toHaveLength(MAX_CHANGE_UNITS);
+    expect(a!.addedUnits![0]).toEqual({ kind: 'custom', name: 'Alien', owner: ann.id });
+    expect(a!.unitsRemoved).toBe(2);
+    expect(a!.removedUnitIds).toEqual(['1'.repeat(32), '2'.repeat(32)]);
+    expect(b).toEqual({ territoryId: 6, unitsAdded: 1, addedUnits: [{ kind: 'commander', owner: 'neutral' }] });
+  });
+
   it('no last turn is undefined', () => {
     const info = readLatestGameInfo(bundle, bytes((w) => writeLatestGameInfo(w, [{ id: 5, fogLevel: 2, owner: 0, armies: 0 }], [annIn])));
     expect(modEventsIn(info, players)).toBeUndefined();
@@ -223,11 +259,12 @@ describe('modTurnSummary: my territories first, counted by kind, what the turn d
       names: names(10),
       armiesBefore: new Map([[5, 10], [6, 8]]),
     });
+    // Losses first (by the armies the events took), then the rest the same way, then by id.
     expect(out.mine).toEqual([
-      { territoryId: 5, name: 'Land 5x', events: 2, armiesBefore: 10, armiesAfter: 0, lostTo: 'neutral' },
-      { territoryId: 6, name: 'Land 6x', events: 1, armiesBefore: 8, armiesAdded: -3 },
-      { territoryId: 7, name: 'Land 7x', events: 1, armiesAfter: 3 },
+      { territoryId: 5, name: 'Land 5x', events: 2, armiesBefore: 10, armiesAfter: 0, armiesAfterBasis: 'events', lostTo: 'neutral' },
       { territoryId: 8, name: 'Land 8x', events: 1, lostTo: 7176543229 },
+      { territoryId: 6, name: 'Land 6x', events: 1, armiesBefore: 8, armiesAdded: -3 },
+      { territoryId: 7, name: 'Land 7x', events: 1, armiesAfter: 3, armiesAfterBasis: 'events' },
     ]);
     expect(out.mineOmitted).toBe(0);
   });
@@ -238,7 +275,7 @@ describe('modTurnSummary: my territories first, counted by kind, what the turn d
     const out = modTurnSummary({ events, heldBefore: held, me: ME });
     expect(out.mine).toHaveLength(MAX_MINE_CHANGES);
     expect(out.mineOmitted).toBe(4);
-    expect(out.mine[0]).toEqual({ territoryId: 1, events: 1, armiesAfter: 0 });
+    expect(out.mine[0]).toEqual({ territoryId: 1, events: 1, armiesAfter: 0, armiesAfterBasis: 'events' });
   });
 
   it('caps the changes each kept event shows', () => {
@@ -247,6 +284,82 @@ describe('modTurnSummary: my territories first, counted by kind, what the turn d
     expect(out.events[0]!.changes).toHaveLength(50);
     expect(out.events[0]!.changesOmitted).toBe(10);
     // The territory past the shown changes is still read for what happened to me.
-    expect(out.mine).toEqual([{ territoryId: 55, events: 1, armiesAfter: 0 }]);
+    expect(out.mine).toEqual([{ territoryId: 55, events: 1, armiesAfter: 0, armiesAfterBasis: 'events' }]);
+  });
+
+  it('counts a territory captured this turn and then wiped as mine, and never pairs armiesAdded with armiesBefore', () => {
+    // A mod's end-of-turn effect runs after every order: 4 was taken this turn, then struck and turned neutral.
+    const wipe = (t: number, armies: number): ModEvent => ({
+      player: null,
+      message: 'm',
+      changes: [{ territoryId: t, addArmies: -armies, setOwner: 'neutral' }],
+    });
+    const out = modTurnSummary({
+      events: [wipe(9, 1), wipe(3, 2), wipe(4, 6)],
+      heldBefore: new Set([3]),
+      captured: new Map<number, true | 'attempted'>([
+        [4, true],
+        [9, 'attempted'],
+      ]),
+      me: ME,
+      armiesBefore: new Map([[3, 12]]),
+      armiesNow: new Map([[3, 0]]),
+    });
+    expect(out.mine).toEqual([
+      // Lost first, by the armies the events took: 4 lost 6, 3 lost 2, 9 lost 1.
+      { territoryId: 4, events: 1, capturedThisTurn: true, armiesAfter: 0, armiesAfterBasis: 'ended-neutral', armiesAdded: -6, lostTo: 'neutral' },
+      // The board shows 3 after the turn: its figure wins; armiesAdded stays relative to the post-orders count.
+      { territoryId: 3, events: 1, armiesBefore: 12, armiesAfter: 0, armiesAfterBasis: 'board', armiesAdded: -2, lostTo: 'neutral' },
+      { territoryId: 9, events: 1, capturedThisTurn: 'attempted', armiesAfter: 0, armiesAfterBasis: 'ended-neutral', armiesAdded: -1, lostTo: 'neutral' },
+    ]);
+    // Events on captured land count as mine too.
+    expect(out.events.map((e) => e.changes![0]!.territoryId)).toEqual([9, 3, 4]);
+  });
+
+  it('a territory that ended neutral after an event added armies has no inferred figure', () => {
+    const out = modTurnSummary({
+      events: [{ player: null, message: 'm', changes: [{ territoryId: 2, addArmies: 3, setOwner: 'neutral' }] }],
+      heldBefore: new Set([2]),
+      me: ME,
+    });
+    expect(out.mine).toEqual([{ territoryId: 2, events: 1, armiesAdded: 3, lostTo: 'neutral' }]);
+  });
+
+  it('reads the units a change put on and took off my land: mine removed, and my Commander', () => {
+    const out = modTurnSummary({
+      events: [
+        { player: null, message: 'units', changes: [{ territoryId: 2, unitsRemoved: 2, removedUnitIds: ['a'.repeat(32), 'b'.repeat(32)] }] },
+        {
+          player: null,
+          message: 'alien',
+          changes: [{ territoryId: 3, unitsAdded: 1, addedUnits: [{ kind: 'custom', name: 'Alien', owner: 'neutral' }] }],
+        },
+        { player: null, message: 'far', changes: [{ territoryId: 7, unitsRemoved: 1, removedUnitIds: ['c'.repeat(32)] }] },
+      ],
+      heldBefore: new Set([2, 3]),
+      me: ME,
+      unitsBefore: new Map([
+        ['a'.repeat(32), { kind: 'commander', player: ME }],
+        ['b'.repeat(32), { kind: 'custom', player: null }],
+      ]),
+    });
+    // A change to its units alone makes a territory changed.
+    expect(out.mine).toEqual([
+      { territoryId: 2, events: 1, unitsRemoved: 2, myUnitsRemoved: 1, commanderRemoved: true },
+      { territoryId: 3, events: 1, unitsAdded: 1 },
+    ]);
+    // The removed units' GUIDs are matched, never shown.
+    expect(JSON.stringify(out.events)).not.toMatch(/aaaa|cccc/);
+    expect(out.events[0]!.changes).toEqual([{ territoryId: 2, unitsRemoved: 2 }]);
+    expect(out.events[1]!.changes![0]!.addedUnits).toEqual([{ kind: 'custom', name: 'Alien', owner: 'neutral' }]);
+  });
+
+  it('with no units read before the turn, counts what was removed without saying whose', () => {
+    const out = modTurnSummary({
+      events: [{ player: null, message: 'u', changes: [{ territoryId: 2, unitsRemoved: 1, removedUnitIds: ['a'.repeat(32)] }] }],
+      heldBefore: new Set([2]),
+      me: null,
+    });
+    expect(out.mine).toEqual([{ territoryId: 2, events: 1, unitsRemoved: 1 }]);
   });
 });

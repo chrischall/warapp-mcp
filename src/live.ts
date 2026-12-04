@@ -38,7 +38,7 @@ const UNIT_KINDS: Readonly<Record<string, SpecialUnitKind>> = {
 };
 
 /** A special unit on a territory, as the standing has it. */
-interface LiveSpecialUnit {
+export interface LiveSpecialUnit {
   kind: SpecialUnitKind;
   /** The unit's GUID (32 hex digits). */
   id: string;
@@ -173,6 +173,15 @@ function specialUnitOf(u: unknown): LiveSpecialUnit {
   const kind = UNIT_KINDS[u.$type] ?? 'unknown';
   if (kind === 'custom') return { kind, id, owner, ...customUnitInfo(values) };
   return kind === 'unknown' ? { kind, type: u.$type, id, owner } : { kind, id, owner };
+}
+
+/** A decoded special unit as {@link specialUnitOf} reads it; `undefined` when it does not read (a mod event's units, #860). */
+export function specialUnitFrom(u: unknown): LiveSpecialUnit | undefined {
+  try {
+    return specialUnitOf(u);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The structure type of a City in a territory standing's structures dict (`StructureType2`, client 6.08.0.2). */

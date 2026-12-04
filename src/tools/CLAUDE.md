@@ -845,11 +845,28 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (pure, `src/mod-state.ts`): at most `MAX_MOD_EVENTS` shown, those changing a territory I held first, then event order;
   `eventCounts` by message shape (`messageShape`: the event's own territories' names and, with the map, any map name —
   whole words, found by a first-word index — become `<territory>`, digit runs `<n>`), top `MAX_EVENT_SHAPES` and
-  `eventCountsOther`; `mine` per territory I held (≤ `MAX_MINE_CHANGES`): events, `armiesBefore`, `armiesAfter` (last
-  SetArmiesTo plus later AddArmies) or `armiesAdded`, `lostTo`. "Mine" is the board's own fog level You (no account
-  read): held before = the info's previous standing (`previousStandingFromInfo`: the one GameStanding besides the
-  current field the bundle named; which turn it shows UNVERIFIED live), `mineBasis: 'turn-start'`; without one, held now
-  plus what events filed under me changed (`'now'`, the note says what that misses). Custom units (`customUnitsOn`, ≤
+  `eventCountsOther`. A TerritoryModification's units added (field 1, a list of optional SpecialUnit records) and removed
+  (field 3, a set of GUIDs, decoded as a list) are read (layout decoded offline through the cached real bundle,
+  2026-12-04): a change carries `unitsAdded` (+ the first `MAX_CHANGE_UNITS` as `addedUnits`: kind, name through
+  `untrustedText`, owner) and `unitsRemoved`; the removed GUIDs (`removedUnitIds`) are only matched, never shown.
+  `mine` per territory of mine an event changed (its units alone count; ≤ `MAX_MINE_CHANGES`), **losses first (`lostTo`
+  set), then by the armies the events took (net negative AddArmies, else the drop from `armiesBefore` to a SetArmiesTo),
+  then id**: events, `capturedThisTurn`, `armiesBefore` (turn start), `armiesAfter` + `armiesAfterBasis` (`board`: the
+  board after the turn shows it; else `events`: last SetArmiesTo plus later AddArmies; else `ended-neutral`: 0 inferred
+  when an event turned it neutral and none added armies), `armiesAdded` (the net AddArmies when none set its armies:
+  RELATIVE TO THE ARMIES AFTER THE TURN'S ORDERS, not to `armiesBefore` — a mod's end-of-turn removal is −(armies after
+  the orders), so the two never add up), `lostTo`, `unitsAdded`/`unitsRemoved`, `myUnitsRemoved`/`commanderRemoved` (the
+  removed GUIDs matched against the turn-start standing's units). "Mine" is the board's own fog level You (no account
+  read). Held before, in order: the info's previous standing (`previousStandingFromInfo`: the one GameStanding besides
+  the current field the bundle named; which turn it shows UNVERIFIED live), `mineBasis: 'turn-start'`; else the board
+  warapp_plan_turn cached for this game and account under exactly the resolved turn's number (`readBoardCache`, the
+  turn-start board; a disk read, no request), `'cached-board'`; else held now plus what events filed under me changed
+  (`'now'`: a mod files its events under neutral and lost land is no longer mine, so land a mod took is missed; the note
+  says so). Plus this turn's captures, since a mod's `Server_AdvanceTurn_End` runs after every order (`capturesBasis`):
+  `turn-orders` — the resolved turn's moves with results (`readSeenTurn`), the last successful attack on a territory
+  deciding its owner (so one another player retook is not mine), used when my moves there carry results or I made none;
+  else `cached-orders` — the attack targets of the orders this server cached for that turn, `capturedThisTurn:
+  'attempted'`; else `none`. Never an invented capture. Custom units (`customUnitsOn`, ≤
   `MAX_CUSTOM_UNITS`): on or next to my land first (`nearMe`; the map's `connectedTo`, else on my land only,
   `unitsNearBasis`), each group by `health` where it reads, then board order. **A CustomSpecialUnit's first optional int
   is its Health, not its mod** (the client's mod API answers `Health` from it and `ModID` from the metadata JSON; #861
