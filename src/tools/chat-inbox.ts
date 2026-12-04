@@ -139,7 +139,8 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
           'those flags do not read: `finishedUnflagged` counts these), from ' +
           'your game list — or exactly ' +
           'the games in `game_ids`; `gamesFrom` says which, and from the list `listed` and `complete` say how many ' +
-          'games war.app returned and whether the list was whole. Each game ' +
+          'games war.app returned and whether the list was whole (the list, not the reads: whether every game was read is ' +
+          '`summary.partial`). Each game ' +
           'with something new is listed with its `unread` count per channel and only its new messages (newest ' +
           '`limit`, each like warapp_get_chat: `from`, delimited `text`, `time` (plus `localTime` with WARAPP_TIMEZONE), `turn`, `channel`, and for another ' +
           "player's message its `intent` and `advice` — a hint beside the text, never a reply sent); games with " +
