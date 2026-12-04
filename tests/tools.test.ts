@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { armiesToTake } from '../src/analysis/index.js';
+import { MAX_LEAVERS } from '../src/tools/game.js';
 import { readOutlookLog, recordOutlook } from '../src/outlook-log.js';
 import { harnessFor, liveHarness, lobbyFixture, payload, textOf, TOKEN, type Harness } from './helpers.js';
 
@@ -94,6 +95,26 @@ describe('warapp_get_game', () => {
     expect(m.players[0]).toMatchObject({ canBootNow: false });
     expect(m.players[0]!.directBootInMinutes).toBeGreaterThan(0);
     expect(m.bootNote).toBeUndefined();
+  });
+
+  it('compact lists at most MAX_LEAVERS leavers, the soonest boots first, and counts the rest (a mega game)', async () => {
+    const f = playingFixture();
+    const base = (f.players as Array<Record<string, string>>)[0]!;
+    const players = Array.from({ length: MAX_LEAVERS + 9 }, (_, i) => ({
+      ...base,
+      id: String(5000 + i),
+      name: `Seat ${i}`,
+      hasCommittedOrders: 'False',
+    }));
+    h = await harnessFor({ ...f, players });
+    const p = payload(await h.call('warapp_get_game', { game_id: GAME }));
+    const l = p.leavers as { players: Array<Record<string, unknown>>; omitted?: number };
+    expect(l.players).toHaveLength(MAX_LEAVERS);
+    expect(l.omitted).toBe(9);
+    const soonest = l.players.map((x) => Math.min(Number(x.autoBootInMinutes ?? Infinity), Number(x.directBootInMinutes ?? Infinity)));
+    expect(soonest).toEqual([...soonest].sort((a, b) => a - b));
+    // Every waiting human is still named in waitingOn.
+    expect(p.waitingOn).toHaveLength(MAX_LEAVERS + 9);
   });
 
   it('compact lists no leavers in a game with no AutoBoot or DirectBoot: nobody is close to a boot (#178)', async () => {

@@ -650,7 +650,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   changes); 445 (booted and turned into an AI) reads back as a boot; `booted` from GameFeed (`Booted` or turned AI). Its preview shows `turnStartedAt` and `directBootAt` (absolute ISO times), never the minutes waited: the
   preview is hashed into the confirmation (mcp-utils `confirmWrite` binds `shown: preview`), so a clock-derived count
   refused every confirm made over a minute later as `DRAFT_CHANGED`. Every write preview keeps to stable values.
-  `warapp_get_game`'s `leavers` adds `canBootNow` (+ `bootNote`) and `warapp_my_games` adds per game `teamSurrender` (an
+  `warapp_get_game`'s `leavers` (at most `MAX_LEAVERS`, 20, the soonest boots first, `omitted` counting the rest: a
+  200-seat game listed every uncommitted seat, 63 KB) adds `canBootNow` (+ `bootNote`) and `warapp_my_games` adds per game `teamSurrender` (an
   open proposal on my team, `owedByMe`) and `endVotes` (any vote cast) from its existing details read, with `votesNote`.
 - **Surrender is `Surrender` (68) via `warapp_surrender`, confirm-gated** (`undo` takes back a
   pending one). It refuses finished games and games the account is not playing, and reads the
