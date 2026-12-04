@@ -16,6 +16,8 @@ export interface KnownMod {
   turnRules: boolean;
   /** What it does, in our words, for a plan's warnings. */
   note: string;
+  /** The note in one short clause, for warapp_plan_turn's default answer (`mods`). */
+  short: string;
 }
 
 /**
@@ -35,6 +37,7 @@ const MODS: KnownMod[] = [
     id: LOCAL_DEPLOYMENT_HELPER,
     name: 'Local Deployment Helper',
     turnRules: false,
+    short: 'no turn rule changes; overlapping bonuses were zeroed at creation (the plan applies them)',
     note:
       'This game runs the Local Deployment Helper (mod 336), which changes no rule during a turn (its published ' +
       'source has no turn hook). At creation it turned Local Deployment on and set to 0 every bonus but the ' +
@@ -57,6 +60,7 @@ const MODS: KnownMod[] = [
     id: METEOR_STRIKE_2,
     name: 'Meteor Strike 2',
     turnRules: true,
+    short: 'after every order, aliens move and meteors hit random territories (mine too); the plan does not model them',
     note:
       'This game runs Meteor Strike 2 (mod 677): at the end of each turn, after every order, aliens move and then meteors ' +
       'hit random territories (any owner, mine included; each at most once a turn unless the host allows repeats), taking ' +

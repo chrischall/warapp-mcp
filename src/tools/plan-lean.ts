@@ -2,6 +2,10 @@
 // and the old compact answer had a median of 29 KB). Built from the `structured: true` answer (src/tools/plan-brief.ts),
 // so the figures are the same ones, slimmed: ids and `Name (id)` strings, the lists capped with what was left out
 // counted. Pure; report only (the plan and its orders are the same in every view).
+import type { IntelReport } from '../analysis/intel.js';
+import type { PlanRelation, PlanRelationView } from '../analysis/plan/shared.js';
+import type { AgreementScope } from '../analysis/relations.js';
+import { KNOWN_MODS } from '../known-mods.js';
 import { isRecord, numOrZero as num } from '../scalars.js';
 
 type Rec = Record<string, unknown>;
@@ -19,7 +23,7 @@ export const LEAN_HOLDS_MAX = 8;
 
 /** The default answer's one pointer to the rest. */
 export const LEAN_MORE =
-  'view "full": every field (reasons, profile, headroom, offence, settings); structured: false: the older prose answer; structured: true: the data brief warapp_turn_queue reads.';
+  'view "full": every field (reasons, profile, headroom, offence, settings, siege, reads, pace, surrenderPending, mod settings); structured: false: the older prose answer; structured: true: the data brief warapp_turn_queue reads.';
 
 /** A planner line that only restates a transfer the orders already carry. */
 const IDLE_TRANSFER = /^Transfer \d+ from .+: moves idle interior armies toward the front\.$/;
@@ -164,5 +168,120 @@ export function leanCardPlans(plans: readonly (Rec | undefined)[]): Rec {
       out[k] = rest;
     }
   }
+  return out;
+}
+
+/** One relation as the planner reported it (`plan.relations`, the full view's), the fields the default answer reads. */
+type RelationViewIn = Pick<PlanRelationView, 'player' | 'agreement' | 'state' | 'card' | 'mod' | 'endsTurn' | 'enforcedUntil' | 'flags'>;
+/** One relation as the planner was given it (`PlanInput.relations`): its own state under `ignored`, the handover, the cover. */
+type RelationIn = Pick<PlanRelation, 'player' | 'agreement' | 'card' | 'mod' | 'state' | 'endsTurn' | 'handover' | 'coveredMine' | 'coveredTheirs'>;
+
+const sameRelation = (v: RelationViewIn, r: RelationIn) => v.player === r.player && v.agreement === r.agreement && v.card === r.card && v.mod === r.mod;
+
+/**
+ * The default answer's `relations`: one row per partner whose agreement binds this turn, or that broke it, from the
+ * plan's own relations (the full view's): the partner's GameFeed id, `kind` (`truce`; `pact`, an n-way truce read
+ * pairwise; `card`, a Diplomacy card; `mod`, a Diplomacy 2 alliance), the agreement id, `state` (`active`, `notice` with
+ * `endsTurn` — the first turn it no longer binds — or `broken`), `scope` (`all`, the number of territories, the bonus
+ * ids; the covered counts when the ledger's terms are not at hand) and the watch flags as codes (`handover` added for
+ * #726's). Outside a free-for-all the planner reports `ignored`, but the agreement still binds (T1): its own state is
+ * read from the input. Over and teammates are left out. Absent when none. Pure.
+ */
+export function leanRelations(
+  views: readonly RelationViewIn[] | undefined,
+  inputs: readonly RelationIn[],
+  scopeOf: (agreement: string) => AgreementScope | undefined,
+  turn?: number | null,
+): Rec[] | undefined {
+  const rows: Rec[] = [];
+  for (const v of views ?? []) {
+    const input = inputs.find((r) => sameRelation(v, r));
+    let state: 'active' | 'notice' | 'broken';
+    let endsTurn = v.endsTurn;
+    if (v.state === 'active' || v.state === 'notice' || v.state === 'broken') state = v.state;
+    else if (v.state === 'ignored' && input) {
+      if (input.state === 'notice' && input.endsTurn !== undefined && turn != null && turn >= input.endsTurn) continue;
+      state = input.state;
+      endsTurn = input.endsTurn;
+    } else continue;
+    const kind = v.agreement ? (v.agreement.startsWith('p') ? 'pact' : 'truce') : v.card ? 'card' : 'mod';
+    const terms = v.agreement ? scopeOf(v.agreement) : 'all';
+    const scope =
+      terms === 'all'
+        ? 'all'
+        : terms && 'territories' in terms
+          ? { territories: terms.territories.length }
+          : terms
+            ? { bonuses: terms.bonuses }
+            : input
+              ? { covered: { mine: input.coveredMine.length, theirs: input.coveredTheirs.length } }
+              : null;
+    const flags = [...v.flags, ...(input?.handover ? ['handover'] : [])];
+    rows.push({
+      player: v.player,
+      kind,
+      ...(v.agreement ? { agreement: v.agreement } : {}),
+      state,
+      ...(state === 'notice' && endsTurn !== undefined ? { endsTurn } : {}),
+      ...(v.enforcedUntil !== undefined ? { enforcedUntil: v.enforcedUntil } : {}),
+      scope,
+      ...(flags.length ? { flags } : {}),
+    });
+  }
+  return rows.length ? rows : undefined;
+}
+
+/** The default answer's `intel`: how many stored avoid promises the plan applied; absent when none. Pure. */
+export function leanIntel(report: IntelReport | undefined): Rec | undefined {
+  if (!report) return undefined;
+  const t = report.applied.avoidTerritories.length;
+  const p = report.applied.avoidPlayers.length;
+  return t || p ? { ...(t ? { avoidTerritories: t } : {}), ...(p ? { avoidPlayers: p } : {}) } : undefined;
+}
+
+/** The default answer's `mods`, from the settings' mod ids alone (no request): a known mod's name and short note. Pure. */
+export function leanMods(modIds: readonly number[] | undefined): Rec[] | undefined {
+  if (!modIds?.length) return undefined;
+  return modIds.map((id) => {
+    const k = KNOWN_MODS.get(id);
+    return k ? { id, name: k.name, note: k.short } : { id };
+  });
+}
+
+/** The tracker's out-of-sight lines (src/analysis/opponents.ts), one per case. */
+const OUT_OF_SIGHT =
+  /^Player (.+) has been (out of sight .+?) and has received at least (\d+) armies since the game started \(.*\); it could be banking (a stack larger than your largest|more than your total visible armies) \((\d+)\)\.$/;
+
+/**
+ * The tracker's out-of-sight warnings folded into one line per player: its GameFeed id (`idOf`, from the name the line
+ * carries; the name when it does not resolve), how long it has been out of sight, what it has received, and the worst
+ * case the separate lines gave (more than my total visible armies over a stack larger than my largest). At the first
+ * one's place; every other line unchanged. The default answer only: the other views keep the tracker's lines. Pure.
+ */
+export function leanFogWarnings(lines: readonly string[], idOf: (name: string) => number | undefined): string[] {
+  const groups = new Map<string, { who: string; sight: string; received: string; worst: string; figure: string }>();
+  const keys = lines.map((l) => {
+    const m = OUT_OF_SIGHT.exec(l);
+    if (!m) return undefined;
+    const [, name, sight, received, worst, figure] = m as unknown as [string, string, string, string, string, string];
+    const key = `${name}\u0000${sight}\u0000${received}`;
+    const g = groups.get(key);
+    if (!g) groups.set(key, { who: String(idOf(name) ?? name), sight, received, worst, figure });
+    else if (worst.startsWith('more')) Object.assign(g, { worst, figure });
+    return key;
+  });
+  const said = new Set<string>();
+  const out: string[] = [];
+  lines.forEach((l, i) => {
+    const key = keys[i];
+    if (key === undefined) {
+      out.push(l);
+      return;
+    }
+    if (said.has(key)) return;
+    said.add(key);
+    const g = groups.get(key)!;
+    out.push(`Player ${g.who} has been ${g.sight} and has received at least ${g.received} armies: it could be banking ${g.worst} (${g.figure}).`);
+  });
   return out;
 }

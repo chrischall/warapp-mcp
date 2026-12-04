@@ -244,7 +244,7 @@ import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartner
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { historyAskedRecently } from './game-facts.js';
-import { LEAN_MORE, leanCardPlans, leanCards, leanLists, leanRationale } from './plan-lean.js';
+import { LEAN_MORE, leanCardPlans, leanCards, leanFogWarnings, leanIntel, leanLists, leanMods, leanRationale, leanRelations } from './plan-lean.js';
 import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
 
 const VIEWS = ['compact', 'full'] as const;
@@ -3422,7 +3422,8 @@ function planTurnInput() {
           'compact (default) is the lean answer the play loop reads: `orders`, income and `nextIncome`/`nextIncomeLow`, `opponents` ' +
             '(estimate, source, range, coverage), `weakBorders`, `freeCaptures` (with the bonuses each `completes`), the `bonusHolds` that ' +
             'need a decision (completing, or held and not holdable; the rest counted), `strikes`, `outlook`, `firstMover`, `coalition`, ' +
-            'chat `unread`, the cards it plays or advises, every warning and the reasoning; each list capped with the rest counted. ' +
+            'chat `unread`, the cards it plays or advises, `relations` (each truce partner that binds this turn), `intel` and `mods`, ' +
+            'every warning and the reasoning; each list capped with the rest counted. ' +
             '"full" (or `structured: false`) gives the older prose answer below: deploys and moves by name, each move\'s reason in ' +
             'full, the whole profile, the settings the plan assumed, `freeCaptures` and `bonusHolds`.',
         ),
@@ -4170,6 +4171,16 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             ...(Object.keys(advice.view).length ? { advice: advice.view } : {}),
             ...(handUnknown ? { handReadable: false as const } : {}),
           });
+          // The truce partners this turn, from the plan's own relations (the full view's) and the ledger read above.
+          const scopes = new Map((planLedger ? ledgerTruces(planLedger) : []).map((a) => [a.id, a.terms.scope] as const));
+          const relationsLean = leanRelations(plan.relations, setup.input.relations ?? [], (id) => scopes.get(id), turn);
+          const intelLean = leanIntel(intel.report);
+          const modsLean = leanMods(game.settings?.modIds);
+          // A player named once in the game resolves to its id; a name two players share stays a name.
+          const idOfName = (n: string) => {
+            const hits = game.players.filter((p) => p.name === n);
+            return hits.length === 1 ? hits[0]!.id : undefined;
+          };
           return {
             game: { id: game.id, turn: currentTurn(game) },
             player: { id: me.id },
@@ -4181,6 +4192,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             firstMover: mover.view ? { who: mover.view.who, source: mover.view.source } : null,
             ...(coalition ? { coalition } : {}),
             ...(scope.large ? { scale: { opponents: scope.near.length + scope.far.length, near: scope.near.length } } : {}),
+            ...(relationsLean ? { relations: relationsLean } : {}),
+            ...(intelLean ? { intel: intelLean } : {}),
+            ...(modsLean ? { mods: modsLean } : {}),
             ...(chat
               ? {
                   chat: {
@@ -4195,7 +4209,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             ...leanCardPlans([airlift, bomb, wallPlan]),
             ...(strategyView ? { strategy: strategyView } : {}),
             ...(factsView ? { facts: factsView } : {}),
-            warnings,
+            warnings: leanFogWarnings(warnings, idOfName),
             rationale: leanRationale(coordLines.length ? [...plan.rationale, ...coordLines] : plan.rationale),
             more: LEAN_MORE,
           };

@@ -922,11 +922,21 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `coalition`, `scale`, `chat` {unread, chatBlocks lines}, `incomeCapped`, `commerce`, the cards played, discarded or
   advised (`leanCards`), any Airlift/Bomb/Blockade plan without its note, every warning whole, the rationale with the
   idle-interior transfer lines folded into one and each line cut to `LEAN_RATIONALE_LINE_MAX` (300), and `more`
-  (`LEAN_MORE`). It reads no mods view (one GetGameSettings saved on a mod game) and no elimination route. `structured:
+  (`LEAN_MORE`, which also points to view "full" for siege, reads, pace and surrenderPending). It reads no mods view (one
+  GetGameSettings saved on a mod game) and no elimination route. Gameplay review of #894: `relations` (`leanRelations`,
+  from the plan's own `relations` — the full view's — plus the planner input and the ledger already read, no request):
+  one row per partner whose agreement binds this turn or that broke it — GameFeed id, `kind` (truce, pact, card, mod),
+  agreement id, `state` (active, notice with `endsTurn`, broken; outside a free-for-all the planner's `ignored` is read
+  as the agreement's own state, since T1 still binds), `scope` (`all`, a territory count, bonus ids) and the watch flags
+  as codes (`handover` added) — so a turn agent skips truce partners before attacking; `intel` (`leanIntel`: counts of the
+  stored avoid territories / players applied); `mods` (`leanMods`: `settings.modIds` alone, a `src/known-mods.ts` mod's
+  name and `short` note); and the tracker's out-of-sight warnings folded one per player (`leanFogWarnings`: its id when the
+  name resolves to one player, the worst case its lines gave), in the default answer only — the planner and the other views
+  keep every line, so the golden corpus is unchanged. Each absent when empty. `structured:
   false` keeps the older prose answer in `view`'s rung; view "full" and `structured: true` (the turn queue's input) are
   unchanged byte for byte, and the orders are the same in every view (`tests/plan-default-view.test.ts`). Measured
-  2026-12-04: the lobby fixture 13,208 → 9,066 characters, a 432-territory six-seat grid 20,922 → 11,517; warnings are
-  now the bulk (5.6 KB of the fixture's 9 KB).
+  2026-12-04: the lobby fixture 13,208 → 9,066 characters (6,815 once the out-of-sight lines fold), a 432-territory
+  six-seat grid 20,922 → 11,517 (11,569: no out-of-sight lines there, the longer pointer).
 - **Local times (`WARAPP_TIMEZONE`, `src/local-time.ts`).** One output-layer wrapper (`withLocalTimes` in `registerAllTools`) adds a sibling in the owner's IANA zone beside every timestamp field of every tool's JSON (`time` → `localTime`, `xTime` → `xLocalTime`, else `<key>LocalTime`; ISO or GameFeed US-format UTC values under keys ending time/at/created/since); UTC fields unchanged, unset or invalid (one stderr note) → byte-identical answers. Hosted: set it on the registration.
 - **Known mods (mega-game part 4, `src/known-mods.ts`).** `settings.modIds` (`Mods[].ModID`, the same hunk as #524) lets
   `modsWarning` (plan_turn, check_plan, submit preview) name a mod whose published source was read and that changes no turn
