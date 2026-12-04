@@ -358,6 +358,34 @@ describe('warapp_recent_events: land and units a mod took at the end of the turn
     expect(JSON.stringify(a.events)).not.toMatch(/eeee/);
   });
 
+  it('the board warapp_plan_turn cached while planning turn N is the one read for resolved turn N', async () => {
+    // The game has completed 2 turns, so warapp_plan_turn plans turn 3 and caches the board under 3 (currentTurn). Once
+    // turn 3 resolves, the board's GameTurn index is 2, read as turn 3: the same number, no other key.
+    let reads = 0;
+    const planned: SyntheticTerritory[] = [
+      { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 6 },
+      { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 3 },
+      { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 7 },
+    ];
+    h = await harness({
+      [Method.GetGameSettings]: settingsReply,
+      [Method.GameRefresh]: detailsReply,
+      [Method.GetLatestGameInfo]: () =>
+        reads++ === 0
+          ? { body: (w: Writer) => writeLatestGameInfo(w, planned, [ANN.inGame, BOB.inGame]) }
+          : {
+              body: (w: Writer) =>
+                writeLatestGameInfo(w, NOW, [ANN.inGame, BOB.inGame], {}, undefined, undefined, { index: 2, orders: [wipe(161, 3)] }),
+            },
+    });
+    await h.call('warapp_plan_turn', { game_id: GAME });
+    const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
+    expect(a.mineBasis).toBe('cached-board');
+    expect(a.mine).toEqual([
+      expect.objectContaining({ territoryId: 161, armiesBefore: 3, armiesAfter: 0, armiesAfterBasis: 'ended-neutral', lostTo: 'neutral' }),
+    ]);
+  });
+
   it('a board cached for another turn is not used', async () => {
     h = await harness({ [Method.GetLatestGameInfo]: board([wipe(163, 8)]) });
     await writeBoardCache(h.dataDir, GAME, ANN_ID, 1, cachedBoard());
@@ -401,7 +429,8 @@ describe('warapp_recent_events: land and units a mod took at the end of the turn
     await writeOrdersCache(h.dataDir, GAME, ANN_ID, 2, { deploys: [], moves: [{ from: 161, to: 157, armies: 5 }] });
     const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
     expect(a.capturesBasis).toBe('cached-orders');
-    expect(a.mine).toEqual([expect.objectContaining({ territoryId: 157, capturedThisTurn: 'attempted', lostTo: 'neutral' })]);
+    expect(a.mine).toEqual([expect.objectContaining({ territoryId: 157, capturedThisTurn: 'attempted', ownerAfterEvents: 'neutral' })]);
+    expect(a.mine?.[0]?.lostTo).toBeUndefined();
     expect(a.note).toMatch(/attempted/);
   });
 
@@ -423,7 +452,7 @@ describe('warapp_recent_events: land and units a mod took at the end of the turn
     };
     h = await harness({ [Method.GetLatestGameInfo]: board([{ player: 0, order }], BEFORE) });
     const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
-    expect(a.events?.[0]?.changes).toEqual([{ territoryId: 159, unitsAdded: 1, addedUnits: [{ kind: 'custom', name: '⟦Alien⟧', owner: 'neutral' }] }]);
+    expect(a.events?.[0]?.changes).toEqual([{ territoryId: 159, unitsAdded: 1, addedUnits: [{ kind: 'custom', name: '⟦Alien⟧', owner: 'neutral', health: 4 }] }]);
     expect(a.mine).toEqual([{ territoryId: 159, name: '⟦Hornwood⟧', events: 1, armiesBefore: 6, armiesAfter: 6, armiesAfterBasis: 'board', unitsAdded: 1 }]);
   });
 });

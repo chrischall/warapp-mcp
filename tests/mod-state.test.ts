@@ -157,10 +157,17 @@ describe('modEventsIn and custom units on the live board', () => {
     const [a, b] = modEventsIn(info, players)!.events[0]!.changes!;
     expect(a!.unitsAdded).toBe(6);
     expect(a!.addedUnits).toHaveLength(MAX_CHANGE_UNITS);
-    expect(a!.addedUnits![0]).toEqual({ kind: 'custom', name: 'Alien', owner: ann.id });
+    expect(a!.addedUnits![0]).toEqual({ kind: 'custom', name: 'Alien', owner: ann.id, health: 3 });
+    // Every added unit that read is kept for pairing, never shown.
+    expect(a!.allAddedUnits).toHaveLength(6);
     expect(a!.unitsRemoved).toBe(2);
     expect(a!.removedUnitIds).toEqual(['1'.repeat(32), '2'.repeat(32)]);
-    expect(b).toEqual({ territoryId: 6, unitsAdded: 1, addedUnits: [{ kind: 'commander', owner: 'neutral' }] });
+    expect(b).toEqual({
+      territoryId: 6,
+      unitsAdded: 1,
+      addedUnits: [{ kind: 'commander', owner: 'neutral' }],
+      allAddedUnits: [{ kind: 'commander', owner: 'neutral' }],
+    });
   });
 
   it('no last turn is undefined', () => {
@@ -310,7 +317,8 @@ describe('modTurnSummary: my territories first, counted by kind, what the turn d
       { territoryId: 4, events: 1, capturedThisTurn: true, armiesAfter: 0, armiesAfterBasis: 'ended-neutral', armiesAdded: -6, lostTo: 'neutral' },
       // The board shows 3 after the turn: its figure wins; armiesAdded stays relative to the post-orders count.
       { territoryId: 3, events: 1, armiesBefore: 12, armiesAfter: 0, armiesAfterBasis: 'board', armiesAdded: -2, lostTo: 'neutral' },
-      { territoryId: 9, events: 1, capturedThisTurn: 'attempted', armiesAfter: 0, armiesAfterBasis: 'ended-neutral', armiesAdded: -1, lostTo: 'neutral' },
+      // Only my orders say 9 was taken: the owner the events gave it is no loss of mine, and it sorts after the rest.
+      { territoryId: 9, events: 1, capturedThisTurn: 'attempted', armiesAfter: 0, armiesAfterBasis: 'ended-neutral', armiesAdded: -1, ownerAfterEvents: 'neutral' },
     ]);
     // Events on captured land count as mine too.
     expect(out.events.map((e) => e.changes![0]!.territoryId)).toEqual([9, 3, 4]);
@@ -352,6 +360,78 @@ describe('modTurnSummary: my territories first, counted by kind, what the turn d
     expect(JSON.stringify(out.events)).not.toMatch(/aaaa|cccc/);
     expect(out.events[0]!.changes).toEqual([{ territoryId: 2, unitsRemoved: 2 }]);
     expect(out.events[1]!.changes![0]!.addedUnits).toEqual([{ kind: 'custom', name: 'Alien', owner: 'neutral' }]);
+  });
+
+  it('an attempted capture is never sorted as a loss, whatever armies the events took there', () => {
+    const out = modTurnSummary({
+      events: [
+        { player: null, message: 'm', changes: [{ territoryId: 9, addArmies: -50, setOwner: 7176543229 }] },
+        { player: null, message: 'm', changes: [{ territoryId: 2, addArmies: -1 }] },
+      ],
+      heldBefore: new Set([2]),
+      captured: new Map<number, true | 'attempted'>([[9, 'attempted']]),
+      me: ME,
+    });
+    expect(out.mine.map((m) => [m.territoryId, m.lostTo, m.ownerAfterEvents])).toEqual([
+      [2, undefined, undefined],
+      [9, undefined, 7176543229],
+    ]);
+  });
+
+  it('tells a damaged unit of mine (removed and re-added as a copy in the same change) from a lost one', () => {
+    const tank = (owner: number | 'neutral', health?: number) => ({ kind: 'custom' as const, name: 'Tank', owner, ...(health !== undefined ? { health } : {}) });
+    const out = modTurnSummary({
+      events: [
+        {
+          player: null,
+          message: 'hit',
+          changes: [
+            // Damaged: my Tank removed, a Tank of mine added with less health.
+            { territoryId: 2, unitsRemoved: 1, removedUnitIds: ['a'.repeat(32)], unitsAdded: 1, allAddedUnits: [tank(ME, 4)] },
+            // Lost: my Tank removed, the unit added is not mine.
+            { territoryId: 3, unitsRemoved: 1, removedUnitIds: ['b'.repeat(32)], unitsAdded: 1, allAddedUnits: [tank('neutral', 9)] },
+            // A unit read before without its name (a cached board): paired by owner and kind.
+            { territoryId: 4, unitsRemoved: 1, removedUnitIds: ['c'.repeat(32)], unitsAdded: 1, allAddedUnits: [tank(ME)] },
+            // A Commander is never a copy.
+            { territoryId: 5, unitsRemoved: 1, removedUnitIds: ['d'.repeat(32)], unitsAdded: 1, allAddedUnits: [{ kind: 'commander', owner: ME }] },
+          ],
+        },
+      ],
+      heldBefore: new Set([2, 3, 4, 5]),
+      me: ME,
+      unitsBefore: new Map([
+        ['a'.repeat(32), { kind: 'custom', name: 'Tank', player: ME }],
+        ['b'.repeat(32), { kind: 'custom', name: 'Tank', player: ME }],
+        ['c'.repeat(32), { kind: 'custom', player: ME }],
+        ['d'.repeat(32), { kind: 'commander', player: ME }],
+      ]),
+    });
+    expect(out.mine).toEqual([
+      { territoryId: 2, events: 1, myUnitsDamaged: 1, damagedHealthAfter: [4] },
+      { territoryId: 3, events: 1, unitsAdded: 1, unitsRemoved: 1, myUnitsRemoved: 1 },
+      { territoryId: 4, events: 1, myUnitsDamaged: 1 },
+      { territoryId: 5, events: 1, unitsAdded: 1, unitsRemoved: 1, myUnitsRemoved: 1, commanderRemoved: true },
+    ]);
+    // The change itself keeps its raw counts; the pairing data is never shown.
+    expect(out.events[0]!.changes![0]).toEqual({ territoryId: 2, unitsRemoved: 1, unitsAdded: 1 });
+  });
+
+  it('units that arrive on land I lost are labelled as arriving with the loss', () => {
+    const out = modTurnSummary({
+      events: [
+        {
+          player: null,
+          message: 'm',
+          changes: [{ territoryId: 5, addArmies: -3, setOwner: 'neutral', unitsAdded: 1, allAddedUnits: [{ kind: 'custom', name: 'Alien', owner: 'neutral' }] }],
+        },
+      ],
+      heldBefore: new Set([5]),
+      me: ME,
+    });
+    expect(out.mine).toEqual([
+      { territoryId: 5, events: 1, armiesAfter: 0, armiesAfterBasis: 'ended-neutral', armiesAdded: -3, lostTo: 'neutral', unitsArrivedWithLoss: 1 },
+    ]);
+    expect(out.events[0]!.changes![0]!.unitsAdded).toBe(1);
   });
 
   it('with no units read before the turn, counts what was removed without saying whose', () => {

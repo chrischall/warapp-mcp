@@ -506,8 +506,9 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         'numbers taken out, top 20 and `eventCountsOther`; a change also shows the special units it added and removed), ' +
         '`mine` (what the events did to each territory of yours, captures this turn included — a mod acts after every ' +
         'order — losses first: armies at the start of the turn and after it, `armiesAdded` relative to the armies after ' +
-        "the turn's orders (not to `armiesBefore`), the owner it was lost to, units removed and whether your Commander " +
-        'was; `mineBasis` and `capturesBasis` say how your territories were judged, from a board warapp_plan_turn ' +
+        "the turn's orders (not to `armiesBefore`), the owner it was lost to (an attack only sent, not known to succeed, " +
+        'is never a loss), units removed and whether your Commander was, units damaged (removed and re-added as a copy) ' +
+        'apart from units lost, and units that came with a loss apart from units added; `mineBasis` and `capturesBasis` say how your territories were judged, from a board warapp_plan_turn ' +
         'cached when the board carries no previous standing) and the custom ' +
         'units on the live board (a mod\'s special unit: name, owner, territory, mod, health; at most 100, those on or next ' +
         'to your territories first with `nearMe`, then by health). A game without mods gets no `modActivity`. A failed ' +

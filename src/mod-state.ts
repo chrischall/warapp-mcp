@@ -138,11 +138,15 @@ export const MAX_CHANGE_UNITS = 5;
 /** An owner as an event says it: a GameFeed id, `neutral`, or `null` (not a player here). */
 export type EventOwner = number | 'neutral' | null;
 
-/** A special unit a change put on a territory: its kind, a custom unit's name (third-party text, not yet cleaned), its owner. */
+/**
+ * A special unit a change put on a territory: its kind, a custom unit's name (third-party text, not yet cleaned), its
+ * owner and, where it reads, its health.
+ */
 export interface ModEventUnit {
   kind: LiveSpecialUnit['kind'];
   name?: string;
   owner: EventOwner;
+  health?: number;
 }
 
 /** One territory change an event made: its id and each figure it sets. */
@@ -159,6 +163,8 @@ export interface ModEventChange {
   unitsRemoved?: number;
   /** Their GUIDs, matched against the turn-start standing by {@link modTurnSummary}, which never shows them. */
   removedUnitIds?: string[];
+  /** Every added unit that read (not only the first few), paired with the removed ones by {@link modTurnSummary}; never shown. */
+  allAddedUnits?: ModEventUnit[];
 }
 
 /** One event of the last turn, as I can see it. Its message is third-party text, not yet cleaned. */
@@ -205,11 +211,19 @@ function changeOf(v: unknown, owner: (inGame: number) => EventOwner): ModEventCh
     const present = added.filter((u) => u !== null && u !== undefined);
     if (present.length) {
       out.unitsAdded = present.length;
-      out.addedUnits = present
+      const units = present
         .map(specialUnitFrom)
         .filter((u): u is LiveSpecialUnit => u !== undefined)
-        .slice(0, MAX_CHANGE_UNITS)
-        .map((u) => ({ kind: u.kind, ...(u.name !== undefined ? { name: u.name } : {}), owner: owner(u.owner) }));
+        .map(
+          (u): ModEventUnit => ({
+            kind: u.kind,
+            ...(u.name !== undefined ? { name: u.name } : {}),
+            owner: owner(u.owner),
+            ...(u.health !== undefined ? { health: u.health } : {}),
+          }),
+        );
+      out.addedUnits = units.slice(0, MAX_CHANGE_UNITS);
+      out.allAddedUnits = units;
     }
   }
   const removed = guidsOf(f[TM.unitsRemoved]);
@@ -357,18 +371,34 @@ export interface MineChange {
   armiesAdded?: number;
   /** The owner the last SetOwner gave it, when that is not me (a GameFeed id, `neutral`, or `null`: not a player here). */
   lostTo?: EventOwner;
-  /** Special units the events put on it, and took off it. */
+  /**
+   * On an `attempted` capture only, instead of `lostTo`: the owner the last SetOwner gave it. Only my orders say I took
+   * it (the attack may have failed), so it is not counted as a loss of mine.
+   */
+  ownerAfterEvents?: EventOwner;
+  /** Special units the events put on it (`unitsArrivedWithLoss` instead when it was lost), and took off it. */
   unitsAdded?: number;
+  unitsArrivedWithLoss?: number;
   unitsRemoved?: number;
   /** Of those taken off, how many were mine on the turn-start standing, and whether one was my Commander. */
   myUnitsRemoved?: number;
   commanderRemoved?: true;
+  /**
+   * Units of mine damaged, not lost: removed and added again as a copy in the same change (same owner — me — kind and
+   * name), and the copies' health where it reads (at most {@link MAX_CHANGE_UNITS}). Not in the counts above.
+   */
+  myUnitsDamaged?: number;
+  damagedHealthAfter?: number[];
 }
 
-/** A special unit on the turn-start standing, by GUID: its kind and owner (GameFeed id, `null` when not a player here). */
+/**
+ * A special unit on the turn-start standing, by GUID: its kind, owner (GameFeed id, `null` when not a player here) and
+ * a custom unit's name when read (a cached board keeps none).
+ */
 export interface UnitBefore {
   kind: LiveSpecialUnit['kind'];
   player: number | null;
+  name?: string;
 }
 
 export interface ModTurnInput {
@@ -409,10 +439,10 @@ export interface ModTurnSummary {
   mineOmitted: number;
 }
 
-/** A change as shown: the removed units' GUIDs dropped (they match units; they are not for a view). */
+/** A change as shown: the removed units' GUIDs and the full added list dropped (they pair units; they are not for a view). */
 function shownChange(c: ModEventChange): ModEventChange {
-  if (!c.removedUnitIds) return c;
-  const { removedUnitIds: _ids, ...rest } = c;
+  if (!c.removedUnitIds && !c.allAddedUnits) return c;
+  const { removedUnitIds: _ids, allAddedUnits: _all, ...rest } = c;
   return rest;
 }
 
@@ -423,6 +453,39 @@ interface MineAcc {
   owner?: EventOwner;
   unitsAdded: number;
   removed: string[];
+  /** Health after, per damaged unit of mine (`undefined`: not read). */
+  damaged: (number | undefined)[];
+}
+
+/**
+ * One change's units on my land: a removed unit of mine paired with an added unit of mine of the same kind and name (a
+ * unit read before without a name pairs on kind) is a damaged unit — a mod re-adds a surviving unit as a copy with less
+ * health; never a Commander. Returns the removed GUIDs left unpaired and the pairs' health after.
+ */
+function pairDamaged(
+  c: ModEventChange,
+  me: number | null,
+  before: ReadonlyMap<string, UnitBefore> | undefined,
+): { removed: string[]; damaged: (number | undefined)[] } {
+  const ids = c.removedUnitIds ?? [];
+  if (me === null || !before || !c.allAddedUnits?.length) return { removed: [...ids], damaged: [] };
+  const pool = [...c.allAddedUnits];
+  const removed: string[] = [];
+  const damaged: (number | undefined)[] = [];
+  for (const id of ids) {
+    const u = before.get(id);
+    const i =
+      u && u.player === me && u.kind !== 'commander'
+        ? pool.findIndex((a) => a.owner === me && a.kind === u.kind && (u.name === undefined || a.name === u.name))
+        : -1;
+    if (i < 0) {
+      removed.push(id);
+      continue;
+    }
+    damaged.push(pool[i]!.health);
+    pool.splice(i, 1);
+  }
+  return { removed, damaged };
 }
 
 /**
@@ -457,7 +520,7 @@ export function modTurnSummary(input: ModTurnInput): ModTurnSummary {
     const seen = new Set<number>();
     for (const c of e.changes ?? []) {
       if (!held.has(c.territoryId)) continue;
-      const m = mine.get(c.territoryId) ?? { events: 0, added: 0, unitsAdded: 0, removed: [] };
+      const m = mine.get(c.territoryId) ?? { events: 0, added: 0, unitsAdded: 0, removed: [], damaged: [] };
       if (!seen.has(c.territoryId)) m.events++;
       seen.add(c.territoryId);
       if (c.setArmiesTo !== undefined) {
@@ -466,8 +529,10 @@ export function modTurnSummary(input: ModTurnInput): ModTurnSummary {
       }
       if (c.addArmies !== undefined) m.added += c.addArmies;
       if (c.setOwner !== undefined) m.owner = c.setOwner;
-      m.unitsAdded += c.unitsAdded ?? 0;
-      m.removed.push(...(c.removedUnitIds ?? []));
+      const units = pairDamaged(c, me, input.unitsBefore);
+      m.unitsAdded += (c.unitsAdded ?? 0) - units.damaged.length;
+      m.removed.push(...units.removed);
+      m.damaged.push(...units.damaged);
       mine.set(c.territoryId, m);
     }
   }
@@ -476,17 +541,20 @@ export function modTurnSummary(input: ModTurnInput): ModTurnSummary {
     const name = names?.get(territoryId);
     const before = input.armiesBefore?.get(territoryId);
     const now = input.armiesNow?.get(territoryId);
-    const lostTo = m.owner !== undefined && (me === null || m.owner !== me) ? m.owner : undefined;
+    const captured = input.heldBefore.has(territoryId) ? undefined : input.captured?.get(territoryId);
+    const notMine = m.owner !== undefined && (me === null || m.owner !== me);
+    // An attempted capture may never have been mine: the owner the events gave it is no loss of mine.
+    const lostTo = notMine && captured !== 'attempted' ? m.owner : undefined;
     const after: { armiesAfter: number; armiesAfterBasis: ArmiesAfterBasis } | undefined =
       now !== undefined
         ? { armiesAfter: now, armiesAfterBasis: 'board' }
         : m.set !== undefined
           ? { armiesAfter: m.set + m.added, armiesAfterBasis: 'events' }
-          : lostTo === 'neutral' && m.added <= 0
+          : m.owner === 'neutral' && m.added <= 0
             ? { armiesAfter: 0, armiesAfterBasis: 'ended-neutral' }
             : undefined;
     const mineRemoved = me === null ? [] : m.removed.map((id) => input.unitsBefore?.get(id)).filter((u) => u?.player === me);
-    const captured = input.heldBefore.has(territoryId) ? undefined : input.captured?.get(territoryId);
+    const health = m.damaged.filter((h): h is number => h !== undefined).slice(0, MAX_CHANGE_UNITS);
     // The armies the events took: the net AddArmies, or the drop to a SetArmiesTo from the turn-start count.
     const lost = m.set !== undefined ? (typeof before === 'number' ? Math.max(0, before - (m.set + m.added)) : 0) : Math.max(0, -m.added);
     const change: MineChange = {
@@ -498,16 +566,21 @@ export function modTurnSummary(input: ModTurnInput): ModTurnSummary {
       ...(after ?? {}),
       ...(m.set === undefined && m.added ? { armiesAdded: m.added } : {}),
       ...(lostTo !== undefined ? { lostTo } : {}),
-      ...(m.unitsAdded ? { unitsAdded: m.unitsAdded } : {}),
+      ...(notMine && captured === 'attempted' ? { ownerAfterEvents: m.owner } : {}),
+      ...(m.unitsAdded ? (lostTo !== undefined ? { unitsArrivedWithLoss: m.unitsAdded } : { unitsAdded: m.unitsAdded }) : {}),
       ...(m.removed.length ? { unitsRemoved: m.removed.length } : {}),
       ...(mineRemoved.length ? { myUnitsRemoved: mineRemoved.length } : {}),
       ...(mineRemoved.some((u) => u?.kind === 'commander') ? { commanderRemoved: true as const } : {}),
+      ...(m.damaged.length ? { myUnitsDamaged: m.damaged.length } : {}),
+      ...(health.length ? { damagedHealthAfter: health } : {}),
     };
-    return { change, lost };
+    // Losses first, attempted captures last (they may never have been mine).
+    const group = lostTo !== undefined ? 0 : captured === 'attempted' ? 2 : 1;
+    return { change, lost, group };
   });
   all.sort(
     (a, b) =>
-      Number(b.change.lostTo !== undefined) - Number(a.change.lostTo !== undefined) ||
+      a.group - b.group ||
       b.lost - a.lost ||
       a.change.territoryId - b.change.territoryId,
   );

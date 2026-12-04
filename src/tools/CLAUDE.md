@@ -848,15 +848,22 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `eventCountsOther`. A TerritoryModification's units added (field 1, a list of optional SpecialUnit records) and removed
   (field 3, a set of GUIDs, decoded as a list) are read (layout decoded offline through the cached real bundle,
   2026-12-04): a change carries `unitsAdded` (+ the first `MAX_CHANGE_UNITS` as `addedUnits`: kind, name through
-  `untrustedText`, owner) and `unitsRemoved`; the removed GUIDs (`removedUnitIds`) are only matched, never shown.
+  `untrustedText`, owner, `health` where it reads) and `unitsRemoved`; the removed GUIDs (`removedUnitIds`) and every
+  added unit (`allAddedUnits`) are only matched, never shown.
   `mine` per territory of mine an event changed (its units alone count; ≤ `MAX_MINE_CHANGES`), **losses first (`lostTo`
   set), then by the armies the events took (net negative AddArmies, else the drop from `armiesBefore` to a SetArmiesTo),
-  then id**: events, `capturedThisTurn`, `armiesBefore` (turn start), `armiesAfter` + `armiesAfterBasis` (`board`: the
+  then id, `attempted` captures last**: events, `capturedThisTurn`, `armiesBefore` (turn start), `armiesAfter` + `armiesAfterBasis` (`board`: the
   board after the turn shows it; else `events`: last SetArmiesTo plus later AddArmies; else `ended-neutral`: 0 inferred
   when an event turned it neutral and none added armies), `armiesAdded` (the net AddArmies when none set its armies:
   RELATIVE TO THE ARMIES AFTER THE TURN'S ORDERS, not to `armiesBefore` — a mod's end-of-turn removal is −(armies after
-  the orders), so the two never add up), `lostTo`, `unitsAdded`/`unitsRemoved`, `myUnitsRemoved`/`commanderRemoved` (the
-  removed GUIDs matched against the turn-start standing's units). "Mine" is the board's own fog level You (no account
+  the orders), so the two never add up), `lostTo` (never on an `attempted` capture, which may not have been mine: there
+  the owner is `ownerAfterEvents`), `unitsAdded` (`unitsArrivedWithLoss` instead when `lostTo` is set; the change itself
+  keeps `unitsAdded`)/`unitsRemoved`, `myUnitsRemoved`/`commanderRemoved` (the removed GUIDs matched against the
+  turn-start standing's units). **A damaged unit is not a lost one:** a mod's partial damage removes a unit and adds a
+  copy with less health in the SAME change, so within one change a removed unit of mine is paired with an added unit
+  owned by me of the same kind and name (a unit read before without a name, as on a cached board, pairs on kind; never a
+  Commander) and counted as `myUnitsDamaged` (+ `damagedHealthAfter`), out of `unitsAdded`, `unitsRemoved` and
+  `myUnitsRemoved` (`pairDamaged`). "Mine" is the board's own fog level You (no account
   read). Held before, in order: the info's previous standing (`previousStandingFromInfo`: the one GameStanding besides
   the current field the bundle named; which turn it shows UNVERIFIED live), `mineBasis: 'turn-start'`; else the board
   warapp_plan_turn cached for this game and account under exactly the resolved turn's number (`readBoardCache`, the

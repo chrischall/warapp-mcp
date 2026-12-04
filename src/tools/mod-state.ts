@@ -128,9 +128,13 @@ export const MOD_EVENTS_NOTE =
   'of the turn (`armiesBefore`), after the turn (`armiesAfter`; `armiesAfterBasis`: `board` the board\'s figure, ' +
   '`events` the last SetArmiesTo plus later AddArmies, `ended-neutral` 0 inferred for land an event turned neutral), ' +
   'the net AddArmies when no event set its armies (`armiesAdded`: relative to the armies it had after the turn\'s ' +
-  'orders, NOT to `armiesBefore`, so the two do not add up), the owner it went to (`lostTo`) and the special units the ' +
-  'events put on it or took off it (`unitsAdded`, `unitsRemoved`; `myUnitsRemoved` and `commanderRemoved` for yours on ' +
-  'the turn-start standing). An event\'s change shows the units it added (`unitsAdded`, the first few as `addedUnits`) ' +
+  'orders, NOT to `armiesBefore`, so the two do not add up), the owner it went to (`lostTo`; on an `attempted` capture ' +
+  '`ownerAfterEvents` instead, sorted last: it may never have been yours) and the special units the events put on it ' +
+  '(`unitsAdded`; `unitsArrivedWithLoss` on land it lost) or took off it (`unitsRemoved`; `myUnitsRemoved` and ' +
+  '`commanderRemoved` for yours on the turn-start standing). A unit of yours removed and added again in the same change ' +
+  '(same kind and name, still yours) was damaged, not lost: `myUnitsDamaged`, with the copies\' health as ' +
+  '`damagedHealthAfter`, and in none of the counts above. An event\'s change shows the units it added (`unitsAdded`, the ' +
+  'first few as `addedUnits`, with `health` where it reads) ' +
   'and how many it removed (`unitsRemoved`). The custom units (a mod\'s ' +
   `special units) on the live board, at most ${MAX_CUSTOM_UNITS}: those on or next to your territories first ` +
   '(`nearMe`), each group by `health` where it reads, then in board order (`customUnitsOmitted` counts the rest). ' +
@@ -157,7 +161,8 @@ const CAPTURES_BASIS_NOTE = {
   'turn-orders': "The territories you took this turn are read from the resolved turn's orders and their results.",
   'cached-orders':
     "The resolved turn's orders carried no results, so the territories you attacked this turn are read from the orders " +
-    'this server sent for it: `capturedThisTurn: "attempted"` says the attack was sent, not that it succeeded.',
+    'this server sent for it: `capturedThisTurn: "attempted"` says the attack was sent, not that it succeeded, so such a ' +
+    'territory carries the owner the events gave it as `ownerAfterEvents`, never `lostTo`, and is listed after the rest.',
   none: 'Neither the resolved turn nor this server\'s own orders said what you took this turn, so no capture is counted.',
 } as const;
 type CapturesBasis = keyof typeof CAPTURES_BASIS_NOTE;
@@ -216,7 +221,7 @@ async function heldBeforeTurn(
   if (prev) {
     const mine = prev.filter((t) => t.fogLevel === FOG_LEVEL_YOU);
     const units = new Map<string, UnitBefore>();
-    for (const t of prev) for (const u of t.specialUnits ?? []) units.set(u.id, { kind: u.kind, player: byInGame.get(u.owner)?.id ?? null });
+    for (const t of prev) for (const u of t.specialUnits ?? []) units.set(u.id, { kind: u.kind, player: byInGame.get(u.owner)?.id ?? null, ...(u.name !== undefined ? { name: u.name } : {}) });
     return {
       basis: 'turn-start',
       held: new Set(mine.map((t) => t.territoryId)),
