@@ -170,7 +170,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   reads exactly `game_ids` when given (#260), else every game `GetMyGames` lists but a finished one (`chatGameIds`:
   lobbies, picking, playing; `gamesFrom`, with `listed`/`complete` and a warning when the list may be partial), in
   ascending id order, one at a time and at most `MAX_INBOX_GAMES` (10) per call (`next` = the last id read,
-  passed back as `cursor`), each exactly as `warapp_get_chat` reads it; a game with new messages shows only
+  passed back as `cursor`; #876: a page that left games unread — more pages, the time budget, a failed read — adds
+  `summary.partial` { `gamesNotRead`, `gamesFailed`, `next`, and from the list already read, no new request,
+  `flaggedUnreadNotRead` + `flaggedUnreadIds` (≤ `MAX_FLAGGED_NOT_READ_IDS`, 10) } and a `summary.text` line, so its
+  totals never read as "0 new"; a page that read every game keeps the plain totals), each exactly as `warapp_get_chat` reads it; a game with new messages shows only
   those (`limit` newest, `markedUnshown`), the others are `quiet`, and a failed read is in `failed`, never
   thrown. Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
   **Read marks on war.app (#311, VERIFIED live 2026-11-16 on nine games, direct transport) are `warapp_mark_chat_read`, NOT confirm-gated** (`src/tools/chat-read-mark.ts`, `defineUngatedWrite`; owner
