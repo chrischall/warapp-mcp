@@ -48,31 +48,35 @@ interface LiveSpecialUnit {
   type?: string;
   /**
    * #860, a custom unit (a mod's): its name, from the JSON metadata the client reads it from (`Name`; third-party text,
-   * not cleaned here, at most {@link MAX_UNIT_NAME} characters), and the mod that made it. Absent when they do not read.
+   * not cleaned here, at most {@link MAX_UNIT_NAME} characters), the mod that made it (the metadata's `ModID`) and its
+   * health (the unit's optional first field, the client's `Health`). Each absent when it does not read.
    */
   name?: string;
   mod?: number;
+  health?: number;
 }
 
 /** The longest custom unit name kept (#860). */
 export const MAX_UNIT_NAME = 200;
 
 /**
- * #860: a custom unit's name and mod. The client's CustomSpecialUnit reader reads an optional mod id, then a metadata
- * string (JSON: `Name`, `AttackPower`, …), then the unit base (GUID, owner) — read from the bundle, decoded offline
- * through it; UNVERIFIED live.
+ * #860: a custom unit's name, mod and health. The client's CustomSpecialUnit reader reads an optional int, then a
+ * metadata string (JSON: `Name`, `AttackPower`, `ModID`, …), then the unit base (GUID, owner) — read from the bundle,
+ * decoded offline through it; UNVERIFIED live. The optional int is the unit's health: the client's mod API answers
+ * `Health` from that field and `ModID` from the metadata (#861 read the int as the mod id).
  */
-function customUnitInfo(values: readonly unknown[]): Pick<LiveSpecialUnit, 'name' | 'mod'> {
-  const out: Pick<LiveSpecialUnit, 'name' | 'mod'> = {};
-  const [mod, meta] = values;
-  if (Number.isInteger(mod)) out.mod = mod as number;
+function customUnitInfo(values: readonly unknown[]): Pick<LiveSpecialUnit, 'name' | 'mod' | 'health'> {
+  const out: Pick<LiveSpecialUnit, 'name' | 'mod' | 'health'> = {};
+  const [health, meta] = values;
+  if (Number.isInteger(health)) out.health = health as number;
   if (typeof meta === 'string' && meta.length <= 100_000) {
     try {
       const parsed: unknown = JSON.parse(meta);
-      const name = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>).Name : undefined;
-      if (typeof name === 'string' && name) out.name = name.slice(0, MAX_UNIT_NAME);
+      const m = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+      if (typeof m?.Name === 'string' && m.Name) out.name = m.Name.slice(0, MAX_UNIT_NAME);
+      if (Number.isInteger(m?.ModID)) out.mod = m!.ModID as number;
     } catch {
-      // Not JSON: no name.
+      // Not JSON: no name or mod.
     }
   }
   return out;
@@ -89,7 +93,7 @@ export const OWNER_PICKABLE = -2;
  * fog level 4, owner -1 and `Armies(0, fogged)`.
  */
 export const FOG_LEVEL_NAMES: Readonly<Record<number, string>> = { 1: 'You', 2: 'Visible', 3: 'OwnerOnly', 4: 'Fogged' };
-const FOG_LEVEL_YOU = 1;
+export const FOG_LEVEL_YOU = 1;
 export const FOG_LEVEL_VISIBLE = 2;
 export const FOG_LEVEL_OWNER_ONLY = 3;
 const FOG_LEVEL_FOGGED = 4;
@@ -310,20 +314,41 @@ export function standingGold(info: unknown, inGameId: number): number | undefine
   return gold ? gold[1] : undefined;
 }
 
+/** The territories of a GameStanding; `null` when it lists none. Throws on a territory that does not read. */
+function territoriesOf(standing: Obj): LiveTerritory[] | null {
+  for (const v of fields(standing)) {
+    const list = entries(v);
+    if (!list?.length || !list.some((e) => isType(e.value, TERRITORY_STANDING))) continue;
+    return list.filter((e) => isType(e.value, TERRITORY_STANDING)).map((e) => territoryOf(e.key, e.value as Obj));
+  }
+  return null;
+}
+
 /** The territories of a decoded LatestGameInfo; `null` when it carries no standing. */
 export function standingFromInfo(info: unknown): LiveTerritory[] | null {
   const standing = currentStanding(info);
   if (!standing) return null;
-  for (const v of fields(standing)) {
-    const list = entries(v);
-    if (!list?.length || !list.some((e) => isType(e.value, TERRITORY_STANDING))) continue;
-    const territories = list
-      .filter((e) => isType(e.value, TERRITORY_STANDING))
-      .map((e) => territoryOf(e.key, e.value as Obj));
-    checkArmies(territories);
-    return territories;
+  const territories = territoriesOf(standing);
+  if (territories) checkArmies(territories);
+  return territories;
+}
+
+/**
+ * #860: the PREVIOUS turn's territories of a decoded LatestGameInfo — the one GameStanding field besides the current
+ * one (the client's reader fills two, the current first: #20). Only when the bundle named the current field, so the
+ * two can never be swapped; `null` when it did not, when there is no other standing or more than one, or when it does
+ * not read. Which turn it shows (the start of the turn just resolved) is UNVERIFIED live. Never throws.
+ */
+export function previousStandingFromInfo(info: unknown): LiveTerritory[] | null {
+  try {
+    if (!isObj(info)) return null;
+    const current = (info as { [CURRENT_STANDING_FIELD]?: string })[CURRENT_STANDING_FIELD];
+    if (current === undefined) return null;
+    const others = Object.keys(info).filter((k) => k !== current && isType(info[k], GAME_STANDING));
+    return others.length === 1 ? territoriesOf(info[others[0]!] as Obj) : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /**

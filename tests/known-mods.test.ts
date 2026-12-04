@@ -57,6 +57,16 @@ describe('known mods (#mega part 4)', () => {
     expect(m.note).toMatch(/unverified/i);
   });
 
+  it('#860: the Meteor Strike 2 note has the mod source\'s damage order and merge rule', () => {
+    const m = KNOWN_MODS.get(METEOR_STRIKE_2)!;
+    // Damage goes to the armies first; an alien dies only when what is LEFT after them reaches its health.
+    expect(m.note).toMatch(/left after the armies is at least its health/);
+    // An alien merges only with one that arrived or spawned there this turn; one not yet moved does not.
+    expect(m.note).toMatch(/arrived or spawned on that territory this turn/);
+    expect(m.note).toMatch(/has not moved yet does not merge/);
+    expect(m.note).not.toMatch(/a meteor that deals at least its health/);
+  });
+
   it('#860: a known mod that changes turn rules keeps the general warning and adds its note', () => {
     const w = modsWarning({ cards: [], raw: {}, mods: 2, modIds: [LOCAL_DEPLOYMENT_HELPER, METEOR_STRIKE_2] });
     expect(w).toHaveLength(3);

@@ -16,7 +16,7 @@ import { failureText, FROZEN_TAB_HINT, picksReader, type LiveContext } from './l
 import { fetchMyGames } from './my-games.js';
 import { paceStatus } from './pace.js';
 import { requireMe } from './write-kit.js';
-import { MOD_EVENTS_NOTE, readModActivity } from './mod-state.js';
+import { modsUnknown, readModActivity } from './mod-state.js';
 import { surrenderOwed } from '../surrender-pending.js';
 import { fetchDetailsSeats, readPendingSurrenders, SURRENDER_PENDING_NOTE, surrenderOwedLine, type PendingSurrenderView } from './surrender-pending.js';
 
@@ -498,11 +498,17 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         'List the war.app game-update pushes this server process has received (newest first): which game ' +
         'changed and when. Only games watched by warapp_wait_for_turn are listened to; a push says only that a ' +
         'game changed, so re-read it with warapp_get_game. Also reports whether the push socket is connected and its ' +
-        'transport (websocket or xhr-polling). With `game_id` on a game that runs mods (#860), also `modActivity`: the ' +
-        "last resolved turn's events as you can see them (war.app's GameOrderEvent — a mod's message, the mod, the " +
-        'player it is filed under and the territory changes it made) and every custom unit on the live board (a mod\'s ' +
-        'special unit: name, owner, territory, mod); one GameFeed read and one board read, none for a game without mods; ' +
-        'a failed read is `modActivity.unread`, never an error (UNVERIFIED live). Read-only.',
+        'transport (websocket or xhr-polling). With `game_id`, one GameFeed read to see whether the game runs mods (#860); ' +
+        "on a game that does, one board read more (and one more GameFeed read for the map when it is not cached) and " +
+        "`modActivity`: the last resolved turn's events as you can see them (war.app's GameOrderEvent — a mod's message, " +
+        'the mod, the player it is filed under and the territory changes it made; at most 100, those changing a ' +
+        'territory of yours first), `eventCounts` (every event counted by the shape of its message, territory names and ' +
+        'numbers taken out, top 20 and `eventCountsOther`), `mine` (what the events did to each territory of yours: armies ' +
+        'before and after, and the owner it was lost to; `mineBasis` says how your territories were judged) and the custom ' +
+        'units on the live board (a mod\'s special unit: name, owner, territory, mod, health; at most 100, those on or next ' +
+        'to your territories first with `nearMe`, then by health). A game without mods gets no `modActivity`. A failed ' +
+        'GameFeed read is `modActivity.unread` saying whether the game runs mods could not be read; a failed board read is ' +
+        '`modActivity.unread` too — never an error (UNVERIFIED live). Read-only.',
       ),
       _meta: lookupMeta(['recent game updates', 'warzone notifications', 'mod events', 'meteor strike']),
       annotations: readAnnotations('Recent war.app push events'),
@@ -519,14 +525,18 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         .slice(0, limit ?? 20)
         .map((e) => ({ game_id: e.gameId, at: e.at, ...(e.chat ? { chat: true as const } : {}) }));
       const st = push.status();
-      // #860: what mods did in the last turn, for a game that runs any (no request without game_id or mods).
+      // #860: what mods did in the last turn. With game_id, one GameFeed read (settings, a cached map attached) says
+      // whether the game runs mods; only a game that does costs the board read (and a map read when none is cached).
+      // #862: a failed GameFeed read says that whether it runs mods could not be read.
       let modActivity: Record<string, unknown> | undefined;
       if (only !== undefined) {
+        let game: Awaited<ReturnType<typeof ctx.client.getGame>> | undefined;
         try {
-          modActivity = await readModActivity(ctx, await ctx.client.getGame(only, { settings: true, map: false }));
+          game = await ctx.client.getGame(only, { settings: true, map: false });
         } catch (e) {
-          modActivity = { unread: failureText(e), note: MOD_EVENTS_NOTE };
+          modActivity = modsUnknown(only, e);
         }
+        if (game) modActivity = await readModActivity(ctx, game);
       }
       return respond(undefined, VIEWS, () => ({
         events,

@@ -836,10 +836,24 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `readModsView` (warapp_get_game, the plan's non-structured answer) shows per GameFeed mod its name, `known` note, and
   `settings` / `publicData` through `modTableView` (≤ 40 entries a table, 200 in all, depth 4; strings and non-plain keys
   through `untrustedText`); two requests, none without mods; a failed read is `settingsUnread`/`publicDataUnread`.
-  `warapp_recent_events` with `game_id` on a mod game adds `modActivity` from one board read: the last turn's
-  `GameOrderEvent`s (`modEventsIn`: message 2, mod 4, territory modifications 7, player last int; a mod's own events
-  use player 0 → `null`) and every custom unit (`LiveSpecialUnit.name`/`mod`, from the unit's JSON metadata and mod id).
-  The decision log and the planner read none of it.
+  `warapp_recent_events` with `game_id` makes one GameFeed read (settings, `map: false`, a cached map attached) to see
+  whether the game runs mods; a failed one is `modActivity: { unread, note }` saying that could not be read (#862). On a
+  mod game it adds `modActivity` from one board read, plus one GameFeed read for the map only when none is cached and
+  there are events or custom units. The last turn's `GameOrderEvent`s (`modEventsIn` reads them all: message 2, mod 4,
+  territory modifications 7, player last int; a mod's own events use player 0 → `null`) go through `modTurnSummary`
+  (pure, `src/mod-state.ts`): at most `MAX_MOD_EVENTS` shown, those changing a territory I held first, then event order;
+  `eventCounts` by message shape (`messageShape`: the event's own territories' names and, with the map, any map name —
+  whole words, found by a first-word index — become `<territory>`, digit runs `<n>`), top `MAX_EVENT_SHAPES` and
+  `eventCountsOther`; `mine` per territory I held (≤ `MAX_MINE_CHANGES`): events, `armiesBefore`, `armiesAfter` (last
+  SetArmiesTo plus later AddArmies) or `armiesAdded`, `lostTo`. "Mine" is the board's own fog level You (no account
+  read): held before = the info's previous standing (`previousStandingFromInfo`: the one GameStanding besides the
+  current field the bundle named; which turn it shows UNVERIFIED live), `mineBasis: 'turn-start'`; without one, held now
+  plus what events filed under me changed (`'now'`, the note says what that misses). Custom units (`customUnitsOn`, ≤
+  `MAX_CUSTOM_UNITS`): on or next to my land first (`nearMe`; the map's `connectedTo`, else on my land only,
+  `unitsNearBasis`), each group by `health` where it reads, then board order. **A CustomSpecialUnit's first optional int
+  is its Health, not its mod** (the client's mod API answers `Health` from it and `ModID` from the metadata JSON; #861
+  had them swapped): `LiveSpecialUnit.health`, `.mod` from metadata `ModID`. The decision log and the planner read none
+  of it.
 - **Adding a mod.** Read its published source first (the owner's session links it): list its hooks (`Server_Created`,
   `Server_AdvanceTurn_Start/Order/End`, client hooks) and the keys it reads from `Mod.Settings` and writes to its public
   and player data. Record them in a `src/known-mods.ts` entry (data only: id, name, `turnRules`, a note in our words that

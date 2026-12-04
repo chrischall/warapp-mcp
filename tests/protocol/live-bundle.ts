@@ -15,13 +15,13 @@ import { REQUIRED_HELPER_DEFS } from './mini-bundle.js';
  * The LatestGameInfo reader: my own orders this turn (a list of GameOrder, read through a closure as the client
  * reads its first field), a number, the current standing, teammates' entered orders (a dict in-game id →
  * TeammateOrders, read through a closure as the client reads it), a number, then (#427) the last GameTurn
- * when present.
+ * when present, then (#860) the previous turn's standing when present (the real reader reads it after the current one).
  */
 export const LATEST_GAME_INFO_READER =
   'Lg.Ha=function(a,b,d){null==d&&(d=244);var e=new Lg;' +
   'e.k0=a.Ua()?P.ms(a,function(){return a.Ua()?Go.Ha(a,e,d):null}):null;e.k1=P.Ya(a);e.k2=a.Ua()?Gs.Ha(a,e,d):null;' +
   'e.k4=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Tq.Ha(a,e,d):null}):null;' +
-  'e.k3=P.Ya(a);e.k5=a.Ua()?Gq.Ha(a,e,d):null;return e};';
+  'e.k3=P.Ya(a);e.k5=a.Ua()?Gq.Ha(a,e,d):null;e.k6=a.Ua()?Gs.Ha(a,e,d):null;return e};';
 
 export const LIVE_BUNDLE = [
   'var W={};',
@@ -149,14 +149,15 @@ export const LIVE_BUNDLE = [
 export type SyntheticUnit =
   | { kind: 'commander'; id: string; owner: number }
   | { kind: 'boss'; id: string; owner: number; health: number }
-  | { kind: 'custom'; id: string; owner: number; power: number | null; name: string };
+  /** #860: a custom unit's optional Health (its first field, as the client reads it) and its metadata text (JSON: Name, ModID, …). */
+  | { kind: 'custom'; id: string; owner: number; health: number | null; name: string };
 
 function writeUnit(w: Writer, u: SyntheticUnit): void {
   if (u.kind === 'commander') w.u8(1);
   else if (u.kind === 'boss') w.u8(2).int32(u.health);
   else {
-    w.u8(6).bool(u.power !== null);
-    if (u.power !== null) w.int32(u.power);
+    w.u8(6).bool(u.health !== null);
+    if (u.health !== null) w.int32(u.health);
     w.string(u.name);
   }
   w.guid(u.id).int32(u.owner);
@@ -267,6 +268,15 @@ export type SyntheticActiveCard =
   | { card: 'Diplomacy'; players: [number, number]; by: number; guid: string; expiresAfterTurn: number }
   | { card: 'Sanctions'; target: number; by: number; guid: string; expiresAfterTurn: number };
 
+/** One territory standing entry (its key, then the standing). */
+function writeTerritory(ww: Writer, t: SyntheticTerritory): void {
+  ww.int32(t.id).bool(true).int32(t.fogLevel).int32(t.id).bool(t.fogged ?? false).int32(t.armies);
+  const units = t.units ?? [];
+  ww.u8(units.length);
+  for (const u of units) writeUnit(ww, u);
+  ww.int32(t.owner).bool(false);
+}
+
 /** The result of GetLatestGameInfo (present flag first), as the synthetic bundle reads it. */
 export function writeLatestGameInfo(
   w: Writer,
@@ -278,6 +288,8 @@ export function writeLatestGameInfo(
   lastTurn?: SyntheticTurn,
   /** My own orders this turn (LatestGameInfo's first field): `null` or absent, none sent. */
   myOrders?: { player: number; orders: readonly SyntheticOrder[] } | null,
+  /** #860: the previous turn's standing (its territories only); absent, none sent. */
+  previous?: readonly SyntheticTerritory[],
 ): void {
   w.bool(true);
   if (!myOrders) w.bool(false);
@@ -306,13 +318,7 @@ export function writeLatestGameInfo(
         else cw.u8(2).guid(c.id).int32(c.type);
       });
     });
-    w.bool(true).list(territories, (ww, t) => {
-      ww.int32(t.id).bool(true).int32(t.fogLevel).int32(t.id).bool(t.fogged ?? false).int32(t.armies);
-      const units = t.units ?? [];
-      ww.u8(units.length);
-      for (const u of units) writeUnit(ww, u);
-      ww.int32(t.owner).bool(false);
-    });
+    w.bool(true).list(territories, (ww, t) => writeTerritory(ww, t));
     if (activeCards === undefined) w.bool(false);
     else
       w.bool(true).list(activeCards, (aw, c) => {
@@ -351,6 +357,12 @@ export function writeLatestGameInfo(
       writeOrder(ow, order, player);
     });
     w.int32(lastTurn.index);
+  }
+  if (previous === undefined) w.bool(false);
+  else {
+    w.bool(true).bool(false);
+    w.bool(true).list(previous, (ww, t) => writeTerritory(ww, t));
+    w.bool(false);
   }
 }
 

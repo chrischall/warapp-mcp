@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { WarappBundle } from '../src/protocol/bundle.js';
 import { Reader, Writer } from '../src/protocol/codec.js';
 import { modTableView, parseModTable } from '../src/mod-data.js';
-import { modEventsIn, readModSettings } from '../src/mod-state.js';
+import { MAX_EVENT_SHAPES, MAX_MINE_CHANGES, MAX_MOD_EVENTS, messageShape, modEventsIn, modTurnSummary, readModSettings, type ModEvent } from '../src/mod-state.js';
 import { readLatestGameInfo, standingFromInfo } from '../src/live.js';
 import { normalizeGame } from '../src/normalize.js';
 import { untrustedText } from '../src/tools/common.js';
@@ -133,7 +133,7 @@ describe('modEventsIn and custom units on the live board', () => {
     expect(modEventsIn(null, players)).toBeUndefined();
   });
 
-  it("a custom unit's name and mod come from its metadata", () => {
+  it("a custom unit's name and mod come from its metadata, its health from its first field", () => {
     const info = readLatestGameInfo(
       bundle,
       bytes((w) =>
@@ -146,8 +146,9 @@ describe('modEventsIn and custom units on the live board', () => {
               owner: 0,
               armies: 0,
               units: [
-                { kind: 'custom', id: 'a'.repeat(32), owner: 0, power: 677, name: '{"Name":"Alien","AttackPower":11}' },
-                { kind: 'custom', id: 'b'.repeat(32), owner: annIn, power: null, name: 'not json' },
+                { kind: 'custom', id: 'a'.repeat(32), owner: 0, health: 12, name: '{"Name":"Alien","AttackPower":11,"ModID":677}' },
+                { kind: 'custom', id: 'b'.repeat(32), owner: annIn, health: null, name: 'not json' },
+                { kind: 'custom', id: 'c'.repeat(32), owner: annIn, health: null, name: '{"Name":"X","ModID":"677"}' },
               ],
             },
           ],
@@ -156,9 +157,96 @@ describe('modEventsIn and custom units on the live board', () => {
       ),
     );
     const units = standingFromInfo(info)![0]!.specialUnits!;
-    expect(units[0]).toMatchObject({ kind: 'custom', name: 'Alien', mod: 677, owner: 0 });
+    expect(units[0]).toMatchObject({ kind: 'custom', name: 'Alien', mod: 677, health: 12, owner: 0 });
     expect(units[1]).toMatchObject({ kind: 'custom', owner: annIn });
     expect(units[1]!.name).toBeUndefined();
     expect(units[1]!.mod).toBeUndefined();
+    expect(units[1]!.health).toBeUndefined();
+    // A ModID that is not an integer is no mod.
+    expect(units[2]!.mod).toBeUndefined();
+  });
+});
+
+describe('modTurnSummary: my territories first, counted by kind, what the turn did to me (#860)', () => {
+  const ME = 3312345644;
+  const meteor = (t: number, name: string, extra: Partial<ModEvent> = {}): ModEvent => ({
+    player: null,
+    message: `Meteor landed on ${name} (storm)`,
+    mod: 677,
+    changes: [{ territoryId: t, setArmiesTo: 0 }],
+    ...extra,
+  });
+  const names = (n: number) => new Map(Array.from({ length: n }, (_, i) => [i + 1, `Land ${i + 1}x`] as [number, string]));
+
+  it('puts the events touching a territory I held first, then the rest in their order, and caps them', () => {
+    const events = Array.from({ length: MAX_MOD_EVENTS + 50 }, (_, i) => meteor(i + 1, `Land ${i + 1}x`));
+    // I held two territories near the end, which a cap in event order would cut.
+    const out = modTurnSummary({ events, heldBefore: new Set([140, 149]), me: ME, names: names(200) });
+    expect(out.events).toHaveLength(MAX_MOD_EVENTS);
+    expect(out.omitted).toBe(50);
+    expect(out.events.slice(0, 3).map((e) => e.changes![0]!.territoryId)).toEqual([140, 149, 1]);
+  });
+
+  it('counts the events by message shape, names and numbers taken out, bounded with an other count', () => {
+    const events: ModEvent[] = [
+      ...Array.from({ length: 30 }, (_, i) => meteor(i + 1, `Land ${i + 1}x`)),
+      { player: null, message: 'Alien moved from Land 2x to Land 3x', changes: [{ territoryId: 3, addArmies: 4 }] },
+      { player: null, message: null },
+      ...Array.from({ length: MAX_EVENT_SHAPES + 5 }, (_, i) => ({ player: null, message: `kind ${'z'.repeat(i)}` })),
+    ];
+    const out = modTurnSummary({ events, heldBefore: new Set(), me: ME, names: names(40) });
+    expect(out.counts[0]).toEqual({ shape: 'Meteor landed on <territory> (storm)', count: 30 });
+    // A name not among the event's own changes is found through the map's names too.
+    expect(out.counts.map((c) => c.shape)).toContain('Alien moved from <territory> to <territory>');
+    expect(out.counts).toHaveLength(MAX_EVENT_SHAPES);
+    expect(out.countsOther).toEqual({ shapes: 8, events: 8 });
+  });
+
+  it('without the map, only the names it has are taken out; numbers always', () => {
+    expect(messageShape('Meteor landed on 157 for 12 damage', [], undefined)).toBe('Meteor landed on <n> for <n> damage');
+    expect(messageShape('Hit Alaska and Alaskan Bay', ['Alaska'], undefined)).toBe('Hit <territory> and Alaskan Bay');
+    expect(messageShape(null, [], undefined)).toBeNull();
+  });
+
+  it('says what the turn did to each territory I held: armies, and the owner it lost it to', () => {
+    const events: ModEvent[] = [
+      meteor(5, 'Land 5x'),
+      { player: null, message: 'x', changes: [{ territoryId: 5, setOwner: 'neutral' }] },
+      { player: null, message: 'y', changes: [{ territoryId: 6, addArmies: -3 }, { territoryId: 9, setArmiesTo: 1 }] },
+      { player: null, message: 'z', changes: [{ territoryId: 7, setArmiesTo: 2 }, { territoryId: 7, addArmies: 1 }, { territoryId: 7, setOwner: ME }] },
+      { player: null, message: 'w', changes: [{ territoryId: 8, setOwner: 7176543229 }] },
+    ];
+    const out = modTurnSummary({
+      events,
+      heldBefore: new Set([5, 6, 7, 8]),
+      me: ME,
+      names: names(10),
+      armiesBefore: new Map([[5, 10], [6, 8]]),
+    });
+    expect(out.mine).toEqual([
+      { territoryId: 5, name: 'Land 5x', events: 2, armiesBefore: 10, armiesAfter: 0, lostTo: 'neutral' },
+      { territoryId: 6, name: 'Land 6x', events: 1, armiesBefore: 8, armiesAdded: -3 },
+      { territoryId: 7, name: 'Land 7x', events: 1, armiesAfter: 3 },
+      { territoryId: 8, name: 'Land 8x', events: 1, lostTo: 7176543229 },
+    ]);
+    expect(out.mineOmitted).toBe(0);
+  });
+
+  it('bounds the list of my territories', () => {
+    const events = Array.from({ length: MAX_MINE_CHANGES + 4 }, (_, i) => meteor(i + 1, `T${i}`));
+    const held = new Set(events.map((_, i) => i + 1));
+    const out = modTurnSummary({ events, heldBefore: held, me: ME });
+    expect(out.mine).toHaveLength(MAX_MINE_CHANGES);
+    expect(out.mineOmitted).toBe(4);
+    expect(out.mine[0]).toEqual({ territoryId: 1, events: 1, armiesAfter: 0 });
+  });
+
+  it('caps the changes each kept event shows', () => {
+    const big: ModEvent = { player: null, message: 'm', changes: Array.from({ length: 60 }, (_, i) => ({ territoryId: i + 1, setArmiesTo: 0 })) };
+    const out = modTurnSummary({ events: [big], heldBefore: new Set([55]), me: ME });
+    expect(out.events[0]!.changes).toHaveLength(50);
+    expect(out.events[0]!.changesOmitted).toBe(10);
+    // The territory past the shown changes is still read for what happened to me.
+    expect(out.mine).toEqual([{ territoryId: 55, events: 1, armiesAfter: 0 }]);
   });
 });
