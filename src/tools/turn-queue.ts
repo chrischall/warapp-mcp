@@ -300,10 +300,10 @@ async function readDiplomacy(ctx: LiveContext, feed: Promise<Game>): Promise<Rec
   };
 }
 
-/** The note the answer carries. */
 /** The answer's one-line pointer to {@link QUEUE_NOTE}, which is in the description (owner, 2026-12-04: 1,811 characters, a third of each answer). */
 export const QUEUE_NOTE_POINTER = "Each brief's fields are explained in this tool's description (its field guide).";
 
+/** The note the answer carries — as its field guide in the tool's description, the answer holding {@link QUEUE_NOTE_POINTER}. */
 export const QUEUE_NOTE =
   'One brief per game waiting on you, the least boot time left first (bootMinutes: boot + bank − your turn so far, ' +
   'UNVERIFIED live), then opening turns. status: planned (plan below), picks (territory picking: warapp_plan_picks), ' +
