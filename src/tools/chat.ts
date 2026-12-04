@@ -73,6 +73,45 @@ import { resolveTeams } from './team-source.js';
 import { requestGameChat, requestGameDetails } from './game-refresh.js';
 
 const DEFAULT_LIMIT = 50;
+/** The default view's context: the messages just before the first new one, so a reply reads in its thread. */
+export const CHAT_CONTEXT = 3;
+
+/** Said beside `omitted` when older messages were left out, so a reader never takes the window for the whole chat. */
+export const OLDER_HINT = 'older messages: all: true, or since_turn: N (with channel or group_id to narrow)';
+
+/**
+ * Which messages warapp_get_chat shows, by index into `picked` (oldest first; `isNew` each): with `all` or `limit` the
+ * newest `limit` (default {@link DEFAULT_LIMIT}) as before; with `sinceTurn` those of that turn on (a message with no
+ * turn left out and counted), the newest `limit` of them when given; else (the default) the new messages — the newest
+ * {@link DEFAULT_LIMIT} of them — and every message after the first of them, with up to {@link CHAT_CONTEXT} before it, or with none new the newest
+ * {@link CHAT_CONTEXT}. `omitted` counts what the view left out, before and after what it shows. Pure.
+ */
+export function chatWindow(
+  picked: ReadonlyArray<{ turn: number | null; isNew: boolean }>,
+  opts: { limit?: number | undefined; all?: boolean | undefined; sinceTurn?: number | undefined },
+): { view: 'latest' | 'since-turn' | 'new'; shown: number[]; omitted: { before: number; after: number }; turnUnknown?: number } {
+  const idx = picked.map((_, i) => i);
+  const window = (view: 'latest' | 'since-turn' | 'new', shown: number[], extra: { turnUnknown?: number } = {}) => {
+    const first = shown[0];
+    const last = shown.at(-1);
+    const before = first === undefined ? picked.length : first;
+    const after = last === undefined ? 0 : picked.length - 1 - last;
+    // Gaps inside (a since_turn view skipping turnless lines) count as before: they are older than what follows them.
+    const inside = first === undefined || last === undefined ? 0 : last - first + 1 - shown.length;
+    return { view, shown, omitted: { before: before + inside, after }, ...extra };
+  };
+  if (opts.sinceTurn !== undefined) {
+    const from = opts.sinceTurn;
+    const match = idx.filter((i) => picked[i]!.turn !== null && picked[i]!.turn! >= from);
+    const turnUnknown = picked.filter((l) => l.turn === null).length;
+    return window('since-turn', opts.limit !== undefined ? match.slice(-opts.limit) : match, turnUnknown ? { turnUnknown } : {});
+  }
+  if (opts.all || opts.limit !== undefined) return window('latest', idx.slice(-(opts.limit ?? DEFAULT_LIMIT)));
+  const fresh = idx.filter((i) => picked[i]!.isNew).slice(-DEFAULT_LIMIT);
+  if (!fresh.length) return window('new', idx.slice(-CHAT_CONTEXT));
+  // From CHAT_CONTEXT before the first new one shown to the end: the replies in between (mine included) stay in place.
+  return window('new', idx.slice(Math.max(0, fresh[0]! - CHAT_CONTEXT)));
+}
 const MAX_CHAT_LENGTH = 2000;
 /** The most players one game-group message names (`to` as a list). */
 export const MAX_GROUP_RECIPIENTS = 10;
@@ -701,7 +740,10 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
     {
       title: 'Read a war.app game chat',
       description: untrustedDescription(
-        'Read the chat of a war.app (Warzone) game: the most recent messages, oldest first, each with its sender ' +
+        'Read the chat of a war.app (Warzone) game. By default only what is new: the messages not yet marked seen (the newest ' +
+          `${DEFAULT_LIMIT}), with the ${CHAT_CONTEXT} before the first of them for context (with nothing new, the newest ${CHAT_CONTEXT}), ` +
+          'and `omitted` counting the older and newer messages left out (`view: "new"`); `since_turn` shows the messages of ' +
+          'that turn on; `limit` or `all: true` the most recent messages as before (default 50). Oldest first, each with its sender ' +
           '(`from`, a delimited name; `fromId`, the GameFeed id), `text` (delimited), `time` (plus `localTime` when WARAPP_TIMEZONE is set), `turn`, `channel` ' +
           '(`public`, `team` with its `team`, `private` with its recipient `to`, or `unknown`; a game-group message is `unknown` ' +
           'with its `group` id), `mine`, and `new` ' +
@@ -729,26 +771,46 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
           .min(1)
           .max(1000)
           .optional()
-          .describe(`Most recent messages to return (default ${DEFAULT_LIMIT}).`),
+          .describe(
+            `The most recent messages to return, whatever is new (with \`all\`, default ${DEFAULT_LIMIT}); with \`since_turn\`, the newest that many of those.`,
+          ),
+        all: z
+          .boolean()
+          .optional()
+          .describe(`The most recent messages, new or not (\`limit\`, default ${DEFAULT_LIMIT}): the view before the default became what is new.`),
+        since_turn: z.coerce
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Only messages of this turn on (each message's `turn`; a message with none is left out and counted)."),
         channel: z.enum(CHANNEL_ARGS).optional().describe('Only this channel: public, team, private, unknown, or group (the game-group messages, part of unknown) (default all).'),
+        group_id: z.coerce
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe('Only this game group\'s messages (its id, as `group` on a message); combines with since_turn. Not with another channel.'),
         mark_seen: z
           .boolean()
           .optional()
           .describe(
             'Mark every message on the channels read as seen, so later reads report only what came after ' +
-              '(default false: reading changes nothing). This includes older messages `limit` left out; ' +
+              '(default false: reading changes nothing). This includes the messages the view left out; ' +
               '`markedUnshown` counts the unread ones among them. Read from GameFeed (no channels), only ' +
               '`unknown` is marked. The mark is kept on this machine only: warapp_mark_chat_read marks the chat ' +
               'read on war.app.',
           ),
       }),
     },
-    async ({ game_id, limit, channel, mark_seen }) => {
+    async ({ game_id, limit, all, since_turn, channel, group_id, mark_seen }) => {
+      if (group_id !== undefined && channel !== undefined && channel !== 'all' && channel !== 'group') {
+        throw new Error(`group_id picks one game group: leave channel out (or use "group"), not "${channel}".`);
+      }
       // #790: with its settings, so the advice knows whether private messages are on (one request, a flag more).
       const game = await ctx.client.getGame(game_id, { chat: true, map: false, settings: true });
       const me = await chatMe(ctx);
       const read = await readChat(ctx, game, me);
-      const n = limit ?? DEFAULT_LIMIT;
       // The game's name is the host's words: delimited like any third-party text.
       const header = { game: { id: game.id, name: game.name === undefined ? null : untrustedText(game.name), state: game.state } };
       if (!read) {
@@ -759,30 +821,44 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
       const { fresh, unread } = await chatUnread(ctx, game.id, me, read.lines);
       const byInGame = playersByInGameId(game.players);
       const wanted = (l: ChatLine) =>
-        channel === undefined || channel === 'all' || (channel === 'group' ? l.group !== undefined : l.channel === channel);
+        group_id !== undefined
+          ? l.group === group_id
+          : channel === undefined || channel === 'all' || (channel === 'group' ? l.group !== undefined : l.channel === channel);
       const picked = read.lines.map((l, i) => [l, fresh[i]!, i] as const).filter(([l]) => wanted(l));
+      const win = chatWindow(
+        picked.map(([l, isNew]) => ({ turn: l.turn, isNew })),
+        { limit, all, sinceTurn: since_turn },
+      );
+      const shownAt = new Set(win.shown);
       // #415: each message another player sent is labelled, and an unread one advised on (this machine's logs only).
       const reading = chatReader(read.lines, game, me, await chatAdviceContext(ctx, game, me));
-      const messages = picked.slice(-n).map(([l, isNew, i]) => ({ ...shown(l, isNew, game.players, byInGame, me, game.map), ...readingFields(reading(i, isNew)) }));
+      const messages = win.shown.map((k) => picked[k]!).map(([l, isNew, i]) => ({ ...shown(l, isNew, game.players, byInGame, me, game.map), ...readingFields(reading(i, isNew)) }));
       const marked = mark_seen
         ? await markChatSeen(
             ctx,
             game.id,
             me,
             read,
-            channel === undefined || channel === 'all' ? [...CHAT_CHANNELS] : [channel === 'group' ? 'unknown' : channel],
+            group_id === undefined && (channel === undefined || channel === 'all')
+              ? [...CHAT_CHANNELS]
+              : [group_id !== undefined || channel === undefined || channel === 'all' || channel === 'group' ? 'unknown' : channel],
           )
         : undefined;
-      // Unread messages the mark covered that `limit` kept out of `messages`.
-      const markedUnshown = marked ? picked.slice(0, Math.max(0, picked.length - n)).filter(([, isNew]) => isNew).length : 0;
+      // Unread messages the mark covered that the view kept out of `messages`.
+      const markedUnshown = marked ? picked.filter(([, isNew], k) => isNew && !shownAt.has(k)).length : 0;
       return respond(undefined, ['compact'], () => ({
         ...header,
         source: read.source,
         ...feedFillFields(read),
         ...(read.olderUnread ? { olderUnread: read.olderUnread } : {}),
+        view: win.view,
         messages,
         count: picked.length,
         shown: messages.length,
+        ...(win.omitted.before || win.omitted.after
+          ? { omitted: { ...win.omitted, ...(win.omitted.before ? { more: OLDER_HINT } : {}) } }
+          : {}),
+        ...(win.turnUnknown ? { turnUnknown: win.turnUnknown } : {}),
         unread,
         ...(mark_seen ? { markedSeen: marked ?? [] } : {}),
         ...(markedUnshown ? { markedUnshown } : {}),
