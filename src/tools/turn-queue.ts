@@ -21,11 +21,12 @@ import { readGameNote } from '../game-note-store.js';
 import { McpToolError } from '@chrischall/mcp-utils';
 import { isRecord } from '../scalars.js';
 import { playersByInGameId } from '../live.js';
+import type { Game } from '../normalize.js';
 import { readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import type { LiveContext } from './live-context.js';
 import { BRIDGE_NOTE } from './live.js';
-import { compactOutlookOf, fetchMyGames } from './my-games.js';
+import { compactOutlookOf, fetchMyGames, unreadChannels } from './my-games.js';
 import { runPlanTurn } from './turn.js';
 import { chatMe, chatUnread, readChat, shown } from './chat.js';
 
@@ -77,11 +78,6 @@ function formatOf(raw: RawMyGame | undefined): 'teams' | '1v1' | 'ffa' | null {
   if (teams.size >= 2) return 'teams';
   return raw.players.length === 2 ? '1v1' : 'ffa';
 }
-
-const unreadChannels = (g: MyGame): string[] => {
-  const u = g.unreadChat;
-  return u ? (['private', 'team', 'group', 'public'] as const).filter((c) => u[c]) : [];
-};
 
 type Rec = Record<string, unknown>;
 const arr = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRecord) : []);
@@ -274,8 +270,9 @@ export function abandonableContext(ctx: LiveContext, signal: AbortSignal): LiveC
 }
 
 /** The unread messages of other players on a game's private, team and group channels (cursor-new, never marked). */
-async function readDiplomacy(ctx: LiveContext, gameId: number): Promise<Rec> {
-  const game = await ctx.client.getGame(gameId, { chat: true, map: false });
+async function readDiplomacy(ctx: LiveContext, feed: Promise<Game>): Promise<Rec> {
+  // The plan's own GameFeed read of the game (chat included): one read serves both.
+  const game = await feed;
   const me = await chatMe(ctx);
   const read = await readChat(ctx, game, me);
   if (!read) return { unread: 'unreadable' };
@@ -462,15 +459,20 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
         // #829 item 10: the plan and the chat read run side by side, each under its own timeout and each stopped past it.
         const planAbort = new AbortController();
         const chatAbort = new AbortController();
-        const chat: Promise<Rec | undefined> = readsChat
-          ? withTimeout(readDiplomacy(abandonableContext(ctx, chatAbort.signal), g.id), chatMs, () => chatAbort.abort()).catch((e: unknown) => ({
+        const planCtx = abandonableContext(ctx, planAbort.signal);
+        // The game is read once, as warapp_plan_turn reads it (settings and chat, with the map), and shared by the plan
+        // and the chat read. Stopped with the plan; a chat read past its own timeout just stops waiting for it.
+        const feed = readsChat ? planCtx.client.getGame(g.id, { settings: true, chat: true }) : undefined;
+        feed?.catch(() => {});
+        const chat: Promise<Rec | undefined> = readsChat && feed
+          ? withTimeout(readDiplomacy(abandonableContext(ctx, chatAbort.signal), feed), chatMs, () => chatAbort.abort()).catch((e: unknown) => ({
               unread: 'unreadable',
               reason: e instanceof QueueTimeout ? `The chat read took longer than ${Math.round(chatMs / second)} s and was stopped.` : reasonOf(e),
             }))
           : Promise.resolve(undefined);
         let planResult: Awaited<ReturnType<typeof runPlanTurn>>;
         try {
-          planResult = await withTimeout(runPlanTurn(abandonableContext(ctx, planAbort.signal), opts, { game_id: g.id, structured: true }), timeoutMs, () => planAbort.abort());
+          planResult = await withTimeout(runPlanTurn(planCtx, opts, { game_id: g.id, structured: true }, { ...(feed ? { feed } : {}), myGames: raw }), timeoutMs, () => planAbort.abort());
         } catch (e) {
           const dipNow = await chat;
           const withDip = dipNow ? { diplomacy: dipNow } : {};

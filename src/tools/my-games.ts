@@ -31,7 +31,7 @@ import { readDetailsSeats, SURRENDER_PENDING_NOTE, surrenderMayBePending, type P
 const VIEWS = ['compact', 'brief', 'triage'] as const;
 
 /** #791: the unread channels of a game in the list, in a fixed order (empty when none, or the flags did not read). */
-const unreadChannels = (g: Pick<MyGame, 'unreadChat'>): string[] => {
+export const unreadChannels = (g: Pick<MyGame, 'unreadChat'>): string[] => {
   const u = g.unreadChat;
   return u ? (['private', 'team', 'group', 'public'] as const).filter((c) => u[c]) : [];
 };

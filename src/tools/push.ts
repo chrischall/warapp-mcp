@@ -17,6 +17,7 @@ import { fetchMyGames } from './my-games.js';
 import { paceStatus } from './pace.js';
 import { requireMe } from './write-kit.js';
 import { modsUnknown, readModActivity } from './mod-state.js';
+import { gameStarted } from './game-facts.js';
 import { surrenderOwed } from '../surrender-pending.js';
 import { fetchDetailsSeats, readPendingSurrenders, SURRENDER_PENDING_NOTE, surrenderOwedLine, type PendingSurrenderView } from './surrender-pending.js';
 
@@ -533,14 +534,16 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
       // #860: what mods did in the last turn. With game_id, one GameFeed read (settings, a cached map attached) says
       // whether the game runs mods; only a game that does costs the board read (and a map read when none is cached).
       // #862: a failed GameFeed read says that whether it runs mods could not be read.
+      // A started game's mods never change, so one known to run none is not read again in this process.
       let modActivity: Record<string, unknown> | undefined;
-      if (only !== undefined) {
+      if (only !== undefined && ctx.gameFacts?.modIds.get(only)?.length !== 0) {
         let game: Awaited<ReturnType<typeof ctx.client.getGame>> | undefined;
         try {
           game = await ctx.client.getGame(only, { settings: true, map: false });
         } catch (e) {
           modActivity = modsUnknown(only, e);
         }
+        if (game?.settings?.modIds && gameStarted(game.state)) ctx.gameFacts?.modIds.set(only, game.settings.modIds);
         if (game) modActivity = await readModActivity(ctx, game);
       }
       return respond(undefined, VIEWS, () => ({

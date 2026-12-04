@@ -51,7 +51,7 @@
 // Both are rare today (30 games with one opponent, 200 games in play).
 import { readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { writeJsonAtomic } from './map-store.js';
+import { readJsonStore, writeJsonAtomic } from './map-store.js';
 import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
 import type { MapGraph } from './analysis/graph.js';
 import {
@@ -485,28 +485,12 @@ function entryFrom(v: unknown): ProfileEntry | undefined {
   return { key: v.key, format: v.format, players: v.players, turnsSeen: v.turnsSeen, source: v.source, habits, ...(ending ? { ending } : {}), weight: v.weight };
 }
 
-/**
- * Read a store: `missing` (empty), the parsed object, or `unreadable` (exists, not JSON or not an
- * object). Callers refuse a wrong version as `unreadable` and read the rest loosely: a malformed part
- * is dropped, never a reason to refuse the store.
- */
-async function readStore(path: string): Promise<Rec | 'missing' | 'unreadable'> {
-  let text: string;
-  try {
-    text = await readFile(path, 'utf8');
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable';
-  }
-  try {
-    const v: unknown = JSON.parse(text);
-    return isRecord(v) ? v : 'unreadable';
-  } catch {
-    return 'unreadable';
-  }
-}
+// Stores are read with `readJsonStore` (src/map-store.ts): `missing` (empty), the parsed object, or `unreadable`.
+// Callers refuse a wrong version as `unreadable` and read the rest loosely: a malformed part is dropped, never a
+// reason to refuse the store.
 
 async function readPlayers(dir: string): Promise<PlayersFile | 'unreadable'> {
-  const v = await readStore(profilePlayersPath(dir));
+  const v = await readJsonStore(profilePlayersPath(dir));
   if (v === 'unreadable') return v;
   if (v === 'missing') return { version: 1, seq: 0, players: {} };
   if (v.version !== 1 || !isRecord(v.players)) return 'unreadable';
@@ -519,7 +503,7 @@ async function readPlayers(dir: string): Promise<PlayersFile | 'unreadable'> {
 }
 
 async function readPopulation(dir: string): Promise<PopulationFile | 'unreadable'> {
-  const v = await readStore(profilePopulationPath(dir));
+  const v = await readJsonStore(profilePopulationPath(dir));
   if (v === 'unreadable') return v;
   if (v === 'missing') return { version: 1, games: 0, totals: {}, ai: emptyHabits(), entries: [] };
   if (v.version !== 1) return 'unreadable';

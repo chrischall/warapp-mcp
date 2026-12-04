@@ -50,6 +50,7 @@ import {
   turnOrdersArg,
 } from './turn.js';
 import { resolveTeamsFor } from './team-source.js';
+import { callScoped } from './game-refresh.js';
 import { pactPairs } from '../analysis/pacts.js';
 import { plannerSettings } from '../analysis/planner-settings.js';
 import { stressOpponents } from './stress-opponents.js';
@@ -330,7 +331,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ),
       }),
     },
-    async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, view }) => {
+    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, view }) => {
       const stagingOn = stagingArg === true;
       const feed = await ctx.client.getGame(game_id, { settings: true });
       requireTurnPhase(feed);
@@ -1290,7 +1291,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         compareNote: COMPARE_NOTE,
         ...(rows.some((r) => r.staging) ? { stagingNote: STAGING_NOTE } : {}),
       }));
-    },
+    }),
   );
 }
 

@@ -11,7 +11,7 @@ import type { ChatLine, GameGroupInfo } from '../chat.js';
 import { readGameGroups, readGameRefreshChat } from '../chat.js';
 import { inGameOf } from '../live.js';
 import type { Game, GameMap } from '../normalize.js';
-import { Method, writeGameRefreshParams } from '../protocol/methods.js';
+import { requestGameChat } from './game-refresh.js';
 import { readLedger } from '../relations-store.js';
 import { untrustedText } from './common.js';
 import type { LiveContext } from './live-context.js';
@@ -53,9 +53,7 @@ export function disclosureLead(v: DisclosureView): string {
 /** One chat GameRefresh (chat only): its lines and groups. `undefined` when it cannot be read. Never throws. */
 export async function readChatSnapshot(ctx: LiveContext, game: Game): Promise<ChatSnapshot | undefined> {
   try {
-    const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-      writeGameRefreshParams(w, { gameId: game.id, chat: true, nonChat: false, lobby: game.state === 'WaitingForPlayers' }),
-    );
+    const env = await requestGameChat(ctx, game.id, { lobby: game.state === 'WaitingForPlayers' });
     const bundle = await ctx.bundle();
     const groups = readGameGroups(bundle, env.body.fork());
     const lines = readGameRefreshChat(bundle, env.body);

@@ -42,7 +42,6 @@ import type { ReplyEnvelope, Writer } from '../protocol/codec.js';
 import {
   CHAT_CHANNEL_PUBLIC,
   Method,
-  writeGameRefreshParams,
   writeRetrieveChatParams,
   writeCreateGameGroupParams,
   writeRetrieveGameGroupMessageHistoryParams,
@@ -71,6 +70,7 @@ import { CHAT_ADVICE_NOTE, chatAdviceContext, chatReader } from './chat-advice.j
 import { AUTOMATED_CHAT_OFF, chatAutomationMode } from '../chat-automation.js';
 import type { ChatReading } from '../analysis/chat-read.js';
 import { resolveTeams } from './team-source.js';
+import { requestGameChat, requestGameDetails } from './game-refresh.js';
 
 const DEFAULT_LIMIT = 50;
 const MAX_CHAT_LENGTH = 2000;
@@ -160,9 +160,7 @@ async function createdGroupInChat(
   replyId?: number,
 ): Promise<number | undefined> {
   try {
-    const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-      writeGameRefreshParams(w, { gameId, chat: true, nonChat: false, lobby }),
-    );
+    const env = await requestGameChat(ctx, gameId, { lobby });
     const bundle = await ctx.bundle();
     const groups = readGameGroups(bundle, env.body.fork());
     const group = groups
@@ -205,9 +203,10 @@ async function existingGroup(
   let snap: ChatSnapshot | undefined;
   const read = async (chat: boolean) => {
     try {
-      const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-        writeGameRefreshParams(w, { gameId: game.id, chat, nonChat: !chat, lobby: game.state === 'WaitingForPlayers' }),
-      );
+      const lobby = game.state === 'WaitingForPlayers';
+      const env = chat
+        ? await requestGameChat(ctx, game.id, { lobby })
+        : await requestGameDetails(ctx, game.id, { lobby });
       const bundle = await ctx.bundle();
       const groups = readGameGroups(bundle, chat ? env.body.fork() : env.body);
       if (chat) {
@@ -316,9 +315,7 @@ export async function readChat(ctx: LiveContext, game: Game, me: ChatMe): Promis
   const feed = feedChatLines(game.chat);
   if (me) {
     try {
-      const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-        writeGameRefreshParams(w, { gameId: game.id, chat: true, nonChat: false, lobby: game.state === 'WaitingForPlayers' }),
-      );
+      const env = await requestGameChat(ctx, game.id, { lobby: game.state === 'WaitingForPlayers' });
       const bundle = await ctx.bundle();
       const groups = readGameGroups(bundle, env.body.fork());
       const refreshed = readGameRefreshChat(bundle, env.body);
@@ -415,9 +412,7 @@ async function withOlder(
     let ids = myGroupIds(lines, groups, game.id, me.inGameId);
     if (!ids.length && groups === undefined) {
       try {
-        const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-          writeGameRefreshParams(w, { gameId: game.id, chat: false, nonChat: true, lobby: game.state === 'WaitingForPlayers' }),
-        );
+        const env = await requestGameDetails(ctx, game.id, { lobby: game.state === 'WaitingForPlayers' });
         groups = readGameGroups(await ctx.bundle(), env.body);
       } catch {
         // No groups read: none asked.
@@ -588,9 +583,7 @@ export async function privateToMeUnread(ctx: LiveContext, game: Game, plan: Plan
     if (fromFeed.length) return fromFeed;
     const unreadOthers = plan.lines.filter((l, i) => plan.fresh[i] && l.sender !== me.inGameId);
     if (!unreadOthers.length || unreadOthers.some((l) => l.channel !== 'unknown')) return [];
-    const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-      writeGameRefreshParams(w, { gameId: game.id, chat: true, nonChat: false, lobby: false }),
-    );
+    const env = await requestGameChat(ctx, game.id);
     const web = readGameRefreshChat(await ctx.bundle(), env.body);
     if (!web) return [];
     const { fresh } = await chatUnread(ctx, game.id, me, web);

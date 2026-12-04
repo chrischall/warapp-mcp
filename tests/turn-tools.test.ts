@@ -895,6 +895,19 @@ describe('warapp_plan_turn — threat trend', () => {
     expect(h.calls.some((c) => c.url.includes('GetHistory=true'))).toBe(true);
   });
 
+  it('(h) a history read that gave a board is not remembered as empty: with nothing kept, the next plan asks again', async () => {
+    // The decision log off: the history's board is kept nowhere, so only another read gives it again.
+    h = await liveHarness({
+      feed: [game('Playing', { history: [{ turn: 0, standing: [] }, { turn: 1, standing: previous }] })],
+      warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
+      env: { WARAPP_DECISION_LOG: 'off' },
+    });
+    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const second = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    expect([first.trendSource, second.trendSource]).toEqual(['history', 'history']);
+    expect(h.calls.filter((c) => c.url.includes('GetHistory=true'))).toHaveLength(2);
+  });
+
   it('(h) falls back to the cached board of the previous turn, and caches each planned board', async () => {
     // Turn 3: no history, no cache. The board is cached as turn 3.
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
