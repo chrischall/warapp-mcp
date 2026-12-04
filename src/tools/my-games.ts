@@ -79,6 +79,7 @@ export function triageRow(
   g: MyGame & { surrenderPending: PendingSurrenderView[] | null },
   stored?: Record<string, unknown>,
   note?: string,
+  ownerApproves?: boolean,
 ): Record<string, unknown> {
   const unread = unreadChannels(g);
   const left = g.boot?.leftMinutes;
@@ -93,6 +94,7 @@ export function triageRow(
     ...(unread.length ? { unread } : {}),
     ...(stored ?? {}),
     ...(note ? { note: notePreview(note) } : {}),
+    ...(ownerApproves ? { ownerApproves: true } : {}),
   };
 }
 
@@ -390,7 +392,7 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
         // #791 item 8: my own strategy note per game, as the signed-in account (a disk read).
         const notes = dir && token !== undefined ? await Promise.all(games.map((g) => readGameNote(dir, g.id, token))) : [];
         return respond(undefined, ['compact'], () => ({
-          games: games.map((g, i) => triageRow(g, storedPlanOf(logs[i]), notes[i]?.text)),
+          games: games.map((g, i) => triageRow(g, storedPlanOf(logs[i]), notes[i]?.text, notes[i]?.ownerApproves)),
           count: games.length,
           ...(filteredOut ? { filteredOut } : {}),
           waitingOnYou: all.filter((g) => g.waitingOnYou).length,

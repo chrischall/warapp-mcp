@@ -1586,6 +1586,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   the preview shows `gameNote: { text, saved }`, and execute writes it only when war.app took the orders (outcome
   `confirmed` or `unconfirmed`); no answer (`unknown`) or a refusal writes nothing. The result carries
   `gameNote: { status }` (`not-saved` with `why`).
+  **The owner-approves flag (gameplay review of #886):** `warapp_set_game_note`'s `owner_approves` (`note` then optional;
+  one of the two required) is kept in the same file (`ownerApproves: true`; a text write keeps it, an empty text clears
+  only the text, neither left deletes the file). Shown as `ownerApproves: true` by `warapp_plan_turn` (every view, beside
+  `gameNote`), the triage rows and the turn queue's briefs. `warapp_check_plan`'s `prepare_submit` on such a game is
+  `submit.refused` (`OWNER_APPROVES_REFUSAL`), no token minted; `warapp_submit_turn` and warapp_confirm replaying its
+  token are never blocked (the owner says yes to submit_turn's own preview). tests/owner-approves.test.ts.
 - **The turn queue (#816, `src/tools/turn-queue.ts`, `warapp_turn_queue`; read-only on war.app).** One call for a play loop:
   the games `fetchMyGames` lists waiting on me (`waitingOnYou`; `game_ids` narrows it, ids not waiting are `notWaiting`),
   ordered by `queueOrder` — the least `boot.leftMinutes` first (unknown last), then opening turns, then id. Each game gets

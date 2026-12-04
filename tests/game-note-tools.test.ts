@@ -154,6 +154,7 @@ describe('warapp_my_games triage note (#791 item 8)', () => {
     const me = Number(ME.token);
     await writeGameNote(dir, 3001, me, { text: `Expand east.\n${'y'.repeat(200)}`, turn: 7 });
     await writeGameNote(dir, 3009, me, { text: 'game over', turn: 20 });
+    await writeGameNote(dir, 3003, me, { ownerApproves: true, turn: 9 });
     h = await liveHarness({
       pages: { 'https://war.app/InviteToken': `<p>Your invite token is ${ME.token}</p>` },
       dataDir: dir,
@@ -168,6 +169,9 @@ describe('warapp_my_games triage note (#791 item 8)', () => {
     expect(row.note).toBe(`Expand east. ${'y'.repeat(66)}…`);
     expect([...(row.note as string)].length).toBe(80);
     expect(rows.games.find((g) => g.id === 3003)).not.toHaveProperty('note');
+    // The owner-approves flag shows on its row, with no note text.
+    expect(rows.games.find((g) => g.id === 3003)!.ownerApproves).toBe(true);
+    expect(row).not.toHaveProperty('ownerApproves');
     expect(rows.triageNote).toMatch(/note/);
     // The finished game's note is gone; the game in play keeps its note.
     expect(await readGameNote(dir, 3009, me)).toBeUndefined();

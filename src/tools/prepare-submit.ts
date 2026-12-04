@@ -16,6 +16,10 @@ export const NOT_APPROVAL =
   "(advice-only games), get the owner's yes to this preview before confirming. Confirm with warapp_confirm " +
   '(confirmToken and expect_tool: "warapp_submit_turn") or warapp_submit_turn (the same game_id and orders, and player/income if given here, plus confirmToken).';
 
+/** prepare_submit's refusal on a game whose turns the owner approves himself (the flag kept with the game note). */
+export const OWNER_APPROVES_REFUSAL =
+  "this game's turns are approved by the owner: check without prepare_submit, then show the owner submit_turn's preview";
+
 /** The submit arguments a check prepares: the check's own game, orders and the two arguments the submit shares. */
 export interface PrepareArgs {
   game_id: number | string;

@@ -1,6 +1,7 @@
 // #791 item 8: the model's own running strategy note per game (its intent: "the south written off; expand via the
 // east", "ally X; promised Y"), so a later call or another session reads it instead of re-deriving it. Per game and
-// account, at `<dataDir>/game-notes/<gameId>-<playerId>.json` (`{ version: 1, gameId, playerId, text, turn, updatedAt }`;
+// account, at `<dataDir>/game-notes/<gameId>-<playerId>.json` (`{ version: 1, gameId, playerId, text, turn, updatedAt,
+// ownerApproves? }`: the owner-approves flag, gameplay review of #886, kept with the note and set on its own;
 // the siege store's naming), 0600 in a 0700 folder, written atomically under the in-process path lock. Written only by
 // warapp_set_game_note (this server's own data: nothing reaches war.app or a player); read by warapp_plan_turn (every
 // view, `gameNote`) and warapp_my_games' triage rows (`note`, the first 80 characters). Never a planner input.
@@ -32,6 +33,8 @@ export interface GameNote {
   turn: number | null;
   /** When it was written (ISO; `null`: not known). */
   updatedAt: string | null;
+  /** The owner approves this game's turns himself (gameplay review of #886): kept with the note, set on its own. */
+  ownerApproves: boolean;
 }
 
 const cap = (s: string, max: number): string => {
@@ -80,11 +83,13 @@ export async function readGameNote(dir: string, gameId: number, playerId: number
     const c: unknown = JSON.parse(await readFile(gameNotePath(dir, gameId, playerId), 'utf8'));
     if (!isRecord(c) || c.gameId !== gameId || c.playerId !== playerId || typeof c.text !== 'string') return undefined;
     const text = cleanNote(c.text);
-    if (!text) return undefined;
+    const ownerApproves = c.ownerApproves === true;
+    if (!text && !ownerApproves) return undefined;
     return {
       text,
       turn: isSafeInt(c.turn) ? c.turn : null,
       updatedAt: typeof c.updatedAt === 'string' && !Number.isNaN(Date.parse(c.updatedAt)) ? c.updatedAt : null,
+      ownerApproves,
     };
   } catch {
     return undefined;
@@ -93,23 +98,32 @@ export async function readGameNote(dir: string, gameId: number, playerId: number
 
 export type NoteWrite = 'written' | 'cleared' | 'failed';
 
-/** Keep (or, with an empty text, delete) the note, atomically, 0600; then bound the folder. Never throws. */
+/**
+ * Keep the note, atomically, 0600; then bound the folder. `text` and `ownerApproves` each replace the kept value only
+ * when given (an empty text clears the text, never the flag); with neither text nor flag left the file is deleted.
+ * Never throws.
+ */
 export async function writeGameNote(
   dir: string,
   gameId: number,
   playerId: number,
-  note: { text: string; turn: number | null; now?: Date },
+  note: { text?: string; ownerApproves?: boolean; turn: number | null; now?: Date },
 ): Promise<NoteWrite> {
   const path = gameNotePath(dir, gameId, playerId);
-  const text = cleanNote(note.text);
   return withPathLock(path, async (): Promise<NoteWrite> => {
     try {
-      if (!text) {
+      const prev = note.text === undefined || note.ownerApproves === undefined ? await readGameNote(dir, gameId, playerId) : undefined;
+      const text = note.text !== undefined ? cleanNote(note.text) : (prev?.text ?? '');
+      const ownerApproves = note.ownerApproves ?? prev?.ownerApproves ?? false;
+      if (!text && !ownerApproves) {
         await rm(path, { force: true });
         return 'cleared';
       }
-      const updatedAt = (note.now ?? new Date()).toISOString();
-      await writeJsonAtomic(path, gameNotesDir(dir), { version: VERSION, gameId, playerId, text, turn: note.turn, updatedAt });
+      const now = (note.now ?? new Date()).toISOString();
+      // The turn and time say when the text was written: a flag-only change keeps them.
+      const turn = note.text === undefined && prev ? prev.turn : note.turn;
+      const updatedAt = note.text === undefined && prev?.updatedAt ? prev.updatedAt : now;
+      await writeJsonAtomic(path, gameNotesDir(dir), { version: VERSION, gameId, playerId, text, turn, updatedAt, ...(ownerApproves ? { ownerApproves: true } : {}) });
       await prune(dir).catch(() => undefined);
       return 'written';
     } catch {

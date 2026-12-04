@@ -249,6 +249,8 @@ describe('warapp_turn_queue (#816)', () => {
   it('briefs every game waiting on me, boot-soonest first, each small, with the note, the plan and the outlook', async () => {
     const dir = tmp();
     await writeGameNote(dir, GAME, Number(ANN.feed), { text: 'Expand east; truce with Bob until turn 9.', turn: 6 });
+    // The owner approves SOON's turns: the brief says so (a flag with no note text shows no note).
+    await writeGameNote(dir, SOON, Number(ANN.feed), { ownerApproves: true, turn: 9 });
     h = await harness(dir);
     const q = await queue();
     // The committed game is not waiting on me: left out.
@@ -257,6 +259,9 @@ describe('warapp_turn_queue (#816)', () => {
     const [soon, long] = q.games as [Entry, Entry];
     expect(soon).toMatchObject({ id: SOON, turn: 10, format: '1v1', status: 'planned', bootMinutes: 120 });
     expect(long).toMatchObject({ id: GAME, status: 'planned', note: { text: 'Expand east; truce with Bob until turn 9.', turn: 6 } });
+    expect(long).not.toHaveProperty('ownerApproves');
+    expect(soon.ownerApproves).toBe(true);
+    expect(soon).not.toHaveProperty('note');
     const plan = long.plan as Record<string, unknown>;
     expect(typeof plan.income).toBe('number');
     expect(typeof plan.nextIncome).toBe('number');

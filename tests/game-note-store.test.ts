@@ -23,7 +23,7 @@ describe('#791 game note store', () => {
     const dir = fresh();
     expect(await readGameNote(dir, 7, 10)).toBeUndefined();
     expect(await writeGameNote(dir, 7, 10, { text: 'South written off; expand via the east.', turn: 5, now: NOW })).toBe('written');
-    expect(await readGameNote(dir, 7, 10)).toEqual({ text: 'South written off; expand via the east.', turn: 5, updatedAt: NOW.toISOString() });
+    expect(await readGameNote(dir, 7, 10)).toEqual({ text: 'South written off; expand via the east.', turn: 5, updatedAt: NOW.toISOString(), ownerApproves: false });
     expect(await readGameNote(dir, 7, 11)).toBeUndefined();
     expect(await readGameNote(dir, 8, 10)).toBeUndefined();
     expect(statSync(gameNotePath(dir, 7, 10)).mode & 0o777).toBe(0o600);
@@ -75,7 +75,7 @@ describe('#791 game note store', () => {
     expect(await readGameNote(dir, 7, 10)).toBeUndefined();
     // A file edited by hand is cleaned and capped on read.
     writeFileSync(gameNotePath(dir, 7, 10), JSON.stringify({ version: 1, gameId: 7, playerId: 10, text: 'a\u0000b', turn: 'x', updatedAt: 3 }));
-    expect(await readGameNote(dir, 7, 10)).toEqual({ text: 'ab', turn: null, updatedAt: null });
+    expect(await readGameNote(dir, 7, 10)).toEqual({ text: 'ab', turn: null, updatedAt: null, ownerApproves: false });
     // A bad file is replaced by the next write.
     expect(await writeGameNote(dir, 7, 10, { text: 'new', turn: 3, now: NOW })).toBe('written');
     expect((await readGameNote(dir, 7, 10))?.text).toBe('new');
