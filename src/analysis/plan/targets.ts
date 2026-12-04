@@ -28,6 +28,7 @@ import { denialsOf, emptyEnemiesOf, fogVacated, VACATED_FOG_ARMIES } from './vac
 import { breakableBonuses, type Breakable } from './siege.js';
 import { ALL_IN_VALUE_TURNS, type AllInTry } from './bonus-attempts.js';
 import { foggedBreakables, type FoggedBreak } from './fogged-break.js';
+import { WEAK_CLEANUP, weakExtraAt, weakOn, weakOpponents } from './weak-cleanup.js';
 
 
 export type { Breakable } from './siege.js';
@@ -91,15 +92,18 @@ export function targetsPhase(
   // #281: the vacated land worth denying and (the owner's extension) the empty enemy territories
   // pass 3 may take, each judged once on the board as it stands.
   const denials = denialsOf(pc);
+  // #870 (research, `experiments` only): the weak opponents of a free-for-all; empty without an experiment.
+  const weak = weakOpponents(pc);
   const emptyEnemies = emptyEnemiesOf(
     pc,
     input.previousBoard,
     threats.reinforcementAt,
     (t) => c4.targets.has(t) || c4.repulsed.has(t) || pc.truce.noTarget(t),
+    weakOn(pc, WEAK_CLEANUP) && weak.size ? { players: weak, extraAt: (t) => weakExtraAt(pc, threats.reinforcementAt, t) } : undefined,
   );
   // #593: the bonuses an earlier plan of this turn advanced while conceding another member of them.
   const deadBonuses: ReadonlyMap<number, readonly number[]> = input.deadAdvance ?? new Map();
-  return { ...c4, denials, emptyEnemies, deadBonuses };
+  return { ...c4, denials, emptyEnemies, deadBonuses, weak };
 }
 
 /**

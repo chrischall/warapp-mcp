@@ -28,6 +28,7 @@ import type { DeployBook } from './orders.js';
 import type { PlanCtx, PlanState } from './state.js';
 import type { Targets } from './targets.js';
 import { visibleState } from './shared.js';
+import { CLEANUP_MAX_ARMIES } from './weak-cleanup.js';
 
 /** The end of every empty enemy capture's reason (#281, the owner's extension): tests and sweeps match on it. */
 export const CHEAP_EXPANSION = 'cheap expansion (#281)';
@@ -262,6 +263,18 @@ export interface EmptyEnemy {
   sameFront: boolean;
   /** The enemy territories (and hidden ones) beside it, by id. */
   faces: number[];
+  /**
+   * #870 (research, `experiments: ['weak-cleanup']`): a weak opponent's thin territory (at most
+   * CLEANUP_MAX_ARMIES armies, guard on or off), sized for its defenders plus `extra` (gather + deploy
+   * share) and taken at that size only. Absent on #281's own entries.
+   */
+  weak?: true;
+}
+
+/** #870: the weak opponents a clean-up capture may target, and what each territory's owner may add first. */
+export interface WeakCleanup {
+  players: ReadonlyMap<number, unknown>;
+  extraAt: (t: number) => number;
 }
 
 /**
@@ -278,10 +291,13 @@ export function emptyEnemiesOf(
   previousBoard: BoardState | undefined,
   reinforcementAt: (t: number) => number,
   skip: (t: number) => boolean,
+  weak?: WeakCleanup,
 ): Map<number, EmptyEnemy> {
   const { g, territories: state, mineSet, foe, allies, guard, noSplit, guarded, unitsAt, uncounted, costAt, me } = pc;
   const out = new Map<number, EmptyEnemy>();
-  if (guard || noSplit || !guarded) return out;
+  /** #281's own entries: only with the guard off. */
+  const empties = !(guard || noSplit || !guarded);
+  if (!empties && !(weak && !noSplit && guarded)) return out;
   const was = new Map(previousBoard?.territories.map((t) => [t.territoryId, t.owner]));
   const enemyOf = (id: number) => {
     const o = state.get(id)?.owner;
@@ -297,9 +313,24 @@ export function emptyEnemiesOf(
   for (const t of [...state.keys()].sort((a, b) => a - b)) {
     const st = state.get(t)!;
     const player = enemyOf(t);
-    if (player === undefined || st.armies !== 0 || st.specialUnits?.length || unitsAt(t) > 0 || uncounted(t)) continue;
+    if (player === undefined || st.specialUnits?.length || unitsAt(t) > 0 || uncounted(t)) continue;
+    // #870: a weak opponent's thin territory (research only).
+    const thin = weak !== undefined && weak.players.has(player) && st.armies !== null && st.armies <= CLEANUP_MAX_ARMIES;
+    if (!thin && (!empties || st.armies !== 0)) continue;
     const near = neighborsOf(g, t);
     if (!near.some((n) => mineSet.has(n)) || skip(t)) continue;
+    if (thin) {
+      const bare = costAt(t);
+      if (bare === null) continue;
+      const extra = weak.extraAt(t);
+      const sureCost = extra > 0 ? costAt(t, pc.defenceAt(t) + extra) : null;
+      if (extra > 0 && sureCost === null) continue;
+      const sure = sureCost !== null && sureCost > bare ? sureCost : null;
+      const faces = near.filter(exposure).sort((a, b) => a - b);
+      const already = new Set(near.filter((n) => mineSet.has(n)).flatMap((n) => neighborsOf(g, n).filter((x) => x !== t && exposure(x))));
+      out.set(t, { player, extra, sure, bare, sameFront: faces.every((x) => already.has(x)), faces, weak: true });
+      continue;
+    }
     const before = was.get(t);
     if (before?.kind === 'player' && before.playerId === me) continue;
     const breaks = [...g.bonusById.values()].some(
@@ -327,6 +358,8 @@ export function emptyEnemiesOf(
 /** The rationale line for an empty enemy territory rule 4d let through on the same front (#281). */
 export function emptyEnemyLine(pc: PlanCtx, t: number, e: EmptyEnemy): string {
   const faces = e.faces.map(pc.label).join(', ');
+  if (e.weak)
+    return `Take ${pc.label(t)} though it adds a border facing an enemy: player ${e.player} is weak and left it thin, and the border it adds faces only ${faces}, which my borders beside it already face — the front moves one step, no new exposure (#870).`;
   return `Take ${pc.label(t)} though it adds a border facing an enemy: One Army Must Stand Guard is off and player ${e.player} left it empty, and the border it adds faces only ${faces}, which my borders beside it already face — the front moves one step, no new exposure (#281).`;
 }
 
@@ -405,15 +438,23 @@ export function tryEmptyEnemy(
   ps.budget -= kept;
   tgt.targets.set(t, tg);
   try {
-    const reason = `player ${e.player}'s territory stands empty with One Army Must Stand Guard off: ${CHEAP_EXPANSION}`;
+    const reason = e.weak
+      ? `player ${e.player} is weak and left it thin: a clean-up capture (#870)`
+      : `player ${e.player}'s territory stands empty with One Army Must Stand Guard off: ${CHEAP_EXPANSION}`;
     if (e.sure !== null) {
       tgt.targets.set(t, { ...tg, cost: e.sure });
       caps.worstCase.set(t, e.extra);
-      const ok = caps.tryExpand(t, `${reason}, sized to land even if player ${e.player} deploys its ~${e.extra} there first (#120)`);
+      const ok = caps.tryExpand(
+        t,
+        e.weak
+          ? `${reason}, sized to land even if player ${e.player} moves in and deploys its ~${e.extra} there first`
+          : `${reason}, sized to land even if player ${e.player} deploys its ~${e.extra} there first (#120)`,
+      );
       tgt.targets.set(t, ok ? { ...tg, cost: e.sure } : tg);
       if (ok) return true;
       caps.worstCase.delete(t);
-      if (ps.refusal !== undefined || caps.stopped.some((x) => x.t === t)) return false;
+      // #870: a clean-up capture is made at its sure size or not at all.
+      if (e.weak || ps.refusal !== undefined || caps.stopped.some((x) => x.t === t)) return false;
     }
     return caps.tryExpand(t, reason);
   } finally {

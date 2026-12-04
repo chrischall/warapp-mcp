@@ -436,3 +436,157 @@ export function legal(out: BotOrders, player: number, held: ReadonlySet<number>,
 function myOrders(o: BotOrders): MyOrders {
   return { deploys: o.deploys, moves: o.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies })), sent: o.moves.map((m) => ({ from: m.from, to: m.to })), cards: [] };
 }
+
+/** #870: a free-for-all of three or more bots (research). */
+export interface FfaArenaOptions {
+  seed: number;
+  /** One bot per seat: seat `i` plays player `FFA_PLAYERS[i]`. */
+  bots: readonly ArenaBot[];
+  maxTurns?: number;
+  fog?: boolean;
+  /** Map size (default: grows with the seats, about 50 territories each). */
+  width?: number;
+  height?: number;
+}
+
+export interface FfaSeatResult {
+  /** The first turn it started with nothing (it fell during the turn before), `null` while alive. */
+  eliminatedOn: number | null;
+  /** The seat that took the most of its last territories on that turn, `null` when alive or when no seat took one. */
+  eliminatedBy: number | null;
+  /** Players this seat eliminated (each counted once, by `eliminatedBy`). */
+  eliminations: number;
+  /** At the end: income, armies, territories (0s once out). */
+  income: number;
+  armies: number;
+  territories: number;
+}
+
+export interface FfaArenaResult {
+  /** The winning seat: the last standing, else the best score at the turn limit; `null` when tied. */
+  winner: number | null;
+  by: 'eliminated' | 'points' | 'draw';
+  turns: number;
+  seats: FfaSeatResult[];
+}
+
+/** The players of an FFA arena game, by seat. */
+export const FFA_PLAYERS = [101, 202, 303, 404, 505, 606] as const;
+
+/**
+ * #870: play one free-for-all of `bots.length` seats (3 to 6) on an arena map, each turn resolved by
+ * `simulateTurn`, the move order rotating by one seat each turn. Starts as `playArena`'s (three of 4
+ * armies each, spread, never a wasteland). A seat holding nothing is out; it is credited to the seat
+ * that took the most of its territories on the turn it fell. Ends when one seat stands or at `maxTurns`
+ * on points (income, then armies, then territories). Pure and deterministic.
+ */
+export function playArenaFfa(o: FfaArenaOptions): FfaArenaResult {
+  const n = o.bots.length;
+  if (n < 3 || n > FFA_PLAYERS.length) throw new Error(`an FFA arena game takes 3 to ${FFA_PLAYERS.length} bots`);
+  const players: readonly number[] = FFA_PLAYERS.slice(0, n);
+  const side = Math.ceil(Math.sqrt(n * 50));
+  const { map, wastelands } = arenaMap(o.seed, o.width ?? side + 1, o.height ?? side);
+  const g = buildGraph(map);
+  const r = new ArenaRng(o.seed ^ 0x51ed);
+  const maxTurns = o.maxTurns ?? 40;
+  const cells = new Map<number, SimTerritory>();
+  const waste = new Set(wastelands);
+  for (const t of map.territories) cells.set(t.id, { owner: 'neutral', armies: waste.has(t.id) ? WASTELAND : NEUTRAL });
+  const starts: number[] = [];
+  const pool = map.territories.map((t) => t.id).filter((t) => !waste.has(t));
+  for (let k = 0; k < STARTS * n; k++) {
+    const player = players[k % n]!;
+    let choice: number;
+    if (!starts.length) choice = r.pick(pool);
+    else {
+      const d = bfsDistances(g, starts);
+      const far = Math.max(...pool.filter((t) => !starts.includes(t)).map((t) => d.get(t) ?? 0));
+      choice = r.pick(pool.filter((t) => !starts.includes(t) && (d.get(t) ?? 0) >= Math.max(2, Math.floor(far / 2))));
+    }
+    starts.push(choice);
+    cells.set(choice, { owner: player, armies: START_ARMIES });
+  }
+  const history: TurnBoard[][] = players.map(() => []);
+  const incomeLog: { turn: number; income: number }[][] = players.map(() => []);
+  const seats: FfaSeatResult[] = players.map(() => ({ eliminatedOn: null, eliminatedBy: null, eliminations: 0, income: 0, armies: 0, territories: 0 }));
+  const result: FfaArenaResult = { winner: null, by: 'draw', turns: 0, seats };
+  const heldBy = (p: number) => new Set([...cells].filter(([, c]) => c.owner === p).map(([t]) => t));
+  for (let turn = 1; turn <= maxTurns; turn++) {
+    const held = players.map(heldBy);
+    const alive = held.map((h) => h.size > 0);
+    if (alive.filter(Boolean).length <= 1) break;
+    result.turns = turn;
+    const incomes = held.map((h) => boardIncome(g, h, { base: BASE_INCOME, per: 0 }).total);
+    const living = players.filter((_, j) => alive[j]);
+    const orders = players.map((p, i): BotOrders => {
+      if (!alive[i]) return { deploys: [], moves: [] };
+      const board = viewOf(g, cells, p, o.fog === true);
+      const view: BotView = {
+        graph: g,
+        board,
+        me: p,
+        income: incomes[i]!,
+        turn,
+        history: history[i]!,
+        incomes: incomeLog[i]!,
+        players: living,
+        fog: o.fog === true,
+      };
+      const out = legal(o.bots[i]!.orders(view), p, held[i]!, incomes[i]!);
+      history[i]!.push({ turn, board, orders: myOrders(out) });
+      incomeLog[i]!.push({ turn, income: incomes[i]! });
+      return out;
+    });
+    const shift = (turn - 1) % n;
+    const full: BoardState = { source: 'browser', verified: true, territories: boardOf(cells) };
+    const sim = simulateTurn({
+      graph: g,
+      board: full,
+      deploys: orders.flatMap((x, i) => x.deploys.map((d) => ({ player: players[i]!, ...d }))),
+      orders: orders.map((x, i) => ({ player: players[i]!, orders: x.moves })),
+      moveOrder: [...players.slice(shift), ...players.slice(0, shift)],
+      settings: ARENA_SETTINGS,
+    });
+    cells.clear();
+    for (const [t, c] of sim.territories) cells.set(t, { owner: c.owner, armies: c.armies });
+    players.forEach((p, i) => {
+      if (!alive[i] || heldBy(p).size > 0) return;
+      // Out this turn: credited to the seat that took the most of what it held (ties: the lower player id).
+      const takers = new Map<number, number>();
+      for (const t of held[i]!) {
+        const now = cells.get(t)!.owner;
+        if (typeof now === 'number') takers.set(now, (takers.get(now) ?? 0) + 1);
+      }
+      const best = [...takers].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+      seats[i]!.eliminatedOn = turn + 1;
+      if (best) {
+        const by = players.indexOf(best[0]);
+        seats[i]!.eliminatedBy = by;
+        seats[by]!.eliminations++;
+      }
+    });
+  }
+  const score = players.map((p) => {
+    const h = heldBy(p);
+    const armies = [...cells].filter(([, c]) => c.owner === p).reduce((s, [, c]) => s + c.armies, 0);
+    return [h.size ? boardIncome(g, h, { base: BASE_INCOME, per: 0 }).total : 0, armies, h.size] as const;
+  });
+  players.forEach((_, i) => {
+    seats[i]!.income = score[i]![0];
+    seats[i]!.armies = score[i]![1];
+    seats[i]!.territories = score[i]![2];
+  });
+  const living = players.map((_, i) => i).filter((i) => score[i]![2] > 0);
+  if (living.length === 1) {
+    result.winner = living[0]!;
+    result.by = 'eliminated';
+  } else if (living.length > 1) {
+    const cmp = (a: number, b: number) => score[b]![0] - score[a]![0] || score[b]![1] - score[a]![1] || score[b]![2] - score[a]![2];
+    const ranked = [...living].sort(cmp);
+    if (cmp(ranked[0]!, ranked[1]!) !== 0) {
+      result.winner = ranked[0]!;
+      result.by = 'points';
+    }
+  }
+  return result;
+}
