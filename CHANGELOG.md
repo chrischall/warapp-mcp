@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.35.0](https://github.com/chrischall/warapp-mcp/compare/v0.34.3...v0.35.0) (2026-12-04)
+
+
+### Features
+
+* **mods:** read any mod's settings and stored data, and report mod events and special units ([#861](https://github.com/chrischall/warapp-mcp/issues/861)) ([782cd13](https://github.com/chrischall/warapp-mcp/commit/782cd13662c7d940de3a9c1a758d36d49c069c37))
+
+
+### Bug Fixes
+
+* **estimates:** cap the fog prior on an FFA opponent far above the evidence in 7+ seat games ([#858](https://github.com/chrischall/warapp-mcp/issues/858)) ([320c67e](https://github.com/chrischall/warapp-mcp/commit/320c67e9e5166365bf5bbb45330ad2e636678b7f))
+
 ## [0.34.3](https://github.com/chrischall/warapp-mcp/compare/v0.34.2...v0.34.3) (2026-12-03)
 
 
