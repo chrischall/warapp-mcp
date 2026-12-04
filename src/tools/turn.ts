@@ -2,7 +2,7 @@
 // user's confirmation — submit one. The plan's `orders` array is the exact
 // input shape of warapp_submit_turn.
 import { createHash } from 'node:crypto';
-import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
+import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, type WriteDefinition } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
@@ -4606,6 +4606,18 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
 }
 
 /** `warapp_submit_turn` (confirm-gated): validate the orders on the live board, send them and read the outcome back. */
+/** warapp_submit_turn's definition per context, so warapp_check_plan's `prepare_submit` runs its own plan step. */
+const submitTurnDefs = new WeakMap<LiveContext, WriteDefinition>();
+
+/** Keep `def` (warapp_submit_turn's) for {@link submitTurnDefinition}; returns it unchanged (an identity for inference). */
+function keepSubmitTurn<Schema extends z.ZodObject, State, Result>(ctx: LiveContext, def: WriteDefinition<Schema, State, Result>): WriteDefinition<Schema, State, Result> {
+  submitTurnDefs.set(ctx, def as unknown as WriteDefinition);
+  return def;
+}
+
+/** warapp_submit_turn's definition (schema, plan, execute) as registered on `ctx`; undefined before it is. */
+export const submitTurnDefinition = (ctx: LiveContext): WriteDefinition | undefined => submitTurnDefs.get(ctx);
+
 function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource }): void {
   /**
    * B2: after `warapp_submit_turn` with `break_agreement`, mark the agreements its orders broke
@@ -4777,7 +4789,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
       title: 'Submit my turn in a war.app game',
       _meta: mintMeta('change', ['submit my turn', 'commit orders', 'send my orders', 'end my turn']),
     },
-    {
+    keepSubmitTurn(ctx, {
       name: 'warapp_submit_turn',
       description:
         'Commit your orders for the current turn of a war.app (Warzone) game: card plays, deploys, then ' +
@@ -5675,6 +5687,6 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         };
 
       },
-    },
+    }),
   );
 }

@@ -9,7 +9,7 @@ import type { MapGraph } from '../analysis/graph.js';
 import type { GameSettings } from '../normalize.js';
 import type { View } from '@chrischall/mcp-utils';
 import { McpToolError } from '@chrischall/mcp-utils';
-import type { McpServer } from '@modelcontextprotocol/server';
+import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { stressPlan, type StressDodge, type StressExposure, type StressJoint, type StressReply } from '../analysis/stress.js';
 import { neutralizeSeats, seatTerritories, staticSeats } from '../analysis/static-seats.js';
@@ -47,10 +47,12 @@ import {
   modsWarning,
   requirePlayingSeat,
   requireTurnPhase,
+  submitTurnDefinition,
   turnOrdersArg,
 } from './turn.js';
 import { resolveTeamsFor } from './team-source.js';
 import { callScoped } from './game-refresh.js';
+import { prepareSubmit } from './prepare-submit.js';
 import { pactPairs } from '../analysis/pacts.js';
 import { plannerSettings } from '../analysis/planner-settings.js';
 import { stressOpponents } from './stress-opponents.js';
@@ -234,7 +236,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           'In a game running the Diplomacy 2 mod, an ally is such a truce too, and a warning names any order that attacks ' +
           'a territory an ally holds (the game skips it; its armies sit idle). ' +
           `Refuses outside a turn phase. ${BRIDGE_NOTE} Read-only on ` +
-          'war.app; it never submits orders.',
+          'war.app; it never submits orders. `prepare_submit: true` (single `orders` only) adds `submit`: warapp_submit_turn\'s own ' +
+          'preview and confirmToken for these orders (confirm with warapp_confirm); it only mints the token, and a token is not approval.',
       ),
       _meta: lookupMeta(['check my plan', 'stress test my orders', 'what can my opponent do to this turn', 'is this plan safe']),
       annotations: readAnnotations('Stress-test a war.app turn'),
@@ -324,6 +327,14 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
               'seen since) deploys that card on top of its estimate; "none": the replies are sized without it. Each ' +
               "`enemyDeploy` entry shows the card apart as `cardBonus`, so run both to see which risks rest on a guessed card.",
           ),
+        prepare_submit: z
+          .boolean()
+          .optional()
+          .describe(
+            'true: also return warapp_submit_turn\'s preview of these orders and its confirmToken (`submit`), so the next call ' +
+              'can confirm (warapp_confirm with the token alone). Single `orders` only, never with `alternatives`. Sends nothing; ' +
+              'the token is not approval (`submit.approval`). A submit refusal is `submit.refused`.',
+          ),
         view: viewArg(
           VIEWS,
           `compact (default) gives the verdict, the worst reply and up to ${COMPACT_OTHERS} more; "full" adds every ` +
@@ -331,7 +342,13 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ),
       }),
     },
-    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, view }) => {
+    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, prepare_submit, view }, toolCtx: ServerContext) => {
+      // A token for one order set only: refused before anything is read.
+      if (prepare_submit === true && alternatives?.length) {
+        throw new McpToolError('prepare_submit works with a single `orders` set, never with `alternatives`: nothing was checked.', {
+          hint: 'Compare the sets first, then check the chosen one alone with prepare_submit: true.',
+        });
+      }
       const stagingOn = stagingArg === true;
       const feed = await ctx.client.getGame(game_id, { settings: true });
       requireTurnPhase(feed);
@@ -1278,7 +1295,11 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         };
       };
       const main = await runOrders(orders, true);
-      if (!alternatives?.length) return respond(view, VIEWS, main.build);
+      if (!alternatives?.length) {
+        const def = prepare_submit === true ? submitTurnDefinition(ctx) : undefined;
+        const submit = def ? await prepareSubmit(def, toolCtx, { game_id, orders, ...(player !== undefined ? { player } : {}), ...(givenIncome !== undefined ? { income: givenIncome } : {}) }) : undefined;
+        return respond(view, VIEWS, (rung) => ({ ...main.build(rung), ...(submit ? { submit } : {}) }));
+      }
       // #791 item 5: two or three order sets side by side; only the first is kept in the decision log.
       const rows = [main.row];
       for (const alt of alternatives) rows.push((await runOrders(alt, false)).row);

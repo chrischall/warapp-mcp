@@ -698,6 +698,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   repeat the original call with its arguments plus the token, or preview again; that full-argument confirm keeps
   working. An elicitation-capable client is still prompted on the replay. Annotated as the writes (destructive,
   open-world); tests/confirm-token-only.test.ts.
+- **`warapp_check_plan`'s `prepare_submit` (`src/tools/prepare-submit.ts`; owner's efficiency plan, 2026-12-04: 83% of
+  submit previews directly followed a check of the same game).** Opt-in; refused with `alternatives` before any read.
+  After the check, warapp_submit_turn's OWN `plan` (its definition kept per context, `submitTurnDefinition`) runs on the
+  same game, orders, player and income — outside the check's call scope (`outsideCallScope`: a write reads fresh) — and
+  its gate is asked exactly as submit_turn asks it (`confirmWrite` with the same tool, account, payload, preview and
+  arguments, token rail only: `MCP_CONFIRM_ELICITATION` off for this call, so the check never prompts). The token is the
+  one submit_turn's gate mints (same binding, single use, expiry); the submit's arguments replace the check's in the
+  pending store, so warapp_confirm replays warapp_submit_turn. The answer's `submit` is that phase-1 answer (`preview`,
+  `confirmToken`, `expiresAt`, `confirmTool`) plus `approval` (`NOT_APPROVAL`: a token is not permission; where the
+  owner approves turns, his yes comes first); a submit refusal is `submit.refused` (+ `hint`), never thrown. It sends
+  nothing, so the tool keeps its read-only annotation (two more reads: the submit plan's GameFeed and board). An
+  elicitation-capable client is still prompted when it confirms. tests/check-plan-prepare-submit.test.ts.
 - **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found
   "nothing committed").** Every view, `structured: true` included, carries `committed: { committed, orderCount? }`
   (`committedView`, src/tools/turn.ts): GameFeed's `hasCommittedOrders` for my seat and, when true, the orders
