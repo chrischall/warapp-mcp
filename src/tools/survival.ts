@@ -14,6 +14,9 @@ import { readSurvival, writeSurvival, type Survival } from '../trend.js';
 import { carriesTeam } from '../teams.js';
 import { opponentCanHold } from './card-advice.js';
 import { namer } from './common.js';
+import type { ChatTruce } from '../analysis/chat-read.js';
+import type { CardsInEffect } from '../analysis/cards-in-effect.js';
+import type { ModAlliancesRead } from './mod-alliances.js';
 
 /** Headroom rows the compact view lists (the weakest first); the full view lists them all. */
 export const HEADROOM_COMPACT = 10;
@@ -227,21 +230,77 @@ export function headroomView(
   }));
 }
 
+/** The rows `headroomWarnings` spells out; the rest are counted (warapp_check_plan's `headroom` lists them all). */
+export const HEADROOM_WARNING_ROWS = 5;
+
 /**
- * #275 (c): a warning for each border of a held bonus that falls to a single deploy below my own income,
- * by id. A warning, never a refusal. `mayBeTeammate`: the teams are unknown, and the warning says so.
+ * #275 (c): one warning naming the borders of held bonuses that fall to a single deploy below my own income, by id:
+ * the worst {@link HEADROOM_WARNING_ROWS} (the smallest deploy first, then the most bonus income at stake, then id)
+ * as compact rows, and a count of the rest. A warning, never a refusal. `mayBeTeammate`: the teams are unknown, and
+ * the warning says so. (One ~225-character sentence per border before, restating check_plan's rows.)
  */
-export function headroomWarnings(rows: readonly HeadroomRow[], myIncome: number, mayBeTeammate = false): string[] {
-  return rows
-    .filter((r) => r.bonuses.length > 0 && r.deploy !== null && r.deploy < myIncome)
-    .map(
-      (r) =>
-        `Territory ${r.territory} guards bonus${r.bonuses.length === 1 ? '' : 'es'} ${r.bonuses.map((b) => `${b.id} (+${b.value})`).join(', ')} ` +
-        `and these orders leave it falling to a deploy of ${r.deploy} by player ${r.opponent}` +
-        `${mayBeTeammate ? " (may be a teammate: this game's teams could not be read)" : ''} on territory ${r.from}` +
-        `${r.firstMover ? ` (when ${r.firstMover === 'me' ? 'you move' : 'it moves'} first)` : ''}: below your own income of ${myIncome} (#275 headroom). ` +
-        'An estimate is a floor; consider more armies there.',
-    );
+export function headroomWarnings(
+  rows: readonly HeadroomRow[],
+  myIncome: number,
+  mayBeTeammate = false,
+  partners?: HeadroomPartners,
+): { warnings: string[]; omittedPartners: number } {
+  const stake = (r: HeadroomRow) => r.bonuses.reduce((s, b) => s + b.value, 0);
+  const warned = (r: HeadroomRow): r is HeadroomRow & { deploy: number } => r.bonuses.length > 0 && r.deploy !== null && r.deploy < myIncome;
+  let candidates = rows.filter(warned);
+  let omittedPartners = 0;
+  // A row whose smallest deploy is a partner's is filtered before the cap: the same border is judged again with every
+  // partner's land neutral, and kept (with the threat it then has) only when a player who is no partner still takes it.
+  const byPartner = partners ? candidates.filter((r) => partners.ids.has(r.opponent)) : [];
+  if (partners && byPartner.length) {
+    const without = new Map(partners.rowsWithout().map((r) => [r.territory, r]));
+    const replaced = byPartner.flatMap((r) => {
+      const alt = without.get(r.territory);
+      return alt && warned(alt) && !partners.ids.has(alt.opponent) ? [alt] : [];
+    });
+    omittedPartners = byPartner.length - replaced.length;
+    candidates = [...candidates.filter((r) => !partners.ids.has(r.opponent)), ...replaced];
+  }
+  const below = candidates.filter(warned).sort((a, b) => a.deploy - b.deploy || stake(b) - stake(a) || a.territory - b.territory);
+  if (!below.length) return { warnings: [], omittedPartners };
+  const shown = below.slice(0, HEADROOM_WARNING_ROWS).map(
+    (r) =>
+      `t${r.territory} (bonus${r.bonuses.length === 1 ? '' : 'es'} ${r.bonuses.map((b) => `${b.id} +${b.value}`).join(', ')}) ` +
+      `falls to ${r.deploy} by player ${r.opponent} from t${r.from}` +
+      `${r.firstMover ? ` if ${r.firstMover === 'me' ? 'you move' : 'it moves'} first` : ''}`,
+  );
+  const rest = below.length - shown.length;
+  return {
+    warnings: [
+      `#275 headroom: ${below.length} border${below.length === 1 ? '' : 's'} of held bonuses fall${below.length === 1 ? 's' : ''} ` +
+        `to a deploy below your income of ${myIncome} after these orders (an estimate is a floor: consider more armies there; ` +
+        `warapp_check_plan's \`headroom\` has every row)${mayBeTeammate ? ". A player named may be a teammate: this game's teams could not be read" : ''}. ` +
+        `Worst first, territory (bonuses) falls to a deploy of N by the player from its territory: ${shown.join('; ')}` +
+        `${rest ? `; and ${rest} more` : ''}.` +
+        `${omittedPartners ? ` Left out: ${omittedPartners} whose only such threat is a truce or pact partner or a Diplomacy card's (headroomOmittedPartners).` : ''}`,
+    ],
+    omittedPartners,
+  };
+}
+
+/**
+ * The players a submit's headroom warning leaves out (refinement from the play session, 2026-12-04: a pact-heavy game
+ * listed ~20 rows a preview, mostly partners'): `ids` (GameFeed ids) — partners of an active or in-notice truce or
+ * pact, a Diplomacy card in force with me, a Diplomacy 2 ally — and `rowsWithout`, the headroom table again with
+ * their land neutral (computed only when a partner's row is below my income).
+ */
+export interface HeadroomPartners {
+  ids: ReadonlySet<number>;
+  rowsWithout: () => HeadroomRow[];
+}
+
+/** {@link HeadroomPartners.ids}: my active or in-notice truce and pact partners, Diplomacy cards with me, Diplomacy 2 allies. */
+export function headroomPartnerIds(truces: ReadonlyMap<number, ChatTruce>, cards: Pick<CardsInEffect, 'diplomacy'>, mod: ModAlliancesRead): Set<number> {
+  const ids = new Set<number>();
+  for (const [player, truce] of truces) if (truce === 'active' || truce === 'in-notice') ids.add(player);
+  for (const d of cards.diplomacy) ids.add(d.player);
+  if (mod.status === 'read') for (const a of mod.allies) ids.add(a);
+  return ids;
 }
 
 /** The opponents' teams for the tripwire and the headroom table, from the players' team fields. */

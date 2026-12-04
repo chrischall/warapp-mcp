@@ -11,7 +11,7 @@ import { WarappBundle } from '../src/protocol/bundle.js';
 import { LIVE_BUNDLE } from './protocol/live-bundle.js';
 import { CHAT_BUNDLE } from './protocol/chat-bundle.js';
 import { NOTIFICATIONS_BUNDLE } from './protocol/notifications-bundle.js';
-import { CHAT_ADVICE_NOTE } from '../src/tools/chat-advice.js';
+import { CHAT_ADVICE_NOTE, CHAT_ADVICE_POINTER } from '../src/tools/chat-advice.js';
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -175,7 +175,9 @@ describe('warapp_chat_inbox', () => {
     expect(m.text).toBe('⟦want a truce? no attacks till turn 10⟧');
     expect(m.intent).toMatchObject({ intents: ['truce-proposal'], confidence: 'high' });
     expect(m.advice).toMatchObject({ stance: 'price', priceWith: 'warapp_advise_diplomacy' });
-    expect(p.adviceNote).toBe(CHAT_ADVICE_NOTE);
+    // One line in the answer; the whole note is in the description (sent once).
+    expect(p.adviceNote).toBe(CHAT_ADVICE_POINTER);
+    expect((await h.harness.client.listTools()).tools.find((t) => t.name === 'warapp_chat_inbox')!.description).toContain(CHAT_ADVICE_NOTE);
     // Read-only: nothing marked, on war.app or here.
     expect(fake.marks).toEqual([]);
     expect(payload<Inbox>(await h.call('warapp_chat_inbox')).games.map((g) => g.id)).toEqual([101, 103]);
