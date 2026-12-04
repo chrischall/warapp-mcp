@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
-import { CHAT_CONTEXT, chatWindow } from '../src/tools/chat.js';
+import { CHAT_CONTEXT, chatWindow, OLDER_HINT } from '../src/tools/chat.js';
 import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
 import { writeGameDetailsAndChat, type SyntheticMessage } from './protocol/chat-bundle.js';
 
@@ -87,7 +87,7 @@ describe('warapp_get_chat views', () => {
     expect(p.view).toBe('new');
     expect(texts(p)).toEqual(['m8', 'm9', 'm10', 'm11', 'm12']);
     expect((p.messages as Array<{ new: boolean }>).map((m) => m.new)).toEqual([false, false, false, true, true]);
-    expect(p.omitted).toEqual({ before: 7, after: 0 });
+    expect(p.omitted).toEqual({ before: 7, after: 0, more: OLDER_HINT });
     expect(p.count).toBe(12);
     expect(p.shown).toBe(5);
   });
@@ -101,7 +101,7 @@ describe('warapp_get_chat views', () => {
     expect(all).not.toHaveProperty('omitted');
     const two = payload(await h.call('warapp_get_chat', { game_id: GAME, limit: 2 }));
     expect(texts(two)).toEqual(['m9', 'm10']);
-    expect(two.omitted).toEqual({ before: 8, after: 0 });
+    expect(two.omitted).toEqual({ before: 8, after: 0, more: OLDER_HINT });
     const since = payload(await h.call('warapp_get_chat', { game_id: GAME, since_turn: 8 }));
     expect(since.view).toBe('since-turn');
     expect(texts(since)).toEqual(['m8', 'm9', 'm10']);
@@ -118,5 +118,26 @@ describe('warapp_get_chat views', () => {
     expect(p.markedUnshown).toBe(4);
     const after = payload(await h.call('warapp_get_chat', { game_id: GAME }));
     expect((after.messages as Array<{ new: boolean }>).every((m) => !m.new)).toBe(true);
+  });
+
+  it('a fresh cursor reads everything as new, up to the cap; group_id and since_turn combine with the channel (#890 review)', async () => {
+    const mixed: SyntheticMessage[] = [
+      ...TEN,
+      { id: 21, date: at(21), from: BOB.inGame, group: 11193, text: 'g1', turn: 17 },
+      { id: 22, date: at(22), from: BOB.inGame, group: 11193, text: 'g2', turn: 18 },
+      { id: 23, date: at(23), from: BOB.inGame, group: 11194, text: 'h1', turn: 18 },
+      { id: 24, date: at(24), from: BOB.inGame, group: 11193, text: 'g3', turn: 19 },
+    ];
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: server(() => mixed) });
+    // Never marked on this machine: every message is new.
+    const fresh = payload(await h.call('warapp_get_chat', { game_id: GAME }));
+    expect(fresh.view).toBe('new');
+    expect(texts(fresh)).toHaveLength(14);
+    expect(fresh).not.toHaveProperty('omitted');
+    const g = payload(await h.call('warapp_get_chat', { game_id: GAME, group_id: 11193, since_turn: 18 }));
+    expect(texts(g)).toEqual(['g2', 'g3']);
+    expect(g.omitted).toMatchObject({ before: 1, more: OLDER_HINT });
+    const bad = await h.call('warapp_get_chat', { game_id: GAME, group_id: 11193, channel: 'public' });
+    expect(bad.isError).toBe(true);
   });
 });

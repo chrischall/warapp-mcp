@@ -76,6 +76,9 @@ const DEFAULT_LIMIT = 50;
 /** The default view's context: the messages just before the first new one, so a reply reads in its thread. */
 export const CHAT_CONTEXT = 3;
 
+/** Said beside `omitted` when older messages were left out, so a reader never takes the window for the whole chat. */
+export const OLDER_HINT = 'older messages: all: true, or since_turn: N (with channel or group_id to narrow)';
+
 /**
  * Which messages warapp_get_chat shows, by index into `picked` (oldest first; `isNew` each): with `all` or `limit` the
  * newest `limit` (default {@link DEFAULT_LIMIT}) as before; with `sinceTurn` those of that turn on (a message with no
@@ -782,6 +785,12 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
           .optional()
           .describe("Only messages of this turn on (each message's `turn`; a message with none is left out and counted)."),
         channel: z.enum(CHANNEL_ARGS).optional().describe('Only this channel: public, team, private, unknown, or group (the game-group messages, part of unknown) (default all).'),
+        group_id: z.coerce
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe('Only this game group\'s messages (its id, as `group` on a message); combines with since_turn. Not with another channel.'),
         mark_seen: z
           .boolean()
           .optional()
@@ -794,7 +803,10 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
           ),
       }),
     },
-    async ({ game_id, limit, all, since_turn, channel, mark_seen }) => {
+    async ({ game_id, limit, all, since_turn, channel, group_id, mark_seen }) => {
+      if (group_id !== undefined && channel !== undefined && channel !== 'all' && channel !== 'group') {
+        throw new Error(`group_id picks one game group: leave channel out (or use "group"), not "${channel}".`);
+      }
       // #790: with its settings, so the advice knows whether private messages are on (one request, a flag more).
       const game = await ctx.client.getGame(game_id, { chat: true, map: false, settings: true });
       const me = await chatMe(ctx);
@@ -809,7 +821,9 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
       const { fresh, unread } = await chatUnread(ctx, game.id, me, read.lines);
       const byInGame = playersByInGameId(game.players);
       const wanted = (l: ChatLine) =>
-        channel === undefined || channel === 'all' || (channel === 'group' ? l.group !== undefined : l.channel === channel);
+        group_id !== undefined
+          ? l.group === group_id
+          : channel === undefined || channel === 'all' || (channel === 'group' ? l.group !== undefined : l.channel === channel);
       const picked = read.lines.map((l, i) => [l, fresh[i]!, i] as const).filter(([l]) => wanted(l));
       const win = chatWindow(
         picked.map(([l, isNew]) => ({ turn: l.turn, isNew })),
@@ -825,7 +839,9 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
             game.id,
             me,
             read,
-            channel === undefined || channel === 'all' ? [...CHAT_CHANNELS] : [channel === 'group' ? 'unknown' : channel],
+            group_id === undefined && (channel === undefined || channel === 'all')
+              ? [...CHAT_CHANNELS]
+              : [group_id !== undefined || channel === undefined || channel === 'all' || channel === 'group' ? 'unknown' : channel],
           )
         : undefined;
       // Unread messages the mark covered that the view kept out of `messages`.
@@ -839,7 +855,9 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
         messages,
         count: picked.length,
         shown: messages.length,
-        ...(win.omitted.before || win.omitted.after ? { omitted: win.omitted } : {}),
+        ...(win.omitted.before || win.omitted.after
+          ? { omitted: { ...win.omitted, ...(win.omitted.before ? { more: OLDER_HINT } : {}) } }
+          : {}),
         ...(win.turnUnknown ? { turnUnknown: win.turnUnknown } : {}),
         unread,
         ...(mark_seen ? { markedSeen: marked ?? [] } : {}),
