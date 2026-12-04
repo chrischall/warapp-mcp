@@ -44,6 +44,12 @@ describe('baitAttackWarning (#593 5c)', () => {
     expect(w).not.toMatch(/Nepal/);
   });
 
+  it('names the owner through `player` (the GameFeed id), falling back to the in-game id', () => {
+    const board = [t(1, ME, 4), t(2, FOE, 1), t(3, FOE, 24), t(4, FOE, 1)];
+    expect(warn(board, 3, { player: (id) => (id === FOE ? 9988776655 : undefined) })).toMatch(/player 9988776655's stacks/);
+    expect(warn(board, 3, { player: () => undefined })).toMatch(new RegExp(`player ${FOE}'s stacks`));
+  });
+
   it('adds up every stack beside the target', () => {
     const w = warn([t(1, ME, 40), t(2, FOE, 1), t(3, FOE, 24), t(4, FOE, 6)], 39);
     expect(w).toMatch(/India \(#3\) 23, Nepal \(#4\) 5/);
