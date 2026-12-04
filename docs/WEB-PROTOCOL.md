@@ -109,7 +109,7 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 44 [43] | **RegisterChatView** | params: int32 gameId, string public mark, string team mark, optional dict private counterpart → mark, optional dict game group → mark; no result — marks a game's chat read, see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
 | 45 [44] | **RetrieveChat** | params: int32 gameId, string public "older than" marker, string team marker (the lowest message id received; `999900000000000000`, the client's 9999E14, when none); reply: result flag, list of optional `GameMessage` — see [Chat](#chat) (VERIFIED live 2026-11-19: returned a team message GameRefresh left out) |
 | 46 [45] | **RetrievePrivateMessageHistory** | params: int32 gameId, string "older than" marker (as RetrieveChat's), int32 counterpart (in-game id); reply as RetrieveChat's — see [Chat](#chat) (UNVERIFIED live: answered in a team game and in a free-for-all with private messaging on, 2026-11-19, neither with a private message to compare) |
-| 49 [48] | GetGameSettings | |
+| 49 [48] | GetGameSettings | #860: no auth block, the int32 game id; reply: present `GameSettings` (the mods' settings) — UNVERIFIED live |
 | 61 [60] | **AcceptGame** | accept an invitation (#633): params int32 gameId, optional GameColor, bool modHook; reply one bool ("vacation ended") — see [Invitations and invite codes](#invitations-and-invite-codes) (read from the bundle, UNVERIFIED live) |
 | 62 [61] | **AcceptOpenSeat** | take an open seat — see [Open games](#open-games) |
 | 63 [62] | AcceptOpenAutoGame | not used |
@@ -1961,4 +1961,24 @@ visible territory's owner and armies, on 4 games in play (63, 176, 149 and 141 v
 a Blockade). For a **finished** game war.app lifts the fog: every territory reads `Visible`, so the view can only be kept
 while the game is played. `GetGameStandings` (84) refuses a list of turns (server error 126 `StandingNonStandard`); the
 client asks it only for the distribution standing (`[-1]`).
+
+## Mods: settings, stored data, events and custom units (#860)
+
+**Read from the client bundle (protocol 244), decoded offline through the cached real bundle, UNVERIFIED live.**
+
+- **Settings (`Mod.Settings`).** The client builds a mod's `Mod.Settings` by parsing its `ModGame.SettingsSerialized`
+  from the game's settings (`GameSettings.Mods`, a dict of mod id → `warlight.shared.mods.ModGame`: the int32 mod id,
+  then the settings text). The text is the mod-table XML of the stored data (written under `m`; `<Root/>`, the client's
+  default, when the host saved none). The game details (GameRefresh) do not carry the settings; `GetGameSettings` (49)
+  does: no auth block, the int32 game id; reply: the present flag, then a `GameSettings` — a type byte (1), then 80
+  fields (its own 17, the start settings' 4, then the 59 shared settings fields), the mods at 58.
+- **Stored data.** Unchanged ("Accepting a surrender" and the mod-191 reader): `GameWL` field 8 is every mod's public
+  data, `GameDetailsAndChat` field 3 my player data.
+- **Events.** A mod posts `warlight.shared.GameOrderEvent` orders (tag 22) into a turn; they arrive among the last
+  turn's orders (`GameTurn`). Its fields in read order: an optional dict, an optional list, the message, its metadata
+  (text), the posting mod's id (optional), an optional list of unit GUIDs, an optional dict, the territory modifications
+  (an optional list of `TerritoryModification`: AddArmies, units added, a dict, units removed, SetArmiesTo, SetOwner,
+  a dict, then the territory id), an optional list of who sees it, then the order base (player, result, updates).
+- **Custom units.** `warlight.shared.CustomSpecialUnit` (unit tag 6): the optional id of the mod that made it, a JSON
+  metadata string (`Name`, `AttackPower`, `DefensePower`, …), then the unit base (GUID, owner).
 

@@ -2,11 +2,9 @@
 // account plays had an alliance to read on 2026-11-23 (the one mod-191 game was a lobby, where the mod
 // had written nothing yet).
 //
-// Where the data lives (read from the client bundle; the location VERIFIED live 2026-11-23 on a lobby, with
-// another mod's table in it): GameRefresh (40) asked with `nonChat` answers `GameDetailsAndChat`, whose
-// fourth field (0-based 3) is MY player data of each mod (a dict of mod id → XML text, the client's
-// `Mod.PlayerGameData`), and whose game (`GameWL`, field 1) carries every mod's public data at field 8
-// (the same dict shape, `Mod.PublicGameData`). The XML is the client's mod-table format (src/mod-data.ts).
+// Where the data lives: every mod's public data and my own, read by the shared reader (src/mod-state.ts,
+// `readModData`; the location VERIFIED live 2026-11-23 on a lobby, with another mod's table in it). The XML is
+// the client's mod-table format (src/mod-data.ts).
 //
 // What the mod keeps (its published source, FizzerWL/ExampleMods `Diplomacy2Mod`; that the mod running
 // as 191 is that source is UNVERIFIED):
@@ -23,67 +21,17 @@
 //
 // Pure. Never throws: a shape this server does not understand is `undefined` (unknown).
 
-import type { ClassReader } from './live.js';
-import type { Reader } from './protocol/codec.js';
 import { fields, isObj } from './protocol/decoded.js';
-import { GAME_DETAILS_AND_CHAT } from './chat.js';
-import { GAME_WL, GAME_WL_FIELDS } from './surrender-pending.js';
 import { intField, luaArray, parseModTable, type ModTable, type ModValue } from './mod-data.js';
+import type { ModDataRead } from './mod-state.js';
+
+export { readModData, type ModDataRead } from './mod-state.js';
 
 /** The "Diplomacy 2" mod's id (GameFeed settings `Mods[].ModID`, VERIFIED live on game 45736172's settings). */
 export const DIPLOMACY2_MOD_ID = 191;
 /** The custom-order payload of a break, before the other player's in-game id. */
 export const BREAK_PAYLOAD_PREFIX = 'Diplomacy2_BreakAlliance_';
 
-/** GameDetailsAndChat: where my mod data is (0-based, read order). */
-const GDC_PLAYER_MOD_DATA = 3;
-/** GameWL: where the public mod data is (0-based, read order). */
-const GW_PUBLIC_MOD_DATA = 8;
-
-/** Every mod's stored data in one game-details read: mod id → XML text. */
-export interface ModDataRead {
-  /** `Mod.PublicGameData` per mod (absent mod: it stored nothing). */
-  public: Map<number, string>;
-  /** My `Mod.PlayerGameData` per mod. */
-  mine: Map<number, string>;
-}
-
-/** A dict of int → string as decoded (pairs), `null` read as empty; `undefined` when it is not one. */
-function intStringDict(v: unknown): Map<number, string> | undefined {
-  if (v === null) return new Map();
-  if (!Array.isArray(v)) return undefined;
-  const out = new Map<number, string>();
-  for (const pair of v) {
-    if (!Array.isArray(pair) || pair.length !== 2 || !Number.isInteger(pair[0])) return undefined;
-    if (pair[1] === null) continue;
-    if (typeof pair[1] !== 'string') return undefined;
-    out.set(pair[0] as number, pair[1]);
-  }
-  return out;
-}
-
-/**
- * The mod data of a GameRefresh reply asked with `nonChat` (the body at the result-present flag);
- * `undefined` without a result or game, or in a shape this server does not know. Never throws.
- */
-export function readModData(bundle: ClassReader, body: Reader): ModDataRead | undefined {
-  try {
-    if (!body.bool()) return undefined;
-    const ret = bundle.readClass(GAME_DETAILS_AND_CHAT, body);
-    if (!isObj(ret) || ret.$type !== GAME_DETAILS_AND_CHAT) return undefined;
-    const rf = fields(ret);
-    const game = rf[1];
-    if (!isObj(game) || game.$type !== GAME_WL) return undefined;
-    const gf = fields(game);
-    if (gf.length !== GAME_WL_FIELDS) return undefined;
-    const pub = intStringDict(gf[GW_PUBLIC_MOD_DATA]);
-    const mine = rf.length > GDC_PLAYER_MOD_DATA ? intStringDict(rf[GDC_PLAYER_MOD_DATA]) : undefined;
-    if (!pub || !mine) return undefined;
-    return { public: pub, mine };
-  } catch {
-    return undefined;
-  }
-}
 
 /** One alliance as the mod keeps it (in-game ids). */
 export interface ModAlliance {

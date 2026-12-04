@@ -16,6 +16,7 @@ import { failureText, FROZEN_TAB_HINT, picksReader, type LiveContext } from './l
 import { fetchMyGames } from './my-games.js';
 import { paceStatus } from './pace.js';
 import { requireMe } from './write-kit.js';
+import { MOD_EVENTS_NOTE, readModActivity } from './mod-state.js';
 import { surrenderOwed } from '../surrender-pending.js';
 import { fetchDetailsSeats, readPendingSurrenders, SURRENDER_PENDING_NOTE, surrenderOwedLine, type PendingSurrenderView } from './surrender-pending.js';
 
@@ -493,12 +494,17 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
     'warapp_recent_events',
     {
       title: 'Recent war.app push events',
-      description:
+      description: untrustedDescription(
         'List the war.app game-update pushes this server process has received (newest first): which game ' +
         'changed and when. Only games watched by warapp_wait_for_turn are listened to; a push says only that a ' +
         'game changed, so re-read it with warapp_get_game. Also reports whether the push socket is connected and its ' +
-        'transport (websocket or xhr-polling). Read-only.',
-      _meta: lookupMeta(['recent game updates', 'warzone notifications']),
+        'transport (websocket or xhr-polling). With `game_id` on a game that runs mods (#860), also `modActivity`: the ' +
+        "last resolved turn's events as you can see them (war.app's GameOrderEvent — a mod's message, the mod, the " +
+        'player it is filed under and the territory changes it made) and every custom unit on the live board (a mod\'s ' +
+        'special unit: name, owner, territory, mod); one GameFeed read and one board read, none for a game without mods; ' +
+        'a failed read is `modActivity.unread`, never an error (UNVERIFIED live). Read-only.',
+      ),
+      _meta: lookupMeta(['recent game updates', 'warzone notifications', 'mod events', 'meteor strike']),
       annotations: readAnnotations('Recent war.app push events'),
       inputSchema: z.object({
         limit: z.coerce.number().int().min(1).max(100).optional().describe('How many events (default 20, max 100).'),
@@ -513,8 +519,18 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         .slice(0, limit ?? 20)
         .map((e) => ({ game_id: e.gameId, at: e.at, ...(e.chat ? { chat: true as const } : {}) }));
       const st = push.status();
+      // #860: what mods did in the last turn, for a game that runs any (no request without game_id or mods).
+      let modActivity: Record<string, unknown> | undefined;
+      if (only !== undefined) {
+        try {
+          modActivity = await readModActivity(ctx, await ctx.client.getGame(only, { settings: true, map: false }));
+        } catch (e) {
+          modActivity = { unread: failureText(e), note: MOD_EVENTS_NOTE };
+        }
+      }
       return respond(undefined, VIEWS, () => ({
         events,
+        ...(modActivity ? { modActivity } : {}),
         listening: {
           started: st.started,
           connected: st.connected,

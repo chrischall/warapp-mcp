@@ -1,10 +1,13 @@
 // War.app mods whose published source has been read, and what each changes (#165's mods warning made
 // mod-aware). A mod listed here with `turnRules: false` changes no rule the planner models while turns are
 // played, so a plan in a game running only such mods does not say its rules may not hold. Every other mod
-// id keeps the general warning. Pure.
+// id keeps the general warning; a listed mod with `turnRules: true` keeps it too, and its note says what changes
+// (#860). Entries are data only: how to add one is in src/tools/CLAUDE.md ("Adding a mod"). Pure.
 
 /** The Local Deployment Helper mod's id (game 45736172's settings: `Mods[].ModID` "336"). */
 export const LOCAL_DEPLOYMENT_HELPER = 336;
+/** Meteor Strike 2's id (#860: a game of the owner's settings, `Mods[].ModID` "677"). */
+export const METEOR_STRIKE_2 = 677;
 
 export interface KnownMod {
   id: number;
@@ -40,6 +43,28 @@ const MODS: KnownMod[] = [
       'territories ÷ BonusArmyPer when larger — and card armies) lands on its territories. In the web client it may add last ' +
       "turn's orders to an empty order list when the game is opened there; a warapp_submit_turn send replaces the " +
       'whole list. Read from its source version 3.0; a later version may differ.',
+  },
+  /**
+   * #860, read 2026-12-04 from the published source JustMe003/WarzoneMods, folder `Meteor Strike Plus` (its
+   * ModDescription says "Meteor Strike 2"; that the mod running as 677 is that source is UNVERIFIED). Its only turn
+   * hook is `Server_AdvanceTurn_End`, after every order of the turn: aliens move, then meteors land. Storms are the
+   * host's settings (`Mod.Settings`: normal storms each turn or in a window with a chance, "doomsday" storms on fixed or
+   * random turns; meteor counts and damage, alien options), shown with the mod in warapp_get_game and the plan. Its
+   * public data keeps only which storms fired last; rolled doomsday turns are private. Data only: the planner models
+   * none of it (owner, 2026-12-04: no code path branches on a mod id).
+   */
+  {
+    id: METEOR_STRIKE_2,
+    name: 'Meteor Strike 2',
+    turnRules: true,
+    note:
+      'This game runs Meteor Strike 2 (mod 677): at the end of each turn, after every order, meteors hit random ' +
+      'territories (any owner, mine included) and take armies first; a territory whose armies and units are all ' +
+      'destroyed turns neutral, and at damage exactly equal to its armies it stays its owner\'s with 0. Optional neutral ' +
+      'alien units spawn on hit neutral territories and attack a random neighbour at each turn end. How many meteors fall, ' +
+      'how often and their damage are the host\'s settings: see this mod\'s settings in this output. The plan does not ' +
+      'model the meteors — size garrisons on what you cannot lose above the damage. Read from its published source ' +
+      '(Meteor Strike Plus); that mod 677 runs that source is unverified.',
   },
 ];
 

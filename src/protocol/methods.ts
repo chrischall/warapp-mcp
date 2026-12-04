@@ -163,6 +163,14 @@ export function writeGetMapDetailsParams(w: Writer, mapId: number): void {
 }
 
 /**
+ * GetGameSettings(gameId) — #860. READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED LIVE: no auth block, only the int32
+ * game id. Reply: the present flag, then a `warlight.shared.GameSettings` (src/mod-state.ts, `readModSettings`).
+ */
+export function writeGetGameSettingsParams(w: Writer, gameId: number): void {
+  w.int32(gameId);
+}
+
+/**
  * GetClan, AcceptClanInvite, RejectClanInvite and JoinOpenClan(auth, …) — #639. READ FROM THE CLIENT BUNDLE's
  * writers, NOT VERIFIED LIVE: after the auth block, the int32 clan id (an invite is answered by the inviting
  * clan's id; the client has no invite id).

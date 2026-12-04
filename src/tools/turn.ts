@@ -86,6 +86,7 @@ import {
 import { SERVER_ERROR_MESSAGES, type WarappServerError } from '../protocol/rpc.js';
 import { inferFirstMover } from '../move-order.js';
 import { KNOWN_MODS } from '../known-mods.js';
+import { readModsView } from './mod-state.js';
 import { assumedWarning, awardView, firstMoverFor, loadAward, openingThreat } from './award.js';
 import { turnOrderFor } from './turn-order.js';
 import type { TurnOrderRead } from '../analysis/turn-order.js';
@@ -591,11 +592,12 @@ export function modsWarning(s: GameSettings | undefined): string[] {
         'this plan assumes may not hold. Check the mods in the game settings.',
     ];
   }
+  // #860: every known mod's note; one that changes turn rules also keeps the general warning.
   const known = ids.flatMap((id) => {
     const m = KNOWN_MODS.get(id);
-    return m && !m.turnRules ? [m] : [];
+    return m ? [m] : [];
   });
-  const other = ids.filter((id) => !known.some((m) => m.id === id));
+  const other = ids.filter((id) => !known.some((m) => m.id === id && !m.turnRules));
   return [
     ...(other.length
       ? [
@@ -3652,6 +3654,9 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
       // B4: the planner does not read what my chat messages promised (words change no estimate), so a
       // plan that breaks a commitment still in force says so here; warapp_submit_turn warns again.
       const promised = turn !== null ? await promiseWarnings(ctx, { game, me, turn, graph, board: seen, moves: plan.moves }) : [];
+      // #860: every mod's settings and public data, shown beside its note (no request in a game without mods). Report
+      // only: the planner reads none of it.
+      const modsBlock = structured ? {} : await readModsView(ctx, game);
       // #275 (b): an untrusted estimate is the first thing said.
       const myIncome = income - cards.extraArmies;
       const warnings = [
@@ -4119,6 +4124,8 @@ export async function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, {
           : {}),
         // #317: the surrenders pending (the game details; null: unreadable, never "none").
         surrenderPending: surrenders,
+        // #860: the mods (absent in a game without them).
+        ...modsBlock,
         // #386: the intel warapp_record_intel kept and what this plan did with it (absent when none is kept).
         ...(intel.report ? { intel: intel.report } : {}),
         goal: plan.goal,
