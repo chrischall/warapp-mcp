@@ -65,7 +65,8 @@ const MODS: KnownMod[] = [
       'neutral alien units spawn where a meteor hit a neutral territory or just made one neutral. Each turn end an alien ' +
       'picks a random neighbour: a neutral one it moves into (merging with an alien there); a player\'s one it hits for ' +
       'its health, taking no damage itself, and moves in only when that clears it (which turns it neutral). An alien ' +
-      'loses health only when a player attacks it. How many meteors fall, how often and their damage are the host\'s ' +
+      'is destroyed by a meteor that deals at least its health (a smaller hit leaves it whole) and otherwise loses health ' +
+      'only when a player attacks it; a second alien spawned or moving onto its territory adds its health. How many meteors fall, how often and their damage are the host\'s ' +
       'settings: see this mod\'s settings in this output. The plan does not model the meteors or aliens — size garrisons ' +
       'on what you cannot lose above the damage. Read from its published source ' +
       '(Meteor Strike Plus); that mod 677 runs that source is unverified.',

@@ -99,26 +99,34 @@ export async function readModsView(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gam
   };
 }
 
+/** At most this many custom units are listed (a meteor storm can leave an alien on hundreds of territories). */
+export const MAX_CUSTOM_UNITS = 100;
+
 /** How the mod events in warapp_recent_events say where they come from. */
 export const MOD_EVENTS_NOTE =
   "The last resolved turn's events (war.app's GameOrderEvent: what a mod posts in a turn, with the territory changes it " +
-  'made) and every custom unit (a mod\'s special unit) on the live board, as you can see them. Messages and names are the ' +
+  'made) and the custom units (a mod\'s special units) on the live board, as you can see them (the first ' +
+  `${MAX_CUSTOM_UNITS}; ` +
+  '`customUnitsOmitted` counts the rest). Messages and names are the ' +
   "mod's text. UNVERIFIED live: read from the client bundle; which events a mod shows you depends on the mod. Players are " +
   'GameFeed ids (`null`: not a player here; `neutral`: no owner).';
 
-/** The custom units on a board: name, owner (GameFeed id, `neutral` or null), territory, mod. */
+/**
+ * The custom units on a board: name, owner (GameFeed id, `neutral` or null), territory, mod — the first
+ * {@link MAX_CUSTOM_UNITS} in board order, `omitted` counting the rest.
+ */
 export function customUnitsOn(territories: readonly LiveTerritory[], players: readonly Player[]) {
   const byInGame = playersByInGameId(players);
-  return territories.flatMap((t) =>
-    (t.specialUnits ?? [])
-      .filter((u) => u.kind === 'custom')
-      .map((u) => ({
-        name: u.name === undefined ? null : untrustedText(u.name),
-        owner: u.owner === 0 ? ('neutral' as const) : (byInGame.get(u.owner)?.id ?? null),
-        territoryId: t.territoryId,
-        ...(u.mod !== undefined ? { mod: u.mod } : {}),
-      })),
+  const all = territories.flatMap((t) =>
+    (t.specialUnits ?? []).filter((u) => u.kind === 'custom').map((u) => ({ u, territoryId: t.territoryId })),
   );
+  const units = all.slice(0, MAX_CUSTOM_UNITS).map(({ u, territoryId }) => ({
+    name: u.name === undefined ? null : untrustedText(u.name),
+    owner: u.owner === 0 ? ('neutral' as const) : (byInGame.get(u.owner)?.id ?? null),
+    territoryId,
+    ...(u.mod !== undefined ? { mod: u.mod } : {}),
+  }));
+  return { units, omitted: all.length - units.length };
 }
 
 /**
@@ -130,6 +138,7 @@ export async function readModActivity(ctx: LiveContext, game: Pick<Game, 'id' | 
   try {
     const { info, territories } = await readLatestBoard(ctx, game.id);
     const turn = modEventsIn(info, game.players);
+    const units = territories ? customUnitsOn(territories, game.players) : null;
     return {
       ...(turn
         ? {
@@ -139,7 +148,8 @@ export async function readModActivity(ctx: LiveContext, game: Pick<Game, 'id' | 
             ...(turn.unread ? { eventsUnread: turn.unread } : {}),
           }
         : { events: null, eventsNote: 'The board carries no resolved turn (none played yet, or not sent).' }),
-      customUnits: territories ? customUnitsOn(territories, game.players) : null,
+      customUnits: units ? units.units : null,
+      ...(units?.omitted ? { customUnitsOmitted: units.omitted } : {}),
       note: MOD_EVENTS_NOTE,
     };
   } catch (e) {
