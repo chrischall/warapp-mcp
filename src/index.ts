@@ -21,6 +21,7 @@ import { loadDotenvSafely, runMcp } from '@chrischall/mcp-utils';
 import { envFilePath } from './config.js';
 import { runExportCli } from './state-cli.js';
 import { registerAllTools } from './tools/index.js';
+import { SERVER_INSTRUCTIONS } from './tools/instructions.js';
 import { createWarappBridge } from './transport-bridge.js';
 import { SERVER_NAME, VERSION } from './version.js';
 
@@ -39,6 +40,8 @@ await runMcp({
   name: SERVER_NAME,
   version: VERSION,
   tools: [(server) => registerAllTools(server, { bridge })],
+  // The play loop (src/tools/instructions.ts), sent to the client at initialize.
+  instructions: SERVER_INSTRUCTIONS,
   shutdown: { onSignal: () => bridge.transport().close() },
   banner:
     `[warapp-mcp] v${VERSION} — war.app (Warzone) advisor; creating, joining, leaving or surrendering a game, accepting invitations, closing out a finished game, accepting a surrender, a team surrender, a vote to end, booting a stalled player, Begin, picks, turn orders, withdrawing them, chat, nudging a player, joining or leaving a ladder, answering a clan invite, joining or leaving a clan, changing quickmatch settings, voting on quickmatch templates, joining or declining a tournament, showing a tournament among your favourites, mail (new threads, replies, adding players, deleting threads), forum posts (new threads, replies, votes, watching a thread), chat reactions, deleting notifications, importing local history and linking a session are confirm-gated; marking notifications and chat read is not (your own read marks only). Set WARAPP_EMAIL and WARAPP_API_TOKEN. ` +

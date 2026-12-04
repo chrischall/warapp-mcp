@@ -3,7 +3,8 @@
 // No war.app traffic.
 import { afterEach, describe, expect, it } from 'vitest';
 import { CONFIRM_INJECTION_RULE } from '@chrischall/mcp-utils';
-import { SERVER_INSTRUCTIONS, applyServerInstructions } from '../src/tools/instructions.js';
+import { readFileSync } from 'node:fs';
+import { SERVER_INSTRUCTIONS } from '../src/tools/instructions.js';
 import { FROZEN_TAB_LINE } from '../src/tools/live-context.js';
 import { liveHarness, lobbyFixture, type Harness } from './helpers.js';
 
@@ -88,11 +89,10 @@ describe('the server instructions', () => {
     expect(h.harness.client.getInstructions()).toBe(SERVER_INSTRUCTIONS);
   });
 
-  it('leave a server whose SDK keeps them elsewhere untouched, saying so', () => {
-    const odd = { server: Object.freeze({}) };
-    expect(applyServerInstructions(odd as never)).toBe(false);
-    const plain = { server: { _instructions: undefined as string | undefined } };
-    expect(applyServerInstructions(plain as never)).toBe(true);
-    expect(plain.server._instructions).toBe(SERVER_INSTRUCTIONS);
+  it('are passed to runMcp by the entrypoint, through mcp-utils\' instructions option (no private SDK field)', () => {
+    const index = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+    expect(index).toMatch(/runMcp\(\{[\s\S]*\binstructions: SERVER_INSTRUCTIONS\b/);
+    const source = readFileSync(new URL('../src/tools/instructions.ts', import.meta.url), 'utf8');
+    expect(source).not.toMatch(/_instructions/);
   });
 });

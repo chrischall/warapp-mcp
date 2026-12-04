@@ -1,4 +1,3 @@
-import { applyServerInstructions } from './instructions.js';
 import { readModsView } from './mod-state.js';
 import { readCardState } from './card-state-view.js';
 import type { McpServer } from '@modelcontextprotocol/server';
@@ -104,8 +103,6 @@ type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' | 'mapCa
 
 /** Every tool this server serves. index.ts and the tests share this list. */
 export function registerAllTools(server: McpServer, deps: ToolDeps = {}): void {
-  // The play loop in the server's MCP `instructions` (src/tools/instructions.ts), set before the server connects.
-  applyServerInstructions(server);
   // WARAPP_TIMEZONE: every tool's timestamps gain a local-time sibling, added at the output layer (src/local-time.ts).
   // #842: every tool reports the arguments it does not take (warapp_check_plan refuses them).
   // Every tool's JSON text is minified, outermost so nothing re-indents it (src/tools/minify.ts).

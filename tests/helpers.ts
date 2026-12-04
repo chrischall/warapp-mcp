@@ -1,4 +1,5 @@
 import type { BlobStore } from '@chrischall/mcp-utils/export';
+import { SERVER_INSTRUCTIONS } from '../src/tools/instructions.js';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -121,7 +122,8 @@ export async function liveHarness(
       ...(opts.directFetch ? { directFetch: opts.directFetch } : {}),
       blobStore: opts.blobStore ?? null,
     }),
-    opts.elicitation ? { elicitation: opts.elicitation } : undefined,
+    // The same instructions src/index.ts passes to runMcp.
+    { instructions: SERVER_INSTRUCTIONS, ...(opts.elicitation ? { elicitation: opts.elicitation } : {}) },
   );
   return {
     harness,
