@@ -10,7 +10,7 @@
 //   size or not at all (no bare-cost fallback).
 //
 // "Weak" is `weakestNeighbours`: a player beside my land my armies in view plus income beat by OUTLOOK_RATIO at its
-// armies in view plus its deploy estimate. Only in a free-for-all with two or more opponents. Never a teammate, a truce
+// armies in view plus its deploy estimate, none of its land in view hiding its armies. Only in a free-for-all with two or more opponents. Never a teammate, a truce
 // partner (`truce.partners`), a player an enforced truce makes no foe, nor a territory `truce.noTarget` covers (part 4).
 import { weakestNeighbours, type WeakNeighbour } from '../elimination-route.js';
 import { neighborsOf } from '../graph.js';
@@ -36,8 +36,12 @@ export function weakOpponents(pc: PlanCtx): Map<number, WeakNeighbour> {
     if (!pc.foe(p)) friends.add(p);
     else incomes.set(p, { estimate: pc.deployOf(p) });
   }
+  // A player with land in view whose armies are hidden is never weak: weakestNeighbours counts a hidden count as 0
+  // (right for #818's report, which says so), which made a mostly-fogged player read weaker than it is.
+  const hidden = new Set<number>();
+  for (const t of pc.board.territories) if (t.owner.kind === 'player' && t.armies === null) hidden.add(t.owner.playerId);
   const rows = weakestNeighbours({ graph: pc.g, board: pc.board, me: pc.me, friends, income: pc.income, incomes });
-  for (const r of rows) if (!friends.has(r.player)) out.set(r.player, r);
+  for (const r of rows) if (!friends.has(r.player) && !hidden.has(r.player)) out.set(r.player, r);
   return out;
 }
 

@@ -590,3 +590,115 @@ export function playArenaFfa(o: FfaArenaOptions): FfaArenaResult {
   }
   return result;
 }
+
+/** One line of `scripts/arena-ffa.mjs`' output: a game, the variant on `seat` (-1: the baseline, every seat today's planner). */
+export interface FfaArenaLine {
+  players: number;
+  seed: number;
+  seat: number;
+  config: string;
+  /** The turn limit and fog the game ran with (lines written before these were recorded have neither). */
+  turns?: number;
+  fog?: boolean;
+  result: FfaArenaResult;
+}
+
+/** Better / worse / same counts of paired games, with a two-sided sign-test p over better + worse. */
+export interface PairedCounts {
+  better: number;
+  worse: number;
+  same: number;
+  p: number;
+}
+
+export interface FfaPairedSummary {
+  config: string;
+  players: number;
+  /** Variant games with their baseline (same players, seed, turn limit and fog). */
+  pairs: number;
+  /** Variant games with no baseline line, left out. */
+  unpaired: number;
+  outcome: PairedCounts;
+  standing: PairedCounts;
+  definitions: { outcome: string; standing: string; p: string };
+}
+
+const FFA_SUMMARY_DEFINITIONS = {
+  outcome: 'outcome: the variant seat against the same seat of the baseline game, compared on won, then alive, then others eliminated',
+  standing: 'standing: won > alive > out, then final income (#870 follow-up: most games end on points at the turn limit)',
+  p: 'p: two-sided sign test over the better and worse games (same ones dropped)',
+};
+
+/**
+ * Two-sided sign test: P(|X - n/2| >= |k - n/2|) for X ~ Binomial(n, 1/2), summed in log space so large counts stay
+ * finite (2^n and the binomial terms overflow past n ≈ 1000).
+ */
+export function signTestP(better: number, worse: number): number {
+  const n = better + worse;
+  if (n === 0) return 1;
+  const k = Math.min(better, worse);
+  const logs: number[] = [];
+  let logC = 0; // log C(n, 0)
+  for (let i = 0; i <= k; i++) {
+    logs.push(logC);
+    logC += Math.log(n - i) - Math.log(i + 1);
+  }
+  const top = Math.max(...logs);
+  const logTail = top + Math.log(logs.reduce((sum, l) => sum + Math.exp(l - top), 0));
+  return Math.min(1, Math.exp(Math.log(2) + logTail - n * Math.log(2)));
+}
+
+const cmpTuple = (a: readonly number[], b: readonly number[]): number => {
+  for (let i = 0; i < a.length; i++) if (a[i]! !== b[i]!) return a[i]! - b[i]!;
+  return 0;
+};
+
+/**
+ * #870 follow-up: the paired summary of `scripts/arena-ffa.mjs` lines, per config and player count. Each variant game
+ * (one seat the variant) is compared with the baseline game of the same seed on that same seat.
+ */
+export function ffaPairedSummary(lines: readonly FfaArenaLine[]): FfaPairedSummary[] {
+  const base = new Map<string, FfaArenaResult>();
+  const keyOf = (l: FfaArenaLine) => `${l.players}:${l.seed}:${l.turns ?? ''}:${l.fog ?? ''}`;
+  for (const l of lines) if (l.seat < 0) base.set(keyOf(l), l.result);
+  const groups = new Map<string, FfaArenaLine[]>();
+  for (const l of lines) {
+    if (l.seat < 0) continue;
+    const k = `${l.config}|${l.players}`;
+    (groups.get(k) ?? groups.set(k, []).get(k)!).push(l);
+  }
+  const won = (r: FfaArenaResult, s: number) => (r.winner === s ? 1 : 0);
+  const alive = (r: FfaArenaResult, s: number) => (r.seats[s]!.eliminatedOn === null ? 1 : 0);
+  const out: FfaPairedSummary[] = [];
+  for (const [k, ls] of [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const [config, players] = k.split('|') as [string, string];
+    const o = { better: 0, worse: 0, same: 0 };
+    const st = { better: 0, worse: 0, same: 0 };
+    let pairs = 0;
+    let unpaired = 0;
+    for (const l of ls) {
+      const b = base.get(keyOf(l));
+      if (!b) {
+        unpaired++;
+        continue;
+      }
+      pairs++;
+      const s = l.seat;
+      const v = l.result;
+      const tally = (into: typeof o, c: number) => (c > 0 ? into.better++ : c < 0 ? into.worse++ : into.same++);
+      tally(o, cmpTuple([won(v, s), alive(v, s), v.seats[s]!.eliminations], [won(b, s), alive(b, s), b.seats[s]!.eliminations]));
+      const rank = (r: FfaArenaResult) => (won(r, s) ? 2 : alive(r, s));
+      tally(st, cmpTuple([rank(v), v.seats[s]!.income], [rank(b), b.seats[s]!.income]));
+    }
+    out.push({
+      config,
+      players: Number(players),
+      pairs,
+      unpaired,
+      outcome: { ...o, p: signTestP(o.better, o.worse) },
+      standing: { ...st, p: signTestP(st.better, st.worse) },
+      definitions: FFA_SUMMARY_DEFINITIONS,
+    });
+  }
+  return out;
+}

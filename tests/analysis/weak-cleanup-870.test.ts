@@ -2,7 +2,7 @@
 // Synthetic maps only: every id and name here is made up.
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
-import { playArenaFfa, plannerBot, spreaderBot } from '../../src/analysis/arena.js';
+import { ffaPairedSummary, signTestP, playArenaFfa, plannerBot, spreaderBot, type FfaArenaResult } from '../../src/analysis/arena.js';
 import { buildGraph } from '../../src/analysis/graph.js';
 import { planTurn, type PlanInput, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
@@ -27,6 +27,8 @@ const cell = (id: number, s: string): TerritoryState => {
   const n = Number(s.slice(1));
   if (s[0] === 'n') return { territoryId: id, owner: { kind: 'neutral' }, armies: n };
   const playerId = s[0] === 'M' ? ME : s[0] === 'E' ? 20 : 30;
+  // 'E?' player 20 with its armies hidden (owner in view, count fogged).
+  if (s.slice(1) === '?') return { territoryId: id, owner: { kind: 'player', playerId }, armies: null };
   return { territoryId: id, owner: { kind: 'player', playerId }, armies: n };
 };
 
@@ -102,6 +104,16 @@ describe('#870 (a) weak-cleanup: a weak opponent thin territories beside my stac
     expect(why(p)).not.toMatch(/clean-up capture \(#870\)/);
   });
 
+  it('not when any of its land in view hides its armies (#870 follow-up: a hidden count read as 0 made it look weak)', () => {
+    const hiddenSc: Scenario = { ...thin, cells: { ...thin.cells, 8: 'E?' } };
+    const p = planTurn(input(withFlags(hiddenSc, ['weak-cleanup'])));
+    expect(why(p)).not.toMatch(/clean-up capture \(#870\)/);
+    // The flag adds nothing: the plan is the default's, which leaves T4 and T5.
+    expect(p).toEqual(planTurn(input(hiddenSc)));
+    expect(attacks(p)).not.toContain(4);
+    expect(attacks(p)).not.toContain(5);
+  });
+
   it('not in a 1v1 (free-for-all only)', () => {
     const one = input(withFlags(thin, ['weak-cleanup']));
     one.game = { ...one.game!, players: [ME, 20].map((id) => ({ id })) };
@@ -130,5 +142,64 @@ describe('#870 the FFA arena', () => {
 
   it('refuses fewer than three seats', () => {
     expect(() => playArenaFfa({ seed: 1, bots: [spreaderBot('a'), spreaderBot('b')] })).toThrow(/3 to 6 bots/);
+  });
+});
+
+describe('#870 the FFA arena paired summary', () => {
+  const seat = (o: Partial<FfaArenaResult['seats'][number]> = {}) => ({ eliminatedOn: null, eliminatedBy: null, eliminations: 0, income: 10, armies: 10, territories: 5, ...o });
+  const game = (winner: number | null, seats: FfaArenaResult['seats']): FfaArenaResult => ({ winner, by: 'points', turns: 40, seats });
+  const row = (seed: number, s: number, config: string, result: FfaArenaResult) => ({ players: 3, seed, seat: s, config, result });
+
+  it('scores the variant seat against the same seat of the baseline game: outcome, then standing with income', () => {
+    const rows = [
+      // seed 1: the baseline seat 0 lost on points with income 10; the variant seat 0 also lost, income 14 -> standing better, outcome same.
+      row(1, -1, 'base', game(1, [seat(), seat(), seat()])),
+      row(1, 0, 'x', game(1, [seat({ income: 14 }), seat(), seat()])),
+      // seed 2: baseline seat 0 won; the variant seat 0 was eliminated -> both worse.
+      row(2, -1, 'base', game(0, [seat(), seat(), seat()])),
+      row(2, 0, 'x', game(1, [seat({ eliminatedOn: 30, income: 0 }), seat(), seat()])),
+      // seed 3: identical -> same on both.
+      row(3, -1, 'base', game(2, [seat(), seat(), seat()])),
+      row(3, 0, 'x', game(2, [seat(), seat(), seat()])),
+      // seed 4: no baseline line -> skipped.
+      row(4, 0, 'x', game(0, [seat(), seat(), seat()])),
+    ];
+    const [s] = ffaPairedSummary(rows);
+    expect(s).toMatchObject({ config: 'x', players: 3, pairs: 3, unpaired: 1 });
+    expect(s!.outcome).toMatchObject({ better: 0, worse: 1, same: 2 });
+    expect(s!.standing).toMatchObject({ better: 1, worse: 1, same: 1 });
+    expect(s!.standing.p).toBeCloseTo(1, 6);
+    expect(s!.definitions.outcome).toMatch(/won, then alive, then others eliminated/);
+    expect(s!.definitions.standing).toMatch(/won > alive > out, then final income/);
+  });
+
+  it('gives a two-sided sign-test p', () => {
+    const rows = [];
+    for (let seed = 1; seed <= 10; seed++) {
+      rows.push(row(seed, -1, 'base', game(1, [seat(), seat(), seat()])));
+      rows.push(row(seed, 0, 'x', game(1, [seat({ income: 20 }), seat(), seat()])));
+    }
+    const [s] = ffaPairedSummary(rows);
+    expect(s!.standing).toMatchObject({ better: 10, worse: 0 });
+    // 2 * 0.5^10
+    expect(s!.standing.p).toBeCloseTo(2 / 1024, 6);
+  });
+
+  it('keeps p finite for large counts (log space)', () => {
+    const p = signTestP(600, 500);
+    expect(Number.isFinite(p)).toBe(true);
+    expect(p).toBeGreaterThan(0.002);
+    expect(p).toBeLessThan(0.004);
+    expect(signTestP(0, 0)).toBe(1);
+    expect(signTestP(5, 5)).toBe(1);
+  });
+
+  it('pairs only lines of the same turn limit and fog', () => {
+    const rows = [
+      { ...row(1, -1, 'base', game(1, [seat(), seat(), seat()])), turns: 40, fog: true },
+      { ...row(1, 0, 'x', game(1, [seat({ income: 14 }), seat(), seat()])), turns: 40, fog: false },
+    ];
+    const [s] = ffaPairedSummary(rows);
+    expect(s).toMatchObject({ pairs: 0, unpaired: 1 });
   });
 });

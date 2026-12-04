@@ -1874,8 +1874,18 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   mine with at most `CLEANUP_MAX_ARMIES` (2) is a pass 3 capture through #281's empty-enemy path (guard on or off), sized
   for its defenders + its stacks beside it + its deploy shared over its fronts, at that size or not at all. Arena (fog, 40
   turns; 3p 60 seeds × 3 seats, 4p 10 seeds × 4 seats): 3p wins 60 → 63, my eliminations of others 42 → 46, lost 42 → 43,
-  better/worse 11/6, both seed halves up; 4p 10 → 10, 3 → 3. Within seed noise, so opt-in only. Measured and dropped:
-  acting on a weak opponent's #818 route (`reliable`, out within 2 turns) changed no game (under fog a weak player's land
-  almost always borders fog), and weighing its bonus break as a 1v1's left 3p wins at 60 → 60 and cut 4p eliminations
+  better/worse 11/6 on outcome (won, then alive, then others eliminated; sign test p 0.33), both seed halves up; 4p
+  10 → 10, 3 → 3. Wins are within seed noise, but about 70% of 3p games end on points at the turn limit, and on standing
+  (won > alive > out, then final income) the same 180 games read better/worse/same 51/26/103 (p ≈ 0.006, the play
+  session's audit; seeds 1–30 26/10, 31–60 25/16, the same way): it reliably leaves the seat better placed. Still opt-in.
+  A player with land in view whose armies are hidden (fog level OwnerOnly: owner shown, count not) is never weak, since
+  `weakestNeighbours` would count that land as 0. Under ordinary fog (level Fogged) the land is owner `unknown`, so the
+  rule never fires there and "weak" is judged from the land in view plus the deploy estimate: a player mostly in the fog
+  can still read weaker than it is (an inherent limit, not fixed). Under Light Fog almost every enemy territory not beside
+  mine is OwnerOnly, so (a) next to never fires. Re-run with the rule, the 180 games are identical: the arena's fog hides
+  owners (level Fogged), so the rule only bites in a Light Fog game. `node scripts/arena-ffa.mjs --summarize <jsonl…>` prints both measures (`ffaPairedSummary`). Measured and dropped:
+  acting on a weak opponent's #818 route (`reliable`, out within 2 turns) changed no fogged game: it is fog-gated, not
+  unreachable (under fog a weak player's land almost always borders fog; with fog off it changed the orders on 6 of 427
+  turns), and weighing its bonus break as a 1v1's left 3p wins at 60 → 60 and cut 4p eliminations
   3 → 1. The arena under-samples the owner's case: its guard keeps every enemy territory at 1 or more and players rarely
   collapse to a tiny income.
