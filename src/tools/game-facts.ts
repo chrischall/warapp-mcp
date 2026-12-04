@@ -20,12 +20,23 @@ export class BoundedMemo<K, V> {
     return this.entries.has(key);
   }
 
+  delete(key: K): void {
+    this.entries.delete(key);
+  }
+
   set(key: K, value: V): void {
     this.entries.delete(key);
     this.entries.set(key, value);
     while (this.entries.size > this.max) this.entries.delete(this.entries.keys().next().value as K);
   }
 }
+
+/**
+ * How long a GetHistory read that gave nothing is remembered (#878 review). A turn of a multi-day game lasts a day or
+ * two, and an empty answer can be transient (history not ready yet, a short reply, or a board cache pruned since), so
+ * it is not trusted for the rest of the turn: it is asked again after this.
+ */
+export const HISTORY_ASKED_TTL_MS = 15 * 60_000;
 
 /** Games whose facts are kept, at most. */
 export const MAX_GAME_FACTS = 200;
@@ -38,10 +49,10 @@ export interface GameFacts {
   /** A started game's mod ids (GameFeed's settings), as warapp_recent_events read them. */
   modIds: BoundedMemo<number, readonly number[]>;
   /**
-   * `game:account:turn` keys whose GameFeed `GetHistory` read answered without a board for any turn it was asked for:
-   * asked once per process (nothing new comes from asking again within the turn).
+   * `game:account:turn` keys whose GameFeed `GetHistory` read answered without a board for any turn it was asked for,
+   * with when it answered: not asked again for {@link HISTORY_ASKED_TTL_MS} (use {@link historyAskedRecently}).
    */
-  historyAsked: BoundedMemo<string, true>;
+  historyAsked: BoundedMemo<string, number>;
 }
 
 export function createGameFacts(): GameFacts {
@@ -55,4 +66,13 @@ export function createGameFacts(): GameFacts {
 /** Whether a game (GameFeed state) has started: its settings and mods are fixed. A lobby or picking game has not. */
 export function gameStarted(state: string | undefined): boolean {
   return state === 'Playing' || state === 'Finished';
+}
+
+/** Whether an empty GetHistory answer for `key` was had within {@link HISTORY_ASKED_TTL_MS}; an older one is dropped. */
+export function historyAskedRecently(facts: GameFacts | undefined, key: string, now = Date.now()): boolean {
+  const at = facts?.historyAsked.get(key);
+  if (at === undefined) return false;
+  if (now - at < HISTORY_ASKED_TTL_MS) return true;
+  facts!.historyAsked.delete(key);
+  return false;
 }

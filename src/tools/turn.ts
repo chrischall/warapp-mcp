@@ -241,6 +241,7 @@ import { cardsSeen } from '../card-state.js';
 import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
+import { historyAskedRecently } from './game-facts.js';
 import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
 
 const VIEWS = ['compact', 'full'] as const;
@@ -1681,10 +1682,11 @@ export async function boardHistory(ctx: LiveContext, game: Game, me: Player, tur
   // and tracked incomes (#94) need two earlier turns, not just the previous one (#131).
   const recent = Array.from({ length: Math.min(TREND_TURNS, turn - 1) }, (_, i) => turn - 1 - i);
   // A history read that answered with no board for any turn it was asked for is not asked again for this game, account
-  // and turn in this process (the request audit of 2026-12-04: every plan, check and track asked it again for nothing).
+  // and turn for HISTORY_ASKED_TTL_MS (the request audit of 2026-12-04: every plan, check and track asked it again for
+  // nothing; the #878 review: an empty answer may be transient, so it is not trusted for a whole multi-day turn).
   // A failed read, or one that gave a board, is not remembered.
   const askedKey = `${game.id}:${me.id}:${turn}`;
-  if (!opts.cacheOnly && !recent.every((k) => byTurn.has(k)) && !ctx.gameFacts?.historyAsked.has(askedKey)) {
+  if (!opts.cacheOnly && !recent.every((k) => byTurn.has(k)) && !historyAskedRecently(ctx.gameFacts, askedKey)) {
     try {
       const withHistory = await ctx.client.getGame(game.id, { history: true });
       // Turn k is played on the board after k − 1 completed turns.
@@ -1697,7 +1699,7 @@ export async function boardHistory(ctx: LiveContext, game: Game, me: Player, tur
           filled++;
         }
       }
-      if (!filled) ctx.gameFacts?.historyAsked.set(askedKey, true);
+      if (!filled) ctx.gameFacts?.historyAsked.set(askedKey, Date.now());
       // #412 no-gaps rule (a): the turns filled from history join the decision log as observations
       // (never over a planned entry or a board already logged).
       await captureObservation(
