@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.36.0](https://github.com/chrischall/warapp-mcp/compare/v0.35.1...v0.36.0) (2026-12-04)
+
+
+### Features
+
+* **board:** a small "my territories" view on warapp_get_live_board ([#883](https://github.com/chrischall/warapp-mcp/issues/883)) ([6bdcc53](https://github.com/chrischall/warapp-mcp/commit/6bdcc5352f8ce214aa0993d43c82ef36fbff673d))
+* **chat:** warapp_get_chat shows what is new by default, with since_turn ([#890](https://github.com/chrischall/warapp-mcp/issues/890)) ([dedd73c](https://github.com/chrischall/warapp-mcp/commit/dedd73cb42b192a9106177a29dd6b0d6f90c7ac1))
+* **plan:** warapp_plan_turn answers with the compact structured view by default ([#894](https://github.com/chrischall/warapp-mcp/issues/894)) ([c1c658e](https://github.com/chrischall/warapp-mcp/commit/c1c658e0509ced4aedb44446c50e32c63493b51c))
+* report the server's name and version in warapp_healthcheck and warapp_session_status ([#871](https://github.com/chrischall/warapp-mcp/issues/871)) ([976f0e1](https://github.com/chrischall/warapp-mcp/commit/976f0e149cbfb1d13662447979e07e28b9eba7e9))
+* **server:** say the bridge note once in the server instructions, not on 70 tool descriptions ([#898](https://github.com/chrischall/warapp-mcp/issues/898)) ([0ec8916](https://github.com/chrischall/warapp-mcp/commit/0ec8916ad5306a1d4f661c5f7714d6a9e9c44064))
+* **server:** the play loop in the server instructions, and shorter turn-tool descriptions ([#896](https://github.com/chrischall/warapp-mcp/issues/896)) ([3608cdf](https://github.com/chrischall/warapp-mcp/commit/3608cdf5ce1f0f7b13124565df144cf9780aa274))
+* **turn:** play a turn in three calls: game note on submit, committed state in the plan, token-only confirm, and check_plan prepare_submit ([#886](https://github.com/chrischall/warapp-mcp/issues/886)) ([db851bf](https://github.com/chrischall/warapp-mcp/commit/db851bf7504bd9459e86607e55f31f379ae55c18))
+* **turn:** warapp_confirm names the tool it confirms, and an owner-approves flag guards prepare_submit ([#892](https://github.com/chrischall/warapp-mcp/issues/892)) ([075cb0a](https://github.com/chrischall/warapp-mcp/commit/075cb0ac89c9f4bb918fd10e495a2944d66fefac))
+
+
+### Bug Fixes
+
+* **chat:** the chat inbox says when games were not read, never a bare "0 new" ([#882](https://github.com/chrischall/warapp-mcp/issues/882)) ([091eef5](https://github.com/chrischall/warapp-mcp/commit/091eef589f0910009beae248484c508b00e40214))
+* **close:** answer a game already closed out as done, not an error ([#884](https://github.com/chrischall/warapp-mcp/issues/884)) ([79761a5](https://github.com/chrischall/warapp-mcp/commit/79761a5305d90c7005b7926ed8bdc1b1b71a1a6a))
+* **events:** say when recent events are unknown, not "nothing happened" ([#887](https://github.com/chrischall/warapp-mcp/issues/887)) ([b5deedd](https://github.com/chrischall/warapp-mcp/commit/b5deedd6488ede36aa8679852b2c2a3019a80f6d))
+* **relations:** show a truce's massing flag as a count and the few territories nearest the growth ([#888](https://github.com/chrischall/warapp-mcp/issues/888)) ([287ae18](https://github.com/chrischall/warapp-mcp/commit/287ae18f05ac44d938a21a6a4474400949f05f3f))
+* **server:** send the play loop through mcp-utils 3.11's instructions option, not a private SDK field ([#897](https://github.com/chrischall/warapp-mcp/issues/897)) ([8cc1c9d](https://github.com/chrischall/warapp-mcp/commit/8cc1c9dedc82c321c3413a63c649e1b03bc75b08))
+
+
+### Performance
+
+* **requests:** remember an empty history read for 15 minutes, not the whole turn ([#879](https://github.com/chrischall/warapp-mcp/issues/879)) ([5c34372](https://github.com/chrischall/warapp-mcp/commit/5c34372bba79952b1b319c0fbefcebe7dabb4b67))
+* **requests:** share repeated war.app reads within a call and remember static game facts ([#878](https://github.com/chrischall/warapp-mcp/issues/878)) ([5c6b3d1](https://github.com/chrischall/warapp-mcp/commit/5c6b3d169fa6075d238c5dace0e75c368b2bcdcb))
+* **results:** minify every JSON result and trim repeated notes and submit echoes ([#880](https://github.com/chrischall/warapp-mcp/issues/880)) ([f8b0598](https://github.com/chrischall/warapp-mcp/commit/f8b059806fb4d61ff067e173dc51c2c8be13392f))
+
 ## [0.35.1](https://github.com/chrischall/warapp-mcp/compare/v0.35.0...v0.35.1) (2026-12-04)
 
 

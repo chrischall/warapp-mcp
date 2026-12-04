@@ -3,7 +3,7 @@
   "manifest_version": "0.3",
   "name": "warapp-mcp",
   "display_name": "war.app (Warzone)",
-  "version": "0.35.1",
+  "version": "0.36.0",
   "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Creating, joining, leaving or surrendering a game, accepting game invitations, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, joining or leaving a ladder, answering a clan invite, joining or leaving a clan, changing quickmatch settings, voting on quickmatch templates, joining or declining a tournament, showing a tournament among your favourites, mail (new threads, replies, adding players, deleting threads), forum posts (new threads, replies, votes, watching a thread), chat reactions, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated. Marking notifications and chat read changes only your own read marks and sends in one call.",
   "author": {
     "name": "Chris Hall",
