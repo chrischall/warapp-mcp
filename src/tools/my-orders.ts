@@ -11,7 +11,6 @@ import type { Game } from '../normalize.js';
 import { bonusNamer, gameIdArg, namer, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { lookupMeta } from './hints.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { mapOf } from './map.js';
 import { currentTurn, requireTurnPhase } from './turn.js';
 import { accountUnknown } from './write-kit.js';
@@ -87,7 +86,7 @@ export function registerMyOrdersTool(server: McpServer, ctx: LiveContext): void 
           'id), plus `shown`, one readable line per order with names. Use it before warapp_uncommit_turn, or after, to ' +
           'resubmit a committed turn unchanged or with one order added — hand-made orders included. `orders` is null ' +
           'when war.app sent none or the board could not be read: unknown, never "none". Committed orders are verified ' +
-          `live; entered but uncommitted ones are not. Refuses outside a turn phase. ${BRIDGE_NOTE} Read-only.`,
+          `live; entered but uncommitted ones are not. Refuses outside a turn phase. Read-only.`,
       ),
       _meta: lookupMeta(['my orders', 'my committed orders', 'read back my orders', 'resubmit my turn', 'modify orders', 'what did i order']),
       annotations: readAnnotations('Read back my war.app orders'),

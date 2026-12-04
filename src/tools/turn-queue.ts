@@ -340,7 +340,7 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
           'stopped), the rest are named in `more`; the chat read has its own timeout and never discards a finished plan. Each ' +
           `brief stays under ${MAX_BRIEF_CHARS} characters (\`cut\` says what was cut). Each plan runs exactly as ` +
           'warapp_plan_turn does, so it writes what that tool writes (board cache, decision log, outlook log) and nothing ' +
-          `to war.app. ${BRIDGE_NOTE} Read-only on war.app; it never submits orders. Field guide: ${QUEUE_NOTE}`,
+          `to war.app. Read-only on war.app; it never submits orders. Field guide: ${QUEUE_NOTE}`,
       ),
       _meta: mintMeta('whats-new', ['turn queue', 'brief my games', 'what needs my turn', 'plan all my games']),
       annotations: readAnnotations('Brief my waiting war.app games'),

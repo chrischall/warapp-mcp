@@ -42,7 +42,6 @@ import { WarappServerError } from '../protocol/rpc.js';
 import { readAnnotations, respond, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedDescription, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { failureText, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { defineGatedWrite, refuse, requireMe, sendAndVerify, worded } from './write-kit.js';
 
 /** Every answer says so: nothing here has been checked against a real reply. */
@@ -139,7 +138,7 @@ export function registerLadderTools(server: McpServer, ctx: LiveContext): void {
           "(war.app's GetLadderStats: rank, rating, best rank and rating, league, games held at once, `participating`), plus the " +
           "seasonal ladder's seasons (war.app's GetLadderSeasons: id, number, state, template, start and end, games per season, " +
           'winners by id and name). Each ladder lists its season id, team size, games-at-once range and the level war.app\'s help ' +
-          `gives for joining it. Ids and names only; nothing else about a player is read out. ${BRIDGE_NOTE} Read-only. ${LADDERS_UNVERIFIED}`,
+          `gives for joining it. Ids and names only; nothing else about a player is read out. Read-only. ${LADDERS_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['war.app ladders', 'my ladder rank', 'ladder rating', 'seasonal ladder']),
       annotations: readAnnotations('List war.app ladders and my standings'),
@@ -177,7 +176,7 @@ export function registerLadderTools(server: McpServer, ctx: LiveContext): void {
           `${LADDER_PAGE} a page from \`start\`. \`view: "games"\` (GetLadderGames): the games, ${LADDER_PAGE} a page from \`start\`, ` +
           "only `player_id`'s when given. Name the season by `ladder` (the seasonal ladder: its current season) or `season_id`. " +
           'Players are in-game ids (a GameFeed id without its check digits) and delimited names, with rank, rating, league and ' +
-          `games at once; each game lists its players by team and the winners once finished. ${BRIDGE_NOTE} Read-only. ${LADDERS_UNVERIFIED}`,
+          `games at once; each game lists its players by team and the winners once finished. Read-only. ${LADDERS_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['ladder standings', 'ladder leaderboard', 'ladder games']),
       annotations: readAnnotations('Read a war.app ladder season'),
@@ -246,7 +245,7 @@ export function registerLadderTools(server: McpServer, ctx: LiveContext): void {
           'rank and rating, league, games at once, TrueSkill), teammates on a team ladder, notable wins, the newest rating ' +
           'points, their recent ladder games and the `record` (wins, losses, in progress) over the games listed. `player_id` is ' +
           'the in-game id (a GameFeed id without its check digits; default you). Name the season by `ladder` or `season_id`. ' +
-          `Ids, names and ladder figures only. ${BRIDGE_NOTE} Read-only. ${LADDERS_UNVERIFIED}`,
+          `Ids, names and ladder figures only. Read-only. ${LADDERS_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['ladder player', 'ladder record', 'ladder rating history']),
       annotations: readAnnotations("Read a player's war.app ladder record"),
@@ -328,7 +327,7 @@ function registerJoinLadder(server: McpServer, ctx: LiveContext): void {
         'commits you to (games at once, the seasonal pace and game count, the template id the games use; its boot time is the ' +
         "template's). Refuses a ladder you are already on. war.app refuses a ladder the account has not unlocked. Always as the " +
         'signed-in war.app account; read back from the season page (`joined` → `confirmed`, else `unconfirmed`); no answer is ' +
-        `\`unknown\` — never resend blindly. Read from war.app's client code, UNVERIFIED live. ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `\`unknown\` — never resend blindly. Read from war.app's client code, UNVERIFIED live. ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({ title: 'Join a war.app ladder', readOnly: false, destructive: true, idempotent: false, openWorld: true }),
       inputSchema: z.object({
         ladder: ladderArg,
@@ -445,7 +444,7 @@ function registerLeaveLadder(server: McpServer, ctx: LiveContext): void {
         "that week's rank reward. `ladder`: `1v1`, `2v2`, `3v3` or `seasonal`. Refuses a ladder you are not on. Always as the " +
         'signed-in war.app account; read back from the season page (`left` → `confirmed`, else `unconfirmed`); war.app saying you ' +
         'are not on it is read back too; no answer is `unknown` — never resend blindly. Read from war.app\'s client code, UNVERIFIED ' +
-        `live. ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `live. ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({ title: 'Leave a war.app ladder', readOnly: false, destructive: false, idempotent: true, openWorld: true }),
       inputSchema: z.object({ ladder: ladderArg }),
       async plan({ ladder }) {

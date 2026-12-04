@@ -18,7 +18,6 @@ import { mintMeta } from './hints.js';
 import type { MyOrder } from '../my-orders.js';
 import { readMyOrders, shownOrders } from './my-orders.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { currentTurn, requireTurnPhase } from './turn.js';
 import { defineGatedWrite, mySeat, refuse, requireMe, requirePlaying, sendAndVerify, worded } from './write-kit.js';
 
@@ -72,7 +71,7 @@ export function registerUncommitTool(server: McpServer, ctx: LiveContext): void 
         `\`unknown\` when war.app did not answer — never resend blindly). A truce recorded broken-by-me on that ` +
         `turn stays recorded (\`agreementsStillBroken\`). The orders being withdrawn are read back first and carried in ` +
         'the preview and the result (`withdrawnOrders`, in warapp_submit_turn\'s shape; null when unreadable), and ' +
-        `warapp_get_my_orders reads them any time. ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `warapp_get_my_orders reads them any time. ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Withdraw committed war.app orders',
         readOnly: false,

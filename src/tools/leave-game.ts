@@ -22,7 +22,6 @@ import { isTeamGame } from '../teams.js';
 import { gameIdArg, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { fetchMyGames } from './my-games.js';
 import { defineGatedWrite, mySeat, refuse, requireMe, sendAndVerify } from './write-kit.js';
 
@@ -148,7 +147,7 @@ export function registerLeaveGameTool(server: McpServer, ctx: LiveContext): void
         'your games list no longer shows the invitation. Refuses a game that has started (surrender it with ' +
         'warapp_surrender), a lobby you hold no seat or invitation in, and mod games. Always as the signed-in war.app ' +
         'account; reported `left` only once GameFeed (or your games list) no longer shows you seated — `unconfirmed` ' +
-        `otherwise, or \`unknown\` when war.app did not answer (never resend blindly). ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `otherwise, or \`unknown\` when war.app did not answer (never resend blindly). ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Leave a war.app lobby',
         readOnly: false,

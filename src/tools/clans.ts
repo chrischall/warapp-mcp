@@ -13,7 +13,6 @@ import { Method, writeClanIdParams, writeGetClanWarGamesParams, writeGetClanWarP
 import { readAnnotations, respond, untrustedBody, untrustedDescription, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import type { LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 
 /** Every answer says so: nothing here has been checked against a real reply. */
 export const CLANS_UNVERIFIED =
@@ -66,7 +65,7 @@ export function registerClanTools(server: McpServer, ctx: LiveContext): void {
           'to join (GetOpenClans, with each one\'s member count; war.app caps a clan at 50). Each is `clanId`, `name` ' +
           '(delimited), `createdBy` (a player id), `createdAt`, `open` and `openUntil`. `query` keeps the clans whose ' +
           'name contains it (any case); `offset`/`limit` page the list (default 50, at most 200), `total` counts the ' +
-          `matches. ${BRIDGE_NOTE} Read-only. ${CLANS_UNVERIFIED}`,
+          `matches. Read-only. ${CLANS_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['war.app clans', 'list clans', 'open clans', 'find a clan']),
       annotations: readAnnotations('List war.app clans'),
@@ -106,7 +105,7 @@ export function registerClanTools(server: McpServer, ctx: LiveContext): void {
           'join, its tagline, bio and link (the clan\'s own words, delimited), its members — each `playerId` (the in-game ' +
           'id), `name`, `level`, `title` (the clan\'s title for them) and `manager`, nothing else about them — its final ' +
           'rank per clan-war season, and `me` (whether the signed-in account is a member, a manager or invited: answer an ' +
-          `invite with warapp_answer_clan_invite). ${BRIDGE_NOTE} Read-only. ${CLANS_UNVERIFIED}`,
+          `invite with warapp_answer_clan_invite). Read-only. ${CLANS_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['war.app clan', 'clan members', 'my clan', 'clan invite']),
       annotations: readAnnotations("Read a war.app clan's page"),
@@ -144,7 +143,7 @@ export function registerClanTools(server: McpServer, ctx: LiveContext): void {
           'first, each `warId`, `inProgress` and the `winner` (clan id and name). With `war_id`, or `current: true` for ' +
           "the season running now: that war (GetClanWar) — `finished`, `ended` and the `standings` (rank, clan id and " +
           'name, points, and the points, wins and participants of the day so far, final rank once it has ended), at most `limit` (default 50). ' +
-          `Its games are warapp_get_clan_war_games. ${BRIDGE_NOTE} Read-only. ${CLANS_UNVERIFIED}`,
+          `Its games are warapp_get_clan_war_games. Read-only. ${CLANS_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['clan war', 'clan war standings', 'clan war seasons']),
       annotations: readAnnotations('Read war.app clan wars'),
@@ -190,7 +189,7 @@ export function registerClanTools(server: McpServer, ctx: LiveContext): void {
         "The games of a war.app (Warzone) clan war (war.app's GetClanWarGames), every clan's or one clan's (`clan_id`), " +
           'paged (`offset`, `limit`: default 25, at most 100; `total` counts them all). Each game: `gameId` (the war.app ' +
           'game, `null` for a free win), `day`, `template` (id and name), `sides` (per clan, its players by id and name) ' +
-          `and \`winnerClanId\`. ${BRIDGE_NOTE} Read-only. ${CLANS_UNVERIFIED}`,
+          `and \`winnerClanId\`. Read-only. ${CLANS_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['clan war games', 'clan war results']),
       annotations: readAnnotations("Read a war.app clan war's games"),

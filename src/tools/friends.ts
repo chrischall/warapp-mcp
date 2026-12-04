@@ -11,7 +11,6 @@ import { Method } from '../protocol/methods.js';
 import { readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { failureText, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 
 /** The page whose startup parameters carry the block list (it runs the client, as the bundle discovery's does). */
 export const BLOCK_LIST_PAGE = 'https://war.app/MultiPlayer';
@@ -31,7 +30,7 @@ export function registerFriendsTool(server: McpServer, ctx: LiveContext): void {
           '`playerId` (war.app\'s player id: the in-game id, a GameFeed id without its check digits) and `name` (delimited); ' +
           'nothing else about them is read out. `blocked` is the blocked players\' ids (`playerIds`; war.app keeps no names ' +
           'with them), read from the startup parameters of a war.app page; `null`, with `blockedNote`, when that page ' +
-          `could not be read as your signed-in account's. ${BRIDGE_NOTE} Read-only. ${FRIENDS_UNVERIFIED}`,
+          `could not be read as your signed-in account's. Read-only. ${FRIENDS_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['my friends', 'war.app friends list', 'who did i block', 'block list']),
       annotations: readAnnotations('List war.app friends and blocked players'),

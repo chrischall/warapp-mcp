@@ -18,7 +18,6 @@ import { Method, writeGetEndGameWindowDataParams } from '../protocol/methods.js'
 import { gameIdArg, shownAccount } from './common.js';
 import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { fetchMyGames } from './my-games.js';
 import { defineGatedWrite, refuse, requireMe, sendAndVerify, settled } from './write-kit.js';
 
@@ -67,7 +66,7 @@ export function registerCloseFinishedGameTool(server: McpServer, ctx: LiveContex
         'game. Refuses a game not finished and one you did not play. A game already closed out is answered at once, not an ' +
         'error: `status: already-closed`, outcome `confirmed`, nothing sent and no confirmation asked. Reported `closed` only once ' +
         'your games list shows it seen; `unconfirmed` otherwise, `unknown` when war.app did not answer (never resend ' +
-        `blindly). Verified live: closing a finished game was confirmed by the games-list read-back. ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `blindly). Verified live: closing a finished game was confirmed by the games-list read-back. ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Close out a finished war.app game',
         readOnly: false,

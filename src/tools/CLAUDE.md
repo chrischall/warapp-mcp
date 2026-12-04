@@ -952,6 +952,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   that), the plan a starting point to question, picks to plan_picks, uncommit for a wrong commit, chat replies only with a yes.
   `src/index.ts` passes them to `runMcp` (mcp-utils' `instructions` option, 3.11) and the test harness passes the same text
   (`tests/helpers.ts`), so a test reads them back with the client's `getInstructions()`.
+  Their first line is the bridge note (`BRIDGE_NOTE`, `src/tools/live.ts`: reads go through the signed-in tab, fog
+  included), said once there instead of on the ~70 tools that read war.app; per-call rules (confirm gates, `*_UNVERIFIED`,
+  untrusted-text notes) stay on each tool for a client that drops instructions. `turn-queue`'s frozen-tab hint still uses it.
 - **Local times (`WARAPP_TIMEZONE`, `src/local-time.ts`).** One output-layer wrapper (`withLocalTimes` in `registerAllTools`) adds a sibling in the owner's IANA zone beside every timestamp field of every tool's JSON (`time` → `localTime`, `xTime` → `xLocalTime`, else `<key>LocalTime`; ISO or GameFeed US-format UTC values under keys ending time/at/created/since); UTC fields unchanged, unset or invalid (one stderr note) → byte-identical answers. Hosted: set it on the registration.
 - **Known mods (mega-game part 4, `src/known-mods.ts`).** `settings.modIds` (`Mods[].ModID`, the same hunk as #524) lets
   `modsWarning` (plan_turn, check_plan, submit preview) name a mod whose published source was read and that changes no turn

@@ -22,7 +22,6 @@ import { chatUnread, readChat, type ChatMe } from './chat.js';
 import { gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, loadPicks, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { mapOf } from './map.js';
 import { resolveTeams } from './team-source.js';
 import { currentTurn } from './turn.js';
@@ -102,7 +101,7 @@ export function registerTeamTool(server: McpServer, ctx: LiveContext): void {
           'income on the live board, the orders they have entered this turn — deploys, moves, card plays — or, while ' +
           'picking, their picks), the opponents by team, the team\'s shared hand ({ inPlay: false } in a game without cards), and unread team chat (a count, no text). ' +
           'A field that cannot be read is null: unknown, never "none". Teammate orders, picks and the team hand are read ' +
-          `from the client's own structures and are UNVERIFIED live. Refuses outside a team game. ${BRIDGE_NOTE} Read-only.`,
+          `from the client's own structures and are UNVERIFIED live. Refuses outside a team game. Read-only.`,
       ),
       _meta: lookupMeta(['my team', 'teammates', 'team game', 'teammate orders', 'teammate picks', 'team hand']),
       annotations: readAnnotations('Read my war.app team'),

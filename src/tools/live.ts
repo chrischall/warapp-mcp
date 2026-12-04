@@ -289,7 +289,7 @@ export function registerLiveTools(server: McpServer, ctx: LiveContext): void {
           '`limit`/`offset` paging (the counts stay whole-board), or ask `mine: true` for a small view of your own ' +
           'territories: most armies first, each with `bordersEnemy` (and `enemies`, their GameFeed ids, and ' +
           '`enemyArmiesAdjacent`, the largest enemy stack in view beside it, null when hidden), `bordersFog`, ' +
-          `\`commander\` and the \`bonuses\` it is in, at most \`limit\` rows (default ${MINE_DEFAULT_LIMIT}). ${BRIDGE_NOTE} Read-only.`,
+          `\`commander\` and the \`bonuses\` it is in, at most \`limit\` rows (default ${MINE_DEFAULT_LIMIT}). Read-only.`,
       ),
       _meta: lookupMeta(['warzone board', 'live board', 'who owns what', 'pickable territories', 'where is my commander']),
       annotations: readAnnotations('Get a war.app live board'),
@@ -380,7 +380,7 @@ export function registerLiveTools(server: McpServer, ctx: LiveContext): void {
       description: untrustedDescription(
         'The territory picks you have submitted for a war.app (Warzone) game in manual distribution, in priority ' +
           "order and by name, with the most war.app's client lets a player list (players × the territory limit). " +
-          `${BRIDGE_NOTE} Read-only; use warapp_submit_picks to change them.`,
+          `Read-only; use warapp_submit_picks to change them.`,
       ),
       _meta: lookupMeta(['my picks', 'territory picks', 'what did i pick']),
       annotations: readAnnotations('Get my war.app picks'),
@@ -445,7 +445,7 @@ export function registerLiveTools(server: McpServer, ctx: LiveContext): void {
         "longer than war.app's client allows (players × territories per player) or shorter than the territories " +
         'each player is granted is warned about in the preview. In a team game it is refused while a teammate\'s pick ' +
         'list cannot be read (unknown, not empty) unless `without_teammate_list: true` is passed (#435). After sending, the picks are read back and ' +
-        `reported verified only if they match exactly. ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `reported verified only if they match exactly. ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Submit war.app picks',
         readOnly: false,

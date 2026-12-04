@@ -51,7 +51,6 @@ import { readAnnotations, respond, UNTRUSTED_PREVIEW_NOTE, untrustedDescription,
 import { mintMeta } from './hints.js';
 import { failureText, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { accountUnknown, defineGatedWrite, refuse, sendAndVerify } from './write-kit.js';
-import { BRIDGE_NOTE } from './live.js';
 
 /** Every answer says so: nothing here has been checked against a real reply. */
 export const TEMPLATES_UNVERIFIED =
@@ -135,7 +134,7 @@ export function registerTemplateTools(server: McpServer, ctx: LiveContext): void
           'and warapp_create_game take), `name` and `description` (their creators\' words, delimited), `mapId`, ' +
           '`category` and `fog`. `free_mod_game: true` also reads your free-mod-game status (GetFreeModGameStatus: a ' +
           'non-member creates one mod game a week free — `Available`, `Reserved` by a game until it starts, or `Used` — ' +
-          `and pays \`coinsPerPlayer\` otherwise). ${BRIDGE_NOTE} Read-only. ${TEMPLATES_UNVERIFIED}`,
+          `and pays \`coinsPerPlayer\` otherwise). Read-only. ${TEMPLATES_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['my templates', 'game templates', 'warzone templates', 'free mod game']),
       annotations: readAnnotations('List war.app game templates'),
@@ -175,7 +174,7 @@ export function registerTemplateTools(server: McpServer, ctx: LiveContext): void
           'overridden bonuses), boot times, real time, ranked, a coin entry fee, a custom scenario, open-seat rules; ' +
           '`cannotCreate` says what stops warapp_create_game using it (a custom scenario, a coin fee, a single-player ' +
           'template). A template with mods also shows your free-mod-game status. Names and the description are their ' +
-          `creators' words, delimited. ${BRIDGE_NOTE} Read-only. ${TEMPLATES_UNVERIFIED}`,
+          `creators' words, delimited. Read-only. ${TEMPLATES_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['template settings', 'show template', 'what does this template use']),
       annotations: readAnnotations('Show a war.app game template'),
@@ -211,7 +210,7 @@ export function registerTemplateTools(server: McpServer, ctx: LiveContext): void
         'preview spells out the settings and names every seat by id. Always as the signed-in war.app account; ' +
         'reports `created` with the new `gameId` once GameFeed shows you seated in it, `unconfirmed` when war.app ' +
         'gave an id it does not show yet, or `unknown` when war.app did not answer (check warapp_my_games: never ' +
-        `create again blindly). ${BRIDGE_NOTE} ${TEMPLATES_UNVERIFIED} ${CONFIRM_INJECTION_RULE}`,
+        `create again blindly). ${TEMPLATES_UNVERIFIED} ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Create a war.app game',
         readOnly: false,

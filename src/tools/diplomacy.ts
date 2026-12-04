@@ -39,7 +39,7 @@ import { isTeamGame } from '../teams.js';
 import { bonusNamer, currentTurn, gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
+import { playerArg, resolveMe } from './live.js';
 import { mapOf } from './map.js';
 import { capFlagTerritories, recordFor, relationPlayers, scopeFrom } from './relations.js';
 import { resolvePlayer } from './resolve.js';
@@ -109,7 +109,7 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
           'turn (reported, one you left, a Diplomacy card or a Diplomacy 2 alliance between two others), and a neighbour ' +
           'already at peace with another player carries `atPeaceWith` and a reason saying so — report only, no price reads it. ' +
           '#686: a pact a party broke in view on your boards carries `broken: true` and its `flags`, and no longer counts as peace. ' +
-          `Refused outside a free-for-all. ${BRIDGE_NOTE} Sends nothing and records ` +
+          `Refused outside a free-for-all. Sends nothing and records ` +
           'nothing: record an agreement with warapp_record_agreement, and send a message with warapp_send_chat.',
       ),
       _meta: lookupMeta(['truce advice', 'should i make a truce', 'diplomacy', 'price a deal', 'they offered a truce', 'alliance']),

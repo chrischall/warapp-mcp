@@ -11,7 +11,7 @@ import type { Game, GameSettings } from '../normalize.js';
 import { bonusNamer, gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, resolveMe } from './live.js';
+import { resolveMe } from './live.js';
 import { isTeamGame, teammatesOf } from '../teams.js';
 import { teammateOrdersOf } from '../team-orders.js';
 import { notTeammateWarning, readTeammatePicks, type TeammatePicks } from './team.js';
@@ -190,7 +190,7 @@ export function registerPickTools(server: McpServer, ctx: LiveContext, deps: { e
           'When you have finished games on this map, `mapRecord` reports them (reported only, never ranked on): games and results, ' +
           'your results by each bonus your start touched (`inPrimary` when this primary touches it too), the bonuses winners started in, ' +
           'and the pace — the median income after turns 4 and 8 of the winners and of you. ' +
-          `${BRIDGE_NOTE} Read-only on war.app; it never submits picks.`,
+          `Read-only on war.app; it never submits picks.`,
       ),
       _meta: lookupMeta(['plan my picks', 'which territories to pick', 'suggest picks', 'warzone picks']),
       annotations: readAnnotations('Plan war.app picks'),

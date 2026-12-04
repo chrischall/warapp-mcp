@@ -20,7 +20,6 @@ import { currentTurn, gameIdArg, readAnnotations, respond, untrustedDescription 
 import { captureSeenTurn } from './decision-capture.js';
 import { lookupMeta } from './hints.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { accountUnknown, refuse } from './write-kit.js';
 
 /** Turns returned per call at most, and by default. */
@@ -310,7 +309,7 @@ export function registerTurnHistoryTool(server: McpServer, ctx: LiveContext): vo
           'the plan\'s rationale and warnings, the checks run, times and the first mover. Ids only: name territories and ' +
           'bonuses with warapp_get_map, players with warapp_get_game. Attack results are not decoded: the next turn\'s board ' +
           'and `outcome` show what an attack achieved. `read_last_turn: true` first reads the live board once to keep the ' +
-          `turn just resolved (game being played, your seat). ${BRIDGE_NOTE} Read-only on war.app.`,
+          `turn just resolved (game being played, your seat). Read-only on war.app.`,
       ),
       _meta: lookupMeta(['turn history', 'what happened last turn', 'past turns', 'replay my game', 'compare to the plan']),
       annotations: readAnnotations('War.app game turn by turn'),
