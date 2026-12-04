@@ -24,6 +24,18 @@ function settingsDigest(s: GameSettings | undefined): Omit<GameSettings, 'raw'> 
   return digest;
 }
 
+/**
+ * At most this many leavers are listed in `warapp_get_game` (a 200-seat game listed every uncommitted seat: 63 KB, past a
+ * client's tool-result limit). The soonest boots come first; `omitted` counts the rest, and `waitingOn` still names
+ * every human the game waits on.
+ */
+export const MAX_LEAVERS = 20;
+
+/** Minutes to a player's first boot (automatic or direct), for ordering. */
+function soonestBoot(p: { autoBootInMinutes?: number; directBootInMinutes?: number }): number {
+  return Math.min(p.autoBootInMinutes ?? Number.POSITIVE_INFINITY, p.directBootInMinutes ?? Number.POSITIVE_INFINITY);
+}
+
 function compact(game: Game) {
   const out: Record<string, unknown> = {
     game: {
@@ -57,12 +69,14 @@ function compact(game: Game) {
   // Only where a boot setting exists: without AutoBoot or DirectBoot nobody is close to a boot, and
   // the list would repeat `waitingOn`.
   const l = leavers(game, Date.now());
-  const booted = l.players.filter((p) => p.autoBootInMinutes !== undefined || p.directBootInMinutes !== undefined);
+  const booted = l.players
+    .filter((p) => p.autoBootInMinutes !== undefined || p.directBootInMinutes !== undefined)
+    .sort((a, b) => soonestBoot(a) - soonestBoot(b));
   if (booted.length) {
     // #632: past the direct-boot time the others may boot the player (warapp_boot_player).
     const direct = game.endRules?.directBootMinutes;
     const directOn = direct !== undefined && direct > 0 && direct < NO_BOOT_MINUTES;
-    const players = booted.map(({ playerId, ...rest }) => ({
+    const players = booted.slice(0, MAX_LEAVERS).map(({ playerId, ...rest }) => ({
       id: playerId,
       name: game.players.find((p) => p.id === playerId)?.name ?? null,
       ...rest,
@@ -70,6 +84,7 @@ function compact(game: Game) {
     }));
     out.leavers = {
       players,
+      ...(booted.length > MAX_LEAVERS ? { omitted: booted.length - MAX_LEAVERS } : {}),
       unverified: l.unverified,
       ...(players.some((p) => p.canBootNow === true)
         ? {
@@ -116,7 +131,8 @@ export function registerGameTool(
           'the turn being played (`turn`; `turnsCompleted` counts the finished ones), the players and who has committed orders (who the game is waiting on), and a digest of ' +
           'its settings — fog, kill rates, luck, rounding, base income, army cap, enabled cards — plus which map it ' +
           'is on and whether the board is available for warapp_analyze_board; the end-of-game, boot and AI settings ' +
-          '(`endRules`) and the humans who have not committed with the time left to each boot (`leavers`, when the game boots; ' +
+          '(`endRules`) and the humans who have not committed with the time left to each boot (`leavers`, when the game boots: ' +
+          `${MAX_LEAVERS} at most, the soonest boots first, \`omitted\` counting the rest; ` +
           '`canBootNow` true once past the direct-boot time, when warapp_boot_player may boot them; from ' +
           'lastTurnTime, whose meaning is unverified). Optional game history and chat. ' +
           'A game I lost says how (`howLost`), once finished or, while the others play on, once my seat is out (eliminated, ' +
