@@ -10,7 +10,7 @@ import { readPickRecord } from '../src/pick-list.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { untrustedText } from '../src/tools/common.js';
-import { CHAT_ADVICE_NOTE } from '../src/tools/chat-advice.js';
+import { CHAT_ADVICE_NOTE, CHAT_ADVICE_POINTER } from '../src/tools/chat-advice.js';
 import { NO_STANDING_REASON } from '../src/analysis/chat-read.js';
 import { PRIVATE_MESSAGING_OFF } from '../src/private-messaging.js';
 import { writeGameDetailsAndChat, writeSendChatReply, type SyntheticGroup, type SyntheticMessage } from './protocol/chat-bundle.js';
@@ -910,7 +910,8 @@ describe('warapp_get_chat', () => {
       expect(check.noteIds.length).toBeGreaterThan(0);
       // The message itself goes beside the label, and the note says the reading is a hint.
       expect(p.messages[2]!.text).toBe('⟦income check?⟧');
-      expect(p.adviceNote).toBe(CHAT_ADVICE_NOTE);
+      expect(p.adviceNote).toBe(CHAT_ADVICE_POINTER);
+      expect((await h!.harness.client.listTools()).tools.find((t) => t.name === 'warapp_get_chat')!.description).toContain(CHAT_ADVICE_NOTE);
       // No request of its own: the reads warapp_get_chat always makes.
       expect([...new Set(asked)].sort((a, b) => a - b)).toEqual(
         [Method.GameRefresh, Method.RetrieveChat, Method.RetrievePrivateMessageHistory].sort((a, b) => a - b),

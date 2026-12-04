@@ -242,10 +242,10 @@ describe('warapp_get_game', () => {
     expect((game.standing as { territories: unknown[] }).territories).toHaveLength(5);
   });
 
-  it('raw returns the whole normalized game (map included), indented, still fenced', async () => {
+  it('raw returns the whole normalized game (map included), minified like every answer, still fenced', async () => {
     h = await harnessFor();
     const res = await h.call('warapp_get_game', { game_id: GAME, view: 'raw' });
-    expect(textOf(res)).toContain('\n  ');
+    expect(textOf(res)).not.toContain('\n  ');
     const p = payload(res);
     expect(p.untrusted_content).toBe(true);
     expect(((p.game as { map: { territories: unknown[] } }).map.territories)).toHaveLength(761);

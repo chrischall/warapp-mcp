@@ -1,6 +1,7 @@
 // Turn tools: plan a turn from the live board (read-only), and — gated on the
 // user's confirmation — submit one. The plan's `orders` array is the exact
 // input shape of warapp_submit_turn.
+import { createHash } from 'node:crypto';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -238,7 +239,7 @@ import { recordIncomeLow } from '../decision-log.js';
 import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
 import { scoutAtFirstContact } from './scout.js';
 import { cardsSeen } from '../card-state.js';
-import { HEADROOM_COMPACT, headroomView, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
+import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { historyAskedRecently } from './game-facts.js';
@@ -463,6 +464,11 @@ function shownOrder(o: NamedOrder): NamedOrder {
   if (o.players) out.players = o.players.map(shownPlace);
   if (o.cities) out.cities = o.cities.map((c) => ({ ...c, territory: shownPlace(c.territory) }));
   return out;
+}
+
+/** The hash of the orders as the preview's `willSend.orders` shows them: `sha256:` and its first 16 hex digits. */
+function ordersHash(named: readonly NamedOrder[]): string {
+  return `sha256:${createHash('sha256').update(JSON.stringify(named.map(shownOrder))).digest('hex').slice(0, 16)}`;
 }
 
 interface TurnState {
@@ -5311,7 +5317,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           ...(m.commander ? { withCommander: true } : {}),
           ...(m.attackTeammates ? { attackTeammates: true } : {}),
         }));
-        const headroomRows = safeHeadroom({
+        const headroomInput = {
           graph: graphOf(map),
           board,
           // #270: a static seat deploys nothing; its territories are neutrals here.
@@ -5324,8 +5330,22 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           ...(plays.some((p) => p.kind === 'OrderPriority') ? { orderPriority: true } : {}),
           // #618: the Airlifts land before the moves, as the stress test carries them out.
           ...(submitAirlifts.length ? { airlifts: submitAirlifts } : {}),
+        };
+        const headroomRows = safeHeadroom(headroomInput);
+        // The warning leaves out a row whose only threat is a partner (truce or pact, a Diplomacy card, a Diplomacy 2 ally).
+        // A partner whose notice ends by next turn keeps its rows: it may attack from then (#880 review).
+        const agreementsWithMe = ledger ? ledgerTruces(ledger) : undefined;
+        const partnerIds = headroomPartnerIds(
+          chatTruces(agreementsWithMe, turnNumber, game.players),
+          boardCardsInEffect(game, me, turnNumber, info),
+          modRead,
+          noticeEndingPartners(agreementsWithMe, turnNumber, game.players),
+        );
+        const headroom = headroomWarnings(headroomRows, modelled, !teamsKnown, {
+          ids: partnerIds,
+          rowsWithout: () => safeHeadroom({ ...headroomInput, staticSeats: new Map([...headroomInput.staticSeats, ...[...partnerIds].map((id) => [id, 'partner'] as const)]) }),
         });
-        warnings.push(...headroomWarnings(headroomRows, modelled, !teamsKnown));
+        warnings.push(...headroom.warnings);
         // #275 pattern 3: a border these orders leave below what the default plan leaves there (one plan, a warning).
         const belowRows = await bordersBelowPlan(ctx, {
           game, map, me, turn: turnNumber, territories, info, teamsKnown,
@@ -5425,6 +5445,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
                 ? { truceExceptions: approved.map((x) => ({ agreement: x.agreement, with: x.with, turn: turnNumber, territories: x.territories.map((t) => shownPlace(resolveTerritory(map, t))) })) }
                 : {}),
               ...(warnings.length ? { warnings } : {}),
+              ...(headroom.omittedPartners ? { headroomOmittedPartners: headroom.omittedPartners } : {}),
               ...(chatWarnings.length ? { chatWarnings } : {}),
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
@@ -5463,7 +5484,9 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const base = {
           game: st.gameId,
           turn: st.turnNumber,
-          orders: st.named,
+          // The preview's `willSend.orders` listed them; the result counts them and hashes that list (it was 85% of this result).
+          orderCount: st.named.length,
+          ordersHash: ordersHash(st.named),
           ...(st.orderDelayCheck ? { orderDelayCheck: st.orderDelayCheck } : {}),
           ...(st.cardPlayCheck ? { cardPlayCheck: st.cardPlayCheck } : {}),
         };

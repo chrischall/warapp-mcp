@@ -17,6 +17,7 @@ import type { Writer } from '../src/protocol/codec.js';
 import { writePickList } from '../src/pick-list.js';
 import { recordOutlook } from '../src/outlook-log.js';
 import { CREDS, liveHarness, payload, stubFetch, type Harness } from './helpers.js';
+import { END_STATS_NOTE, END_STATS_POINTER } from '../src/tools/end-of-game.js';
 import { fakeSocketIo, type FakeSocketIo } from './push/fake-socket.js';
 import { writeMyGamesReturn } from './protocol/my-games-bundle.js';
 
@@ -253,6 +254,16 @@ describe('the end-of-game pass', () => {
     expect(again.endOfGame).toMatchObject({ status: 'already-processed', stats: { players: [{ playerId: ANN, me: true, produced: 5 }, { playerId: BOB }] } });
     expect(again.endOfGame).not.toHaveProperty('backfilled');
     expect(historyCalls(h)).toBe(1);
+  });
+
+  it('the stats\' definitions are one pointer line by default and whole in view "full" (owner, 2026-12-04)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-eog-'));
+    h = await liveHarness({ feed: [finished(), withOrders(), finished()], dataDir: dir, pages: SIGNED_IN });
+    const r = payload(await h.call('warapp_get_game', { game_id: GAME }));
+    expect((r.endOfGame as { stats: { note: string } }).stats.note).toBe(END_STATS_POINTER);
+    expect(END_STATS_POINTER.length).toBeLessThanOrEqual(100);
+    const full = payload(await h.call('warapp_get_game', { game_id: GAME, view: 'full' }));
+    expect((full.endOfGame as { stats: { note: string; players: unknown[] } }).stats).toMatchObject({ note: END_STATS_NOTE, players: [{ playerId: ANN }, { playerId: BOB }] });
   });
 
   it('#523: a record kept before the stats is backfilled by include_history only, re-running nothing else', async () => {

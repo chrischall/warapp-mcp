@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { writeGameNote } from '../src/game-note-store.js';
-import { compactPlan, fitBrief, MAX_BRIEF_CHARS, QUEUE_LIST_MAX, queueOrder, turnQueueTiming } from '../src/tools/turn-queue.js';
+import { compactPlan, fitBrief, MAX_BRIEF_CHARS, QUEUE_LIST_MAX, QUEUE_NOTE, queueOrder, turnQueueTiming } from '../src/tools/turn-queue.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import { writeGameDetailsAndChat, type SyntheticMessage } from './protocol/chat-bundle.js';
@@ -265,7 +265,12 @@ describe('warapp_turn_queue (#816)', () => {
     // The plan logged its outlook: the brief reads it back.
     expect(long.outlook).toBeDefined();
     for (const g of q.games) expect(JSON.stringify(g).length).toBeLessThanOrEqual(MAX_BRIEF_CHARS);
-    expect(q.queueNote).toMatch(/board cache/);
+    // The field guide is in the description (sent once), the answer keeps a one-line pointer (it was a third of it).
+    expect(q.queueNote.length).toBeLessThanOrEqual(120);
+    expect(q.queueNote).toMatch(/description/);
+    const tool = (await h!.harness.client.listTools()).tools.find((t) => t.name === 'warapp_turn_queue')!;
+    expect(tool.description).toContain(QUEUE_NOTE);
+    expect(QUEUE_NOTE).toMatch(/board cache/);
   });
 
   it('include_orders gives the orders exactly as warapp_plan_turn structured does', async () => {

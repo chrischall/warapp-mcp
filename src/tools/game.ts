@@ -10,7 +10,7 @@ import { currentTurn, gameIdArg, mapSummary, readAnnotations, respond, turnsComp
 import type { CardStateRead } from './card-state-view.js';
 import { lookupMeta } from './hints.js';
 import { lossReport } from './how-lost.js';
-import { endOfGame, finishedAccount, type EndOfGameResult } from './end-of-game.js';
+import { END_STATS_NOTE, endOfGame, finishedAccount, type EndOfGameResult } from './end-of-game.js';
 import { foldFinished, type FinishedFold } from './profile-hook.js';
 import { NO_BOOT_MINUTES } from './boot-player.js';
 import { readDecisionLog } from '../decision-log.js';
@@ -311,7 +311,10 @@ export function registerGameTool(
         // summary (`historyRead`) unless it asks for the turns themselves with view "raw" (owner, 2026-12-01).
         if (rung === 'full') {
           const { history: _h, ...rest } = game;
-          return { game: { ...rest, map: game.map ? mapSummary(game.map) : undefined }, ...folded, ...historyRead };
+          // The stats' definitions whole here; the default view keeps a pointer (END_STATS_POINTER).
+          const eog = folded.endOfGame;
+          const endOfGameFull = eog && 'stats' in eog && eog.stats ? { endOfGame: { ...eog, stats: { ...eog.stats, note: END_STATS_NOTE } } } : {};
+          return { game: { ...rest, map: game.map ? mapSummary(game.map) : undefined }, ...folded, ...endOfGameFull, ...historyRead };
         }
         const b = bounded();
         return { game: b.game, ...(b.historyWindow ? { historyWindow: b.historyWindow } : {}) };

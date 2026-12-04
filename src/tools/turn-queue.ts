@@ -301,6 +301,9 @@ async function readDiplomacy(ctx: LiveContext, feed: Promise<Game>): Promise<Rec
 }
 
 /** The note the answer carries. */
+/** The answer's one-line pointer to {@link QUEUE_NOTE}, which is in the description (owner, 2026-12-04: 1,811 characters, a third of each answer). */
+export const QUEUE_NOTE_POINTER = "Each brief's fields are explained in this tool's description (its field guide).";
+
 export const QUEUE_NOTE =
   'One brief per game waiting on you, the least boot time left first (bootMinutes: boot + bank − your turn so far, ' +
   'UNVERIFIED live), then opening turns. status: planned (plan below), picks (territory picking: warapp_plan_picks), ' +
@@ -337,7 +340,7 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
           'stopped), the rest are named in `more`; the chat read has its own timeout and never discards a finished plan. Each ' +
           `brief stays under ${MAX_BRIEF_CHARS} characters (\`cut\` says what was cut). Each plan runs exactly as ` +
           'warapp_plan_turn does, so it writes what that tool writes (board cache, decision log, outlook log) and nothing ' +
-          `to war.app. ${BRIDGE_NOTE} Read-only on war.app; it never submits orders.`,
+          `to war.app. ${BRIDGE_NOTE} Read-only on war.app; it never submits orders. Field guide: ${QUEUE_NOTE}`,
       ),
       _meta: mintMeta('whats-new', ['turn queue', 'brief my games', 'what needs my turn', 'plan all my games']),
       annotations: readAnnotations('Brief my waiting war.app games'),
@@ -516,7 +519,7 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
         ...(notWaiting.length ? { notWaiting } : {}),
         listed: raw.length,
         complete: !partial,
-        queueNote: QUEUE_NOTE,
+        queueNote: QUEUE_NOTE_POINTER,
         ...(partial ? { warning: `The list may be partial: war.app returned ${raw.length} games, the most this server asks for.` } : {}),
         ...(accountWarning ? { accountWarning } : {}),
       }));

@@ -837,7 +837,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   own deploy estimate, `belowOpponentEstimate` with `opponentEstimate` — for a leader my income flags every row; the
   compact view lists the rows that protect something first — a held bonus, bonus income behind, a breach's income,
   `protectsSomething` — each part weakest first, so bare 1-army tiles at 0 no longer crowd out the gates), and `warapp_submit_turn` warns (never refuses) when a held bonus's border falls to less than
-  my income. A static seat (#270, `staticSeats`) gets no row: its territories are neutrals there, as the
+  my income (one compact line, partners' rows filtered: src/tools/CLAUDE.md "Result size"). A static seat (#270, `staticSeats`) gets no row: its territories are neutrals there, as the
   planner reads them (`HeadroomInput.staticSeats`; the hold diff below takes the same). Its figure is not
   #268's "falls to a deploy of less than ~D" line: that one is the planner's threat arithmetic on the
   deploys before any move (the border's take less the stacks beside it), this one carries out the whole

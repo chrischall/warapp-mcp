@@ -7,6 +7,8 @@ import type { BoardState, TerritoryState } from '../src/board.js';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { readSurvival, writeBoardCache, writeOrdersCache, writeSurvival } from '../src/trend.js';
+import { newAgreement } from '../src/analysis/relations.js';
+import { emptyLedger, writeLedger } from '../src/relations-store.js';
 import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -270,7 +272,7 @@ describe('warapp_submit_turn warns of a held bonus left below my income (#275 c)
       { kind: 'deploy', territory: 157, armies: 7 },
       { kind: 'move', from: 159, to: 161, armies: 9 },
     ]);
-    expect(text).toMatch(/Territory 159 guards bonus 118 \(\+2\) and these orders leave it falling to a deploy of 0 by player 7176543229 on territory 158: below your own income of 7/);
+    expect(text).toMatch(/#275 headroom: 1 border of held bonuses falls to a deploy below your income of 7 .*t159 \(bonus 118 \+2\) falls to 0 by player 7176543229 from t158/);
     expect(text).toMatch(/confirmToken/);
   });
 
@@ -280,7 +282,23 @@ describe('warapp_submit_turn warns of a held bonus left below my income (#275 c)
       { kind: 'deploy', territory: 157, armies: 7 },
       { kind: 'move', from: 159, to: 161, armies: 9 },
     ]);
-    expect(text).toMatch(/Territory 159 guards bonus 118 .*player 7176543229 \(may be a teammate: this game's teams could not be read\)/);
+    expect(text).toMatch(/may be a teammate: this game.s teams could not be read.*t159 \(bonus 118 \+2\) falls to 0 by player 7176543229/);
+  });
+
+  it('leaves out a border only a truce partner takes, and counts it (headroomOmittedPartners)', async () => {
+    h = await live(held, undefined, [game('2', { allSeats: true })]);
+    expect(await writeLedger(h.dataDir, { ...emptyLedger(GAME, Number(ANN.feed)), agreements: [newAgreement('a1', Number(BOB.feed), 'agreed', 1, { scope: 'all', noticeTurns: 1 })] })).toBe(true);
+    const p = payload<{ preview: { warnings?: string[]; headroomOmittedPartners?: number } }>(
+      await h.call('warapp_submit_turn', {
+        game_id: GAME,
+        orders: [
+          { kind: 'deploy', territory: 157, armies: 7 },
+          { kind: 'move', from: 159, to: 161, armies: 9 },
+        ],
+      }),
+    );
+    expect(p.preview.headroomOmittedPartners).toBe(1);
+    expect((p.preview.warnings ?? []).join(' ')).not.toMatch(/#275 headroom/);
   });
 
   it('says nothing of a static seat (#270): a player out whose seat no AI plays deploys nothing', async () => {

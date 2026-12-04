@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,7 +29,7 @@ import {
   type SyntheticTurn,
 } from './protocol/live-bundle.js';
 import { CHAT_SUMMARY_NOTE } from '../src/tools/chat.js';
-import { CHAT_ADVICE_NOTE } from '../src/tools/chat-advice.js';
+import { CHAT_ADVICE_NOTE, CHAT_ADVICE_POINTER } from '../src/tools/chat-advice.js';
 import { writeMyGamesReturn } from './protocol/my-games-bundle.js';
 import { writeGameDetailsAndChat, type SyntheticSeat } from './protocol/chat-bundle.js';
 
@@ -1174,7 +1175,7 @@ describe('warapp_plan_turn — threat trend', () => {
         advice: { stance: 'price', reason: expect.stringContaining('warapp_advise_diplomacy') },
       },
     ]);
-    expect(p.chat.adviceNote).toBe(CHAT_ADVICE_NOTE);
+    expect(p.chat.adviceNote).toBe(CHAT_ADVICE_POINTER);
     expect(textOf(res)).not.toContain('gl hf');
     expect(h.calls[0]!.url).toContain('GetChat=true');
     // The counts and messages need no extra request: the game's own read carried the chat. (The game list is asked
@@ -1190,9 +1191,11 @@ describe('warapp_plan_turn — threat trend', () => {
     ]);
 
     // The full view gives the whole advice.
-    const full = payload<{ chat: { messages: Array<{ advice: Record<string, unknown> }> } }>(
+    const full = payload<{ chat: { adviceNote: string; messages: Array<{ advice: Record<string, unknown> }> } }>(
       await h.call('warapp_plan_turn', { game_id: GAME, view: 'full' }),
     );
+    // and the whole advice note (compact keeps a one-line pointer).
+    expect(full.chat.adviceNote).toBe(CHAT_ADVICE_NOTE);
     expect(full.chat.messages[0]!.advice).toMatchObject({ stance: 'price', priceWith: 'warapp_advise_diplomacy', noteIds: expect.any(Array), reasons: expect.any(Array), automation: 'off' });
     // #415 task 4: the gate is off by default, so no `send` block.
     expect(full.chat.messages[0]!.advice).not.toHaveProperty('send');
@@ -1627,6 +1630,17 @@ describe('warapp_submit_turn', () => {
     expect(p).toMatchObject({ status: 'resolved', game: GAME, turn: 3 });
     expect(p.outcome).toBe('confirmed');
     expect(JSON.stringify(p)).not.toMatch(/vacation/i);
+  });
+
+  it('the confirmed result counts the orders and hashes the preview\'s list instead of echoing it again', async () => {
+    const s = ordersServer();
+    h = await liveHarness({ feed: [game('Playing'), game('Playing'), game('Playing', { numberOfTurns: '3' })], pages: ME_PAGE, warapp: s.warapp });
+    const preview = payload<{ confirmToken: string; preview: { willSend: { orders: unknown[] } } }>(await h.call('warapp_submit_turn', { game_id: GAME, orders: GOOD }));
+    expect(preview.preview.willSend.orders).toHaveLength(4);
+    const p = payload(await h.call('warapp_submit_turn', { game_id: GAME, orders: GOOD, confirmToken: preview.confirmToken }));
+    expect(p).toMatchObject({ status: 'resolved', orderCount: 4 });
+    expect(p).not.toHaveProperty('orders');
+    expect(p.ordersHash).toBe(`sha256:${createHash('sha256').update(JSON.stringify(preview.preview.willSend.orders)).digest('hex').slice(0, 16)}`);
   });
 
   it('reports committed when my orders are marked committed but the turn has not advanced', async () => {
@@ -2718,7 +2732,8 @@ describe('cards in the turn tools', () => {
         3,
       ),
     );
-    expect(JSON.stringify(p)).toContain('Reinforcement');
+    // The result counts the orders (the preview listed them; the bytes above are what was sent).
+    expect(p.orderCount).toBe(2);
   });
 
   it('submit_turn takes a card by type name and a Blockade on my own territory', async () => {

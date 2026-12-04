@@ -78,6 +78,7 @@ import { registerSignInTool, type SignInToolDeps } from './sign-in.js';
 import { createWarappBridge, type WarappBridge } from '../transport-bridge.js';
 import { readTimezone, withLocalTimes } from '../local-time.js';
 import { withArgumentReport } from './argument-report.js';
+import { withMinifiedJson } from './minify.js';
 
 type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' | 'mapCache'> & {
   /**
@@ -103,7 +104,10 @@ type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' | 'mapCa
 export function registerAllTools(server: McpServer, deps: ToolDeps = {}): void {
   // WARAPP_TIMEZONE: every tool's timestamps gain a local-time sibling, added at the output layer (src/local-time.ts).
   // #842: every tool reports the arguments it does not take (warapp_check_plan refuses them).
-  withLocalTimes(server, readTimezone(deps.env ?? process.env), () => withArgumentReport(server, () => registerEveryTool(server, deps)));
+  // Every tool's JSON text is minified, outermost so nothing re-indents it (src/tools/minify.ts).
+  withMinifiedJson(server, () =>
+    withLocalTimes(server, readTimezone(deps.env ?? process.env), () => withArgumentReport(server, () => registerEveryTool(server, deps))),
+  );
 }
 
 function registerEveryTool(server: McpServer, deps: ToolDeps): void {
