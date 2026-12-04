@@ -99,11 +99,10 @@ describe('warapp_close_finished_game (#523)', () => {
     }
   });
 
-  it('refuses a game not finished, one the account did not play, and one already closed, sending nothing', async () => {
+  it('refuses a game not finished and one the account did not play, sending nothing', async () => {
     const cases: [Record<string, unknown>, SyntheticGame[], RegExp][] = [
       [feedGame('Playing', 'Playing'), [listed(false)], /not finished|still/i],
       [feedGame('Finished', 'SurrenderAccepted', false), [listed(false)], /did not play|no seat|not.*player/i],
-      [FINISHED, [listed(true)], /already closed/i],
     ];
     for (const [game, list, why] of cases) {
       const s = server([list]);
@@ -115,5 +114,27 @@ describe('warapp_close_finished_game (#523)', () => {
       await h.harness.close();
       h = undefined;
     }
+  });
+
+  // The play loop met 182 "already closed" errors in a day: closing a game already closed is the state asked for, so it
+  // is answered as done (no preview, no token, nothing sent), never an error.
+  it('answers a game already closed as done: already-closed, confirmed, no preview and nothing sent', async () => {
+    const s = server([[listed(true)]]);
+    h = await liveHarness({ pages: SIGNED_IN, feed: [FINISHED], warapp: s.warapp });
+    const res = await h.call('warapp_close_finished_game', { game_id: GAME_ID });
+    expect(res.isError).toBeFalsy();
+    const p = payload(res);
+    expect(p).toMatchObject({ status: 'already-closed', outcome: 'confirmed', sent: false, game: { id: GAME_ID } });
+    expect(p.confirmToken).toBeUndefined();
+    expect(String(p.detail)).toMatch(/already closed/i);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('a confirmed call on a game closed meanwhile is already-closed too, nothing sent', async () => {
+    const s = server([[listed(false)], [listed(true)]]);
+    h = await liveHarness({ pages: SIGNED_IN, feed: [FINISHED], warapp: s.warapp });
+    const p = payload(await confirmed({ game_id: GAME_ID }));
+    expect(p).toMatchObject({ status: 'already-closed', outcome: 'confirmed', sent: false });
+    expect(s.sent).toEqual([]);
   });
 });

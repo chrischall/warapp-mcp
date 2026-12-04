@@ -20,7 +20,8 @@
 //   warapp_begin_turn     begun → confirmed; not_begun → not_applied; unconfirmed; unknown
 //   warapp_join_game      joined → confirmed; unconfirmed; unknown
 //   warapp_leave_game     left, declined (an invitation, #652) → confirmed; unconfirmed; unknown
-//   warapp_close_finished_game  closed → confirmed; unconfirmed; unknown
+//   warapp_close_finished_game  closed → confirmed; already-closed → confirmed (nothing sent, no confirm
+//                         step: `settled`); unconfirmed; unknown
 //   warapp_surrender      surrendered → confirmed; pending, still_playing → accepted;
 //                         unchanged → unconfirmed; unknown
 //   warapp_accept_surrender  accepted, pending (my acceptance read back, others still owe
@@ -233,16 +234,52 @@ export function defineGatedWrite<Schema extends z.ZodObject, State, Result>(
   config: { title: string; _meta: Record<string, unknown> },
   def: WriteDefinition<Schema, State, Result>,
 ): void {
+  const render = def.render ?? ((r: Result) => respond(undefined, ['compact'], () => r));
   withToolConfig(server, config, () =>
     registerWrite(
-      server,
+      settlingServer(server),
       defineWrite<Schema, State, Result>({
-        render: (r) => respond(undefined, ['compact'], () => r),
+        render,
         batchable: false,
         ...def,
       }),
     ),
   );
+}
+
+/**
+ * A write whose plan finds the state it would make already there (#close-out: a game already closed out). Thrown by
+ * {@link settled} from `plan`; the tool answers `result` as an ordinary result: no preview, no token, nothing sent.
+ * Only for a request that would change nothing: the gate stays on every send.
+ */
+class SettledWrite extends Error {
+  constructor(readonly result: unknown) {
+    super('settled');
+  }
+}
+
+/** From a gated write's `plan`: what it asks is already so, so answer `result` (a non-error) and send nothing. */
+export function settled(result: unknown): never {
+  throw new SettledWrite(result);
+}
+
+/** `server`, with the handler each registration passes answering a {@link SettledWrite} as its result. */
+function settlingServer(server: McpServer): McpServer {
+  return new Proxy(server, {
+    get(target, prop, receiver) {
+      if (prop !== 'registerTool') return Reflect.get(target, prop, receiver) as unknown;
+      const original = Reflect.get(target, prop, receiver) as (...args: unknown[]) => unknown;
+      return (name: unknown, config: unknown, handler: (...a: unknown[]) => unknown) =>
+        original.call(target, name, config, async (...a: unknown[]) => {
+          try {
+            return await handler(...a);
+          } catch (e) {
+            if (e instanceof SettledWrite) return respond(undefined, ['compact'], () => e.result);
+            throw e;
+          }
+        });
+    },
+  });
 }
 
 /**

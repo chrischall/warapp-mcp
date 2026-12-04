@@ -715,7 +715,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   game only while GameInfo field 20 (SeenEndGameWindow) is clear (read live 2026-11-23); the client sets it by asking
   GetEndGameWindowData (85) when it shows the Victory / Defeat window, which `warapp_close_finished_game` sends
   (confirm-gated; read back from that flag; **verified live 2026-11-23**: a finished game closed and read back seen,
-  and a second call refused it as already closed with nothing sent).
+  and a second call found it already closed with nothing sent). A game the list already shows closed is answered at once,
+  not refused (the play loop met 182 such refusals): `status: 'already-closed'`, outcome `confirmed`, `sent: false`, no
+  preview or token — `settled()` in `src/tools/write-kit.ts`, which a gated write's `plan` throws only when the request
+  would change nothing; every send keeps the gate.
 - **Templates and creating games (#635, `src/templates.ts`, `src/tools/templates.ts`; all read from the client bundle,
   UNVERIFIED live; docs/WEB-PROTOCOL.md "Templates and creating games").** `warapp_list_templates` (read-only) reads
   `GetTemplates` (134, type 2: my saved templates) or `GetTemplatesByID` (135) → `GameTemplateInfo` by type name and
