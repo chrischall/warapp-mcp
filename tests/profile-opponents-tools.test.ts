@@ -261,17 +261,17 @@ describe('warapp_profile_opponents', () => {
     await profile(h);
     expect(readFileSync(path, 'utf8')).toBe(first);
     // Planning the same turn (twice) writes the same turns: nothing in the file changes.
-    await h.call('warapp_plan_turn', { game_id: GAME, player: ME });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: ME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: ME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: ME });
     expect(readFileSync(path, 'utf8')).toBe(first);
   });
 
   it('warapp_plan_turn keeps the turns too, but never on a what-if plan', async () => {
     h = await setUp();
-    await h.call('warapp_plan_turn', { game_id: GAME, player: ME, goal: 'defend' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: ME, goal: 'defend' });
     const path = profileGamePath(h.dataDir, GAME, ME);
     expect(existsSync(path)).toBe(false);
-    await h.call('warapp_plan_turn', { game_id: GAME, player: ME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: ME });
     expect(existsSync(path)).toBe(true);
   });
 
@@ -287,7 +287,7 @@ describe('warapp_profile_opponents', () => {
 
   it('with WARAPP_PLAYER_PROFILE=off keeps nothing and counts only the boards read now', async () => {
     h = await setUp({ WARAPP_PLAYER_PROFILE: 'off' });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: ME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: ME });
     const p = await profile(h);
     expect(p.profile).toBe('off');
     expect(existsSync(profileGamePath(h.dataDir, GAME, ME))).toBe(false);
@@ -385,7 +385,7 @@ interface Read {
   counter?: string[];
 }
 const plan = async (hh: Harness, args: Record<string, unknown> = {}) =>
-  payload<{ reads?: Read[]; orders: unknown[] }>(await hh.call('warapp_plan_turn', { game_id: GAME, player: ME, ...args }));
+  payload<{ reads?: Read[]; orders: unknown[] }>(await hh.call('warapp_plan_turn', { structured: false, game_id: GAME, player: ME, ...args }));
 
 describe("warapp_plan_turn's reads (part D)", () => {
   it('reports each opponent in contact with its labels and only the habits at the confidence bar', async () => {

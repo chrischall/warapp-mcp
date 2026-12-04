@@ -51,7 +51,7 @@ interface Advice {
   pactsBetweenOthers?: Array<{ parties: { id: number }[]; source: string; agreement?: string }>;
 }
 
-const plan = () => h!.call('warapp_plan_turn', { game_id: GAME, player: Number(ME.feed) });
+const plan = () => h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: Number(ME.feed) });
 
 describe('pacts between other players in the turn tools (#680, report only)', () => {
   it('warapp_plan_turn: the same orders, a joint-threat warning and the pact in the outlook basis', async () => {

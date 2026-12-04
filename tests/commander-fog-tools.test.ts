@@ -129,16 +129,16 @@ describe('warapp_plan_turn fogged_attackers (part 5)', () => {
     const s = server(FFA_BOARD, { ffa: true });
     const ffa = () => feedGame(CMD, {}, { ffa: true });
     h = await liveHarness({ feed: [ffa(), ffa()], pages: ME_PAGE, warapp: s.warapp });
-    const off = payload<{ commander: { fogged?: Fogged } }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const off = payload<{ commander: { fogged?: Fogged } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(off.commander.fogged).toBeUndefined();
-    const on = payload<{ commander: { fogged?: Fogged } }>(await h.call('warapp_plan_turn', { game_id: GAME, fogged_attackers: 2 }));
+    const on = payload<{ commander: { fogged?: Fogged } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, fogged_attackers: 2 }));
     expect(on.commander.fogged).toMatchObject({ attackers: 2 });
   });
 
   it('is on by default in a free-for-all of eight or more players', async () => {
     const s = server(BOARD());
     h = await liveHarness({ feed: [feedGame(CMD)], pages: ME_PAGE, warapp: s.warapp });
-    const on = payload<{ commander: { fogged?: Fogged } }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const on = payload<{ commander: { fogged?: Fogged } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(on.commander.fogged).toMatchObject({ attackers: 2 });
     // #529: read as the planner sizes it — a start's armies only on a likely holder.
     expect(on.commander.fogged!.text).toMatch(/where a start could be or a player was last seen, else the territory's usual estimate/);

@@ -244,6 +244,7 @@ import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartner
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { historyAskedRecently } from './game-facts.js';
+import { LEAN_MORE, leanCardPlans, leanCards, leanFogWarnings, leanIntel, leanLists, leanMods, leanRationale, leanRelations } from './plan-lean.js';
 import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
 
 const VIEWS = ['compact', 'full'] as const;
@@ -3135,7 +3136,9 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
     {
       title: 'Plan my turn in a war.app game',
       description: untrustedDescription(
-        'Plan one turn for you in an in-progress war.app (Warzone) game from the live board, the map and the ' +
+        'Plan one turn for you in an in-progress war.app (Warzone) game from the live board, the map and the game\'s settings. ' +
+          'It answers by default with a lean view of what a turn needs (see `view`); view "full", or `structured: false`, ' +
+          'carries everything below. It plans from the live board, the map and the ' +
           "game's settings (in a game of more than 16 opponents — a mega game — the per-opponent rows and the outlook " +
           'keep only the opponents in view or holding land within 2 steps of yours, and `scale` sums the rest: their count, ' +
           'summed deploy estimate and the biggest; the orders are planned as before): your income, deploys and attacks/transfers by territory name and id (each attack with ' +
@@ -3416,14 +3419,20 @@ function planTurnInput() {
           ),
         view: viewArg(
           VIEWS,
-          'compact (default) gives the plan and orders (the profile as format, phase and standing); "full" adds each ' +
-            'move\'s reason, the whole profile, the settings the plan assumed, `freeCaptures` and `bonusHolds` (as in `structured`).',
+          'compact (default) is the lean answer the play loop reads: `orders`, income and `nextIncome`/`nextIncomeLow`, `opponents` ' +
+            '(estimate, source, range, coverage), `weakBorders`, `freeCaptures` (with the bonuses each `completes`), the `bonusHolds` that ' +
+            'need a decision (completing, or held and not holdable; the rest counted), `strikes`, `outlook`, `firstMover`, `coalition`, ' +
+            'chat `unread`, the cards it plays or advises, `relations` (each truce partner that binds this turn), `intel` and `mods`, ' +
+            'every warning and the reasoning; each list capped with the rest counted. ' +
+            '"full" (or `structured: false`) gives the older prose answer below: deploys and moves by name, each move\'s reason in ' +
+            'full, the whole profile, the settings the plan assumed, `freeCaptures` and `bonusHolds`.',
         ),
         structured: z
           .boolean()
           .optional()
           .describe(
-            'true answers with the plan as data only, no prose (#791), in place of `view`: `income` (this turn, card armies out) and ' +
+            'false keeps the older prose answer in `view`\'s rung (compact: deploys, moves, headroom, frontier, profile). ' +
+              'true answers with the plan as data only, no prose (#791; what warapp_turn_queue reads), in place of `view`: `income` (this turn, card armies out) and ' +
               '`nextIncome` (+ `nextIncomeLow`); `opponents` (per opponent its deploy `estimate`, `source`, `visible` income, `tracked` income and, ' +
               'under thin evidence, its `range`); `borders` (each territory of yours beside an enemy stack in view, weakest first: the armies ' +
               'there, what holds it against that opponent\'s stacks alone (`vsStacks`) and with its whole deploy (`vsDeploy`), what a deploy must ' +
@@ -3486,6 +3495,9 @@ export interface PlanPrefetch {
 }
 
 async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs, pre: PlanPrefetch): Promise<CallToolResult> {
+      // Owner, 2026-12-04: with neither `structured` nor view "full", the answer is the lean structured view
+      // (src/tools/plan-lean.ts); `structured: false` keeps the older prose answer in `view`'s rung.
+      const lean = structured === undefined && view !== 'full';
       // The chat comes in the same GameFeed read: the fallback for the unread counts (part A1).
       const feed = await (pre.feed ?? ctx.client.getGame(game_id, { settings: true, chat: true }));
       requireTurnPhase(feed);
@@ -3704,7 +3716,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       const promised = turn !== null ? await promiseWarnings(ctx, { game, me, turn, graph, board: seen, moves: plan.moves }) : [];
       // #860: every mod's settings and public data, shown beside its note (no request in a game without mods). Report
       // only: the planner reads none of it.
-      const modsBlock = structured ? {} : await readModsView(ctx, game);
+      const modsBlock = structured || lean ? {} : await readModsView(ctx, game);
       // #275 (b): an untrusted estimate is the first thing said.
       const myIncome = income - cards.extraArmies;
       const warnings = [
@@ -3942,10 +3954,11 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       if (incomeLow && ctx.dataDir && turn !== null && !whatIf) await recordIncomeLow(ctx.dataDir, game.id, me.id, turn, incomeLow, ctx.decisionLog ? { mode: ctx.decisionLog } : {});
       // #829 item 6: what the plan itself would not attack (truce partners and their covered land, players at peace,
       // avoided players and territories), left out of the strikes and the elimination route.
-      const reportScope = structured || view === 'full' ? strikeScope(setup.input) : undefined;
-      // #791: border holds, free captures and bonus holds, for the structured answer and the full view (report only).
+      const reportScope = structured || lean || view === 'full' ? strikeScope(setup.input) : undefined;
+      // #791: border holds, free captures and bonus holds, for the structured answer, the lean default and the full
+      // view (report only).
       const brief =
-        structured || view === 'full'
+        structured || lean || view === 'full'
           ? briefOf({
               graph,
               map,
@@ -3967,7 +3980,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             })
           : undefined;
       // #818: the weakest neighbours and an elimination route, beside the brief (report only: the orders never read it).
-      const elimination = brief
+      const elimination = brief && !lean
         ? eliminationOf({
             graph,
             board: neutralizeSeats(board, staticSeats(game.players, game.endRules, me.id)),
@@ -4120,8 +4133,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // #791 item 2: the plan as data only (every side effect above has run as for any view).
       // Whether my orders are in this turn (GameFeed's flag; the count from the board read above): no request of its own.
       const committed = committedView(me, info, game.players);
-      if (structured && brief)
-        return respond('compact', VIEWS, () => ({
+      const structuredAnswer = (b: NonNullable<typeof brief>) => ({
           game: { id: game.id, turn: currentTurn(game) },
           player: { id: me.id },
           ...gameNote,
@@ -4133,11 +4145,11 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           ...(incomeLow ? { nextIncomeLow: incomeLow.low } : {}),
           firstMover: mover.firstMover ?? null,
           opponents: opponentIncomesView(estimates, playerRef, (p) => p !== me.id && !scaleAllies.has(p) && inScope(p)),
-          ...borderHoldsView(brief.borders, map),
-          ...freeCapturesView(brief.captures, map),
-          bonusHolds: bonusHoldsView(brief.bonuses, map),
+          ...borderHoldsView(b.borders, map),
+          ...freeCapturesView(b.captures, map),
+          bonusHolds: bonusHoldsView(b.bonuses, map),
           // #815: strike options against enemy stacks (report only).
-          ...strikesView(brief.strikes, map, undefined, brief.deployable),
+          ...strikesView(b.strikes, map, undefined, b.deployable),
           bonusesAtRisk: (plan.expected.bonusesAtRisk ?? []).map((b) => ({ id: b.bonusId, value: b.value, conceded: b.conceded })),
           conceded: plan.conceded,
           ...(guard ? { commander: { territory: guard.territory, safe: guard.killers === 0 && !guard.lostUnanswered, needs: guard.needs } } : {}),
@@ -4146,7 +4158,62 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           ...withOutlook(compactOutlookOf(outlookLogFrom(game.id, me.id, outlook))),
           warnings: warnings.length,
           orders,
-        }));
+        });
+      if (structured && brief) return respond('compact', VIEWS, () => structuredAnswer(brief));
+      // The lean default (owner, 2026-12-04): what the play loop reads, every list capped and counted.
+      if (lean && brief)
+        return respond('compact', VIEWS, () => {
+          const lists = leanLists(structuredAnswer(brief));
+          const cardsLean = leanCards({
+            plays: plays.map(cardView),
+            discards: cards.discards.map(cardView),
+            playRequired: cards.required,
+            ...(Object.keys(advice.view).length ? { advice: advice.view } : {}),
+            ...(handUnknown ? { handReadable: false as const } : {}),
+          });
+          // The truce partners this turn, from the plan's own relations (the full view's) and the ledger read above.
+          const scopes = new Map((planLedger ? ledgerTruces(planLedger) : []).map((a) => [a.id, a.terms.scope] as const));
+          const relationsLean = leanRelations(plan.relations, setup.input.relations ?? [], (id) => scopes.get(id), turn);
+          const intelLean = leanIntel(intel.report);
+          const modsLean = leanMods(game.settings?.modIds);
+          // A player named once in the game resolves to its id; a name two players share stays a name.
+          const idOfName = (n: string) => {
+            const hits = game.players.filter((p) => p.name === n);
+            return hits.length === 1 ? hits[0]!.id : undefined;
+          };
+          return {
+            game: { id: game.id, turn: currentTurn(game) },
+            player: { id: me.id },
+            ...gameNote,
+            committed,
+            goal: plan.goal,
+            format: plan.profile.format,
+            ...lists,
+            firstMover: mover.view ? { who: mover.view.who, source: mover.view.source } : null,
+            ...(coalition ? { coalition } : {}),
+            ...(scope.large ? { scale: { opponents: scope.near.length + scope.far.length, near: scope.near.length } } : {}),
+            ...(relationsLean ? { relations: relationsLean } : {}),
+            ...(intelLean ? { intel: intelLean } : {}),
+            ...(modsLean ? { mods: modsLean } : {}),
+            ...(chat
+              ? {
+                  chat: {
+                    unread: chat.summary.unread,
+                    ...(blocks.length ? { chatBlocks: blocks.map(chatBlockLine), chatBlocksGate: chatBlocksTurnFor(ctx, opts.env) } : {}),
+                  },
+                }
+              : {}),
+            ...(setup.incomeCap ? { incomeCapped: setup.incomeCap } : {}),
+            ...(setup.commerce ? { commerce: setup.commerce } : {}),
+            ...(cardsLean ? { cards: cardsLean } : {}),
+            ...leanCardPlans([airlift, bomb, wallPlan]),
+            ...(strategyView ? { strategy: strategyView } : {}),
+            ...(factsView ? { facts: factsView } : {}),
+            warnings: leanFogWarnings(warnings, idOfName),
+            rationale: leanRationale(coordLines.length ? [...plan.rationale, ...coordLines] : plan.rationale),
+            more: LEAN_MORE,
+          };
+        });
       return respond(view, VIEWS, (rung) => ({
         game: { id: game.id, name: game.name ?? null, turn: currentTurn(game) },
         player: { id: me.id, name: me.name },

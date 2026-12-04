@@ -95,7 +95,7 @@ describe('warapp_plan_turn: a Diplomacy 2 alliance is an enforced truce (T9)', (
 
   it('honours nothing and says so when the details cannot be read', async () => {
     h = await harness('garbage');
-    const p = payload<Plan>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<Plan>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.relations).toBeUndefined();
     expect(p.modAlliances).toMatchObject({ read: false, allies: null });
     expect(p.warnings.join('\n')).toMatch(/runs the Diplomacy 2 mod, but its alliances could not be read/);

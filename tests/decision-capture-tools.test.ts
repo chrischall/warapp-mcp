@@ -74,7 +74,7 @@ async function submit(args: Record<string, unknown>) {
 describe('decision log capture (#412 task 2)', () => {
   it('warapp_plan_turn logs the turn planned: board, input, decision, planner version — no player name anywhere', async () => {
     h = await liveHarness({ feed: [game('2')], warapp: server() });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     const l = (await log())!;
     expect(l.playerId).toBe(ME);
     const e = l.turns['3']!;
@@ -112,19 +112,19 @@ describe('decision log capture (#412 task 2)', () => {
         me: { territories: [159], bonuses: [118], income: [5, 5, 6], income4: null, income8: null },
         winners: [{ territories: [133], bonuses: [116], income: [5, 7, w], income4: null, income8: null }],
       });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const e = (await log())!.turns['3']!;
     expect((e.input as { game?: { mapPace?: unknown } }).game?.mapPace).toEqual({ basis: 'map', afterTurn: 2, games: 3, income: 12 });
   });
 
   it('a what-if plan (an explicit goal or enemy_deploy) is only an observation, and never replaces the planned entry', async () => {
     h = await liveHarness({ feed: [game('2')], warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'defend' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'defend' });
     let e = (await log())!.turns['3']!;
     expect(e).toMatchObject({ kind: 'observed', source: 'live' });
     expect(e.decision).toBeUndefined();
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', enemy_deploy: 30 });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', enemy_deploy: 30 });
     e = (await log())!.turns['3']!;
     expect(e.kind).toBe('planned');
     expect(e.decision?.enemyDeploy).not.toBe(30);
@@ -132,9 +132,9 @@ describe('decision log capture (#412 task 2)', () => {
 
   it('planning the turn again before submitting replaces its entry', async () => {
     h = await liveHarness({ feed: [game('2')], warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', avoid_territories: [157] });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', avoid_territories: [157] });
     expect(JSON.stringify((await log())!.turns['3']!.input)).toMatch(/avoid/i);
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const e = (await log())!.turns['3']!;
     expect(e.kind).toBe('planned');
     expect(JSON.stringify(e.input)).not.toMatch(/avoid/i);
@@ -142,7 +142,7 @@ describe('decision log capture (#412 task 2)', () => {
 
   it('planning the turn again after its orders are sent keeps what was sent and the override (no-gaps rule)', async () => {
     h = await liveHarness({ feed: [game('2')], pages: ME_PAGE, warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     await submit({ game_id: GAME, player: 'Ann', orders: [{ kind: 'deploy', territory: 161, armies: 5 }], override_reason: 'Stack 161.' });
     const before = (await log())!.turns['3']!;
     expect(before.sent).toBeDefined();
@@ -152,13 +152,13 @@ describe('decision log capture (#412 task 2)', () => {
     const committed = game('2');
     committed.players = (committed.players as Array<Record<string, unknown>>).map((p) => (p.id === ANN.feed ? { ...p, hasCommittedOrders: true } : p));
     h = await liveHarness({ dataDir: h.dataDir, feed: [committed], warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     expect((await log())!.turns['3']!).toEqual(before);
   });
 
   it('warapp_submit_turn logs the plan\'s orders as sent with no override', async () => {
     h = await liveHarness({ feed: [game('2')], pages: ME_PAGE, warapp: server() });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     // Logged once war.app took the orders (beside the orders cache), whatever the read-back says.
     expect((await submit({ game_id: GAME, player: 'Ann', orders: p.orders })).isError).toBeFalsy();
     const e = (await log())!.turns['3']!;
@@ -169,7 +169,7 @@ describe('decision log capture (#412 task 2)', () => {
 
   it('warapp_submit_turn marks other orders an override, by the agent unless told, with the reason as given (names scrubbed)', async () => {
     h = await liveHarness({ feed: [game('2')], pages: ME_PAGE, warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const mine = [{ kind: 'deploy', territory: 161, armies: 5 }];
     await submit({ game_id: GAME, player: 'Ann', orders: mine, override_reason: 'Bob looks weak; stack 161.' });
     let e = (await log())!.turns['3']!;
@@ -180,7 +180,7 @@ describe('decision log capture (#412 task 2)', () => {
     // Re-planned and sent by hand.
     await h.harness.close();
     h = await liveHarness({ dataDir: h.dataDir, feed: [game('2')], pages: ME_PAGE, warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     await submit({ game_id: GAME, player: 'Ann', orders: mine, override_by: 'hand' });
     e = (await log())!.turns['3']!;
     expect(e.override).toEqual({ by: 'hand' });
@@ -229,11 +229,11 @@ describe('decision log capture (#412 task 2)', () => {
 
   it("the next turn's plan fills the previous turn's outcome", async () => {
     h = await liveHarness({ feed: [game('2')], warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     expect((await log())!.turns['3']!.next).toBeUndefined();
     await h.harness.close();
     h = await liveHarness({ dataDir: h.dataDir, feed: [game('3')], warapp: server(NEXT) });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const next = (await log())!.turns['3']!.next!;
     expect(next.gained).toEqual([157]);
     expect(next.lost).toEqual([]);
@@ -247,7 +247,7 @@ describe('decision log capture (#412 task 2)', () => {
     h = await liveHarness({ feed: [game('2')], warapp: server() });
     await h.call('warapp_track_opponents', { game_id: GAME, player: 'Ann' });
     expect((await log())!.turns['3']).toMatchObject({ kind: 'observed', source: 'live' });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     await h.call('warapp_track_opponents', { game_id: GAME, player: 'Ann' });
     expect((await log())!.turns['3']!.kind).toBe('planned');
   });
@@ -276,7 +276,7 @@ describe('decision log capture (#412 task 2)', () => {
       { terrID: 158, ownedBy: String(BOB.inGame), armies: 3, fogLevel: 'Visible' },
     ];
     h = await liveHarness({ feed: [game('2', { history: [{ turn: 0, standing: [] }, { turn: 1, standing: previous }] })], warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const l = (await log())!;
     expect(l.turns['2']).toMatchObject({ kind: 'observed', source: 'history' });
     expect(rebuiltBoard(l, 2)?.territories.find((t) => t.territoryId === 158)?.armies).toBe(3);
@@ -285,7 +285,7 @@ describe('decision log capture (#412 task 2)', () => {
 
   it('writes nothing with WARAPP_DECISION_LOG=off', async () => {
     h = await liveHarness({ feed: [game('2')], pages: ME_PAGE, warapp: server(), env: { WARAPP_DECISION_LOG: 'off' } });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     await h.call('warapp_track_opponents', { game_id: GAME, player: 'Ann' });
     await submit({ game_id: GAME, player: 'Ann', orders: p.orders });
     expect(await log()).toBeUndefined();

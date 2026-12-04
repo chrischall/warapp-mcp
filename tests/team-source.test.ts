@@ -33,7 +33,7 @@ interface PlanView {
 describe('team source: GetMyGames when GameFeed sends no team', () => {
   it('plan_turn treats the teammate the game list names as a teammate, not a target, and asks the list once', async () => {
     h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: server() });
-    const p = payload<PlanView>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<PlanView>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.teamSource).toBe('my-games');
     // Bob's 157 is in the bonus I am building: shared with a teammate, never attacked.
     expect(p.team?.sharedBonuses.length).toBeGreaterThan(0);
@@ -53,19 +53,19 @@ describe('team source: GetMyGames when GameFeed sends no team', () => {
     });
     expect(kept).not.toMatch(/Ann|Bob|Cy|Dee/);
     // The second plan reads the kept teams: no second request.
-    const again = payload<PlanView>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const again = payload<PlanView>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(again.teamSource).toBe('my-games');
     expect(listReads()).toBe(1);
   });
 
   it('without the game list the same board plans Bob as an opponent (the control)', async () => {
     h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: server('fail') });
-    const p = payload<PlanView>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<PlanView>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p).not.toHaveProperty('teamSource');
     expect(p).not.toHaveProperty('team');
     // A failed read is not kept: the next call asks again.
     expect(existsSync(teamRecordPath(h.dataDir, GAME))).toBe(false);
-    await h.call('warapp_plan_turn', { game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     expect(listReads()).toBe(2);
   });
 
@@ -134,7 +134,7 @@ describe('team source: GetMyGames when GameFeed sends no team', () => {
 
   it('GameFeed with teams: the game list is never asked', async () => {
     h = await liveHarness({ feed: [game({ teams: true })], pages: ME_PAGE, warapp: server() });
-    const p = payload<PlanView>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<PlanView>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.teamSource).toBe('gamefeed');
     expect(listReads()).toBe(0);
     expect(existsSync(teamRecordPath(h.dataDir, GAME))).toBe(false);
@@ -142,7 +142,7 @@ describe('team source: GetMyGames when GameFeed sends no team', () => {
 
   it('a 1v1: the game list is never asked', async () => {
     h = await liveHarness({ feed: [game({ seats: 2 })], pages: ME_PAGE, warapp: server() });
-    const p = payload<PlanView>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<PlanView>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p).not.toHaveProperty('teamSource');
     expect(listReads()).toBe(0);
   });
@@ -154,8 +154,8 @@ describe('team source: GetMyGames when GameFeed sends no team', () => {
       pages: ME_PAGE,
       warapp: server(() => ({ body: (w) => writeMyGamesReturn(w, [{ id: GAME, name: 'synthetic', lastTurn: 2, state: 3, players: ffa }]) })),
     });
-    expect(payload<PlanView>(await h.call('warapp_plan_turn', { game_id: GAME }))).not.toHaveProperty('teamSource');
-    expect(payload<PlanView>(await h.call('warapp_plan_turn', { game_id: GAME }))).not.toHaveProperty('teamSource');
+    expect(payload<PlanView>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }))).not.toHaveProperty('teamSource');
+    expect(payload<PlanView>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }))).not.toHaveProperty('teamSource');
     expect(listReads()).toBe(1);
     expect(await readTeamRecord(h.dataDir, GAME)).toEqual(new Map());
   });
@@ -195,8 +195,8 @@ describe('team source: GetMyGames when GameFeed sends no team', () => {
 
   it('a list that does not hold the game is not kept: teams unknown, asked again next time', async () => {
     h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: server(() => ({ body: (w) => writeMyGamesReturn(w, []) })) });
-    await h.call('warapp_plan_turn', { game_id: GAME });
-    await h.call('warapp_plan_turn', { game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     expect(listReads()).toBe(2);
     expect(existsSync(teamRecordPath(h.dataDir, GAME))).toBe(false);
   });
@@ -210,9 +210,9 @@ describe('team source: the game list is checked before it is trusted', () => {
   it('every seat on one team is not trusted: teams unknown, nothing kept, asked again', async () => {
     const oneTeam = LIST_TEAMS.map((p) => ({ ...p, team: 4 }));
     h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: server(listed(oneTeam)) });
-    expect(payload<PlanView>(await h.call('warapp_plan_turn', { game_id: GAME }))).not.toHaveProperty('teamSource');
+    expect(payload<PlanView>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }))).not.toHaveProperty('teamSource');
     expect(existsSync(teamRecordPath(h.dataDir, GAME))).toBe(false);
-    await h.call('warapp_plan_turn', { game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     expect(listReads()).toBe(2);
   });
 

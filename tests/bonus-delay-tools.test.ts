@@ -50,7 +50,7 @@ describe('orders that delay the nearest bonus (#505)', () => {
   it('warn in warapp_check_plan and the warapp_submit_turn preview, never for the plan\'s own orders, and never refuse', async () => {
     h = await live();
     const p = payload<{ orders: Array<{ kind: string; territory?: number; armies?: number; from?: number; to?: number }> }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
     );
     expect(p.orders.some((o) => o.kind === 'move' && o.to === 157)).toBe(true);
     const income = p.orders.filter((o) => o.kind === 'deploy').reduce((n, o) => n + (o.armies ?? 0), 0);

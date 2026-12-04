@@ -411,7 +411,7 @@ describe('warapp_strategy reads the live board for my seat (#309)', () => {
     const strategy = payload<StrategyPayload>(await h.call('warapp_strategy', { game_id: GAME }));
     expect(full.notes).toEqual(STRATEGY_NOTES.map((n) => n.id).filter((id) => full.notes!.includes(id)));
     expect(strategy.notes.map((n) => n.id)).toEqual(expect.arrayContaining(CONTACT_NOTES));
-    const compact = payload<{ notes?: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const compact = payload<{ notes?: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(compact.notes).toBeUndefined();
   });
 

@@ -54,7 +54,7 @@ async function harness(dataDir: string, state = 'Playing'): Promise<Harness> {
 }
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'warapp-note-'));
-const plan = async (args: Record<string, unknown> = {}) => h!.call('warapp_plan_turn', { game_id: GAME, ...args });
+const plan = async (args: Record<string, unknown> = {}) => h!.call('warapp_plan_turn', { structured: false, game_id: GAME, ...args });
 const NOTE = 'South written off; expand via the east.\nAlly with player 7176543229 until turn 9.';
 
 describe('warapp_set_game_note (#791 item 8)', () => {

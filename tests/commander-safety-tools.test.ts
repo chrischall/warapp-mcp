@@ -230,7 +230,7 @@ describe('warapp_submit_turn commander check (#274)', () => {
     // warapp_check_plan's block agrees, and so does warapp_plan_turn's.
     const c = payload<{ commander: { replies: number } }>(await h.call('warapp_check_plan', { game_id: GAME, orders: HOME }));
     expect(c.commander.replies).toBe(0);
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.commander!.safe).toBe(true);
   });
 
@@ -260,7 +260,7 @@ interface PlanPayload {
 }
 
 describe('warapp_plan_turn commander block (#274)', () => {
-  const plan = async () => payload<PlanPayload>(await h!.call('warapp_plan_turn', { game_id: GAME }));
+  const plan = async () => payload<PlanPayload>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME }));
 
   it('reports the commander every turn: its territory, the armies after the plan, the moves to the enemy, the deploy that kills it', async () => {
     h = await liveHarness({ feed: [feedGame(CMD)], pages: ME_PAGE, warapp: server(BOARD()).warapp });
@@ -322,7 +322,7 @@ describe('warapp_plan_turn commander block (#274)', () => {
   it('under an enemy_deploy what-if, the warning says the submit (which sizes replies without it) would not refuse', async () => {
     // The plan holds it at my income (6 + 7 there), but not against a deploy of 30.
     h = await liveHarness({ feed: [feedGame(CMD)], pages: ME_PAGE, warapp: server(BOARD()).warapp });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, enemy_deploy: 30 }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, enemy_deploy: 30 }));
     expect(p.commander!.safe).toBe(false);
     expect(p.warnings[0]).toMatch(/commander on territory 159/);
     expect(p.warnings[0]).toMatch(/enemy_deploy/);
@@ -392,7 +392,7 @@ describe('warapp_plan_turn commander block (#274)', () => {
     ];
     const s = server(board);
     h = await liveHarness({ feed: [feedGame(CMD), feedGame(CMD)], pages: ME_PAGE, warapp: s.warapp });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, first_mover: 'me' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, first_mover: 'me' }));
     expect(p.orders.filter((o) => o.commander === true)).toEqual([expect.objectContaining({ kind: 'move', from: 161, to: 1567 })]);
     expect(p.deploys.filter((d) => d.territory.id === 161).reduce((n, d) => n + d.armies, 0)).toBeGreaterThan(0);
     expect(p.warnings.join('\n')).not.toMatch(/accept_commander_risk/);
@@ -491,7 +491,7 @@ describe('an untrusted opponent in the commander check (#275 review)', () => {
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/single deploy of 30 by player/);
     expect(s.sent).toEqual([]);
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.commander!.replyDeploy).toBe(30);
   });
 

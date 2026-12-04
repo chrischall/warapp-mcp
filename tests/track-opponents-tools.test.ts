@@ -359,7 +359,7 @@ describe('warapp_track_opponents', () => {
     expect(bob.income).toMatchObject({ estimate: 40, method: 'max-observed', jump: expect.objectContaining({ turn: 5, observed: 40, verdict: 'supported' }) });
     const line = /Player Bob's \+40 on one turn \(turn 5\): confirmed — armies it could not have banked; do not lower it\./;
     expect(p!.warnings.join('\n')).toMatch(line);
-    const plan = payload<{ warnings: string[] }>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const plan = payload<{ warnings: string[] }>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(plan.warnings.join('\n')).toMatch(line);
   });
 
@@ -400,7 +400,7 @@ describe('warapp_plan_turn with a tracked history', () => {
     ];
     const plan = async (only1v1: boolean) => {
       h = await liveHarness({ feed: [game('Playing', '2', only1v1)], warapp: live(territories) });
-      const p = payload<{ warnings: string[]; enemyDeploy: number }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+      const p = payload<{ warnings: string[]; enemyDeploy: number }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
       await h.harness.close();
       h = undefined;
       return p;
@@ -429,7 +429,7 @@ describe('warapp_plan_turn with failed attacks in my cached orders (#240)', () =
       const turn = i + 3;
       h = await liveHarness({ ...(dir ? { dataDir: dir } : {}), feed: [game('Playing', String(turn - 1))], warapp: live(boardAt(bob)) });
       dir = h.dataDir;
-      last = payload<{ rationale: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+      last = payload<{ rationale: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
       if (attackOn.includes(turn))
         await writeOrdersCache(dir, GAME, Number(ANN.feed), turn, { deploys: [], moves: [{ from: 159, to: 158, armies: 5 }] });
       if (i < bobs.length - 1) {

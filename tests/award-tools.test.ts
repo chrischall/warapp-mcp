@@ -100,7 +100,7 @@ interface PlanPayload {
 const ESTIMATE_FOR_BOB = new RegExp(`Enemy deploy estimate for player ${BOB.feed}`);
 const ids = (xs: Named[]) => xs.map((x) => x.id);
 const tmp = () => mkdtempSync(join(tmpdir(), 'warapp-mcp-award-'));
-const plan = async (hh: Harness) => payload<PlanPayload>(await hh.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+const plan = async (hh: Harness) => payload<PlanPayload>(await hh.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
 
 describe('warapp_plan_turn — the award of picks', () => {
   it('says nothing when no pick list is kept for the game', async () => {
@@ -306,7 +306,7 @@ describe('the opening threat model (#166): the opponent simulated from the start
     await plan(h);
     await h.harness.close();
     h = await live(board({ 157: FOG, 158: BOB_ON_158 }, 9), game(3, { MoveOrder: 'NoLuckCycle' }), dir);
-    const p = payload<PlanPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.firstMover).toBeNull();
     expect(p.award).toMatchObject({ firstMover: null });
     const warning = p.warnings.find((w) => ESTIMATE_FOR_BOB.test(w))!;
@@ -394,7 +394,7 @@ describe('warapp_plan_turn — who moves first, kept between turns (#127)', () =
   const planOn = async (feed: Record<string, unknown>, dir: string, args: Record<string, unknown> = {}) => {
     await h?.harness.close();
     h = await live(board({}, 9), feed, dir);
-    return payload<MoverPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', ...args }));
+    return payload<MoverPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', ...args }));
   };
 
   it('is unknown with nothing to go on', async () => {
@@ -419,7 +419,7 @@ describe('warapp_plan_turn — who moves first, kept between turns (#127)', () =
     await writePickList(dir, GAME, ME, [159, 158, 157, 161]);
     await h?.harness.close();
     h = await live(board({ 157: FOG }), game(1), dir);
-    const p = payload<MoverPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<MoverPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.firstMover).toMatchObject({ who: 'opponent', source: 'award' });
     expect(await readFirstMover(dir, GAME, ME)).toEqual({ turn: 1, firstMover: 'opponent', source: 'award' });
     // The pick list is gone (pruned, or another machine): the kept turn still says.
@@ -432,7 +432,7 @@ describe('warapp_plan_turn — who moves first, kept between turns (#127)', () =
     await writePickList(dir, GAME, ME, [159, 158, 157, 161]);
     await h?.harness.close();
     h = await live(board({ 157: FOG }), game(1), dir);
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     // The user saw the award's order was the other way round on turn 2.
     expect((await planOn(game(2), dir, { first_mover: 'opponent' })).firstMover).toMatchObject({ who: 'opponent', source: 'explicit' });
     const p = await planOn(game(3), dir);
@@ -468,7 +468,7 @@ describe('warapp_plan_turn — a first mover only the award says is not trusted 
     // Turn 2: the opponent moved first on turn 1 (the award), so I move first now — the wiki's rule.
     h = await live(board({ 157: FOG }, 9), game(2), dir);
     vi.mocked(planTurn).mockClear();
-    const p = payload<PlanPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.firstMover).toMatchObject({ who: 'you', source: 'award' });
     expect(lastOptions()).toEqual({ movesFirst: true, movesFirstUnverified: true });
   });
@@ -478,7 +478,7 @@ describe('warapp_plan_turn — a first mover only the award says is not trusted 
     await writePickList(dir, GAME, ME, [159, 158, 157, 161]);
     h = await live(board({ 157: FOG }, 9), game(2), dir);
     vi.mocked(planTurn).mockClear();
-    const p = payload<PlanPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', first_mover: 'me' }));
+    const p = payload<PlanPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', first_mover: 'me' }));
     expect(p.firstMover).toMatchObject({ who: 'you', source: 'explicit' });
     expect(lastOptions()).toEqual({ movesFirst: true, movesFirstUnverified: undefined });
   });

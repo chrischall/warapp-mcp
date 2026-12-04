@@ -44,7 +44,7 @@ describe('decision replay from the data dir (#412 task 4)', () => {
         throw new Error(`unexpected method ${req.method}`);
       },
     });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const log = (await readDecisionLog(h.dataDir, GAME))!;
     expect(log.turns['3']?.kind).toBe('planned');
     const replay = (await loadReplay(h.dataDir, GAME))!;

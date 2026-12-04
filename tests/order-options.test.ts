@@ -309,7 +309,7 @@ describe('mods and guard off in plans (#165)', () => {
   it('plan_turn and check_plan say the rules may not hold when the game runs mods', async () => {
     const s = server();
     h = await liveHarness({ feed: [feedGame({ Mods: [{ ID: 1 }] }), feedGame({ Mods: [{ ID: 1 }] })], pages: ME_PAGE, warapp: s.warapp });
-    const plan = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const plan = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(plan.warnings.join('\n')).toMatch(/runs 1 mod: .*may not hold/);
     const check = payload<{ warnings: string[] }>(
       await h.call('warapp_check_plan', { game_id: GAME, player: 'Ann', orders: [{ kind: 'deploy', territory: 159, armies: 5 }] }),
@@ -320,7 +320,7 @@ describe('mods and guard off in plans (#165)', () => {
   it('no mods, no warning', async () => {
     const s = server();
     h = await liveHarness({ feed: [feedGame({})], pages: ME_PAGE, warapp: s.warapp });
-    const plan = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const plan = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(plan.warnings.join('\n')).not.toMatch(/mod/);
   });
 

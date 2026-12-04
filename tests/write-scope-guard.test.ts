@@ -87,7 +87,7 @@ describe('writes never run inside a call scope', () => {
 
   it('the control: a read tool that opens a scope is seen inside one', async () => {
     h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame()], warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((open) => open)).toBe(true);
   });

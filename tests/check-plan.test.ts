@@ -224,7 +224,7 @@ describe('warapp_check_plan', () => {
     const p = await check({ orders: [] });
     expect(p.income).toBe(0);
     const plan = payload<{ income: number; enemyDeploy: number; incomeCapped?: { uncapped: number } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
     );
     expect(plan.income).toBe(0);
     expect(plan.incomeCapped?.uncapped).toBe(7);

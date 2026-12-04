@@ -103,7 +103,7 @@ const advise = async (args: Record<string, unknown> = {}) =>
   h!.call('warapp_advise_diplomacy', { game_id: GAME, player: 'Ann', ...args });
 const record = (args: Record<string, unknown>) => h!.call('warapp_record_agreement', { game_id: GAME, player: 'Ann', ...args });
 const ids = (xs: Named[] | undefined) => (xs ?? []).map((x) => x.id);
-const planTurn = () => h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+const planTurn = () => h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
 
 describe('warapp_advise_diplomacy', () => {
   it('is listed read-only and open-world', async () => {
