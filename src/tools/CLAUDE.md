@@ -133,6 +133,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   run them (one Delay per player). Any card makes the answer `approximate` with `CARD_NOTE`. `players` filters what is
   listed only: every opponent still playing is timed, so `slot` is my place among all of them (#793). One GameFeed read
   (`GetMap=false`), no board read; the account is the decision log's, else the signed-in one.
+- **warapp_get_chat shows what is new by default (`chatWindow`, pure, `src/tools/chat.ts`).** `view: "new"`: from
+  `CHAT_CONTEXT` (3) messages before the first new one (by this machine's cursor; the newest 50 new at most) to the
+  end, or with nothing new the last 3; `omitted: { before, after }` counts what was left out. `since_turn` shows that
+  turn on (`view: "since-turn"`, a message with no turn counted in `turnUnknown`); `limit` or `all: true` is the old
+  newest-`limit` view (`view: "latest"`, default 50). `mark_seen` still marks every message, `markedUnshown` counting
+  the new ones the view left out. `warapp_chat_inbox` and `warapp_turn_queue` read the chat themselves: unchanged.
 - **Chat has channels (part A1 of `docs/PLAN-TEAMS.md`).** The `GameRefresh` read of **public** messages is
   VERIFIED LIVE 2026-11-14 (count, time, turn, sender and channel matched GameFeed `GetChat=true`); team and
   private channels, `mark_seen` / the cursor, `warapp_plan_turn`'s `chat.unread`, `chatActivity` and sending
