@@ -17,6 +17,12 @@ import { fetchMyGames } from './my-games.js';
 import { paceStatus } from './pace.js';
 import { requireMe } from './write-kit.js';
 import { modsUnknown, readModActivity } from './mod-state.js';
+import { graphOf } from './common.js';
+import { readBoardHistory, readCachedPlayer } from '../trend.js';
+import { sinceLastTurn } from '../analysis/since-last.js';
+import type { BoardState } from '../board.js';
+import type { GameMap } from '../normalize.js';
+import { readGameMapId, readStoredMap } from '../map-store.js';
 import { gameStarted } from './game-facts.js';
 import { surrenderOwed } from '../surrender-pending.js';
 import { fetchDetailsSeats, readPendingSurrenders, SURRENDER_PENDING_NOTE, surrenderOwedLine, type PendingSurrenderView } from './surrender-pending.js';
@@ -321,6 +327,75 @@ export function coalesced<K, T>(read: (key: K) => Promise<T>): (key: K) => Promi
   };
 }
 
+/** Why an empty (or short) event list may not be "no events": the push socket did not cover the window. */
+export type EventsUnreadReason = 'push-not-started' | 'push-not-connected' | 'no-games-watched' | 'game-not-watched';
+
+/**
+ * Why the events listed cannot be taken as all there were, or `undefined` when the socket is up and listening to what
+ * was asked (that game, or at least one watched game): then an empty list is a quiet one.
+ */
+export function eventsUnreadReason(
+  st: { started: boolean; connected: boolean; watching: readonly number[]; listeningSince?: Record<string, string> },
+  only: number | undefined,
+): EventsUnreadReason | undefined {
+  if (!st.started) return 'push-not-started';
+  if (!st.connected) return 'push-not-connected';
+  if (only !== undefined) return st.listeningSince?.[String(only)] === undefined ? 'game-not-watched' : undefined;
+  return st.watching.length ? undefined : 'no-games-watched';
+}
+
+const UNREAD_WHY: Record<EventsUnreadReason, string> = {
+  'push-not-started': 'the push socket has not run in this server process (it starts with warapp_wait_for_turn)',
+  'push-not-connected': 'the push socket is not connected (no war.app tab paired, or the session is down)',
+  'no-games-watched': 'no game is watched (only games a warapp_wait_for_turn holds are listened to)',
+  'game-not-watched': 'this game is not watched now (only games a warapp_wait_for_turn holds are listened to)',
+};
+
+/** The stored map of a game this server has seen (`maps/games.json`), no request; `undefined` when none. */
+async function storedMapOf(dataDir: string | undefined, gameId: number): Promise<GameMap | undefined> {
+  if (!dataDir) return undefined;
+  const mapId = await readGameMapId(dataDir, gameId);
+  return mapId === undefined ? undefined : readStoredMap(dataDir, mapId);
+}
+
+/**
+ * What the board cache knows of the last turn (no request): my two newest consecutive cached boards — the boards
+ * warapp_plan_turn planned on — compared: territories lost (to whom, when shown) and gained (from whom), bonuses broken.
+ * `current` (when the turn is known): the newer board is this turn's. `undefined` without two such boards or the map.
+ */
+export async function lastTurnFromCache(dataDir: string | undefined, gameId: number, map: GameMap | undefined, turn: number | null) {
+  if (!dataDir || !map) return undefined;
+  const me = await readCachedPlayer(dataDir, gameId);
+  if (me === undefined) return undefined;
+  const boards = await readBoardHistory(dataDir, gameId, me);
+  let pair: [(typeof boards)[number], (typeof boards)[number]] | undefined;
+  for (let i = 1; i < boards.length; i++) if (boards[i - 1]!.turn + 1 === boards[i]!.turn) pair = [boards[i - 1]!, boards[i]!];
+  if (!pair) return undefined;
+  const [from, to] = pair;
+  const graph = graphOf(map);
+  const since = sinceLastTurn({ graph, previous: from.board, current: to.board, me, income: 0 });
+  const ownerOf = (b: BoardState, id: number) => {
+    const t = b.territories.find((x) => x.territoryId === id);
+    return t?.owner.kind === 'player' ? t.owner.playerId : null;
+  };
+  const territoriesGained = to.board.territories
+    .filter((t) => t.owner.kind === 'player' && t.owner.playerId === me && ownerOf(from.board, t.territoryId) !== me)
+    .map((t) => ({ territoryId: t.territoryId, from: ownerOf(from.board, t.territoryId) }))
+    .sort((a, b) => a.territoryId - b.territoryId);
+  return {
+    source: 'board-cache' as const,
+    fromTurn: from.turn,
+    toTurn: to.turn,
+    ...(turn !== null ? { current: to.turn === turn } : {}),
+    territoriesLost: since.territoriesLost ?? [],
+    territoriesGained,
+    bonusesBroken: since.bonusesBroken ?? [],
+    basis:
+      'The boards warapp_plan_turn cached at the start of each turn (no request): what changed hands between them, as far ' +
+      'as those boards showed (fog included). `current: false` means a later turn was not planned here.',
+  };
+}
+
 export function registerPushTools(server: McpServer, ctx: LiveContext, push: PushListener, deps: { env?: EnvSource } = {}): void {
   const env = deps.env ?? process.env;
   // One GameFeed read per game at a time across every wait in the process, one queued (#131).
@@ -514,7 +589,11 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         'units on the live board (a mod\'s special unit: name, owner, territory, mod, health; at most 100, those on or next ' +
         'to your territories first with `nearMe`, then by health). A game without mods gets no `modActivity`. A failed ' +
         'GameFeed read is `modActivity.unread` saying whether the game runs mods could not be read; a failed board read is ' +
-        '`modActivity.unread` too — never an error (UNVERIFIED live). Read-only.',
+        '`modActivity.unread` too — never an error (UNVERIFIED live). When the push socket did not cover what was asked (not ' +
+        'started, not connected, no game watched, or not this game) the result carries `eventsUnread` (`reason`, `since`, ' +
+        'a `line`): the list is then NOT "no events"; with `game_id` it adds `lastTurn`, what the board cache shows changed ' +
+        'between the two newest consecutive turns planned here (no request). An empty list without `eventsUnread` is a ' +
+        'quiet one, listened to since `listening.since`. Read-only.',
       ),
       _meta: lookupMeta(['recent game updates', 'warzone notifications', 'mod events', 'meteor strike']),
       annotations: readAnnotations('Recent war.app push events'),
@@ -531,13 +610,14 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         .slice(0, limit ?? 20)
         .map((e) => ({ game_id: e.gameId, at: e.at, ...(e.chat ? { chat: true as const } : {}) }));
       const st = push.status();
+      const unreadReason = eventsUnreadReason(st, only);
       // #860: what mods did in the last turn. With game_id, one GameFeed read (settings, a cached map attached) says
       // whether the game runs mods; only a game that does costs the board read (and a map read when none is cached).
       // #862: a failed GameFeed read says that whether it runs mods could not be read.
       // A started game's mods never change, so one known to run none is not read again in this process.
       let modActivity: Record<string, unknown> | undefined;
+      let game: Awaited<ReturnType<typeof ctx.client.getGame>> | undefined;
       if (only !== undefined && ctx.gameFacts?.modIds.get(only)?.length !== 0) {
-        let game: Awaited<ReturnType<typeof ctx.client.getGame>> | undefined;
         try {
           game = await ctx.client.getGame(only, { settings: true, map: false });
         } catch (e) {
@@ -546,13 +626,36 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         if (game?.settings?.modIds && gameStarted(game.state)) ctx.gameFacts?.modIds.set(only, game.settings.modIds);
         if (game) modActivity = await readModActivity(ctx, game);
       }
+      // The push socket did not cover this game: what the board cache knows of the last turn instead (no request; the
+      // map GameFeed attached, else the stored one).
+      let lastTurn: Awaited<ReturnType<typeof lastTurnFromCache>>;
+      if (unreadReason && only !== undefined) {
+        const map = game?.map ?? (await storedMapOf(ctx.dataDir, only));
+        lastTurn = await lastTurnFromCache(ctx.dataDir, only, map, game ? currentTurn(game) : null);
+      }
+      const eventsUnread = unreadReason
+        ? {
+            reason: unreadReason,
+            since: only !== undefined ? (st.listeningSince?.[String(only)] ?? null) : null,
+            line:
+              `These events are not complete: ${UNREAD_WHY[unreadReason]}, so an empty or short list here is not "no events". ` +
+              (only === undefined
+                ? "Ask with game_id for what the board cache knows of a game's last turn, or read the game (warapp_plan_turn's sinceLastTurn)."
+                : lastTurn
+                  ? '`lastTurn` has what the board cache knows of the last turn.'
+                  : 'No two consecutive turns are cached for it: read the game with warapp_plan_turn (its sinceLastTurn) or warapp_get_game.'),
+          }
+        : undefined;
       return respond(undefined, VIEWS, () => ({
         events,
+        ...(eventsUnread ? { eventsUnread } : {}),
+        ...(lastTurn ? { lastTurn } : {}),
         ...(modActivity ? { modActivity } : {}),
         listening: {
           started: st.started,
           connected: st.connected,
           watching: st.watching,
+          ...(st.listeningSince ? { since: st.listeningSince } : {}),
           ...(st.transport ? { transport: st.transport } : {}),
           ...(Object.keys(st.refused).length ? { refused: st.refused } : {}),
           ...(st.lastError ? { last_error: st.lastError } : {}),

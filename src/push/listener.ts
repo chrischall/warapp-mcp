@@ -62,6 +62,11 @@ interface PushStatus {
   /** The push transport of the current (or last) session, once one has started. */
   transport?: PushTransportName;
   lastError?: string;
+  /**
+   * Per game subscribed on the live session, the ISO time its Subscribe went through: pushes for it are recorded from
+   * then on (a reconnect starts it again, since the gap's pushes are lost). Absent when none.
+   */
+  listeningSince?: Record<string, string>;
 }
 
 interface PushListenerOptions {
@@ -119,6 +124,8 @@ export class PushListener {
   private readonly sending = new Map<number, Promise<void>>();
   /** The {@link mark} at which a Subscribe carrying each game went through on the current session. */
   private readonly subscribedAt = new Map<number, number>();
+  /** The time (ms) a Subscribe carrying each game went through on the current session: what `listeningSince` shows. */
+  private readonly subscribedSince = new Map<number, number>();
   /** Counts Subscribes that went through: what {@link mark} reads. */
   private subscribes = 0;
   private readonly refused = new Map<string, number>();
@@ -166,6 +173,7 @@ export class PushListener {
         this.subscribed = new Set();
         this.sending.clear();
         this.subscribedAt.clear();
+        this.subscribedSince.clear();
         this.sentBy.clear();
         this.subscribeFailures = 0;
         this.resubscribeOwed = false;
@@ -331,6 +339,8 @@ export class PushListener {
     if (this.socket.connected) {
       const pending = s.watching.filter((g) => !this.subscribed.has(g));
       if (pending.length) s.pending = pending;
+      const since = s.watching.filter((g) => this.subscribed.has(g) && this.subscribedSince.has(g));
+      if (since.length) s.listeningSince = Object.fromEntries(since.map((g) => [String(g), new Date(this.subscribedSince.get(g)!).toISOString()]));
     }
     return s;
   }
@@ -362,6 +372,8 @@ export class PushListener {
     }
     const at = ++this.subscribes;
     for (const g of pending) this.subscribedAt.set(g, at);
+    const now = this.now();
+    for (const g of pending) this.subscribedSince.set(g, now);
     return true;
   }
 

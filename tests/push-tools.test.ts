@@ -412,7 +412,7 @@ describe('warapp_recent_events', () => {
     const events = p.events as Array<{ game_id: number; at: string }>;
     expect(events.map((e) => e.game_id)).toEqual([GAME, GAME]);
     expect(events[0]!.at).toMatch(/^\d{4}-\d\d-\d\dT/);
-    expect(p.listening).toEqual({ started: true, connected: true, watching: [GAME], transport: 'xhr-polling' });
+    expect(p.listening).toEqual({ started: true, connected: true, watching: [GAME], since: { [String(GAME)]: expect.any(String) }, transport: 'xhr-polling' });
     p = payload(await call('warapp_recent_events', { game_id: 77 }));
     expect(p.events).toEqual([]);
     p = payload(await call('warapp_recent_events', { limit: 1 }));
