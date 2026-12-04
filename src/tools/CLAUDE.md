@@ -867,6 +867,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   The optional `override_reason` (≤ 500 chars, names scrubbed) and `override_by` (`'hand' | 'agent'`) change nothing
   sent: after a confirmed send they go into the decision log (#412, below) beside the turn's plan, only when the
   orders differ from it.
+- **My territories on the live board (`mine: true`, `src/tools/live.ts` `mineView`).** warapp_get_live_board's own small
+  view: only my visible territories, most armies first (then id), each `bordersEnemy` (a neighbour held by a player
+  neither me nor a teammate, `resolveTeamsFor`; `enemies` by GameFeed id, and `enemyArmiesAdjacent`, the largest enemy
+  stack in view beside it, `null` when each hides its count — owner-only land, Light Fog, is an enemy, not fog),
+  `bordersFog` (fog level 4 only), `commander`, and the ids of the
+  `bonuses` it is in; `mine` totals, at most `limit` rows (`MINE_DEFAULT_LIMIT` 100, `omitted` counted); no player table.
+  It refuses `owner` / `territories` / `offset` / `view` beside it; `teamsUnknown` when the teams could not be read.
+  The compact and full views are unchanged.
 - **Special units (`src/live.ts`, #61).** An `Armies` record ends with its special units
   (Commander, Boss1–4, CustomSpecialUnit), each dispatched on a byte tag; every unit class
   ends with the shared fields GUID, owner (in-game id), so the owner is the LAST field and the

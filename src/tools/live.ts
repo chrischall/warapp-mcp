@@ -22,6 +22,7 @@ import { Method, writeSendTerritoryPicksParams } from '../protocol/methods.js';
 import {
   currentTurn,
   gameIdArg,
+  graphOf,
   namer,
   readAnnotations,
   respond,
@@ -45,6 +46,8 @@ import { capturePicksSent } from './decision-capture.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const MAX_PICK_ARGS = 200;
+/** The most rows `mine: true` lists by default (the rest counted): bounded, unlike the full view (105 KB on a big map). */
+export const MINE_DEFAULT_LIMIT = 100;
 
 export const BRIDGE_NOTE =
   'Reads through your signed-in war.app tab (ContextMint Bridge), so it sees exactly what you see — fog included.';
@@ -204,6 +207,70 @@ function liveBoardView(game: Game, territories: LiveTerritory[], rung: string, s
   };
 }
 
+/**
+ * `mine: true`: my territories only, most armies first (then id), each with whether it borders an enemy — a player
+ * neither me nor a known teammate, by GameFeed id — or the fog, my commander on it, and the bonuses it is in. At most
+ * `limit` rows, the rest counted (`mine.omitted`). No other player's land, no player table.
+ */
+function mineView(game: Game, territories: readonly LiveTerritory[], me: Player, teammates: ReadonlySet<number>, limit: number) {
+  const map = mapOf(game);
+  const graph = graphOf(map);
+  const name = nameIn(map);
+  const byInGame = playersByInGameId(game.players);
+  const myInGame = inGameId(me);
+  const at = new Map(territories.map((t) => [t.territoryId, t]));
+  const bonusesOf = new Map<number, number[]>();
+  for (const b of map.bonuses) for (const t of b.territoryIds) bonusesOf.set(t, [...(bonusesOf.get(t) ?? []), b.id]);
+  const rows = territories
+    .filter((t) => !t.fogged && t.owner === myInGame)
+    .map((t) => {
+      const enemies = new Set<number>();
+      // The largest enemy stack in view beside it (#883 review: what sizes a garrison); null when every enemy beside it
+      // hides its count (owner-only land, Light Fog).
+      let enemyArmies: number | null = null;
+      let fog = false;
+      for (const n of graph.neighbors.get(t.territoryId) ?? []) {
+        const o = at.get(n);
+        if (!o) continue;
+        if (o.fogged) fog = true;
+        else if (o.owner > 0 && o.owner !== myInGame) {
+          const p = byInGame.get(o.owner);
+          if (!p || !teammates.has(p.id)) {
+            enemies.add(p?.id ?? o.owner);
+            if (o.armies !== null) enemyArmies = Math.max(enemyArmies ?? 0, o.armies);
+          }
+        }
+      }
+      const commander = (t.specialUnits ?? []).some((u) => u.kind === 'commander' && u.owner === myInGame);
+      const bonuses = [...new Set(bonusesOf.get(t.territoryId) ?? [])].sort((a, b) => a - b);
+      return {
+        id: t.territoryId,
+        name: name(t.territoryId),
+        armies: t.armies,
+        bordersEnemy: enemies.size > 0,
+        ...(enemies.size ? { enemies: [...enemies].sort((a, b) => a - b), enemyArmiesAdjacent: enemyArmies } : {}),
+        ...(fog ? { bordersFog: true as const } : {}),
+        ...(commander ? { commander: true as const } : {}),
+        ...(bonuses.length ? { bonuses } : {}),
+      };
+    })
+    .sort((a, b) => (b.armies ?? 0) - (a.armies ?? 0) || a.id - b.id);
+  const shown = rows.slice(0, limit);
+  return {
+    game: { id: game.id, name: game.name ?? null, state: game.state, turn: currentTurn(game), turnsCompleted: turnsCompleted(game) },
+    map: { id: map.id, name: map.name },
+    mine: {
+      player: me.id,
+      territories: rows.length,
+      armies: rows.reduce((n, r) => n + (r.armies ?? 0), 0),
+      bordersEnemy: rows.filter((r) => r.bordersEnemy).length,
+      shown: shown.length,
+      ...(rows.length > shown.length ? { omitted: rows.length - shown.length } : {}),
+    },
+    territories: shown,
+  };
+}
+
 const FALLBACK_NOTE =
   "Decoded by a cached copy of war.app's client: the current version could not be looked up (a frozen or " +
   'signed-out tab?). Reload or focus a war.app tab; warapp_session_status shows the decoder.';
@@ -219,7 +286,10 @@ export function registerLiveTools(server: McpServer, ctx: LiveContext): void {
           'whether it is fogged and, in a Commanders game, whose commander stands on it (losing your commander ' +
           'eliminates you); plus each player\'s visible territory and army totals. Works in the pick ' +
           'phase and mid-game, where GameFeed has no board. On a large map, narrow it with `owner`, `territories` or ' +
-          `\`limit\`/\`offset\` paging (the counts stay whole-board). ${BRIDGE_NOTE} Read-only.`,
+          '`limit`/`offset` paging (the counts stay whole-board), or ask `mine: true` for a small view of your own ' +
+          'territories: most armies first, each with `bordersEnemy` (and `enemies`, their GameFeed ids, and ' +
+          '`enemyArmiesAdjacent`, the largest enemy stack in view beside it, null when hidden), `bordersFog`, ' +
+          `\`commander\` and the \`bonuses\` it is in, at most \`limit\` rows (default ${MINE_DEFAULT_LIMIT}). ${BRIDGE_NOTE} Read-only.`,
       ),
       _meta: lookupMeta(['warzone board', 'live board', 'who owns what', 'pickable territories', 'where is my commander']),
       annotations: readAnnotations('Get a war.app live board'),
@@ -243,10 +313,35 @@ export function registerLiveTools(server: McpServer, ctx: LiveContext): void {
           .describe('Only these territories (ids or names).'),
         limit: z.coerce.number().int().min(1).max(5000).optional().describe('Page size; omit for every match.'),
         offset: z.coerce.number().int().min(0).optional().describe('Skip this many matches (from a previous `page.nextOffset`).'),
+        mine: z
+          .boolean()
+          .optional()
+          .describe(
+            'Only your territories, most armies first, each flagged `bordersEnemy` (with the enemies beside it by GameFeed ' +
+              'id, and `enemyArmiesAdjacent`, the largest enemy stack in view beside it, null when hidden), `bordersFog`, ' +
+              `\`commander\`, and its \`bonuses\`; at most \`limit\` rows (default ${MINE_DEFAULT_LIMIT}). ` +
+              'Not with `owner`, `territories`, `offset` or `view`.',
+          ),
       }),
     },
-    async ({ game_id, view, owner, territories: only, limit, offset }) => {
+    async ({ game_id, view, owner, territories: only, limit, offset, mine }) => {
+      if (mine && (owner !== undefined || only !== undefined || offset !== undefined || view !== undefined)) {
+        throw new McpToolError('`mine: true` is a view of its own: it takes no `owner`, `territories`, `offset` or `view`.', {
+          hint: 'Ask `mine: true` with `limit` alone, or the other filters without it.',
+        });
+      }
       const game = await ctx.client.getGame(game_id, { settings: true });
+      if (mine) {
+        const me = await resolveMe(ctx, game.players, undefined);
+        // Teammates are not enemies: the one team source (GameFeed's, else the game list's).
+        const teams = await resolveTeamsFor(ctx, game, me);
+        const teammates = new Set(teammatesOf(teams.game.players, teams.me).map((p) => p.id));
+        const territories = await loadLiveTerritories(ctx, game);
+        return respond(undefined, ['compact'], () => ({
+          ...mineView(teams.game, territories, teams.me, teammates, limit ?? MINE_DEFAULT_LIMIT),
+          ...(teams.known ? {} : { teamsUnknown: true, teamsNote: 'The teams could not be read: an enemy listed may be a teammate.' }),
+        }));
+      }
       const sel: BoardSelection = {
         ...(limit !== undefined ? { limit } : {}),
         ...(offset !== undefined ? { offset } : {}),
