@@ -73,7 +73,7 @@ const harness = (feed: unknown[], r: Routes = MOD_ROUTES) => {
 describe('mod games: the game details are read once per call', () => {
   it('warapp_plan_turn reads the details once for the surrender check, Diplomacy 2 and the mods view', async () => {
     h = await harness([game()]);
-    const res = await h.call('warapp_plan_turn', { game_id: GAME });
+    const res = await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     expect(res.isError, textOf(res)).toBeFalsy();
     const p = payload<{ mods?: Array<{ id: number; publicData: unknown }>; modAlliances?: { read: boolean } }>(res);
     // Every reader still got the details.
@@ -91,8 +91,8 @@ describe('mod games: the game details are read once per call', () => {
 
   it('the memo is per call: a second call reads the details again', async () => {
     h = await harness([game()]);
-    await h.call('warapp_plan_turn', { game_id: GAME });
-    await h.call('warapp_plan_turn', { game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     expect(count('details')).toBe(2);
   });
 });
@@ -102,7 +102,7 @@ describe("mod games: a started game's mod settings are read once per process", (
     h = await harness([game()]);
     const first = payload<{ mods?: Array<{ id: number; settings: unknown }> }>(await h.call('warapp_get_game', { game_id: GAME }));
     const second = payload<{ mods?: Array<{ id: number; settings: unknown }> }>(await h.call('warapp_get_game', { game_id: GAME }));
-    await h.call('warapp_plan_turn', { game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     expect(first.mods?.find((m) => m.id === 677)?.settings).toEqual({ MeteorDamage: 5 });
     expect(second.mods).toEqual(first.mods);
     expect(count(Method.GetGameSettings)).toBe(1);
@@ -138,8 +138,8 @@ describe('GetHistory that gave nothing is not asked again for a while (per game,
 
   it('a second plan and a check of the same turn do not ask the empty history again, and plan the same', async () => {
     h = await harness([game([])], NO_MODS);
-    const first = payload<{ moves: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME }));
-    const second = payload<{ moves: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const first = payload<{ moves: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
+    const second = payload<{ moves: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     await h.call('warapp_check_plan', { game_id: GAME, orders: [{ kind: 'deploy', territory: 159, armies: 5 }] });
     expect(second.moves).toEqual(first.moves);
     expect(historyReads()).toBe(1);
@@ -151,11 +151,11 @@ describe('GetHistory that gave nothing is not asked again for a while (per game,
     const spy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
     try {
       h = await harness([game([])], NO_MODS);
-      await h.call('warapp_plan_turn', { game_id: GAME });
-      await h.call('warapp_plan_turn', { game_id: GAME });
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
       expect(historyReads()).toBe(1);
       skew = HISTORY_ASKED_TTL_MS + 1000;
-      await h.call('warapp_plan_turn', { game_id: GAME });
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
       expect(historyReads()).toBe(2);
     } finally {
       spy.mockRestore();
@@ -174,9 +174,9 @@ describe('GetHistory that gave nothing is not asked again for a while (per game,
         if (url.includes('GetHistory=true') && asked++ === 0) throw new Error('network down');
       },
     });
-    await h.call('warapp_plan_turn', { game_id: GAME });
-    await h.call('warapp_plan_turn', { game_id: GAME });
-    await h.call('warapp_plan_turn', { game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     // Failed, then answered with nothing (remembered), then not asked.
     expect(asked).toBe(2);
   });

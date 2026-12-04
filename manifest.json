@@ -249,7 +249,7 @@
     },
     {
       "name": "warapp_plan_turn",
-      "description": "Plan your turn from the live board: deploys and moves by name, expected bonuses, and submit-ready orders"
+      "description": "Plan your turn from the live board: a lean answer by default (submit-ready orders, income, threats, captures, warnings); view full for everything"
     },
     {
       "name": "warapp_check_plan",

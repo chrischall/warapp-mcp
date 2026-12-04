@@ -77,7 +77,7 @@ interface Strike {
   risked: number;
 }
 
-const plan = async (args: Record<string, unknown> = {}) => h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', ...args });
+const plan = async (args: Record<string, unknown> = {}) => h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', ...args });
 
 describe('warapp_plan_turn structured (#791)', () => {
   it('answers with the plan as data only: incomes, borders, free captures, bonus holds and the same orders', async () => {

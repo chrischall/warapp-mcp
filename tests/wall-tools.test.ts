@@ -107,7 +107,7 @@ describe('warapp_submit_turn: the committed wall read back', () => {
 describe('warapp_plan_turn: the wall plan', () => {
   const plan = async (hand: SyntheticCard[]) => {
     h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: server(undefined, hand).warapp });
-    const p = payload<{ orders: unknown[]; blockadePlan?: unknown; blockadePlanNote?: string }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<{ orders: unknown[]; blockadePlan?: unknown; blockadePlanNote?: string }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     await h.harness.close();
     h = undefined;
     return p;
@@ -156,7 +156,7 @@ describe('warapp_plan_turn: a wall plan offered', () => {
       throw new Error(`unexpected method ${req.method}`);
     };
     h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp });
-    const p = payload<Wall>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<Wall>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     await h.harness.close();
     h = undefined;
     return p;

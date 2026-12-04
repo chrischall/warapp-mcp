@@ -86,7 +86,7 @@ async function submit(args: Record<string, unknown>) {
 describe('decision log v2 capture (#437 task 1)', () => {
   it('warapp_plan_turn logs the build, plannedAt, the turn start and boot deadlines, the first mover, the hand and the advice', async () => {
     h = await liveHarness({ feed: [game('2')], warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const e = (await log())!.turns['3']!;
     expect(e.planner).toEqual({ version: expect.any(String), build: serverBuild() });
     // The fixture: lastTurnTime 2026-01-01T00:00:00, AutoBoot and DirectBoot 2880 minutes.
@@ -115,7 +115,7 @@ describe('decision log v2 capture (#437 task 1)', () => {
     await h.call('warapp_check_plan', { game_id: GAME, player: 'Ann', orders: [{ kind: 'deploy', territory: 161, armies: 5 }], enemy_deploy: 40 });
     e = (await log())!.turns['3']!;
     expect(e.checks?.checkPlan?.whatIf).toBe(true);
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     e = (await log())!.turns['3']!;
     expect(e.kind).toBe('planned');
     expect(e.checks?.checkPlan?.whatIf).toBe(true);
@@ -124,7 +124,7 @@ describe('decision log v2 capture (#437 task 1)', () => {
 
   it('warapp_submit_turn logs sentAt, the cards played and its checks', async () => {
     h = await liveHarness({ feed: [game('2')], pages: ME_PAGE, warapp: server() });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect((await submit({ game_id: GAME, player: 'Ann', orders: p.orders })).isError).toBeFalsy();
     const e = (await log())!.turns['3']!;
     expect(e.times?.sentAt).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
@@ -150,7 +150,7 @@ describe('decision log v2 capture (#437 task 1)', () => {
     // A team game: Bob is Ann's teammate, so the team's hand holds his Airlift too, yet it is not Ann's card.
     const teams = (game('2').players as Array<Record<string, string>>).map((p, i) => ({ ...p, team: i < 2 ? '0' : '1' }));
     h = await liveHarness({ feed: [game('2', { players: teams })], warapp: withHands() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const e = (await log())!.turns['3']!;
     // Ann's three cards, by type; her teammate's Airlift is not in her hand.
     expect(e.cards?.hand).toEqual([
@@ -168,7 +168,7 @@ describe('decision log v2 capture (#437 task 1)', () => {
 
   it('warapp_plan_turn logs a known first mover as who, source and verified', async () => {
     h = await liveHarness({ feed: [game('2')], warapp: server() });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', first_mover: 'opponent' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', first_mover: 'opponent' });
     const e = (await log())!.turns['3']!;
     expect(e.firstMover).toEqual({ who: 'opponent', source: 'explicit', verified: true });
     expect(fileText()).not.toMatch(/\b(Ann|Bob)\b/);
@@ -176,7 +176,7 @@ describe('decision log v2 capture (#437 task 1)', () => {
 
   it('warapp_submit_turn logs the cards its orders played (by name) and how many they discarded', async () => {
     h = await liveHarness({ feed: [game('2')], pages: ME_PAGE, warapp: withHands() });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     // The plan plays the Reinforcement and deploys its armies; the orders add a discard of the Spy.
     expect(p.orders).toContainEqual({ kind: 'card', card: R1 });
     const deployed = p.deploys.reduce((s, d) => s + d.armies, 0);

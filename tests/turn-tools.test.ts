@@ -145,7 +145,7 @@ describe('warapp_plan_turn', () => {
           [Method.GameRefresh]: refresh([{ id: ANN.inGame }, { id: BOB.inGame, surrendered: true }]),
         }),
       });
-      const p = payload<PlanPayload & { surrenderPending: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+      const p = payload<PlanPayload & { surrenderPending: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
       expect(p.surrenderPending).toEqual([{ inGameId: BOB.inGame, player: Number(BOB.feed), owedByMe: true, name: untrustedText('Bob') }]);
       expect(p.warnings[0]).toMatch(/surrender is waiting for you to accept it.*Bob.*7176543229.*UNVERIFIED.*owner's decision/);
     });
@@ -158,19 +158,19 @@ describe('warapp_plan_turn', () => {
           [Method.GameRefresh]: refresh([{ id: ANN.inGame }, { id: BOB.inGame, surrendered: true, acceptedBy: [ANN.inGame] }]),
         }),
       });
-      let p = payload<PlanPayload & { surrenderPending: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+      let p = payload<PlanPayload & { surrenderPending: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
       expect(p.surrenderPending).toEqual([{ inGameId: BOB.inGame, player: Number(BOB.feed), owedByMe: false, name: untrustedText('Bob') }]);
       expect(p.warnings.join('\n')).not.toMatch(/surrender is waiting/);
       await h.harness.close();
       h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-      p = payload<PlanPayload & { surrenderPending: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+      p = payload<PlanPayload & { surrenderPending: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
       expect(p.surrenderPending).toBeNull();
       await h.harness.close();
       h = await liveHarness({
         feed: [game('Playing')],
         warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD), [Method.GameRefresh]: refresh([{ id: ANN.inGame }, { id: BOB.inGame }]) }),
       });
-      p = payload<PlanPayload & { surrenderPending: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+      p = payload<PlanPayload & { surrenderPending: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
       expect(p.surrenderPending).toEqual([]);
     });
   });
@@ -186,10 +186,10 @@ describe('warapp_plan_turn', () => {
       winners: [{ territories: [133], bonuses: [116], income4: 13, income8: 26 }],
     };
     h = await liveHarness({ feed: [game('Playing', { numberOfTurns: '4' })], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const plain = payload<PlanPayload & { pace?: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const plain = payload<PlanPayload & { pace?: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(plain).not.toHaveProperty('pace');
     expect(await recordMapGame(h.dataDir, 39905, entry)).toBe('kept');
-    const p = payload<PlanPayload & { pace?: Record<string, unknown> }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload & { pace?: Record<string, unknown> }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.pace).toEqual({
       afterTurn: 4,
       mine: 5,
@@ -207,19 +207,19 @@ describe('warapp_plan_turn', () => {
     // Another turn: no pace.
     await h.harness.close();
     h = await liveHarness({ dataDir: h.dataDir, feed: [game('Playing', { numberOfTurns: '5' })], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    expect(payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }))).not.toHaveProperty('pace');
+    expect(payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }))).not.toHaveProperty('pace');
   });
 
   it('#606: strategy adds the menu, facts come by part on request, and every plan says what it can be asked for', async () => {
     h = await liveHarness({ feed: [game('Playing', { numberOfTurns: '4' })], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const plain = payload<PlanPayload & { strategy?: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const plain = payload<PlanPayload & { strategy?: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(plain).not.toHaveProperty('strategy');
     type Strat = {
       options: { captures: { target: number; needs: number | null }[]; holds: unknown[] };
       alternatives: { name: string; deploys: unknown[]; stress?: { safe: boolean | null } }[];
       note: string;
     };
-    const p = payload<PlanPayload & { strategy: Strat }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', strategy: true }));
+    const p = payload<PlanPayload & { strategy: Strat }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', strategy: true }));
     expect(p.orders).toEqual(plain.orders);
     expect(p.strategy.alternatives[0]!.name).toBe('default');
     expect(p.strategy.alternatives.length).toBeGreaterThanOrEqual(1);
@@ -235,7 +235,7 @@ describe('warapp_plan_turn', () => {
     expect(plain).not.toHaveProperty('facts');
     // Facts come only when asked for, and only the parts named.
     type Facts = { facts: { me?: { territories: number }; territories?: { owner: unknown }[]; past?: unknown[]; opponents?: unknown } };
-    const f = payload<PlanPayload & Facts>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', facts: ['me', 'territories', 'past'] }));
+    const f = payload<PlanPayload & Facts>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', facts: ['me', 'territories', 'past'] }));
     expect(f.orders).toEqual(plain.orders);
     expect(f.facts.me!.territories).toBeGreaterThan(0);
     expect(f.facts.territories!.some((t) => t.owner === 'me')).toBe(true);
@@ -247,14 +247,14 @@ describe('warapp_plan_turn', () => {
   it('warns that the income may be off when a setting the model does not compute is on (#38)', async () => {
     const settings = { ...(lobbyFixture().settings as Record<string, unknown>), ArmyCap: 3 };
     h = await liveHarness({ feed: [game('Playing', { settings })], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings.join('\n')).toMatch(/income 5 may be off.*army cap/i);
   });
 
   it('an enabled Sanctions card nobody played on me is no reason to call the income off', async () => {
     // The lobby fixture enables SanctionsCard (Percentage 0.6); the board has no card in effect.
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings.join('\n')).not.toMatch(/may be off: .*Sanctions/);
   });
 
@@ -262,7 +262,7 @@ describe('warapp_plan_turn', () => {
     // 9 armies of mine on the board, income 5, cap 2×: round(2 × 5) − 9 = 1.
     const settings = { ...(lobbyFixture().settings as Record<string, unknown>), ArmyCap: 2 };
     h = await liveHarness({ feed: [game('Playing', { settings })], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.income).toBe(1);
     expect(p.incomeCapped).toEqual({ uncapped: 5, cap: 2, armies: 9, limit: 10, received: 1, cut: true });
     expect(p.deploys.reduce((n, d) => n + d.armies, 0)).toBe(1);
@@ -275,12 +275,12 @@ describe('warapp_plan_turn', () => {
   it('the army cap (#253): below the cap the income is unchanged, and no cap means no incomeCapped', async () => {
     const settings = { ...(lobbyFixture().settings as Record<string, unknown>), ArmyCap: 3 };
     h = await liveHarness({ feed: [game('Playing', { settings })], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.income).toBe(5);
     expect(p.incomeCapped).toEqual({ uncapped: 5, cap: 3, armies: 9, limit: 15, received: 5, cut: false });
     await h.harness.close();
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const q = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const q = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(q.income).toBe(5);
     expect(q.incomeCapped).toBeUndefined();
   });
@@ -291,27 +291,27 @@ describe('warapp_plan_turn', () => {
       feed: [game('Playing', { numberOfTurns: '0', settings })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(null) }),
     });
-    const res = await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    const res = await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/press Begin.*warapp_begin_turn.*Begin starts the turn timer/s);
   });
 
   it('min_win_chance (S2): passed to the planner, 0.5–1 only', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const base = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'expand' }));
+    const base = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'expand' }));
     const p = payload<PlanPayload>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'expand', min_win_chance: 0.9 }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'expand', min_win_chance: 0.9 }),
     );
     // 0% luck under straight rounding: every chance is 0 or 1, so the sizes stay the same.
     expect(p.moves).toEqual(base.moves);
     expect(p.rationale.join('\n')).toMatch(/sized for at least a 90% win chance/);
-    const bad = await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', min_win_chance: 0.3 });
+    const bad = await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', min_win_chance: 0.3 });
     expect(bad.isError).toBe(true);
   });
 
   it('scale: a game of more than 16 opponents reports the far ones summed; a small one has no scale block', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const small = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const small = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(small).not.toHaveProperty('scale');
     await h.harness.close();
     const g = game('Playing');
@@ -326,7 +326,7 @@ describe('warapp_plan_turn', () => {
     }));
     h = await liveHarness({ feed: [{ ...g, players: [...(g.players as unknown[]), ...extra] }], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     const big = payload<PlanPayload & { scale?: { opponents: number; near: number; far: { count: number; estimatedDeploy: number | null; note: string } } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
     );
     expect(big.scale).toMatchObject({ opponents: 18, near: 1, far: { count: 17 } });
     expect(big.scale!.far.note).toMatch(/large game/);
@@ -338,7 +338,7 @@ describe('warapp_plan_turn', () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     // R3: completing bonus 118 leaves all three members facing Bob's ~11 with a next income
     // of 7, so `balanced` refuses it (see below); `expand` ignores defence and completes it.
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'expand' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'expand' }));
     expect(p.untrusted_content).toBe(true);
     expect(p.game).toEqual({ id: GAME, name: 'Synthetic lobby game', turn: 3 });
     expect(p.player).toEqual({ id: Number(ANN.feed), name: 'Ann' });
@@ -382,7 +382,7 @@ describe('warapp_plan_turn', () => {
 
   it('the default goal (balanced) does not complete a bonus it cannot hold next turn (R3)', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.goal).toBe('balanced');
     expect(p.expected.bonusesCompleted).toEqual([]);
     expect(p.moves.some((m) => m.kind === 'attack')).toBe(false);
@@ -399,7 +399,7 @@ describe('warapp_plan_turn', () => {
       pages: { 'https://war.app/InviteToken': `<p>Your invite token is ${ANN.feed}</p>` },
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, goal: 'expand' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, goal: 'expand' }));
     expect(p.player).toEqual({ id: Number(ANN.feed), name: 'Ann' });
     expect(p.moves.length).toBeGreaterThan(0);
   });
@@ -407,7 +407,7 @@ describe('warapp_plan_turn', () => {
   it('accepts each goal and describes all five', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     for (const goal of ['balanced', 'expand', 'complete-bonus', 'defend', 'siege']) {
-      const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal }));
+      const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal }));
       expect(p.goal).toBe(goal);
     }
     const tool = (await h.harness.client.listTools()).tools.find((t) => t.name === 'warapp_plan_turn')!;
@@ -422,7 +422,7 @@ describe('warapp_plan_turn', () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     // R3: `defend` (like `balanced`) no longer completes this indefensible bonus; `expand`
     // still does, and R2's re-valuation keeps its borders under every goal.
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'expand' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'expand' }));
     expect(p.goal).toBe('expand');
     // Both threatened borders carry +1.3 at the start of the turn (#122: their share of bonus
     // 118, being built): Hornwood's hold is cheap and it is not conceded; Sheepshead Hills' (5)
@@ -444,7 +444,7 @@ describe('warapp_plan_turn', () => {
     // share of bonus 118, #122), more than 3 × its worth, so it is conceded, and its 2 movable
     // armies withdraw to Hornwood (6), which holds. (Completing bonus 118 from it is refused by
     // R3: the bonus could not be held next turn.)
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.conceded).toEqual([{ id: 161, name: mapName(161) }]);
     // #127: no Order Priority card in hand (and a 2-army withdrawal is not worth one): no advice.
     expect(p.cardAdvice).toBeNull();
@@ -469,7 +469,7 @@ describe('warapp_plan_turn', () => {
       { id: 135, fogLevel: 4, owner: -1, armies: 0, fogged: true },
     ];
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(held) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.conceded.map((c) => c.id)).toEqual([157, 159, 161]);
     expect(p.expected.nextIncome).toBe(7);
     expect(p.expected.nextIncomeIfConcededFall).toBe(5);
@@ -490,7 +490,7 @@ describe('warapp_plan_turn', () => {
 
   it('omits the at-risk fields when nothing is conceded (#109)', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'expand' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'expand' }));
     expect(p.conceded).toEqual([]);
     expect(p.expected).not.toHaveProperty('nextIncomeIfConcededFall');
     expect(p.expected).not.toHaveProperty('bonusesAtRisk');
@@ -513,7 +513,7 @@ describe('warapp_plan_turn', () => {
       { id: 135, fogLevel: 4, owner: -1, armies: 0, fogged: true },
     ];
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(multi) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', focus: [118] }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', focus: [118] }));
     expect(p.multiSourceCaptures).toEqual([{ id: 157, name: mapName(157) }]);
     expect(p.moves.filter((m) => m.kind === 'attack').map((m) => [m.from.id, m.to.id, m.armies])).toEqual([
       [1567, 157, 10],
@@ -523,13 +523,13 @@ describe('warapp_plan_turn', () => {
     // A plan with no combined capture reports an empty list.
     await h.harness.close();
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const q = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const q = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(q.multiSourceCaptures).toEqual([]);
   });
 
   it('reports the frontier budget (#71): one line on compact, the numbers on full', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const compact = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const compact = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(compact.frontier).toMatch(
       /^\d+ borders \(\d+ facing an enemy\): holding them next turn needs \d+, next income \d+$/,
     );
@@ -546,7 +546,7 @@ describe('warapp_plan_turn', () => {
 
   it('reports the offensive options (#72) on full only', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const compact = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const compact = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(compact.offence).toBeUndefined();
     const full = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', view: 'full' }));
     expect(Array.isArray(full.offence)).toBe(true);
@@ -559,26 +559,26 @@ describe('warapp_plan_turn', () => {
   it('reports the enemy deploy estimate; enemy_deploy overrides it', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     // Bob shows 7 next to Ann and holds no visible bonus: base 5 + 0 = 5 (its stack plays no part, #119).
-    const def = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const def = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(def.enemyDeploy).toBe(5);
     expect(def.warnings.join('\n')).toMatch(
       /Enemy deploy estimate for player \d+: ~5 \(base 5 \+ visible bonuses \+0 = 5.*largest stack next to me \(7\).*unknown/,
     );
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', enemy_deploy: 0 }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', enemy_deploy: 0 }));
     expect(p.enemyDeploy).toBe(0);
     expect(p.warnings.join('\n')).toMatch(/~0 \(your estimate\)/);
-    const bad = await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', enemy_deploy: -1 });
+    const bad = await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', enemy_deploy: -1 });
     expect(bad.isError).toBe(true);
   });
 
   it('#368: known_income replaces one opponent\'s estimate, and the warning says it was supplied', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     const p = payload<PlanPayload>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', known_income: [{ player: Number(BOB.feed), income: 27 }] }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', known_income: [{ player: Number(BOB.feed), income: 27 }] }),
     );
     expect(p.enemyDeploy).toBe(27);
     expect(p.warnings.join('\n')).toMatch(/Enemy deploy estimate for player \d+: ~27 \(the known income you supplied \(known_income\), in place of the estimate ~5\)/);
-    const bad = await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', known_income: [{ player: 1, income: -1 }] });
+    const bad = await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', known_income: [{ player: 1, income: -1 }] });
     expect(bad.isError).toBe(true);
   });
 
@@ -586,16 +586,16 @@ describe('warapp_plan_turn', () => {
     h = await liveHarness({ feed: [game('Playing', { numberOfTurns: '3' })], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     const dir = h.dataDir;
     const file = join(dir, 'siege', `${GAME}-${ANN.feed}.json`);
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'siege', enemy_deploy: 3 });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'siege', enemy_deploy: 3 });
     expect(existsSync(file)).toBe(false);
     const first = payload<{ siege: { target: number; memory: { startedTurn: number; turns: number } } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'siege' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'siege' }),
     );
     expect(first.siege.memory).toMatchObject({ startedTurn: 4, turns: 1 });
     await h.harness.close();
     h = await liveHarness({ dataDir: dir, feed: [game('Playing', { numberOfTurns: '4' })], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     const second = payload<{ siege: { memory: { startedTurn: number; turns: number; opponentIncomeTrend: unknown[] } } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'siege' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'siege' }),
     );
     expect(second.siege.memory).toMatchObject({ startedTurn: 4, turns: 2 });
     expect(second.siege.memory.opponentIncomeTrend).toHaveLength(2);
@@ -611,9 +611,9 @@ describe('warapp_plan_turn', () => {
     h = await liveHarness({ feed: [game('Playing', { numberOfTurns: '3' })], warapp: routes({ [Method.GetLatestGameInfo]: board(contested) }) });
     const dir = h.dataDir;
     const file = join(dir, 'bonus-attempts', `${GAME}-${ANN.feed}.json`);
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', enemy_deploy: 3 });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', enemy_deploy: 3 });
     expect(existsSync(file)).toBe(false);
-    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(first.moves.some((m) => m.kind === 'attack' && m.to.id === 157)).toBe(true);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
       gameId: GAME,
@@ -623,7 +623,7 @@ describe('warapp_plan_turn', () => {
     expect(first.expected.bonusesCompleted.map((b) => b.id)).toEqual([118]);
     // A drop running from turn 3 to 5: nothing goes into bonus 118, and the plan says so.
     writeFileSync(file, JSON.stringify({ gameId: GAME, playerId: Number(ANN.feed), bonuses: [{ bonusId: 118, attempts: [], drop: { from: 3, until: 5 } }] }));
-    const dropped = payload<PlanPayload & { bonusPush: unknown[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const dropped = payload<PlanPayload & { bonusPush: unknown[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(dropped.moves.some((m) => m.kind === 'attack' && m.to.id === 157)).toBe(false);
     expect(dropped.bonusPush).toEqual([{ bonusId: 118, kind: 'dropped', why: 'still-dropped', from: 3, until: 5, failedTurns: [] }]);
     expect(JSON.parse(readFileSync(file, 'utf8')).bonuses).toEqual([{ bonusId: 118, attempts: [], drop: { from: 3, until: 5 } }]);
@@ -632,11 +632,11 @@ describe('warapp_plan_turn', () => {
 
   it('#385: the siege goal is named as siege, and siege_target under another goal is warned about', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const siege = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'siege' }));
+    const siege = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'siege' }));
     expect(siege.warnings.join('\n')).toMatch(/Goal siege was given explicitly/);
     expect(siege.warnings.join('\n')).not.toMatch(/Goal balanced was given explicitly/);
     const other = payload<PlanPayload>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'balanced', siege_target: Number(BOB.feed) }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'balanced', siege_target: Number(BOB.feed) }),
     );
     expect(other.warnings.join('\n')).toMatch(/siege_target is ignored/);
   });
@@ -644,7 +644,7 @@ describe('warapp_plan_turn', () => {
   it('focus takes bonus names or ids; reserve is held out of captures', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     const p = payload<PlanPayload>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', focus: ['Broken Branch', 116], reserve: 5 }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', focus: ['Broken Branch', 116], reserve: 5 }),
     );
     expect(p.rationale.join('\n')).toMatch(/Hold a reserve of 5/);
     expect(p.moves.filter((m) => m.kind === 'attack').every((m) => m.from.id !== 161 || m.armies <= 2)).toBe(true);
@@ -652,14 +652,14 @@ describe('warapp_plan_turn', () => {
 
   it('an unknown focus bonus is a clear error', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const res = await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', focus: ['No Such Bonus'] });
+    const res = await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', focus: ['No Such Bonus'] });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/No bonus matches "No Such Bonus"/);
   });
 
   it('an ambiguous focus bonus lists the matches', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const res = await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', focus: ['The'] });
+    const res = await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', focus: ['The'] });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/"The" matches \d+ bonuses: /);
     expect(h.exchanges).toEqual([]);
@@ -703,7 +703,7 @@ describe('warapp_plan_turn', () => {
 
   it('with no goal the game profile picks it; compact shows format, phase and standing (S1)', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.goalSource).toBe('profile');
     expect(Object.keys(p.profile)).toEqual(['guard', 'format', 'phase', 'standing']);
     // #276: the guard case leads, on in the lobby fixture.
@@ -737,7 +737,7 @@ describe('warapp_plan_turn', () => {
   it('names the guard case at the top of the profile, on and off, compact and full (#276)', async () => {
     const off = { ...(lobbyFixture().settings as Record<string, unknown>), OneArmyStandsGuard: false };
     h = await liveHarness({ feed: [game('Playing', { settings: off })], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const compact = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const compact = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(Object.keys(compact.profile)[0]).toBe('guard');
     expect(compact.profile.guard).toMatchObject({ case: 'off', stated: true, interiorDefence: expect.stringMatching(/hollow/) });
     const full = payload<PlanPayload & { profile: { notes: string[] } }>(
@@ -803,7 +803,7 @@ describe('warapp_plan_turn', () => {
       feed: [game('Playing', {}, { hasCommittedOrders: 'True' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings[0]).toMatch(/already committed orders/);
     expect(p.warnings[0]).toContain('warapp_uncommit_turn');
   });
@@ -812,7 +812,7 @@ describe('warapp_plan_turn', () => {
     'refuses outside a turn phase (%s) and reads nothing through the bridge',
     async (state) => {
       h = await liveHarness({ feed: [game(state)] });
-      const res = await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+      const res = await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
       expect(res.isError).toBe(true);
       expect(textOf(res)).toMatch(new RegExp(`not in a turn phase \\(game state: ${state}\\)`));
       expect(h.exchanges).toEqual([]);
@@ -823,7 +823,7 @@ describe('warapp_plan_turn', () => {
     const g = game('Playing');
     delete g.numberOfTurns;
     h = await liveHarness({ feed: [g], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.game.turn).toBeNull();
   });
 });
@@ -838,7 +838,7 @@ describe('the seat and the hand (#130)', () => {
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
     for (const [tool, args] of [
-      ['warapp_plan_turn', { game_id: GAME }],
+      ['warapp_plan_turn', { structured: false, game_id: GAME }],
       ['warapp_submit_turn', { game_id: GAME, orders: [{ kind: 'deploy', territory: 159, armies: 5 }] }],
     ] as const) {
       const res = await h.call(tool, args);
@@ -855,7 +855,7 @@ describe('the seat and the hand (#130)', () => {
     const noEntry = () => ({ body: (w: Writer) => writeLatestGameInfo(w, BOARD, [BOB.inGame]) }) satisfies Partial<ReplyFrame>;
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: noEntry }) });
     const p = payload<PlanPayload & { cards: { hand: unknown[]; handReadable?: boolean } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME }),
     );
     expect(p.cards.handReadable).toBe(false);
     expect(p.warnings.join('\n')).toMatch(/hand could not be read/);
@@ -865,7 +865,7 @@ describe('the seat and the hand (#130)', () => {
 
   it('a readable empty hand says nothing about it', async () => {
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<PlanPayload & { cards: { handReadable?: boolean } }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<PlanPayload & { cards: { handReadable?: boolean } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.cards).not.toHaveProperty('handReadable');
     expect(p.warnings.join('\n')).not.toMatch(/hand could not be read/);
   });
@@ -888,7 +888,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { history: [{ turn: 0, standing: [] }, { turn: 1, standing: previous }] })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.trendSource).toBe('history');
     expect(p.warnings.join('\n')).toMatch(building(3, 7));
     // The observed-deploy rationale names the two turns compared (#69).
@@ -903,8 +903,8 @@ describe('warapp_plan_turn — threat trend', () => {
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
       env: { WARAPP_DECISION_LOG: 'off' },
     });
-    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
-    const second = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
+    const second = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect([first.trendSource, second.trendSource]).toEqual(['history', 'history']);
     expect(h.calls.filter((c) => c.url.includes('GetHistory=true'))).toHaveLength(2);
   });
@@ -912,7 +912,7 @@ describe('warapp_plan_turn — threat trend', () => {
   it('(h) falls back to the cached board of the previous turn, and caches each planned board', async () => {
     // Turn 3: no history, no cache. The board is cached as turn 3.
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(first.trendSource).toBeNull();
     expect(first.warnings.join('\n')).not.toMatch(/is building/);
     const cached = JSON.parse(readFileSync(cacheFile(h.dataDir), 'utf8')) as { turns: object; playerId: number };
@@ -928,7 +928,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(grown) }),
     });
-    const second = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const second = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(second.trendSource).toBe('cache');
     expect(second.warnings.join('\n')).toMatch(building(7, 12));
     expect(Object.keys((JSON.parse(readFileSync(cacheFile(dir), 'utf8')) as { turns: object }).turns)).toEqual(['3', '4']);
@@ -942,7 +942,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '4' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(grown) }),
     });
-    const third = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const third = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(third.trendSource).toBe('cache');
     expect(h.calls.some((c) => c.url.includes('GetHistory=true'))).toBe(false);    // #303: my income on the cached boards of turns 3 and 4 and this one, as the trend (compact: one line).
     const trend = (third as unknown as { incomeTrend?: unknown }).incomeTrend;
@@ -953,7 +953,7 @@ describe('warapp_plan_turn — threat trend', () => {
   it('(h) reports the outlook once 3 turns of boards agree, and logs it name-free per game (#178)', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     const first = payload<PlanPayload & { outlook: { state: string | null; basis: string } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
     );
     expect(first.outlook.state).toBeNull();
     expect(first.outlook.basis).toMatch(/Only 1 turn of boards/);
@@ -995,7 +995,7 @@ describe('warapp_plan_turn — threat trend', () => {
 
   it('(h) the verified cached board of the previous turn beats an unverified history standing (#131)', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const dir = h.dataDir;
     await h.harness.close();
     // Turn 4: history says Bob had 3 on turn 3; the board this server planned on (verified) said 7.
@@ -1005,7 +1005,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3', history: [{ turn: 0, standing: [] }, { turn: 1, standing: [] }, { turn: 2, standing: previous }] })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(grown) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.trendSource).toBe('cache');
     expect(p.warnings.join('\n')).toMatch(building(7, 12));
   });
@@ -1015,7 +1015,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { history: [{ turn: 0, standing: [] }, { turn: 1, standing: previous }] })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
-    const res = await h.call('warapp_plan_turn', { game_id: GAME, player: 'Nobody' });
+    const res = await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Nobody' });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/Nobody/);
     await new Promise((r) => setTimeout(r, 200));
@@ -1031,7 +1031,7 @@ describe('warapp_plan_turn — threat trend', () => {
       }),
     });
     h = live;
-    const res = await live.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    const res = await live.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     expect(res.isError).toBe(true);
     // The tool returns as soon as the board read fails; the history read, chained behind the
     // account read and the cache read, may not have reached GameFeed yet. Wait for it (bounded).
@@ -1044,7 +1044,7 @@ describe('warapp_plan_turn — threat trend', () => {
   it('(h) planning the same turn twice keeps the trend (the previous turn stays cached)', async () => {
     // Turn 3 planned and cached.
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const dir = h.dataDir;
     await h.harness.close();
 
@@ -1055,9 +1055,9 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3' }), game('Playing', { numberOfTurns: '3' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(grown) }),
     });
-    const once = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const once = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     const twice = payload<PlanPayload>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'defend' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'defend' }),
     );
     expect(once.trendSource).toBe('cache');
     expect(twice.trendSource).toBe('cache');
@@ -1066,7 +1066,7 @@ describe('warapp_plan_turn — threat trend', () => {
 
   it('(h) ignores a cache from any turn but the previous one', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const dir = h.dataDir;
     await h.harness.close();
     // Turn 5 is being played: the cached turn 3 is two turns old.
@@ -1075,7 +1075,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '4' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.trendSource).toBeNull();
   });
 
@@ -1084,7 +1084,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing'), { termsOfUse: 'x', error: 'Something broke' }],
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.trendSource).toBeNull();
     expect(p.deploys.reduce((s, d) => s + d.armies, 0)).toBe(5);
     expect(existsSync(cacheFile(h.dataDir))).toBe(true);
@@ -1135,7 +1135,7 @@ describe('warapp_plan_turn — threat trend', () => {
     for (let i = 0; i < 3; i++) {
       const before = upstream();
       live.exchanges.length = 0;
-      const res = await live.call('warapp_plan_turn', { game_id: GAME });
+      const res = await live.call('warapp_plan_turn', { structured: false, game_id: GAME });
       expect(res.isError, textOf(res)).toBeFalsy();
       counts.push(upstream() - before);
     }
@@ -1156,7 +1156,7 @@ describe('warapp_plan_turn — threat trend', () => {
       { playerID: 765432, message: 'want a truce? no attacks till turn 10', date: '2026-11-01T10:01:00Z' },
     ];
     h = await liveHarness({ feed: [game('Playing', { chat })], pages: SIGNED_IN, warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const res = await h.call('warapp_plan_turn', { game_id: GAME });
+    const res = await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     const p = payload<{ chat: Record<string, unknown> }>(res);
     // My own message is never unread; GameFeed names no channel.
     expect(p.chat).toMatchObject({ unread: { public: 0, team: 0, private: 0, unknown: 1 }, source: 'gamefeed', note: CHAT_SUMMARY_NOTE });
@@ -1217,7 +1217,7 @@ describe('warapp_plan_turn — threat trend', () => {
     ];
     const orders = async (extra: Record<string, unknown>) => {
       h = await liveHarness({ feed: [game('Playing', extra)], pages: SIGNED_IN, warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-      const p = payload<PlanPayload & { chat?: { messages?: unknown[] } }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+      const p = payload<PlanPayload & { chat?: { messages?: unknown[] } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
       await h.harness.close();
       h = undefined;
       return p;
@@ -1230,14 +1230,14 @@ describe('warapp_plan_turn — threat trend', () => {
 
   it('no chat in the game read: no chat field', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    expect(payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }))).not.toHaveProperty('chat');
+    expect(payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }))).not.toHaveProperty('chat');
   });
 
   it('(h) says since last turn: income against the expected, and the bonuses broken and territories lost (#194)', async () => {
     // Turn 3: Ann holds the whole of bonus 118 (159, 161, 157); the plan's expected next income is kept.
     const held = BOARD.map((t) => (t.id === 157 ? { ...t, owner: ANN.inGame } : t));
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(held) }) });
-    const first = payload<PlanPayload & { sinceLastTurn?: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const first = payload<PlanPayload & { sinceLastTurn?: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     // Nothing kept for turn 2: no line at all.
     expect(first.sinceLastTurn).toBeUndefined();
     const expected = first.expected.nextIncome;
@@ -1251,7 +1251,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3' }), game('Playing', { numberOfTurns: '3' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(lost) }),
     });
-    const compact = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const compact = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     const short = expected - compact.income;
     expect(short).toBeGreaterThan(0);
     expect(compact.sinceLastTurn).toBe(
@@ -1282,7 +1282,7 @@ describe('warapp_plan_turn — threat trend', () => {
 
   it('(h) since last turn names a cut by the army cap (#253)', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const dir = h.dataDir;
     await h.harness.close();
     // Turn 4 under a 2× cap: 9 armies on the board, income 5, round(2 × 5) − 9 = 1 is paid.
@@ -1292,7 +1292,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3', settings }), game('Playing', { numberOfTurns: '3', settings })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
-    const compact = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const compact = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(compact.sinceLastTurn).toMatch(/^Income 1 \(the army cap took 4 of 5\), \d+ below the \d+ expected when turn 3 was planned\./);
     const full = payload<{ sinceLastTurn: { armyCapCut?: unknown } }>(
       await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', view: 'full' }),
@@ -1302,8 +1302,8 @@ describe('warapp_plan_turn — threat trend', () => {
 
   it('(h) a what-if plan (an explicit goal or enemy_deploy) keeps no expected income for since last turn (#194)', async () => {
     h = await liveHarness({ feed: [game('Playing'), game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'expand' });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', enemy_deploy: 40 });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'expand' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', enemy_deploy: 40 });
     const dir = h.dataDir;
     await h.harness.close();
     h = await liveHarness({
@@ -1311,13 +1311,13 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
-    const p = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.sinceLastTurn).toMatch(/^Income \d+; turn 3 was not planned here\./);
   });
 
   it('(h) since last turn with nothing lost and the income met says so (#194)', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     const dir = h.dataDir;
     await h.harness.close();
     // Turn 4 on a board that earns what was expected: the plan's captures taken.
@@ -1329,7 +1329,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(after) }),
     });
-    const p = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.income).toBe(first.expected.nextIncome);
     expect(p.sinceLastTurn).toBe(`Income ${p.income}, as expected when turn 3 was planned. Since turn 3: nothing lost.`);
   });
@@ -1338,7 +1338,7 @@ describe('warapp_plan_turn — threat trend', () => {
     // No player beside Ann: the plan takes neutrals.
     const start = BOARD.map((t) => (t.id === 158 ? { ...t, owner: 0, armies: 1 } : t));
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(start) }) });
-    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const first = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     const [hit, ...rest] = first.expected.captures.map((c) => c.id);
     expect(hit).toBeDefined();
     const dir = h.dataDir;
@@ -1356,7 +1356,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3' }), game('Playing', { numberOfTurns: '3' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(after) }),
     });
-    const p = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.sinceLastTurn).toContain(
       `Since turn 3: the capture of ${mapName(hit!)} (#${hit}) failed: Bob holds it — your attack hit their fresh capture`,
     );
@@ -1370,7 +1370,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3' })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(after) }),
     });
-    const fresh = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const fresh = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(fresh).not.toHaveProperty('sinceLastTurn');
     expect({ deploys: p.deploys, moves: p.moves }).toEqual({ deploys: fresh.deploys, moves: fresh.moves });
   });
@@ -1380,7 +1380,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { numberOfTurns: '3', history: [{ turn: 0, standing: [] }, { turn: 1, standing: [] }, { turn: 2, standing: previous }] })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD.map((t) => (t.id === 161 ? { ...t, owner: 0 } : t))) }),
     });
-    const p = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload & { sinceLastTurn: string }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.sinceLastTurn).toBe(`Income ${p.income}; turn 3 was not planned here. Since turn 3: lost ${mapName(161)} (#161).`);
   });
 
@@ -1389,7 +1389,7 @@ describe('warapp_plan_turn — threat trend', () => {
       feed: [game('Playing', { history: { turn1: 'garbage' } })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.trendSource).toBeNull();
   });
 });
@@ -1405,7 +1405,7 @@ describe('a refused board is never cached (#148)', () => {
     }) satisfies Partial<ReplyFrame>;
 
   it.each([
-    ['warapp_plan_turn', { game_id: GAME, player: 'Ann' }],
+    ['warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }],
     ['warapp_track_opponents', { game_id: GAME, player: 'Ann' }],
     ['warapp_get_live_board', { game_id: GAME }],
   ])('%s fails and writes no boards/ file', async (tool, args) => {
@@ -1442,7 +1442,7 @@ describe('warapp_plan_turn — never stand still (#107)', () => {
       feed: [game('Playing', { numberOfTurns: '1', settings: modelledSettings() })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(OPENING) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.profile.phase).toBe('opening');
     expect(p.conceded.map((t) => t.id)).toEqual([158]);
     expect(p.moves.map((m) => [m.from.id, m.to.id, m.armies, m.kind])).toEqual([[158, 157, 6, 'attack']]);
@@ -2129,7 +2129,7 @@ describe('cards in the turn tools', () => {
       feed: [game('Playing')],
       warapp: routes({ [Method.GetLatestGameInfo]: withHand([{ id: R1, type: 1, armies: 5 }, { id: OP, type: 4 }]) }),
     });
-    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.cards.hand.map((c) => c.name)).toEqual(['Reinforcement', 'Order Priority']);
     expect(p.cards.maxCardsHold).toBe(5);
     expect(p.cards.playRequired).toBe(false);
@@ -2146,7 +2146,7 @@ describe('cards in the turn tools', () => {
     // As in "reports a conceded border": Sheepshead Hills is conceded and withdraws its 2 movable
     // armies — under ORDER_PRIORITY_MIN_ARMIES, so the card stays in hand.
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: withHand([{ id: OP, type: 4 }]) }) });
-    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.cardAdvice).toBeNull();
     expect(p.cards.plays).toEqual([]);
     expect(p.orders.some((o) => o.kind === 'card')).toBe(false);
@@ -2173,16 +2173,16 @@ describe('cards in the turn tools', () => {
           }) satisfies Partial<ReplyFrame>,
       }),
     });
-    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.cardAdvice).toBe('order-priority');
     expect(p.moves[0]).toEqual(expect.objectContaining({ from: { id: 158, name: mapName(158) }, kind: 'attack' }));
     // Moving first this turn (#127), the card is not needed: it stays in hand.
     // first_mover is named and shaped as warapp_check_plan's argument.
-    const first = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', first_mover: 'me' }));
+    const first = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', first_mover: 'me' }));
     expect(first.cardAdvice).toBeNull();
     expect(first.orders.some((o) => o.kind === 'card')).toBe(false);
     // Moving second, the card is advised as when unknown.
-    const second = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', first_mover: 'opponent' }));
+    const second = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', first_mover: 'opponent' }));
     expect(second.cardAdvice).toBe('order-priority');
     expect(p.cards.playRequired).toBe(false);
     expect(p.cards.plays).toEqual([{ id: OP, name: 'Order Priority' }]);
@@ -2216,23 +2216,23 @@ describe('cards in the turn tools', () => {
         }),
       });
     h = await harness('5');
-    const unknown = payload<CardsPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const unknown = payload<CardsPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(unknown.firstMover).toBeNull();
     expect(unknown.cardAdvice).toBe('order-priority');
     // Turn 6: the user says Ann moves first. Turn 8: remembered, so the card is not needed. (Past turn 4: #506's
     // opening guard is not what this tests.)
     await h.harness.close();
     h = await harness('5');
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', first_mover: 'me' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', first_mover: 'me' });
     await h.harness.close();
     h = await harness('7');
-    const later = payload<CardsPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const later = payload<CardsPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(later.firstMover).toMatchObject({ who: 'you', source: 'remembered', from: { turn: 6, source: 'explicit' } });
     expect(later.cardAdvice).toBeNull();
     // Turn 7 alternates: the opponent moves first, and the card is advised again.
     await h.harness.close();
     h = await harness('6');
-    const odd = payload<CardsPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const odd = payload<CardsPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(odd.firstMover).toMatchObject({ who: 'opponent', source: 'remembered', from: { turn: 6, source: 'explicit' } });
     expect(odd.cardAdvice).toBe('order-priority');
   });
@@ -2299,7 +2299,7 @@ describe('cards in the turn tools', () => {
           }) satisfies Partial<ReplyFrame>,
       }),
     });
-    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.cards.hand.map((c) => c.id)).toEqual([R1, OP]);
     expect(p.cards.plays).toEqual([]);
     expect(p.cards.armiesFromCards).toBe(0);
@@ -2454,7 +2454,7 @@ describe('cards in the turn tools', () => {
           }) satisfies Partial<ReplyFrame>,
       }),
     });
-    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.cards.hand).toHaveLength(6);
     // Over the limit by one: my own Blockade goes, not Bob's Spy (worth less, but read under him).
     expect(p.orders.filter((o) => o.kind === 'discard' || o.kind === 'card')).toEqual([{ kind: 'discard', card: BL }]);
@@ -2471,7 +2471,7 @@ describe('cards in the turn tools', () => {
       warapp: routes({ [Method.GetLatestGameInfo]: () => ({ body: (w) => writeLatestGameInfo(w, shared, [ANN.inGame, BOB.inGame]) }) }),
     });
     const p = payload<{ team?: { sharedBonuses: unknown[]; note: string }; rationale: string[] }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
     );
     expect(p.team?.sharedBonuses).toEqual([
       {
@@ -2489,7 +2489,7 @@ describe('cards in the turn tools', () => {
   it('plan_turn with my Bomb says where it changes the turn, or to hold it (#163)', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: withHand([{ id: GF, type: 13 }]) }) });
     const p = payload<CardsPayload & { cards: { advice?: { bomb?: { target: number | null; why: string } } } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
     );
     expect(p.cards.advice?.bomb).toEqual(expect.objectContaining({ why: expect.any(String) }));
     expect(p.warnings.join('\n')).toMatch(/(Hold the Bomb|^Bomb .+: halving)/m);
@@ -2498,7 +2498,7 @@ describe('cards in the turn tools', () => {
 
   it('plan_turn with no cards reports an empty hand and plays nothing', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.cards).toEqual({ hand: [], maxCardsHold: 5, playRequired: false, plays: [], discards: [], armiesFromCards: 0 });
     expect(p.orders.some((o) => o.kind === 'card')).toBe(false);
   });
@@ -2520,7 +2520,7 @@ describe('cards in the turn tools', () => {
     const withCards = (settings: Record<string, unknown>) =>
       game('Playing', { settings: { ...modelledSettings(), ...settings } });
     const call = async () =>
-      payload<CardsPayload>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'defend' }));
+      payload<CardsPayload>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'defend' }));
     h = await liveHarness({ feed: [withCards({})], warapp: routes({ [Method.GetLatestGameInfo]: board(quiet) }) });
     const off = await call();
     expect(off.orders.filter((o) => o.kind === 'move')).toEqual([]);
@@ -2550,7 +2550,7 @@ describe('cards in the turn tools', () => {
         ]),
       }),
     });
-    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.cards.playRequired).toBe(true);
     expect(p.cards.plays).toEqual([]);
     expect(p.cards.discards).toEqual([{ id: SP, name: 'Spy' }]);
@@ -2562,7 +2562,7 @@ describe('cards in the turn tools', () => {
   it('#434: plan_turn keeps an advised spy-card play out of the orders while its encoding is unverified live', async () => {
     h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: withHand([{ id: SP, type: 2 }]) }) });
     const p = payload<CardsPayload & { cards: { advice?: { spy?: { player: number; inOrders?: true } } } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
     );
     expect(p.cards.advice?.spy).toBeDefined();
     expect(p.cards.advice?.spy?.inOrders).toBeUndefined();
@@ -2572,7 +2572,7 @@ describe('cards in the turn tools', () => {
     unverified.delete('Spy');
     try {
       const v = payload<CardsPayload & { cards: { advice?: { spy?: { player: number; inOrders?: true } } } }>(
-        await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+        await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
       );
       expect(v.cards.advice?.spy?.inOrders).toBe(true);
       expect(v.orders).toContainEqual({ kind: 'card', card: SP, player: v.cards.advice!.spy!.player });
@@ -2595,7 +2595,7 @@ describe('cards in the turn tools', () => {
       }),
     });
     const p = payload<CardsPayload & { cards: { advice?: { gift?: { player: number; territories: number[]; inOrders?: true } } } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
     );
     expect(p.cards.advice?.gift).toMatchObject({ player: Number(BOB.feed), territories: [161], inOrders: true });
     expect(p.orders).toContainEqual({ kind: 'card', card: GF, target: 161, player: Number(BOB.feed) });
@@ -2620,7 +2620,7 @@ describe('cards in the turn tools', () => {
     // A plan that advises no Order Priority (with no enemy deploy both borders hold): the hand at
     // the limit forces nothing.
     const p = payload<CardsPayload>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', goal: 'defend', enemy_deploy: 0 }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', goal: 'defend', enemy_deploy: 0 }),
     );
     expect(p.cardAdvice).toBeNull();
     expect(p.cards.playRequired).toBe(false);
@@ -2644,7 +2644,7 @@ describe('cards in the turn tools', () => {
         ]),
       }),
     });
-    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<CardsPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.cards.playRequired).toBe(true);
     expect(p.cards.plays).toEqual([]);
     // The fixture game has more than two players, so Gift and Diplomacy keep their worth.
@@ -3170,7 +3170,7 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
   it('a Diplomacy card the decoder cannot be sure of changes nothing and says why', async () => {
     // Expiry 9 on turn 3: further off than the game's 2-turn Diplomacy allows.
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([dip(9)]) }) });
-    const p = payload<EffectPayload>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<EffectPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.relations).toBeUndefined();
     expect(p.cardsInEffect).toBeUndefined();
     expect(p.warnings.join('\n')).toMatch(/Diplomacy with player 7176543229 was read from the board, but the plan does not rely on it: .*longer than the game's Diplomacy duration/);
@@ -3178,7 +3178,7 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
 
   it("Sanctions on me cut the plan's income by the client's rule", async () => {
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([san(3)]) }) });
-    const p = payload<EffectPayload>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<EffectPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.income).toBe(2);
     expect(p.deploys.reduce((n, d) => n + d.armies, 0)).toBe(2);
     expect(p.cardsInEffect).toMatchObject({ sanctionsOnMe: [{ percentage: 0.6, untilTurn: 4 }], incomeBefore: 5, incomeAfter: 2, verified: false });
@@ -3216,7 +3216,7 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
   it('G2: Sanctions on an opponent show in cardsInEffect and cut its estimate read off the board', async () => {
     const onBob: SyntheticActiveCard = { card: 'Sanctions', target: BOB.inGame, by: ANN.inGame, guid: G2, expiresAfterTurn: 3 };
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([onBob]) }) });
-    const p = payload<EffectPayload>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<EffectPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.cardsInEffect).toMatchObject({
       sanctionsOnOthers: [{ player: expect.objectContaining({ id: Number(BOB.feed) }), percentage: 0.6, untilTurn: 4, estimateCut: true }],
       verified: false,
@@ -3231,10 +3231,10 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
 
   it('with no card in effect the plan is the one made without the decoder', async () => {
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([]) }) });
-    const a = payload<EffectPayload>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const a = payload<EffectPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     await h.harness.close();
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
-    const b = payload<EffectPayload>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const b = payload<EffectPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(a.orders).toEqual(b.orders);
     expect(a.income).toBe(5);
     expect(a.cardsInEffect).toBeUndefined();
@@ -3255,7 +3255,7 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
       (p.moves as unknown as { kind: string; to: { id: number } }[]).flatMap((m) => (m.kind === 'attack' ? [m.to.id] : []));
     // The planner's own test (tests/analysis/avoid-375.test.ts) shows the attacks it drops; here the arguments reach it.
     const avoided = payload<EffectPayload>(
-      await h.call('warapp_plan_turn', { game_id: GAME, avoid_territories: [157], avoid_players: [Number(BOB.feed)] }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, avoid_territories: [157], avoid_players: [Number(BOB.feed)] }),
     );
     expect(attacked(avoided).some((t) => t === 157 || t === 158)).toBe(false);
     const check = payload<{ warnings: string[] }>(
@@ -3288,7 +3288,7 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
     // The ledger stays name-free.
     expect(readFileSync(join(h.dataDir, 'relations', `${GAME}-${ANN.feed}.json`), 'utf8')).not.toMatch(/Ann|Bob/);
 
-    const plan = payload<EffectPayload & { intel?: Record<string, unknown> }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const plan = payload<EffectPayload & { intel?: Record<string, unknown> }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(attacked(plan).some((t) => t === 157 || t === 158)).toBe(false);
     expect(plan.enemyDeploy).toBe(27);
     expect(plan.intel).toMatchObject({
@@ -3307,7 +3307,7 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
 
     // Explicit arguments win, kind by kind (an empty list included).
     const over = payload<EffectPayload & { intel?: { overridden: string[] } }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, avoid_territories: [], avoid_players: [], known_income: [] }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, avoid_territories: [], avoid_players: [], known_income: [] }),
     );
     expect(over.enemyDeploy).toBe(5);
     expect(over.intel!.overridden).toEqual(['avoid_territories', 'avoid_players', 'known_income']);
@@ -3315,7 +3315,7 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
     // Four turns on, the income is stale: the estimate stands, with a warning.
     await h.harness.close();
     h = await liveHarness({ dataDir: h.dataDir, feed: [game('Playing', { numberOfTurns: '6' })], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([]) }) });
-    const later = payload<EffectPayload & { intel?: { stale: unknown[] } }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const later = payload<EffectPayload & { intel?: { stale: unknown[] } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(later.enemyDeploy).not.toBe(27);
     expect(later.intel!.stale).toEqual([{ player: Number(BOB.feed), income: 27, statedTurn: 3, turnsOld: 4 }]);
     expect(later.warnings.join('\n')).toMatch(/is 4 turns old, past 3: it is not applied and the estimate stands/);
@@ -3325,7 +3325,7 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
       await h.call('warapp_record_intel', { game_id: GAME, forget: { territories: [157], players: [Number(BOB.feed)], incomes: [Number(BOB.feed)] } }),
     );
     expect(forgot.intel).toEqual({ avoidTerritories: [], avoidPlayers: [], incomes: [] });
-    const after = payload<EffectPayload & { intel?: unknown }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const after = payload<EffectPayload & { intel?: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(after.intel).toBeUndefined();
   });
 
@@ -3722,7 +3722,7 @@ describe('Overridden bonus values in the turn tools (#62)', () => {
       feed: [game('Playing', { settings: overrideSettings(LIVE) })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(OVERRIDE_BOARD) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.income).toBe(21);
     const on = (id: number) => p.deploys.filter((d) => d.territory.id === id).reduce((n, d) => n + d.armies, 0);
     expect(on(9090) + on(3241)).toBe(21);
@@ -3767,7 +3767,7 @@ describe('Overridden bonus values in the turn tools (#62)', () => {
       feed: [game('Playing', { settings: cappedSettings() })],
       warapp: routes({ [Method.GetLatestGameInfo]: board(OVERRIDE_BOARD) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.income).toBe(17);
     expect(p.warnings.join('\n')).toMatch(
       /Local Deployment: the army cap cuts your income from 21 to 17, and which bonus pools the 4 come out of is not known/,
@@ -4401,7 +4401,7 @@ describe('Income on an overlapping-bonus map (#85)', () => {
 
   it("plan_turn's income is the hand-computed rule, and its orders pass submit_turn's deploy check", async () => {
     h = await liveHarness({ feed: [overlapGame()], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: board(OVERLAP_BOARD) }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.income).toBe(BOARD_INCOME);
     expect(p.deploys.reduce((s, d) => s + d.armies, 0)).toBe(BOARD_INCOME);
     const preview = payload<{ confirmToken?: string }>(
@@ -4416,7 +4416,7 @@ describe('Income on an overlapping-bonus map (#85)', () => {
       pages: ME_PAGE,
       warapp: routes({ [Method.GetLatestGameInfo]: withHand([{ id: R1, type: 1, armies: 4 }]) }),
     });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.income).toBe(BOARD_INCOME + 4);
     expect(p.deploys.reduce((s, d) => s + d.armies, 0)).toBe(BOARD_INCOME + 4);
     expect(p.warnings.join('\n')).toMatch(/includes 4 armies from the Reinforcement card/);
@@ -4484,7 +4484,7 @@ describe('warapp_plan_turn finishing a player off (#179): the move order, the ca
     exits?: Array<{ player: number; stacks: Array<{ territory: Named; movable: number; own: Named[]; neutrals: Named[]; mine: Named[] }> }>;
   }
   const plan = async (args: Record<string, unknown> = {}) =>
-    payload<FinishPayload>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', ...args }));
+    payload<FinishPayload>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', ...args }));
   const COVER = new RegExp(`Cover player ${BOB.feed}'s exits \\(#179\\)`);
   const FINISHED = new RegExp(`Finish off player ${BOB.feed}`);
 
@@ -4629,7 +4629,7 @@ describe("warapp_plan_turn: opponents' Reinforcement plays read from the last tu
 
   it('with card plays not fogged, the seen play restarts the clock, and the plan keeps it for the next turns', async () => {
     h = await liveHarness({ feed: [feed(false)], warapp: routes({ [Method.GetLatestGameInfo]: withTurn }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     const text = p.warnings.join('\n');
     expect(text).toMatch(/played a Reinforcement card on turn 6 \(seen in that turn's orders: card plays are not fogged in this game\), so none is added until the next can be due: turn 9/);
     expect(text).not.toMatch(/may hold a Reinforcement card/);
@@ -4637,7 +4637,7 @@ describe("warapp_plan_turn: opponents' Reinforcement plays read from the last tu
   });
   it('with card plays fogged, nothing is read or kept: the clock alone, as before', async () => {
     h = await liveHarness({ feed: [feed(true)], warapp: routes({ [Method.GetLatestGameInfo]: withTurn }) });
-    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings.join('\n')).toMatch(/may hold a Reinforcement card from turn 4 \(the card clock\): \+20/);
     expect(await readSeenPlays(h.dataDir, GAME, Number(ANN.feed))).toEqual(new Map());
   });

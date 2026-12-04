@@ -108,7 +108,7 @@ describe('warapp_plan_turn: the Bomb plan', () => {
         throw new Error(`unexpected method ${req.method}`);
       };
       h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp });
-      const p = payload<{ orders: unknown[]; bombPlan?: unknown; bombPlanNote?: string }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+      const p = payload<{ orders: unknown[]; bombPlan?: unknown; bombPlanNote?: string }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
       await h.harness.close();
       h = undefined;
       return p;
@@ -129,7 +129,7 @@ describe('warapp_plan_turn: a Bomb plan offered', () => {
     const board = BOARD.map((t) => (t.id === 158 ? { ...t, armies: 14 } : t));
     h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: server(undefined, board).warapp });
     type Plan = { orders: unknown[]; bombPlan: { bomb: { target: { id: number }; armies: number; leaves: number }; orders: unknown[]; delta: Record<string, unknown>; cardsSpent: number; cardsLeft: number } };
-    const p = payload<Plan>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<Plan>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.bombPlan.bomb).toMatchObject({ target: { id: 158 }, armies: 14, leaves: 7 });
     expect(p.bombPlan.orders).toContainEqual({ kind: 'card', card: BOMB, target: 158 });
     expect(p.bombPlan.delta).toHaveProperty('borders');

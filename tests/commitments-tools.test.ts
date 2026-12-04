@@ -83,7 +83,7 @@ async function confirmed(commitments: unknown[], message = 'a message') {
 }
 const ledger = async () => readLedger(h!.dataDir, GAME, Number(ANN.feed));
 const plannedMoves = async () =>
-  payload<{ moves: Array<{ from: { id: number }; to: { id: number } }> }>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' })).moves.map(
+  payload<{ moves: Array<{ from: { id: number }; to: { id: number } }> }>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' })).moves.map(
     (m) => [m.from.id, m.to.id],
   );
 
@@ -348,7 +348,7 @@ describe('warapp_submit_turn warns when orders break a commitment', () => {
       await h!.call('warapp_submit_turn', {
         game_id: GAME,
         orders: [
-          { kind: 'deploy', territory: 159, armies: payload<{ income: number }>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' })).income },
+          { kind: 'deploy', territory: 159, armies: payload<{ income: number }>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' })).income },
           { kind: 'move', from: 159, to: 158, armies: 4 },
         ],
       }),
@@ -368,7 +368,7 @@ describe('warapp_plan_turn warns when the plan breaks a commitment', () => {
       ...emptyLedger(GAME, me),
       commitments: [{ id: 'c1', sentTurn: TURN - 1, kind: 'no-attack', with: Number(BOB.feed), scope: 'all', fromTurn: TURN - 1, toTurn: TURN + 1 }],
     });
-    const plan = payload<{ warnings: string[]; moves: Array<{ to: { id: number } }> }>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const plan = payload<{ warnings: string[]; moves: Array<{ to: { id: number } }> }>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     // The plan is the planner's: a chat promise changes no estimate and no order.
     expect(plan.moves.some((m) => m.to.id === 158)).toBe(true);
     expect(plan.warnings.join('\n')).toMatch(
@@ -378,7 +378,7 @@ describe('warapp_plan_turn warns when the plan breaks a commitment', () => {
 
   it('no warning when no commitment applies', async () => {
     await start(quiet);
-    const plan = payload<{ warnings: string[] }>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const plan = payload<{ warnings: string[] }>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(plan.warnings.join('\n')).not.toMatch(/chat promises/);
   });
 });
@@ -391,7 +391,7 @@ describe('warapp_submit_turn: an attack into the fog under a promise over all te
       ...emptyLedger(GAME, me),
       commitments: [{ id: 'c1', sentTurn: TURN - 1, kind: 'no-attack', with: Number(BOB.feed), scope: 'all', fromTurn: TURN - 1, toTurn: TURN }],
     });
-    const income = payload<{ income: number }>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' })).income;
+    const income = payload<{ income: number }>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' })).income;
     const text = JSON.stringify(
       payload(
         await h!.call('warapp_submit_turn', {

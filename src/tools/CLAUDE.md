@@ -914,6 +914,19 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   player still takes it below my income; the rest counted as the preview's `headroomOmittedPartners`), then the worst
   `HEADROOM_WARNING_ROWS` (5) — smallest deploy, then the most bonus income, then id — as `t<id> (bonus <id> +V) falls to
   N by player P from t<id>`, and a count of the rest; warapp_check_plan's `headroom` has every row.
+  **warapp_plan_turn's default is the lean view (owner, 2026-12-04; `src/tools/plan-lean.ts`).** With neither
+  `structured` nor view "full" the plan answers with the `structured: true` data slimmed (`leanLists`: territories as
+  `Name (id)`, opponents by id; weak borders, free captures and strikes capped at `LEAN_LIST_MAX` / `LEAN_STRIKES_MAX`,
+  every capture that completes a bonus kept; bonus holds only `completing` or `held` and not holdable,
+  `bonusHoldsOmitted` counting the rest), plus `gameNote`, `committed`, `goal`, `format`, `firstMover` {who, source},
+  `coalition`, `scale`, `chat` {unread, chatBlocks lines}, `incomeCapped`, `commerce`, the cards played, discarded or
+  advised (`leanCards`), any Airlift/Bomb/Blockade plan without its note, every warning whole, the rationale with the
+  idle-interior transfer lines folded into one and each line cut to `LEAN_RATIONALE_LINE_MAX` (300), and `more`
+  (`LEAN_MORE`). It reads no mods view (one GetGameSettings saved on a mod game) and no elimination route. `structured:
+  false` keeps the older prose answer in `view`'s rung; view "full" and `structured: true` (the turn queue's input) are
+  unchanged byte for byte, and the orders are the same in every view (`tests/plan-default-view.test.ts`). Measured
+  2026-12-04: the lobby fixture 13,208 → 9,066 characters, a 432-territory six-seat grid 20,922 → 11,517; warnings are
+  now the bulk (5.6 KB of the fixture's 9 KB).
 - **Local times (`WARAPP_TIMEZONE`, `src/local-time.ts`).** One output-layer wrapper (`withLocalTimes` in `registerAllTools`) adds a sibling in the owner's IANA zone beside every timestamp field of every tool's JSON (`time` → `localTime`, `xTime` → `xLocalTime`, else `<key>LocalTime`; ISO or GameFeed US-format UTC values under keys ending time/at/created/since); UTC fields unchanged, unset or invalid (one stderr note) → byte-identical answers. Hosted: set it on the registration.
 - **Known mods (mega-game part 4, `src/known-mods.ts`).** `settings.modIds` (`Mods[].ModID`, the same hunk as #524) lets
   `modsWarning` (plan_turn, check_plan, submit preview) name a mod whose published source was read and that changes no turn
@@ -1571,7 +1584,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `truce.noTarget` covers (a truce's covered territory, an avoided territory or player's, a skirted neutral), and a player
   that is no foe (a teammate, a Diplomacy card or enforced truce: `at-peace`), held by a binding truce (`truce`) or avoided
   (`avoided`). Every side effect of a plan runs
-  as for any view; the full view adds `freeCaptures` and `bonusHolds`; the default compact view is unchanged. On the
+  as for any view; the full view adds `freeCaptures` and `bonusHolds`; the prose compact view (`structured: false`) is unchanged. On the
   tools' fixture: compact 13.4 KB, full 21.8 KB, structured 1.6 KB.
   **The elimination route (#818; `src/analysis/elimination-route.ts`, `eliminationOf` in `src/tools/plan-brief.ts`;
   report only).** With `structured: true` or the full view, `warapp_plan_turn` adds `weakest` (absent when none: the

@@ -436,7 +436,7 @@ interface PlanPayload {
   rationale: string[];
 }
 const planTurn = async (view?: 'full') =>
-  payload<PlanPayload>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', ...(view ? { view } : {}) }));
+  payload<PlanPayload>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', ...(view ? { view } : {}) }));
 
 describe('warapp_plan_turn — the truces in the ledger (B2)', () => {
   it('without an agreement the plan carries no relations', async () => {
@@ -835,7 +835,7 @@ describe('truce exceptions the partner approved', () => {
     h = await liveHarness({ feed: [game('2')], warapp: live(boardAt()) });
     payload(await record({ with: 'Bob', status: 'agreed' }));
     payload(await record({ agreement_id: 'a1', exceptions: [{ territories: [158], turns: 3 }, { territories: [161], turns: 3, direction: 'theirs' }] }));
-    const p = payload<{ relations: Array<{ exceptions?: unknown[] }>; rationale: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<{ relations: Array<{ exceptions?: unknown[] }>; rationale: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.relations[0]!.exceptions).toEqual([
       { direction: 'mine', territories: [expect.objectContaining({ id: 158 })] },
       { direction: 'theirs', territories: [expect.objectContaining({ id: 161 })] },
@@ -931,16 +931,16 @@ describe('coordinated attacks with a partner (report only)', () => {
 
   it('warapp_plan_turn tells an open coordination on its turn, and never changes the orders', async () => {
     h = await liveHarness({ feed: [game('2')], warapp: live(boardAt()) });
-    const before = payload<PlanPayload & { orders: unknown[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const before = payload<PlanPayload & { orders: unknown[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     payload(await record({ with: 'Bob', coordination: [{ target: 'Cat', theirs: [157], mine: [158], turn: 3 }, { target: 'Cat', theirs: [135], turn: 4 }] }));
-    const p = payload<PlanPayload & { orders: unknown[]; coordination: unknown[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<PlanPayload & { orders: unknown[]; coordination: unknown[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.orders).toEqual(before.orders);
     const lines = p.rationale.join('\n');
     expect(lines).toMatch(/Agreed with player \d+ \(coordination k1, against player \d+, turn 3\): they hit .*157.*, you follow on .*158.* Report only/);
     expect(lines).not.toMatch(/coordination k2/);
     expect(p.coordination).toEqual([expect.objectContaining({ id: 'k1' })]);
     payload(await record({ coordination_done: ['k1'] }));
-    const done = payload<PlanPayload>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const done = payload<PlanPayload>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(done.rationale.join('\n')).not.toMatch(/coordination k1/);
     expect(done).not.toHaveProperty('coordination');
   });

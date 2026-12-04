@@ -125,7 +125,7 @@ describe('warapp_get_game: every mod with its settings and public data (#860)', 
 describe('warapp_plan_turn carries the mods block (#860)', () => {
   it('has the settings beside the known mod note in the warnings', async () => {
     h = await harness({ [Method.GetGameSettings]: settingsReply, [Method.GameRefresh]: detailsReply, [Method.GetLatestGameInfo]: boardReply });
-    const p = payload<ModsBlock & { warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<ModsBlock & { warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.mods?.find((m) => m.id === 677)?.settings).toEqual({ MeteorDamage: 5, Note: '⟦hello ʺallʺ⟧' });
     expect(p.warnings.some((w) => /Meteor Strike 2 \(mod 677\)/.test(w))).toBe(true);
   });
@@ -378,7 +378,7 @@ describe('warapp_recent_events: land and units a mod took at the end of the turn
                 writeLatestGameInfo(w, NOW, [ANN.inGame, BOB.inGame], {}, undefined, undefined, { index: 2, orders: [wipe(161, 3)] }),
             },
     });
-    await h.call('warapp_plan_turn', { game_id: GAME });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
     const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
     expect(a.mineBasis).toBe('cached-board');
     expect(a.mine).toEqual([

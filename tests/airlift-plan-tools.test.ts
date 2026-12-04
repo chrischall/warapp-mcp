@@ -55,7 +55,7 @@ function server(hand: SyntheticCard[]) {
 type Plan = { orders: unknown[]; airliftPlan?: Record<string, unknown> | null; airliftPlanNote?: string };
 async function plan(hand: SyntheticCard[], args: Record<string, unknown> = {}) {
   h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: server(hand).warapp });
-  const p = payload<Plan>(await h.call('warapp_plan_turn', { game_id: GAME, ...args }));
+  const p = payload<Plan>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, ...args }));
   await h.harness.close();
   h = undefined;
   return p;

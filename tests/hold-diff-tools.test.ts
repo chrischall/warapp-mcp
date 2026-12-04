@@ -76,7 +76,7 @@ interface Below {
 describe('given orders against the default plan (#275 pattern 3)', () => {
   it('the plan is the one warapp_plan_turn makes on this board', async () => {
     h = await live();
-    const p = payload<{ orders: unknown[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<{ orders: unknown[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.orders).toEqual(PLAN);
   });
 
@@ -143,7 +143,7 @@ interface PlanOut {
   guessOrders?: PlanOut['orders'];
   award?: unknown;
 }
-const planOf = async (hh: Harness) => payload<PlanOut>(await hh.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+const planOf = async (hh: Harness) => payload<PlanOut>(await hh.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
 const SALT = '1'.repeat(32);
 
 describe('the plans warapp_plan_turn offers are never below the default plan (#275 pattern 3 review)', () => {

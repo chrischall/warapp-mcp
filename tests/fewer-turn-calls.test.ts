@@ -58,7 +58,7 @@ describe('warapp_submit_turn game_note', () => {
 });
 
 describe('warapp_plan_turn committed', () => {
-  const plan = (args: Record<string, unknown> = {}) => h!.call('warapp_plan_turn', { game_id: GAME, ...args });
+  const plan = (args: Record<string, unknown> = {}) => h!.call('warapp_plan_turn', { structured: false, game_id: GAME, ...args });
 
   it('says nothing is committed in every view, from the reads it already makes', async () => {
     await harness();

@@ -137,10 +137,10 @@ describe('the award read on turn 1 is logged once (#437 task 3)', () => {
     h = await liveHarness({ feed: [game('Playing', 1)], pages: SIGNED_IN_ANN, warapp: server(TURN1_BOARD).warapp });
     // Two starts each. Listed: 159, 158, 161, 157. Granted numbers 1 and 3, so number 2 (158) was taken.
     await writePickList(h.dataDir, GAME, ME, [159, 158, 161, 157]);
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     const first = (await log())!.picks!.award!;
     expect(first).toMatchObject({ turn: 1, reading: { granted: [159, 161], opponentStarts: [158] } });
-    await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' });
+    await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' });
     expect((await log())!.picks!.award).toEqual(first);
   });
 });

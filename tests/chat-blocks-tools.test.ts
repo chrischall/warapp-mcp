@@ -162,7 +162,7 @@ describe('warapp_plan_turn reports the chat blocks (#415 task 4b)', () => {
     const plan = async (extra: Record<string, unknown>, env: Record<string, string> = {}) => {
       const s = server();
       h = await liveHarness({ feed: [game(extra)], pages: ME_PAGE, warapp: s.warapp, env });
-      const p = payload<Record<string, unknown> & { chat?: Record<string, unknown> }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+      const p = payload<Record<string, unknown> & { chat?: Record<string, unknown> }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
       const log = (() => {
         try {
           return readFileSync(join(h!.dataDir, 'decisions', `${GAME}.json`), 'utf8');
@@ -190,7 +190,7 @@ describe('warapp_plan_turn reports the chat blocks (#415 task 4b)', () => {
   it('banter gives no chatBlocks', async () => {
     const s = server();
     h = await liveHarness({ feed: [game({ chat: QUIET })], pages: ME_PAGE, warapp: s.warapp });
-    const p = payload<{ chat: Record<string, unknown> }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    const p = payload<{ chat: Record<string, unknown> }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
     expect(p.chat).not.toHaveProperty('chatBlocks');
   });
 });

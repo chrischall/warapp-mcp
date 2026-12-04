@@ -95,7 +95,7 @@ describe('the headroom table (#275 a)', () => {
 
   it('warapp_plan_turn gives it on the plan\'s orders', async () => {
     h = await live(two);
-    const p = payload<{ headroom: HeadroomView[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<{ headroom: HeadroomView[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.headroom.map((r) => r.territory.id).sort()).toEqual(expect.arrayContaining([159, 161]));
     for (const r of p.headroom) expect(r.from.id).toBe(158);
   });
@@ -142,7 +142,7 @@ describe('the broken-estimate tripwire (#275 b)', () => {
   it('warapp_plan_turn marks the opponent untrusted, says so first and keeps the mark', async () => {
     const dir = await seeded();
     h = await live(now, dir);
-    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings[0]).toMatch(new RegExp(`^Player ${BOB.feed}'s deploy estimate .*untrusted until turn 5.*capture on territory 157 needed 16 armies where the estimate allowed 7`));
     // The figure the warning names is the one the plan was sized for: the larger of 14 and my income.
     expect(p.warnings[0]).toMatch(/are sized for 14 /);
@@ -156,7 +156,7 @@ describe('the broken-estimate tripwire (#275 b)', () => {
   it('warapp_plan_turn under enemy_deploy still names the mark but not a sizing the what-if does not use', async () => {
     const dir = await seeded();
     h = await live(now, dir);
-    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', enemy_deploy: 3 }));
+    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', enemy_deploy: 3 }));
     expect(p.warnings[0]).toMatch(/untrusted until turn 5/);
     expect(p.warnings[0]).not.toMatch(/are sized for/);
     expect(p.warnings[0]).toMatch(/would be sized for 14 /);
@@ -185,7 +185,7 @@ describe('the broken-estimate tripwire (#275 b)', () => {
   it('reads nothing from orders cached before `sent` existed: what left my territory is unknown', async () => {
     const dir = await seeded({ deploys: [], moves: [] });
     h = await live(now, dir);
-    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings.some((x) => /untrusted/.test(x))).toBe(false);
     expect((await readSurvival(dir, GAME, Number(ANN.feed))).tripwires).toEqual([]);
   });
@@ -193,7 +193,7 @@ describe('the broken-estimate tripwire (#275 b)', () => {
   it('reads nothing when an opponent may hold an Airlift card: armies it lands look like income', async () => {
     const dir = await seeded();
     h = await live(now, dir, [game('2', { airlift: true })]);
-    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings.some((x) => /untrusted/.test(x))).toBe(false);
     expect((await readSurvival(dir, GAME, Number(ANN.feed))).tripwires).toEqual([]);
   });
@@ -202,7 +202,7 @@ describe('the broken-estimate tripwire (#275 b)', () => {
     const dir = await seeded();
     h = await live(now, dir, [game('2', { allSeats: true })]);
     const p = payload<{ warnings: string[]; headroom: Array<HeadroomView & { mayBeTeammate?: boolean }> }>(
-      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }),
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }),
     );
     expect(p.warnings.some((x) => /untrusted/.test(x))).toBe(false);
     expect((await readSurvival(dir, GAME, Number(ANN.feed))).tripwires).toEqual([]);
@@ -220,7 +220,7 @@ describe('the broken-estimate tripwire (#275 b)', () => {
     const mark = { player: Number(BOB.feed), since: 2, until: 4, kind: 'fog-stack' as const, territory: 158, observed: 40, allowed: 12, implied: 20 };
     await writeSurvival(dir, GAME, Number(ANN.feed), 2, { estimates: new Map([[Number(BOB.feed), 5]]), tripwires: [mark] });
     h = await live(now, dir, [game('2', { allSeats: true })]);
-    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings.some((x) => /untrusted/.test(x))).toBe(false);
     const kept = await readSurvival(dir, GAME, Number(ANN.feed));
     expect(kept.tripwires).toEqual([mark]);
@@ -231,7 +231,7 @@ describe('the broken-estimate tripwire (#275 b)', () => {
   it('reads nothing when an opponent may hold a Bomb card: one halves my territory before it is taken', async () => {
     const dir = await seeded();
     h = await live(now, dir, [game('2', { bomb: true })]);
-    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings.some((x) => /untrusted/.test(x))).toBe(false);
     expect((await readSurvival(dir, GAME, Number(ANN.feed))).tripwires).toEqual([]);
   });
@@ -239,7 +239,7 @@ describe('the broken-estimate tripwire (#275 b)', () => {
   it('reads nothing of a static seat (#270), even with an estimate kept for it from before it went out', async () => {
     const dir = await seeded();
     h = await live(now, dir, [game('2', { bobOut: true })]);
-    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(p.warnings.some((x) => /untrusted/.test(x))).toBe(false);
     expect((await readSurvival(dir, GAME, Number(ANN.feed))).tripwires).toEqual([]);
     const c = payload<Checked>(await h.call('warapp_check_plan', { game_id: GAME, player: 'Ann', orders: [] }));

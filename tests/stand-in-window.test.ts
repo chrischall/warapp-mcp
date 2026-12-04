@@ -161,14 +161,14 @@ describe('the open window is shown', () => {
       await h.call('warapp_check_plan', { game_id: GAME, player: 'Ann', orders: [{ kind: 'deploy', territory: 159, armies: 5 }] }),
     );
     expect(check.warnings[0]).toMatch(/old-build/);
-    const plan = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const plan = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(plan.warnings[0]).toMatch(/old-build/);
   });
 
   it('no warning line without a stand-in', async () => {
     const { b } = bundle();
     h = await harness(b, boardReply);
-    const plan = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    const plan = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann' }));
     expect(plan.warnings.join('\n')).not.toMatch(/stands in/);
   });
 });

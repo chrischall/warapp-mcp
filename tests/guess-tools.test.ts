@@ -79,7 +79,7 @@ interface Plan {
 }
 
 const plan = async (hh: Harness, view?: 'full') =>
-  payload<Plan>(await hh.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', ...(view ? { view } : {}) }));
+  payload<Plan>(await hh.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', ...(view ? { view } : {}) }));
 const deployTotal = (os: Order[]) => os.filter((o) => o.kind === 'deploy').reduce((a, o) => a + o.armies!, 0);
 const liveBoard = (ts: SyntheticTerritory[]) =>
   ts.map((t) => ({ territoryId: t.id, fogLevel: t.fogLevel, fogged: t.fogged ?? false, owner: t.owner, armies: t.armies }));
