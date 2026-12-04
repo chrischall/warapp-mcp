@@ -15,6 +15,8 @@ import {
   MAX_NAMED_REVEALS,
   coverageText,
   FFA_LEAD_INCOME_RATIO,
+  FFA_BIG_PRIOR_RATIO,
+  FFA_BIG_SEATS,
   FFA_PRIOR_LEAD_RATIO,
   LOW_COVERAGE,
   MIN_ENEMY_DEPLOY,
@@ -1270,6 +1272,13 @@ export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src:
           const h = e.priorHalved;
           warnings.push(
             `Player ${p}'s fog prior ~${h.prior} is halved to ~${h.figure} (#731): it is at least ${FFA_PRIOR_LEAD_RATIO}× what the evidence gives (~${h.evidence}), and ${Math.round(h.share * 100)}% of its frontier is read, where past free-for-alls read the opponents who were not the top earner far above their truth.`,
+          );
+        }
+        // #731: the fog prior capped near the evidence in a 7+ seat free-for-all.
+        if (e.priorCapped) {
+          const c = e.priorCapped;
+          warnings.push(
+            `Player ${p}'s fog prior ~${c.prior} is capped to ~${c.figure} in a ${FFA_BIG_SEATS}+ seat FFA (#731): it is at least ${FFA_BIG_PRIOR_RATIO}× what the evidence gives (~${c.evidence}), where past free-for-alls of ${FFA_BIG_SEATS} or more seats read the opponents who were not the top earner far above their truth.`,
           );
         }
         // #427: a card play the tracker read as income, taken out of its figure.
