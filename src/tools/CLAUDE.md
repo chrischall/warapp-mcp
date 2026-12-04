@@ -687,6 +687,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   golden-pinned, NOT yet verified live. It refuses outside a turn phase and when `hasCommittedOrders`
   is false, and reads the outcome from GameFeed (`uncommitted` / `unconfirmed`); a transport failure
   is `unknown`, never retried. `warapp_submit_turn`'s "already committed" refusal points to it.
+- **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found
+  "nothing committed").** Every view, `structured: true` included, carries `committed: { committed, orderCount? }`
+  (`committedView`, src/tools/turn.ts): GameFeed's `hasCommittedOrders` for my seat and, when true, the orders
+  LatestGameInfo's first field holds (the warapp_get_my_orders read, unread ones counted) — both from reads the plan
+  already makes, no request of its own. No time: war.app's reply carries none.
 - **My own orders this turn are read back by `warapp_get_my_orders` (read-only; `src/my-orders.ts`,
   `src/tools/my-orders.ts`).** They live in `LatestGameInfo`'s FIRST field, a list of `GameOrder` (the client's
   "active orders", from the game's `ActiveTurnOrders` entry for the asking player only — the list "Modify orders"
@@ -1534,7 +1539,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   updatedAt, turn }` right after `game` and `player` in every view, `structured: true` included (the compact and full
   views add `gameNoteNote`); the triage rows carry `note` (`notePreview`, one line, 80 characters). The note is read
   after the plan's inputs and never passed to the planner (asserted: the same orders with and without one). The state
-  bundle carries notes of games still in play (`gameNotes`).
+  bundle carries notes of games still in play (`gameNotes`). `warapp_submit_turn`'s `game_note` (owner's efficiency plan,
+  2026-12-04: a set_game_note followed 63 of 71 submits) is the same note, same cap (refused in plan, before any read):
+  the preview shows `gameNote: { text, saved }`, and execute writes it only when war.app took the orders (outcome
+  `confirmed` or `unconfirmed`); no answer (`unknown`) or a refusal writes nothing. The result carries
+  `gameNote: { status }` (`not-saved` with `why`).
 - **The turn queue (#816, `src/tools/turn-queue.ts`, `warapp_turn_queue`; read-only on war.app).** One call for a play loop:
   the games `fetchMyGames` lists waiting on me (`waitingOnYou`; `game_ids` narrows it, ids not waiting are `notWaiting`),
   ordered by `queueOrder` — the least `boot.leftMinutes` first (unknown last), then opening turns, then id. Each game gets
