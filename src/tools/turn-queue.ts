@@ -26,7 +26,7 @@ import { readAnnotations, respond, untrustedDescription, untrustedText } from '.
 import { mintMeta } from './hints.js';
 import type { LiveContext } from './live-context.js';
 import { BRIDGE_NOTE } from './live.js';
-import { compactOutlookOf, fetchMyGames } from './my-games.js';
+import { compactOutlookOf, fetchMyGames, unreadChannels } from './my-games.js';
 import { runPlanTurn } from './turn.js';
 import { chatMe, chatUnread, readChat, shown } from './chat.js';
 
@@ -78,11 +78,6 @@ function formatOf(raw: RawMyGame | undefined): 'teams' | '1v1' | 'ffa' | null {
   if (teams.size >= 2) return 'teams';
   return raw.players.length === 2 ? '1v1' : 'ffa';
 }
-
-const unreadChannels = (g: MyGame): string[] => {
-  const u = g.unreadChat;
-  return u ? (['private', 'team', 'group', 'public'] as const).filter((c) => u[c]) : [];
-};
 
 type Rec = Record<string, unknown>;
 const arr = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRecord) : []);

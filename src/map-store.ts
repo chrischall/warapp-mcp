@@ -67,6 +67,25 @@ export async function writeJsonAtomic(path: string, folder: string, body: unknow
   }
 }
 
+/**
+ * Read a JSON store (the lessons, map records and profile stores): `missing` when there is no file, the parsed
+ * object, or `unreadable` (it exists but cannot be read, is not JSON or is not an object).
+ */
+export async function readJsonStore(path: string): Promise<Record<string, unknown> | 'missing' | 'unreadable'> {
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable';
+  }
+  try {
+    const v: unknown = JSON.parse(text);
+    return isRecord(v) ? v : 'unreadable';
+  } catch {
+    return 'unreadable';
+  }
+}
+
 export interface UpdateJsonOptions {
   /**
    * A file that exists but does not parse (or cannot be read) is left as it is and nothing is written

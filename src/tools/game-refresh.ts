@@ -1,4 +1,5 @@
-// The web client's GameRefresh (40) as the tools ask it: the details only (`requestGameDetails`). One read-only tool
+// The web client's GameRefresh (40) as the tools ask it: the details only (`requestGameDetails`) or the chat only
+// (`requestGameChat`). One read-only tool
 // call can need the details several times (a mod game's plan: the pending-surrender check, Diplomacy 2 and the mods
 // view), so within a call scope (`inCallScope`) the details of a game are asked once and every reader decodes its own
 // copy of that reply. The memo lives only while the call runs: a call ends, its memo is dropped, and the next call asks
@@ -63,4 +64,12 @@ export async function requestGameDetails(ctx: Pick<LiveContext, 'rpc'>, gameId: 
     ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) => writeGameRefreshParams(w, { gameId, chat: false, nonChat: true, lobby })),
   );
   return ownCopy(env);
+}
+
+/**
+ * The game's chat: one GameRefresh asked for the chat only (no details). `lobby` as the client sends it for a game still
+ * filling its seats. Never memoized: every chat read asks. Throws on a failed request.
+ */
+export function requestGameChat(ctx: Pick<LiveContext, 'rpc'>, gameId: number, opts: { lobby?: boolean } = {}): Promise<ReplyEnvelope> {
+  return ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) => writeGameRefreshParams(w, { gameId, chat: true, nonChat: false, lobby: opts.lobby ?? false }));
 }

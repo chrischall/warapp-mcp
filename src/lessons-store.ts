@@ -23,7 +23,7 @@
 // overwritten (`failed`). Off with `WARAPP_PLAYER_PROFILE=off` (the end-of-game pass does not run).
 // Profiles and lessons INFORM ONLY (P1): no planner decision reads any of this, save the winners' curves
 // (#419, owner decision of 2026-11-20: `mapPaceAt` / `formatPaceAt`, thin evidence's upper bound).
-import { readdir, readFile, stat, unlink } from 'node:fs/promises';
+import { readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { GAME_KINDS, type FinishedOutcome, type GameKind } from './analysis/finished-game.js';
 import {
@@ -38,7 +38,7 @@ import {
 } from './analysis/game-lessons.js';
 import type { ProfileFormat } from './analysis/opponent-profile.js';
 import { PROFILE_FORMATS } from './analysis/opponent-profile.js';
-import { writeJsonAtomic } from './map-store.js';
+import { readJsonStore, writeJsonAtomic } from './map-store.js';
 import { withPathLock } from './path-lock.js';
 import { isInt, isIntArray, isIntOrNull, isNum, isRecord } from './scalars.js';
 
@@ -50,7 +50,6 @@ export const mapRecordDir = (dir: string) => join(dir, 'maps-record');
 export const mapRecordPath = (dir: string, mapId: number) => join(mapRecordDir(dir), `${mapId}.json`);
 export const lessonsPath = (dir: string) => join(dir, 'lessons.json');
 
-type Rec = Record<string, unknown>;
 const HASH = /^[0-9a-f]{32}$/;
 const isFormat = (v: unknown): v is ProfileFormat => PROFILE_FORMATS.includes(v as ProfileFormat);
 const RESULTS: readonly FinishedOutcome[] = ['won', 'lost', 'surrendered', 'eliminated', 'booted', 'ended-by-vote', 'unknown'];
@@ -58,22 +57,6 @@ const isResult = (v: unknown): v is FinishedOutcome => RESULTS.includes(v as Fin
 const CAUSES: readonly LessonCause[] = ['commander', 'last-territories', 'unknown', 'surrendered', 'booted', 'still-holding'];
 const kindsOf = (v: unknown): GameKind[] | undefined =>
   Array.isArray(v) && v.every((k) => GAME_KINDS.includes(k as GameKind)) ? (v as GameKind[]) : undefined;
-
-/** Read a store: `missing`, the parsed object, or `unreadable` (exists, not JSON or not an object). */
-async function readStore(path: string): Promise<Rec | 'missing' | 'unreadable'> {
-  let text: string;
-  try {
-    text = await readFile(path, 'utf8');
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable';
-  }
-  try {
-    const v: unknown = JSON.parse(text);
-    return isRecord(v) ? v : 'unreadable';
-  } catch {
-    return 'unreadable';
-  }
-}
 
 const countsOf = (v: unknown): Record<string, number> | undefined =>
   isRecord(v) && Object.values(v).every(isInt) ? Object.fromEntries(Object.entries(v) as [string, number][]) : undefined;
@@ -219,7 +202,7 @@ function mapEntryOf(v: unknown): MapEntry | undefined {
 /** The record of `mapId`: an empty one when missing, `unreadable` when it cannot be parsed. Never throws. */
 export async function readMapRecord(dir: string, mapId: number): Promise<MapRecord | 'unreadable'> {
   try {
-    const v = await readStore(mapRecordPath(dir, mapId));
+    const v = await readJsonStore(mapRecordPath(dir, mapId));
     if (v === 'unreadable') return v;
     if (v === 'missing') return { version: 1, mapId, games: 0, outcomes: {}, entries: [] };
     const outcomes = countsOf(v.outcomes);
@@ -604,7 +587,7 @@ function totalsOf(v: unknown): LessonTotals | undefined {
 /** The lessons store: empty when missing, `unreadable` when it cannot be parsed (a malformed total too). Never throws. */
 export async function readLessons(dir: string): Promise<LessonsFile | 'unreadable'> {
   try {
-    const v = await readStore(lessonsPath(dir));
+    const v = await readJsonStore(lessonsPath(dir));
     if (v === 'unreadable') return v;
     if (v === 'missing') return { version: 1, byFormat: {}, entries: [] };
     const excluded = excludedOf(v.excluded);
