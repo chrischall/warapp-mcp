@@ -13,7 +13,7 @@ import { inGameOf } from '../live.js';
 import { gameIdArg, readAnnotations, respond, untrustedDescription, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, resolveMe } from './live.js';
+import { resolveMe } from './live.js';
 import { mapOf } from './map.js';
 import { resolveTerritory } from './resolve.js';
 import { resolveTeamsFor } from './team-source.js';
@@ -114,8 +114,7 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
           'warapp_submit_turn would refuse the orders, by its own checks — `refusals` (code `orders` its validator, ' +
           '`must-use-card` the hand over the limit, `truce` a truce-covered target, `attack-ally` a Diplomacy 2 ally, ' +
           '`commander-risk` the commander left takeable; `override` names the submit argument that sends them anyway) and ' +
-          '`refusal` (the first). Read-only. ' +
-          BRIDGE_NOTE,
+          '`refusal` (the first). Read-only.',
       ),
       _meta: lookupMeta(['build orders', 'make orders', 'orders from intents', 'size my attacks', 'valid orders']),
       annotations: readAnnotations('Build war.app orders from intents'),

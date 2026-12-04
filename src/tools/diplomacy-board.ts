@@ -34,7 +34,6 @@ import { readBoardHistory } from '../trend.js';
 import { currentTurn, graphOf, readAnnotations, respond, untrustedBody, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { mapOf } from './map.js';
 import { fetchMyGames } from './my-games.js';
 import { relationPlayers } from './relations.js';
@@ -294,7 +293,7 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
           'Each truce and proposal carries `knownTo` when others are recorded as knowing it. ' +
           'One game-list read; each game costs one GameFeed read with chat and, unless `orders: false` or nothing is to be ' +
           'checked, one live-board read. Ids in each entry, names once in `names`. ' +
-          `${BRIDGE_NOTE} Read-only: writes nothing and sends nothing.`,
+          `Read-only: writes nothing and sends nothing.`,
       ),
       _meta: lookupMeta(['diplomacy board', 'my promises', 'open proposals', 'what did i promise', 'allies moves', 'truce check']),
       annotations: readAnnotations('Read my war.app diplomacy across games'),

@@ -23,7 +23,6 @@ import { Method, NUDGE_MESSAGES, writeNudgeParams, type NudgeMessage } from '../
 import { gameIdArg, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { resolvePlayer } from './resolve.js';
 import { defineGatedWrite, mySeat, refuse, requireMe, requirePlaying, sendAndVerify, worded } from './write-kit.js';
 
@@ -109,7 +108,7 @@ export function registerNudgeTool(server: McpServer, ctx: LiveContext): void {
         '(said plainly). Pass `automated: true` for a nudge the owner did not ask for: refused unless ' +
         'WARAPP_CHAT_AUTOMATION is on. Always as the signed-in war.app account; nothing about a nudge can be read back, so ' +
         "a nudge war.app accepted is `nudged` (`accepted`), and no answer is `unknown` — never resend blindly. Read from " +
-        `war.app's client code, UNVERIFIED live. ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `war.app's client code, UNVERIFIED live. ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Nudge a war.app player',
         readOnly: false,

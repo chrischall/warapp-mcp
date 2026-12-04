@@ -33,7 +33,7 @@ import { loadAward } from './award.js';
 import { gameIdArg, graphOf, namer, readAnnotations, respond, round2, untrustedDescription, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
+import { playerArg, resolveMe } from './live.js';
 import { dealtMode, modeStarts, type MapDetailsContext } from './map-details.js';
 import { mapOf } from './map.js';
 import { recordProfile } from './profile-hook.js';
@@ -154,7 +154,7 @@ export function registerWhereTool(server: McpServer, ctx: LiveContext, deps: { e
           `${MIN_SAMPLE} games), and with no pickable territories kept those starts are the candidates. It reads only boards ` +
           `this server already saw (the last ${CACHED_TURNS} turns warapp_plan_turn, warapp_track_opponents and this tool cached, ` +
           'or the game history when war.app sends it) plus those files: no war.app request beyond the live board and ' +
-          `the game feed warapp_track_opponents reads, and the map details once per map for a mode's territories. Refuses outside a turn phase. ${BRIDGE_NOTE} Read-only on war.app; it ` +
+          `the game feed warapp_track_opponents reads, and the map details once per map for a mode's territories. Refuses outside a turn phase. Read-only on war.app; it ` +
           'caches the board it read. warapp_plan_turn does not use these guesses yet.',
       ),
       _meta: lookupMeta(['where is my opponent', 'locate opponents', 'where did they start', 'what is my opponent doing', 'what should i prepare for']),

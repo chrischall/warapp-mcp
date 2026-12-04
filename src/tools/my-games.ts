@@ -20,7 +20,6 @@ import { Method, MY_GAMES_DEFAULT_SORT, MyGamesFilterType, writeGetMyGamesParams
 import { readAnnotations, respond, untrustedDescription, untrustedText, WARAPP_UNTRUSTED_NOTE } from './common.js';
 import { canonicalMeta } from './hints.js';
 import { picksReader, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { holdsSeat, playerStateName } from '../player-states.js';
 import { sweepFinished } from './end-of-game.js';
 import { accountUnknown } from './write-kit.js';
@@ -319,7 +318,7 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           '`complete` false (with a `warning`) means the list may be partial. Use the id with the other warapp tools. ' +
           'Each call also gives up to two of your newest 250 finished games not yet processed their end-of-game pass (`endOfGame`: ' +
           'each game\'s history read once from GameFeed and kept name-free for later games; `pending` counts the rest). ' +
-          `${BRIDGE_NOTE} Read-only.`,
+          `Read-only.`,
       ),
       _meta: canonicalMeta('whats-new', ['my games', 'warzone', 'whose turn', 'games waiting on me', 'which games need me']),
       annotations: readAnnotations('List my war.app games'),

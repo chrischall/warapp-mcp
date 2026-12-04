@@ -28,7 +28,6 @@ import { chatUnread, markChatSeen, readChat, type ChatRead } from './chat.js';
 import { gameIdArg } from './common.js';
 import { mintMeta } from './hints.js';
 import { failureText, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { fetchMyGames } from './my-games.js';
 import { accountUnknown, defineUngatedWrite, refuse, sendAndVerify } from './write-kit.js';
 
@@ -183,7 +182,7 @@ export function registerMarkChatReadTool(server: McpServer, ctx: LiveContext): v
         '(nothing sent to war.app); read in both is a no-op (`nothingToDo`), not an error. Always as the signed-in ' +
         "account; the war.app outcome is read back from your game list's unread-chat flags (`read`, `unconfirmed` " +
         "while a channel still shows unread, or `unknown` when war.app did not answer — never resend blindly). " +
-        `${CHAT_READ_UNVERIFIED} ${BRIDGE_NOTE}`,
+        `${CHAT_READ_UNVERIFIED}`,
       annotations: toolAnnotations({
         title: "Mark a war.app game's chat read",
         readOnly: false,

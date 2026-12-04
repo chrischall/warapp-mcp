@@ -72,7 +72,7 @@ import { writeGameRecord } from '../replay.js';
 import { currentTurn, gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta, mintMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
+import { playerArg, resolveMe } from './live.js';
 import { mapOf } from './map.js';
 import { cardsInPlay, recordProfile } from './profile-hook.js';
 import { resolveBonus, resolvePlayer, resolveTerritory } from './resolve.js';
@@ -745,7 +745,7 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
           'record it; a `card` or `mod` pact follows the game. In a game running the Diplomacy 2 ' +
           'mod (mod 191) `modAlliances` lists the mod\'s alliances with you (`source: "mod"`, UNVERIFIED live) with `mismatches` ' +
           '(`mod-only`: allied with no agreement recorded; `ledger-only`: a truce the game does not enforce) and `notices` (an ' +
-          `ally's break, shown once it applied). ${BRIDGE_NOTE} Read-only on war.app; it caches the board it read.`,
+          `ally's break, shown once it applied). Read-only on war.app; it caches the board it read.`,
       ),
       _meta: lookupMeta(['my truces', 'agreements', 'is my truce holding', 'diplomacy', 'who kept their word']),
       annotations: readAnnotations('Read war.app agreements'),

@@ -36,7 +36,6 @@ import { respond } from './common.js';
 import { sweepFinished, sweepWindow } from './end-of-game.js';
 import { mintMeta } from './hints.js';
 import { picksReader, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { fetchMyGames, finishedGamesOf } from './my-games.js';
 import { accountUnknown, defineGatedWrite, refuse } from './write-kit.js';
 
@@ -244,8 +243,7 @@ function registerBackfillTool(server: McpServer, ctx: LiveContext, env: EnvSourc
         'collector version, so newer metrics get captured) or `all` — and rebuilds the record and what was processed ' +
         'from it (each store replaces the game\'s share; nothing counts twice); a re-read that fails never replaces a ' +
         'captured record (`keptPrevious`). It also gives map records kept before the winners\' income curves were those curves, from the ' +
-        'histories already kept (`winnerCurves`, no request). Writes only this server\'s state and never writes to war.app. ' +
-        BRIDGE_NOTE,
+        'histories already kept (`winnerCurves`, no request). Writes only this server\'s state and never writes to war.app.',
       annotations: toolAnnotations({ title: 'Backfill finished war.app games', readOnly: false, destructive: false, idempotent: true, openWorld: true }),
       inputSchema: z.object({
         limit: z.number().int().min(1).max(BACKFILL_MAX).optional().describe(`Games to process this call (default ${BACKFILL_DEFAULT}, max ${BACKFILL_MAX}).`),

@@ -34,7 +34,6 @@ import { notSent, WarappServerError } from '../protocol/rpc.js';
 import { readAnnotations, respond, untrustedDescription } from './common.js';
 import { mintMeta } from './hints.js';
 import { picksReader, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { defineGatedWrite, defineUngatedWrite, refuse, requireMe, sendAndVerify } from './write-kit.js';
 
 /** Every answer says so: nothing here has been checked against a real reply. */
@@ -245,7 +244,7 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
           'that game once (`endOfGame`: its history read once from GameFeed and kept name-free for later games, at most ' +
           'two games per call, `pending` counting the rest; a game already processed costs nothing) and folds the ' +
           'opponent profile kept for it (`profilesFolded`, or the pass entry\'s `profileFold`). Chat is not here: warapp_chat_inbox reads it. ' +
-          `${BRIDGE_NOTE} Read-only. ${NOTIFICATIONS_UNVERIFIED}`,
+          `Read-only. ${NOTIFICATIONS_UNVERIFIED}`,
       ),
       _meta: mintMeta('whats-new', ['notifications', 'war.app notifications', 'my alerts', 'did a game end']),
       annotations: readAnnotations('List war.app notifications'),
@@ -297,7 +296,7 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
         '`alreadyRead`, and the rest are still marked; refuses only when none is listed unread. Always as the signed-in war.app account; the outcome ' +
         'is read back by listing again (`dismissed`; `unconfirmed` while one still reads unread or was not seen in the ' +
         'pages read back; or `unknown` when ' +
-        `war.app did not answer — never resend blindly). ${NOTIFICATIONS_UNVERIFIED} ${BRIDGE_NOTE}`,
+        `war.app did not answer — never resend blindly). ${NOTIFICATIONS_UNVERIFIED}`,
       annotations: toolAnnotations({
         title: 'Mark war.app notifications read',
         readOnly: false,
@@ -437,7 +436,7 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
         'war.app account; an id war.app no longer holds when sent (its error 699) counts as already gone (`alreadyGone`). ' +
         'The outcome is read back by listing again (`deleted`; `unconfirmed` while one is still listed, was not seen in ' +
         'the pages read back, or war.app refused one — the ids after a refusal are not sent; or `unknown` when war.app ' +
-        `did not answer — never resend blindly). ${NOTIFICATIONS_UNVERIFIED} ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `did not answer — never resend blindly). ${NOTIFICATIONS_UNVERIFIED} ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Delete war.app notifications',
         readOnly: false,

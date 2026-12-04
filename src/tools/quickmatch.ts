@@ -40,7 +40,6 @@ import { inGameId } from '../live.js';
 import { readAnnotations, respond, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedDescription, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { failureText, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { defineGatedWrite, refuse, requireMe, sendAndVerify, worded } from './write-kit.js';
 
 /** Every answer says so: nothing here has been checked against a real reply. */
@@ -120,7 +119,7 @@ function registerSettingsRead(server: McpServer, ctx: LiveContext): void {
           'coin wager range, the real-time speed and your ratings (global, real-time, multi-day, 1v1, team, free-for-all and per ' +
           'template; never the per-country one). `templates` lists the templates you have unlocked by id, name (delimited) and ' +
           'map id, each with its `setting` (`on`, `off`, `real_time_only`, `multi_day_only`); `lengths: true` adds each one\'s ' +
-          `average game length in minutes (war.app's GetTemplateLengths). ${BRIDGE_NOTE} Read-only. ${QUICKMATCH_UNVERIFIED}`,
+          `average game length in minutes (war.app's GetTemplateLengths). Read-only. ${QUICKMATCH_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['quickmatch settings', 'my quickmatch templates', 'multi-day quickmatch', 'quickmatch rating']),
       annotations: readAnnotations('Read war.app quickmatch settings'),
@@ -176,7 +175,7 @@ function registerTemplatesRead(server: McpServer, ctx: LiveContext): void {
           'your votes unlocked, used and available. `sort`: `rank` (default: ranked first, then by votes), `votes` or `newest`; ' +
           "`limit` (default 25, max 100) and `offset` page the list. `template_id` also lists who voted for that template " +
           "(war.app's GetQuickmatchTemplateVotes: player ids, names delimited, votes). " +
-          `${BRIDGE_NOTE} Read-only. ${QUICKMATCH_UNVERIFIED}`,
+          `Read-only. ${QUICKMATCH_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['quickmatch templates', 'quickmatch votes', 'vote for template', 'who voted']),
       annotations: readAnnotations('List war.app quickmatch templates'),
@@ -254,7 +253,7 @@ function registerLeaderboardRead(server: McpServer, ctx: LiveContext): void {
         "A war.app (Warzone) quickmatch leaderboard (war.app's GetQuickmatchLeaderboards), 50 players a page: each row's " +
           'rank, player id, name (delimited) and rating, nothing else about them, and `total`. `category`: `global` (default), ' +
           '`real_time`, `multi_day`, `1v1`, `team` or `ffa`; or `template_id` for one template\'s board. `start` is the ' +
-          `0-based rank to start from (\`next\` gives the next page). ${BRIDGE_NOTE} Read-only. ${QUICKMATCH_UNVERIFIED}`,
+          `0-based rank to start from (\`next\` gives the next page). Read-only. ${QUICKMATCH_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['quickmatch leaderboard', 'quickmatch ranking', 'top quickmatch players']),
       annotations: readAnnotations('Read a war.app quickmatch leaderboard'),
@@ -311,7 +310,7 @@ function registerSettingsWrite(server: McpServer, ctx: LiveContext): void {
         'template on, none for real-time or none for multi-day. The preview says how many games could start and where to ' +
         'turn them off. Always as the signed-in war.app account; read back with GetQuickmatchSettings (`saved` → ' +
         "`confirmed`); no answer is `unknown` — never resend blindly. Read from war.app's client code, UNVERIFIED live. " +
-        `${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Change war.app quickmatch settings',
         readOnly: false,
@@ -502,7 +501,7 @@ function registerVoteWrite(server: McpServer, ctx: LiveContext): void {
         'change, and more votes than you have available (warapp_quickmatch_templates shows them). Your votes show by name in ' +
         "the template's voter list. Always as the signed-in war.app account; read back with GetQuickmatchTemplates (`voted` " +
         "→ `confirmed`); no answer is `unknown` — never resend blindly. Read from war.app's client code, UNVERIFIED live. " +
-        `${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Vote for a war.app quickmatch template',
         readOnly: false,

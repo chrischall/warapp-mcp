@@ -138,7 +138,7 @@ import { chatAutomationMode, chatBlocksTurnMode, type ChatBlocksTurn } from '../
 import { privateMessagingOf } from '../private-messaging.js';
 import { readPendingSurrenders, surrenderOwedLine } from './surrender-pending.js';
 import { FROZEN_TAB_LINE, failureText, loadLiveGame, readLatestBoard, requireApprovedAccount, standInLine, standInOf, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
+import { playerArg, resolveMe } from './live.js';
 import { guessOrdersOf, guessView } from './guess-view.js';
 import { guessSalt, peekGuessSalt } from '../guess-salt.js';
 import { cardsInPlay, observeSettings, profiledOpponents, quietNeighbours, recordProfile } from './profile-hook.js';
@@ -3180,7 +3180,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '`profile`, `headroom` (each border\'s smallest single deploy that takes it), `frontier`, `gates`, `incomeTrend`, ' +
           '`sinceLastTurn`, the full `relations`, `tacit`, `reads` (opponent habits: a likelihood, never to be quoted to another ' +
           'player), `award`, `turnOrder`, `guess`, `surrenderPending`, `pace`, `offence`, `exchanges` and the settings the plan ' +
-          `assumed. Refuses outside a turn phase. ${BRIDGE_NOTE} ${FROZEN_TAB_LINE} Read-only on war.app; it never submits orders.`,
+          `assumed. Refuses outside a turn phase. ${FROZEN_TAB_LINE} Read-only on war.app; it never submits orders.`,
       ),
       _meta: lookupMeta(['plan my turn', 'warzone turn plan', 'what should i deploy', 'suggest my orders']),
       annotations: readAnnotations('Plan a war.app turn'),
@@ -4767,7 +4767,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         'from game state (turn advanced, or your orders marked committed). The orders are kept in this server\'s decision ' +
         'log beside the plan; when they differ from it, `override_reason` (and `override_by`) say why. `game_note` keeps ' +
         'your strategy note (as warapp_set_game_note) once war.app took the orders. ' +
-        `${BRIDGE_NOTE} ${FROZEN_TAB_LINE} ${CONFIRM_INJECTION_RULE}`,
+        `${FROZEN_TAB_LINE} ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Submit a war.app turn',
         readOnly: false,

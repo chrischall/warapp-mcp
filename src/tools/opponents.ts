@@ -12,7 +12,7 @@ import { writeGameRecord } from '../replay.js';
 import { gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
+import { playerArg, resolveMe } from './live.js';
 import { mapOf } from './map.js';
 import { pastGamesFor } from './past-games.js';
 import { profileFormatOf } from '../analysis/opponent-profile.js';
@@ -53,7 +53,7 @@ export function registerOpponentsTool(server: McpServer, ctx: LiveContext, deps:
           'compared. "full" adds `pastGames` when you have finished games: per format the games, results, how the lost ones were lost, the mean turn ' +
           'your income went flat, and the calibration — this tracker\'s income estimate ÷ the true income from each finished history, by format and ' +
           'by coverage band (how much of the frontier was read), with the shares read under half and over 1.5× (reported only; nothing reads it). ' +
-          `Refuses outside a turn phase. ${BRIDGE_NOTE} Read-only on war.app; it caches the board it read.`,
+          `Refuses outside a turn phase. Read-only on war.app; it caches the board it read.`,
       ),
       _meta: lookupMeta(['track opponents', 'enemy income', 'what is my opponent earning', 'hidden bonuses']),
       annotations: readAnnotations('Track war.app opponents'),

@@ -30,7 +30,7 @@ import { avoidPlayersArg, avoidTerritoriesArg, gameIdArg, graphOf, knownIncomeAr
 import { lookupMeta } from './hints.js';
 import { HEADROOM_COMPACT, headroomView, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { FROZEN_TAB_LINE, loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
+import { playerArg, resolveMe } from './live.js';
 import { mapOf } from './map.js';
 import { resolvePlayer, resolveTerritory } from './resolve.js';
 import {
@@ -201,7 +201,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           'several order sets in one call. Exact with no luck and straight rounding; otherwise battles are ' +
           `resolved at their expectation and \`exact\` is false. It does not try: ${CHECK_PLAN_NOT_COVERED.join('; ')}. ` +
           'In a game of more than 16 opponents `unseenOpponents` lists those near your land and `scale` sums the rest. ' +
-          `Refuses outside a turn phase. ${BRIDGE_NOTE} ${FROZEN_TAB_LINE} Read-only on ` +
+          `Refuses outside a turn phase. ${FROZEN_TAB_LINE} Read-only on ` +
           'war.app; it never submits orders. `prepare_submit: true` (single `orders` only) adds `submit`: warapp_submit_turn\'s own ' +
           'preview and confirmToken for these orders (confirm with warapp_confirm, expect_tool warapp_submit_turn); it only mints the token, and a token is not approval.',
       ),

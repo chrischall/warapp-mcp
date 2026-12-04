@@ -6,6 +6,7 @@ import { CONFIRM_INJECTION_RULE } from '@chrischall/mcp-utils';
 import { readFileSync } from 'node:fs';
 import { SERVER_INSTRUCTIONS } from '../src/tools/instructions.js';
 import { FROZEN_TAB_LINE } from '../src/tools/live-context.js';
+import { BRIDGE_NOTE } from '../src/tools/live.js';
 import { liveHarness, lobbyFixture, type Harness } from './helpers.js';
 
 let h: Harness | undefined;
@@ -82,6 +83,14 @@ describe('the server instructions', () => {
     for (const t of ['warapp_track_opponents', 'warapp_recent_events', 'warapp_plan_picks', 'warapp_submit_picks', 'game_note', 'warapp_uncommit_turn', 'warapp_send_chat'])
       expect(SERVER_INSTRUCTIONS, t).toContain(t);
     expect(SERVER_INSTRUCTIONS).toMatch(/replies only with the user's yes/);
+  });
+
+  it('say once that reads go through the signed-in war.app tab, fog included, instead of on every tool', async () => {
+    expect(SERVER_INSTRUCTIONS).toMatch(/signed-in war\.app tab \(ContextMint Bridge\).*fog included/);
+    h = await liveHarness({ feed: [lobbyFixture()] });
+    const { tools } = await h.harness.client.listTools();
+    const carrying = tools.filter((t) => (t.description ?? '').includes(BRIDGE_NOTE)).map((t) => t.name);
+    expect(carrying).toEqual([]);
   });
 
   it('reach the client at initialize', async () => {

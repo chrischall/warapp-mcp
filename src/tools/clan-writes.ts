@@ -17,7 +17,6 @@ import { CLANS_UNVERIFIED, fetchClan, myClanStanding } from './clans.js';
 import { shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { defineGatedWrite, refuse, requireMe, sendAndVerify, worded } from './write-kit.js';
 
 /** The clan refusals the client handles, worded from the client's own messages (read from the bundle, UNVERIFIED live). */
@@ -86,7 +85,7 @@ export function registerClanWriteTools(server: McpServer, ctx: LiveContext): voi
         'shows no invite for you, or you are already a member. Accepting moves you out of any clan you are in. war.app ' +
         "refuses a revoked invite (said plainly) and a full clan. Read back from the clan's page: `accepted` (you are a " +
         'member) or `declined` (the invite is gone), both `confirmed`; else `unconfirmed`; no answer is `unknown` — never ' +
-        `resend blindly. ${CLANS_UNVERIFIED} ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `resend blindly. ${CLANS_UNVERIFIED} ${CONFIRM_INJECTION_RULE}`,
       annotations: annotations('Answer a war.app clan invite', false),
       inputSchema: z.object({
         clan_id: clanIdArg,
@@ -146,7 +145,7 @@ export function registerClanWriteTools(server: McpServer, ctx: LiveContext): voi
         '`open: true` lists them). Refuses a clan whose page shows it closed, or one you are already in. Joining moves you ' +
         "out of any clan you are in. war.app refuses a full or closed clan and one whose creator has blocked you (said " +
         "plainly). Read back from the clan's page: `joined` (`confirmed`) once you are a member; else `unconfirmed`; no " +
-        `answer is \`unknown\` — never resend blindly. ${CLANS_UNVERIFIED} ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `answer is \`unknown\` — never resend blindly. ${CLANS_UNVERIFIED} ${CONFIRM_INJECTION_RULE}`,
       annotations: annotations('Join an open war.app clan', false),
       inputSchema: z.object({ clan_id: clanIdArg }),
       async plan({ clan_id }) {
@@ -199,7 +198,7 @@ export function registerClanWriteTools(server: McpServer, ctx: LiveContext): voi
         "clan page's Leave button). Destructive: only the clan (or, for an open clan, joining again) can take you back, " +
         "and any title or manager role is lost. Refuses when the clan's page does not list you. war.app refuses its only " +
         "manager (said plainly). Read back from the clan's page: `left` (`confirmed`) once you are not a member; else " +
-        `\`unconfirmed\`; no answer is \`unknown\` — never resend blindly. ${CLANS_UNVERIFIED} ${BRIDGE_NOTE} ${CONFIRM_INJECTION_RULE}`,
+        `\`unconfirmed\`; no answer is \`unknown\` — never resend blindly. ${CLANS_UNVERIFIED} ${CONFIRM_INJECTION_RULE}`,
       annotations: annotations('Leave a war.app clan', true),
       inputSchema: z.object({ clan_id: clanIdArg }),
       async plan({ clan_id }) {

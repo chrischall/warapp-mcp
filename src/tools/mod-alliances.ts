@@ -28,7 +28,7 @@ import {
 import { currentTurn, gameIdArg, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { lookupMeta } from './hints.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, resolveMe } from './live.js';
+import { resolveMe } from './live.js';
 
 /** How every result that carries mod alliances says where they come from. */
 export const MOD_ALLIANCES_NOTE =
@@ -189,7 +189,7 @@ export function registerModAlliancesTool(server: McpServer, ctx: LiveContext): v
           'made in: the mod keeps no turn). Also `allies` (yours) and `alerts` (the mod\'s notices to you, such as a ' +
           'player who broke an alliance with you). UNVERIFIED live. Proposals you sent and an ally\'s break before it ' +
           'applies are not visible. Proposing, accepting, declining and breaking are manual only (the mod\'s menu in the ' +
-          `web client): no tool sends them. A game without the mod is refused. ${BRIDGE_NOTE} Read-only.`,
+          `web client): no tool sends them. A game without the mod is refused. Read-only.`,
       ),
       _meta: lookupMeta(['mod alliances', 'diplomacy 2', 'who is allied', 'alliance mod', 'my allies']),
       annotations: readAnnotations('Read Diplomacy 2 alliances'),

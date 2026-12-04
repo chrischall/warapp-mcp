@@ -23,7 +23,7 @@ import { writeBoardCache } from '../trend.js';
 import { gameIdArg, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
+import { playerArg, resolveMe } from './live.js';
 import { foldFinished, recordProfile } from './profile-hook.js';
 import { counterOf, readOpponents } from './profile-reads.js';
 import { resolveTeamsFor } from './team-source.js';
@@ -60,7 +60,7 @@ export function registerProfileOpponentsTool(server: McpServer, ctx: LiveContext
           'Given a finished game it folds it instead (`fold`: once, from the turns kept while it was played, else a backfill from the boards ' +
           'cached then — a game finished before profiles were kept; no other request, never a teammate, nothing while its teams are unknown; ' +
           'when nothing can be folded it says counts start with games played on this build). Refuses any other state outside a turn ' +
-          `phase. ${BRIDGE_NOTE} Read-only on war.app; it caches the board it read. warapp_plan_turn reports a compact read of each opponent in contact as \`reads\` (and warapp_advise_diplomacy \`retaliate\` and \`attack\`, warapp_scout_player \`met\`) but does not use profiles in its plan.`,
+          `phase. Read-only on war.app; it caches the board it read. warapp_plan_turn reports a compact read of each opponent in contact as \`reads\` (and warapp_advise_diplomacy \`retaliate\` and \`attack\`, warapp_scout_player \`met\`) but does not use profiles in its plan.`,
       ),
       _meta: lookupMeta(['profile my opponent', 'what kind of player is my opponent', 'does my opponent reinforce', 'opponent habits', 'is my opponent aggressive']),
       annotations: readAnnotations('Profile war.app opponents'),

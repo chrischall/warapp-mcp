@@ -24,7 +24,6 @@ import { carriesTeam, teammatesOf } from '../teams.js';
 import { gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, loadPicks, type LiveContext } from './live-context.js';
-import { BRIDGE_NOTE } from './live.js';
 import { mapOf } from './map.js';
 import { readTeammatePicks } from './team.js';
 import { resolveTeamsFor } from './team-source.js';
@@ -71,7 +70,7 @@ export function registerTeamBriefTool(server: McpServer, ctx: LiveContext): void
           'hold), the card you intend to play and the cards left to them, and the conflicts with the orders they have ' +
           'entered (a target you both attack, a bonus you complete or capture into, an order onto your territory). Word it and send it with ' +
           'warapp_send_chat (channel: "team"). Teammate orders and picks are read from the client\'s own structures and are ' +
-          `UNVERIFIED live. Refuses outside a team game. ${BRIDGE_NOTE} Read-only: writes nothing.`,
+          `UNVERIFIED live. Refuses outside a team game. Read-only: writes nothing.`,
       ),
       _meta: lookupMeta(['team brief', 'brief my teammate', 'what to tell my teammate', 'team chat message', 'coordinate with my team']),
       annotations: readAnnotations('Brief my war.app team'),
