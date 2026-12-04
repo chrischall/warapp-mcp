@@ -29,7 +29,7 @@ import { allyAttackLine, attacksOnAllies, modAllianceWarnings } from './mod-alli
 import { avoidPlayersArg, avoidTerritoriesArg, gameIdArg, graphOf, knownIncomeArg, namer, playerNamer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { HEADROOM_COMPACT, headroomView, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
-import { loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
+import { FROZEN_TAB_LINE, loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
 import { BRIDGE_NOTE, playerArg, resolveMe } from './live.js';
 import { mapOf } from './map.js';
 import { resolvePlayer, resolveTerritory } from './resolve.js';
@@ -172,72 +172,36 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
     {
       title: 'Stress-test a planned turn in a war.app game',
       description: untrustedDescription(
-        'Stress-test a list of orders for your turn in an in-progress war.app (Warzone) game before you submit it ' +
-          '(in a game of more than 16 opponents, `unseenOpponents` lists only those near your land — `unseenOpponentsMore` ' +
-          'counts the rest — and `scale` sums the opponents not in view or within 2 steps of your land): ' +
-          'the orders (the `orders` array warapp_plan_turn returns, or your own edit of it) are carried out on the ' +
-          'live board, turn rules included (deploys first, then attacks and transfers interleaved in the zigzag move ' +
-          'order; each order an attack or a transfer by who holds its target when it runs; kill rates, the guard ' +
-          'army, each army moving once, commanders), against the replies each opponent could make with ONE deploy: ' +
-          'its whole estimated deploy on one stack and an attack on a territory you hold or are about to take, its ' +
-          'whole deploy on a territory you attack, or that plus its stacks beside it moving in first (`gather`, the bait: ' +
-          '`movedIn` names each), or every stack attacking at once; a stack you attack moving out ' +
-          'first (a dodge: into its own territory, or a neutral or one of yours it can take — `dodges` lists each ' +
-          'with the armies that got away and what your strike then hit); two opponents striking one of your ' +
-          'territories together (teammates always; two at peace by a pact you are not in — a reported pact, a Diplomacy ' +
-          'card or a Diplomacy 2 alliance between them, marked `pact`; any two in a free-for-all when you lead — `jointFalls` gives the ' +
-          'armies each such territory needs to hold); and, under Multi-Attack, each stack\'s most damaging chain ' +
-          'of captures. Under Local Deployment each deploy is bounded by where its bonus armies may land, the opponents\' replies ' +
-          'and your own orders alike: deploys warapp_submit_turn would refuse (more outside the held bonuses\' pools than may go anywhere) ' +
-          'make `safe` false, are named in `localDeployment` (each territory, its pools, what was tried there; the pools left unspent; ' +
-          'the excess) and in the first warning, and only what the pools allow is tried. Each ' +
-          'reply is tried with you moving first and with the opponent moving first unless `first_mover` says ' +
-          'which. A reply that keeps alive a player your orders finish off is `eliminationsFailed`. Returns `safe` (true, ' +
-          'false, or null when no reply could be tried), a one-line `summary`, the `worst` reply and ' +
-          '`otherReplies` that cost you something (territories `lost`, captures that fail or are `retaken`, ' +
-          'bonuses and income lost, your commander), everything `atRisk` to some single reply (only one of them ' +
-          'happens: one deploy, one place), what your orders do unanswered (`plan`: captures, attacks that fail, ' +
-          'orders that send fewer armies than ordered or none), `blindBorders`: your territories next to the ' +
-          'fog, where nothing could be tested, and `exposedNextTurn`: territories no enemy stack touches today ' +
-          'that one could take next turn by first taking the territory in between (yours or neutral), each with ' +
-          'the armies it would need to hold, if you add nothing next turn. With `staging: true`, `staging` lists up to 5 bonuses within two steps ' +
-          'after the orders (every capture landing): captures needed now, armies needed next turn, your armies beside them and ' +
-          'the strongest enemy threat beside them — needs, not a forecast or a verdict (`stagingNote`); off by default. Decide on the fields (`safe`, ' +
-          '`worst`, `exposedNextTurn`), not on the wording of `summary`, which may change. With your commander on the ' +
-          'board, `commander` says where it stands after the orders, the armies there and `needs`: the armies its ' +
-          'territory needs to survive every reply tried, by the check warapp_submit_turn refuses on (each reply at the larger ' +
-          'of the estimate and your income, enemy_deploy only raising it, both move orders, your Airlifts counted); when a ' +
-          'reply kills it, the summary starts with it. `commander.fogged` tests it against `fogged_attackers` (default as warapp_plan_turn: 2 in a Commanders free-for-all of eight or more players under fog, else off) ' +
-          'unknown opponents the fog may hide within two moves of where it ends, striking together (each a start of the ' +
-          "game's starting armies, else your largest stack, plus a deploy of your income; luck-free): `safe`, `needs`, where " +
-          'they may come from; the summary names it when it can fall, and it never changes `safe`. Exact with no luck and ' +
-          'straight rounding; otherwise battles are resolved at their expectation and `exact` is false. It does not ' +
-          `try: ${CHECK_PLAN_NOT_COVERED.join('; ')}. When this server kept your pick list, \`award\` says what the ` +
-          "award of picks showed (as in warapp_plan_turn): the opponent's proven starts stand on the board the " +
-          'orders are tried on even while fogged, and `award.firstMover` is who moves first this turn under a ' +
-          '`Cycle` move order (not NoLuckCycle, where play speed sets it) — pass it as `first_mover` to judge by it; both orders are still tried by default. ' +
-          '`headroom` lists, weakest first, each border of yours with the smallest single deploy by a neighbouring opponent that ' +
-          'takes it after these orders, and what falls with it (the bonuses it breaks, the territories behind it and their bonus ' +
-          'income). An opponent whose estimate one observation broke (see warapp_plan_turn) is tried at the larger of what it ' +
-          'implied and your own income (`enemyDeploy` source `untrusted`), said in the first warning. Each `enemyDeploy` entry ' +
-          "shows the Reinforcement card the clock says it may hold apart as `cardBonus` (in `deploy` unless `assume_enemy_cards` is " +
-          '"none"; a progressive card\'s source in `cardBonusBasis`, as warapp_plan_turn has it) and, under Sanctions, `sanctionApplied` (its income before and after the cut). ' +
-          'A Sanctions card in the orders is projected onto next turn in `sanctionsPlayed` (`nextIncome`: yours from this turn\'s ' +
-          'income when the game\'s percentage is negative and you play it on yourself, an opponent\'s estimate when positive), and ' +
-          'a card on the wrong side for its sign is a warning (warapp_submit_turn refuses it). ' +
-          '`belowPlan` compares these orders with the default plan made now on the same board (warapp_plan_turn with no ' +
-          'options, the award of picks read as it reads it), or with its border guess when the deploys given are the ' +
-          "guess's (`belowPlanAgainst`: plan or guess): each border they leave below what that plan leaves standing there, " +
-          'with `planLeaves`, `left` and `short`, the largest shortfall first (empty: none). `planLeaves` carries the ' +
-          "plan's surplus, so a border named may still hold (see `headroom`); orders warapp_plan_turn made with options " +
-          'differ from the default plan by design. ' +
-          'In a free-for-all with a truce in force (the agreement ledger), its partner is still tried — `safe` is safe ' +
-          'against a break too — each reply that attacks a territory a truce covers is marked `breaksTruce`, and ' +
-          '`safeIfTruceHolds` is the verdict over the other replies (null when every reply is a break); a partner-approved ' +
-          'truce exception on this turn opens its territories (no break) and is listed under `relations`. ' +
-          'In a game running the Diplomacy 2 mod, an ally is such a truce too, and a warning names any order that attacks ' +
-          'a territory an ally holds (the game skips it; its armies sit idle). ' +
-          `Refuses outside a turn phase. ${BRIDGE_NOTE} Read-only on ` +
+        'Stress-test a list of orders for your turn in an in-progress war.app (Warzone) game before you submit it: the ' +
+          'orders (warapp_plan_turn\'s `orders`, or your own edit) are carried out on the live board with the turn rules ' +
+          '(deploys first, then attacks and transfers interleaved in the move order; kill rates, the guard army, ' +
+          'commanders, Local Deployment pools), against the replies each opponent could make with ONE deploy: its whole ' +
+          'estimated deploy on one stack and an attack, the same after its stacks beside it move in (`gather`), every ' +
+          'stack attacking at once, a stack you attack moving out first (`dodges`), two opponents striking one territory ' +
+          'together (teammates, a pact between them, or any two in a free-for-all when you lead: `jointFalls`), and under ' +
+          'Multi-Attack each stack\'s most damaging chain. Each reply is tried with you moving first and with the opponent ' +
+          'moving first unless `first_mover` says which. ' +
+          'Decide on the fields, not on the wording of `summary`: `safe` (true, false, or null when no reply could be ' +
+          'tried), the `worst` reply and `otherReplies` that cost you something (territories `lost`, captures that fail or ' +
+          'are `retaken`, bonuses, income, your commander), `atRisk` (to some single reply: only one happens), `plan` (what ' +
+          'your orders do unanswered), `blindBorders` (next to the fog: nothing could be tested), `exposedNextTurn` (taken ' +
+          'next turn through the territory in between), `eliminationsFailed`, `headroom` (each border\'s smallest single ' +
+          'deploy that takes it, weakest first), `enemyDeploy` (each opponent\'s estimate, `cardBonus` and `sanctionApplied` ' +
+          'apart), `commander` (where it ends and the armies it `needs` against every reply, as warapp_submit_turn checks ' +
+          'it; `commander.fogged` against unknown opponents the fog may hide, never changing `safe`), `belowPlan` (the ' +
+          'borders these orders leave below what the default plan made now leaves standing there, largest shortfall first) ' +
+          'and `localDeployment` (deploys the submit would refuse, which make `safe` false). With `staging: true`, ' +
+          '`staging` lists bonuses within two steps and what they need (needs, not a verdict). In a free-for-all a truce ' +
+          'partner is still tried: a reply that attacks a covered territory is `breaksTruce`, and `safeIfTruceHolds` judges ' +
+          'the rest; a Diplomacy 2 ally is such a truce too. An opponent whose estimate one observation broke (see ' +
+          'warapp_plan_turn) is tried at the larger of what it implied and your income (`enemyDeploy` source `untrusted`). ' +
+          'A Sanctions card in the orders is projected onto next turn (`sanctionsPlayed`). When this server kept your pick ' +
+          'list, `award` says what the award of picks showed (the proven starts stand on the board tried) and ' +
+          '`award.firstMover` who moves first under a `Cycle` order: pass it as `first_mover`. `alternatives` compares ' +
+          'several order sets in one call. Exact with no luck and straight rounding; otherwise battles are ' +
+          `resolved at their expectation and \`exact\` is false. It does not try: ${CHECK_PLAN_NOT_COVERED.join('; ')}. ` +
+          'In a game of more than 16 opponents `unseenOpponents` lists those near your land and `scale` sums the rest. ' +
+          `Refuses outside a turn phase. ${BRIDGE_NOTE} ${FROZEN_TAB_LINE} Read-only on ` +
           'war.app; it never submits orders. `prepare_submit: true` (single `orders` only) adds `submit`: warapp_submit_turn\'s own ' +
           'preview and confirmToken for these orders (confirm with warapp_confirm, expect_tool warapp_submit_turn); it only mints the token, and a token is not approval.',
       ),

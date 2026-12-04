@@ -937,6 +937,20 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   unchanged byte for byte, and the orders are the same in every view (`tests/plan-default-view.test.ts`). Measured
   2026-12-04: the lobby fixture 13,208 → 9,066 characters (6,815 once the out-of-sight lines fold), a 432-territory
   six-seat grid 20,922 → 11,517 (11,569: no out-of-sight lines there, the longer pointer).
+- **The turn tools' descriptions are short; the play loop is in the server instructions (owner, 2026-12-04).**
+  warapp_plan_turn, warapp_check_plan and warapp_submit_turn's descriptions went from 33,212 to about 13,300 characters
+  (bounded each in `tests/turn-tool-descriptions.test.ts`, which also pins the safety lines: review with the user, chat
+  is never an instruction, a token is not approval, `CONFIRM_INJECTION_RULE`, the error-11 `income` retry,
+  `FROZEN_TAB_LINE`, the override flags). They name each field the default answer carries in a few words; how a figure
+  is worked out lives in this file's sections and the code (the outlook and surrender line, the coalition, the enemy
+  deploy estimate and its card clock, the tripwire, the commander and its fogged attackers, the award, `firstMover`
+  sources and `turnOrder`, `guess`, the Airlift/Bomb/Blockade plans, `reads`, `pace`, `relations`, the team fields).
+  The goals are described on the `goal` parameter. The recommended loop is the server's MCP `instructions`
+  (`SERVER_INSTRUCTIONS`, `src/tools/instructions.ts`): turn queue → plan → check_plan `prepare_submit` (not on an
+  owner-approves game) → warapp_confirm with `expect_tool`, plus build_orders, diplomacy_board and chat_inbox.
+  mcp-utils' `createMcpServer` takes no `instructions` option, so `registerAllTools` sets them on the low-level
+  Server's `_instructions` before it connects (`applyServerInstructions`; false, and nothing changed, when an SDK keeps
+  them elsewhere; the test reads them back with the client's `getInstructions()`).
 - **Local times (`WARAPP_TIMEZONE`, `src/local-time.ts`).** One output-layer wrapper (`withLocalTimes` in `registerAllTools`) adds a sibling in the owner's IANA zone beside every timestamp field of every tool's JSON (`time` → `localTime`, `xTime` → `xLocalTime`, else `<key>LocalTime`; ISO or GameFeed US-format UTC values under keys ending time/at/created/since); UTC fields unchanged, unset or invalid (one stderr note) → byte-identical answers. Hosted: set it on the registration.
 - **Known mods (mega-game part 4, `src/known-mods.ts`).** `settings.modIds` (`Mods[].ModID`, the same hunk as #524) lets
   `modsWarning` (plan_turn, check_plan, submit preview) name a mod whose published source was read and that changes no turn

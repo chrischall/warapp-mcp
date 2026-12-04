@@ -220,6 +220,9 @@ export const FROZEN_TAB_HINT =
   'Chrome freezes background tabs, and war.app calls are relayed through a page tab: a frozen tab stalls them ' +
   'while page reads still work. Reload or focus a war.app tab, then check the game before retrying.';
 
+/** The frozen-tab hint in one line, for a tool description. */
+export const FROZEN_TAB_LINE = 'A bridged call that times out usually means Chrome froze the war.app tab: reload or focus it, then check the game before retrying.';
+
 /** A bridge timeout (fetchproxy's `FetchproxyTimeoutError`, matched by name across package copies). */
 const isBridgeTimeout = (e: unknown): e is Error => e instanceof Error && e.name === 'FetchproxyTimeoutError';
 

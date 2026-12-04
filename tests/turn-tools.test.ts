@@ -411,11 +411,11 @@ describe('warapp_plan_turn', () => {
       expect(p.goal).toBe(goal);
     }
     const tool = (await h.harness.client.listTools()).tools.find((t) => t.name === 'warapp_plan_turn')!;
-    expect(tool.description).toMatch(/"balanced" \(default\)/);
-    for (const goal of ['expand', 'complete-bonus', 'defend', 'siege']) expect(tool.description).toContain(`"${goal}"`);
+    // The goals are described on the parameter (the tool description names only how the profile picks one).
     const props = (tool.inputSchema as { properties: Record<string, { enum?: string[]; description?: string }> }).properties;
     expect(props.goal!.enum).toEqual(['balanced', 'expand', 'complete-bonus', 'defend', 'siege']);
     expect(props.goal!.description).toMatch(/balanced \(default\)/);
+    for (const goal of ['expand', 'complete-bonus', 'defend', 'siege']) expect(props.goal!.description).toContain(`${goal}:`);
   });
 
   it('keeps the borders of the bonus this turn completes (R2), warning they can still fall', async () => {
@@ -496,7 +496,6 @@ describe('warapp_plan_turn', () => {
     expect(p.expected).not.toHaveProperty('bonusesAtRisk');
     const { tools } = await h.harness.client.listTools();
     const tool = tools.find((t) => t.name === 'warapp_plan_turn')!;
-    expect(tool.description).toContain('`nextIncomeIfConcededFall`');
     expect(tool.description).toContain('`nextIncomeLow`');
     expect(tool.description).toContain('`bonusesAtRisk`');
   });
