@@ -42,7 +42,7 @@ export const LIVE_BUNDLE = [
   'Go.Ha=function(a,b,d){var e=a.bc();switch(e){case 1:return Ga.r(a,b,d);case 2:return Gd.r(a,b,d);' +
     'case 5:return Gr.r(a,b,d);case 9:return Gx.r(a,b,d);case 10:return Gk.r(a,b,d);case 14:return Gy.r(a,b,d);' +
     'case 15:return Gz.r(a,b,d);case 11:return Gl.r(a,b,d);case 12:return Gf.r(a,b,d);case 13:return Gg.r(a,b,d);' +
-    'case 18:return Gb.r(a,b,d);case 20:return Gm.r(a,b,d);case 8:return Gn.r(a,b,d);case 22:return new Ge;' +
+    'case 18:return Gb.r(a,b,d);case 20:return Gm.r(a,b,d);case 8:return Gn.r(a,b,d);case 22:return Ge.r(a,b,d);' +
     'default:throw Y.sa(new Pa("unknown order "+e))}};',
   'Go.base=function(a,b,d){b.o9=P.Ya(a);b.oa=a.Ua()?P.Ya(a):null;b.ob=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null};',
   'W["warlight.shared.GameOrderDeploy"]=Gd;',
@@ -57,6 +57,21 @@ export const LIVE_BUNDLE = [
   'W["warlight.shared.GameOrderDiscard"]=Gx;',
   'Gx.r=function(a,b,d){b=new Gx;b.o1=P.tL(a);Go.base(a,b,d);return b};',
   'W["warlight.shared.GameOrderEvent"]=Ge;',
+  // #860: GameOrderEvent in the real reader's shape — an optional dict, an optional list, the message, the metadata, the
+  // mod id (optional), an optional list of GUIDs, an optional dict, the territory modifications (an optional list of
+  // optional records), an optional list of ids, then the base.
+  'Ge.r=function(a,b,d){b=new Ge;b.e0=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.Ya(a)}):null;' +
+    'b.e1=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;b.e2=P.wc(a);b.e3=P.wc(a);b.e4=a.Ua()?new Z(P.Ya(a)):new Z;' +
+    'b.e5=a.Ua()?P.Sd(a,function(){return P.tL(a)}):null;b.e6=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.Ya(a)}):null;' +
+    'b.e7=a.Ua()?P.Sd(a,function(){return a.Ua()?Tm.Ha(a,b,d):null}):null;b.e8=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
+    'Go.base(a,b,d);return b};',
+  // TerritoryModification: AddArmies, special units added, a dict, special units removed, SetArmiesTo, SetOwner (each
+  // optional), a dict, then the territory id.
+  'function Tm(){}W["warlight.shared.TerritoryModification"]=Tm;Tm.Ha=function(a,b,d){var e=new Tm;' +
+    'e.m0=a.Ua()?new Z(P.Ya(a)):new Z;e.m1=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
+    'e.m2=a.Ua()?P.ef(a,function(){return P.wc(a)},function(){return P.Ya(a)}):null;e.m3=a.Ua()?P.Sd(a,function(){return P.tL(a)}):null;' +
+    'e.m4=a.Ua()?new Z(P.Ya(a)):new Z;e.m5=a.Ua()?new Z(P.Ya(a)):new Z;' +
+    'e.m6=a.Ua()?P.ef(a,function(){return P.wc(a)},function(){return P.Ya(a)}):null;e.m7=P.Ya(a);return e};',
   // Card plays with targets, each its own fields, then the card GUID and the base: Gift (recipient, territory),
   // Airlift (an optional Armies, from, a legacy count, to), Blockade (territory); Order Delay has none.
   'function Gl(){}function Gf(){}function Gg(){}function Gb(){}',
@@ -186,8 +201,21 @@ export type SyntheticOrder =
   /** Airlift (12): the armies (and units), from, to. */
   | { kind: 'card'; tag: 12; card: string; from: number; to: number; armies: number; units?: readonly SyntheticUnit[] }
   | { kind: 'discard'; card: string }
-  /** An order class the projection does not read (tag 22, an event). */
-  | { kind: 'event' };
+  /**
+   * An event (tag 22): a message (none by default), the mod that posted it, and territory changes (#860). Its player is
+   * the base's, as for any order.
+   */
+  | { kind: 'event'; message?: string | null; mod?: number; changes?: readonly SyntheticTerritoryChange[] };
+
+/** One territory change an event carries (#860): each figure optional. */
+export interface SyntheticTerritoryChange {
+  territory: number;
+  addArmies?: number;
+  setArmiesTo?: number;
+  setOwner?: number;
+}
+
+const optInt = (w: Writer, n: number | undefined) => (n === undefined ? w.bool(false) : w.bool(true).int32(n));
 
 /** A teammate's entry in LatestGameInfo's teammate orders: orders (a turn) and/or picks (distribution). */
 export interface SyntheticTeammateOrders {
@@ -199,10 +227,18 @@ export interface SyntheticTeammateOrders {
 
 function writeOrder(w: Writer, o: SyntheticOrder, player: number): void {
   if (o.kind === 'event') {
-    w.u8(22);
-    return;
-  }
-  if (o.kind === 'deploy') w.u8(2).int32(o.territory).bool(o.free ?? false).int32(o.armies);
+    w.u8(22).bool(false).bool(false).string(o.message ?? null).string(null);
+    optInt(w, o.mod).bool(false).bool(false);
+    if (!o.changes) w.bool(false);
+    else
+      w.bool(true).list(o.changes, (cw, c) => {
+        cw.bool(true);
+        optInt(cw, c.addArmies).bool(false).bool(false).bool(false);
+        optInt(cw, c.setArmiesTo);
+        optInt(cw, c.setOwner).bool(false).int32(c.territory);
+      });
+    w.bool(false);
+  } else if (o.kind === 'deploy') w.u8(2).int32(o.territory).bool(o.free ?? false).int32(o.armies);
   else if (o.kind === 'move') {
     const units = o.units ?? [];
     w.u8(1).bool(o.attackTeammates ?? false).u8(o.mode ?? 3).bool(o.percent ?? false).int32(o.from);

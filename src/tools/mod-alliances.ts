@@ -10,8 +10,8 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { Game, Player } from '../normalize.js';
 import { inGameOf, playersByInGameId } from '../live.js';
-import { Method, writeGameRefreshParams } from '../protocol/methods.js';
 import { readMyOrderList } from '../my-orders.js';
+import { fetchModData } from './mod-state.js';
 import {
   allianceMismatches,
   allyAttacksIn,
@@ -21,7 +21,6 @@ import {
   modPairs,
   myAllies,
   othersAlliances,
-  readModData,
   runsDiplomacy2,
   type AllyAttack,
   type Diplomacy2State,
@@ -57,12 +56,9 @@ export type ModAlliancesRead =
       feedOf: (inGame: number) => number | null;
     };
 
-/** One GameRefresh for the details; `undefined` when unreadable. Throws on a failed request. */
+/** One read of every mod's data (the shared reader, #860); `undefined` when unreadable. Throws on a failed request. */
 async function fetchDiplomacy2(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gameId: number): Promise<Diplomacy2State | undefined> {
-  const env = await ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
-    writeGameRefreshParams(w, { gameId, chat: false, nonChat: true, lobby: false }),
-  );
-  const data = readModData(await ctx.bundle(), env.body);
+  const data = await fetchModData(ctx, gameId);
   return data ? diplomacy2From(data) : undefined;
 }
 

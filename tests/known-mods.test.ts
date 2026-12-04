@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { normalizeSettings } from '../src/normalize.js';
-import { KNOWN_MODS, LOCAL_DEPLOYMENT_HELPER } from '../src/known-mods.js';
+import { KNOWN_MODS, LOCAL_DEPLOYMENT_HELPER, METEOR_STRIKE_2 } from '../src/known-mods.js';
 import { modsWarning } from '../src/tools/turn.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/gamefeed-settings-45736172.json', import.meta.url), 'utf8')) as {
@@ -43,5 +43,25 @@ describe('known mods (#mega part 4)', () => {
     expect(w[0]).toMatch(/may not hold/);
     expect(w[0]).not.toMatch(/336/);
     expect(w[1]).toMatch(/mod 336/);
+  });
+
+  it('#860: Meteor Strike 2 (677) is known, changes turn rules, and its note says what happens at turn end', () => {
+    const m = KNOWN_MODS.get(METEOR_STRIKE_2)!;
+    expect(METEOR_STRIKE_2).toBe(677);
+    expect(m.name).toBe('Meteor Strike 2');
+    expect(m.turnRules).toBe(true);
+    expect(m.note).toMatch(/end of each turn/);
+    expect(m.note).toMatch(/neutral/);
+    expect(m.note).toMatch(/alien/i);
+    expect(m.note).toMatch(/settings/);
+    expect(m.note).toMatch(/unverified/i);
+  });
+
+  it('#860: a known mod that changes turn rules keeps the general warning and adds its note', () => {
+    const w = modsWarning({ cards: [], raw: {}, mods: 2, modIds: [LOCAL_DEPLOYMENT_HELPER, METEOR_STRIKE_2] });
+    expect(w).toHaveLength(3);
+    expect(w[0]).toMatch(/runs mod 677: a mod can change the rules/);
+    expect(w[1]).toBe(KNOWN_MODS.get(LOCAL_DEPLOYMENT_HELPER)!.note);
+    expect(w[2]).toBe(KNOWN_MODS.get(METEOR_STRIKE_2)!.note);
   });
 });

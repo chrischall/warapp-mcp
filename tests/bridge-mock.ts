@@ -121,7 +121,7 @@ export function mockBridgeServer(handler: BridgeHandler): MockBridgeServer {
 }
 
 /** Methods whose frame carries no auth block. */
-const NO_AUTH = new Set<number>([Method.GetMapDetails, Method.GetLadderSeasons, Method.GetLadderPlayers, Method.GetLadderGames, Method.GetTemplate, Method.GetClans, Method.GetOpenClans, Method.GetClanWars, Method.GetTemplateLengths, Method.GetQuickmatchLeaderboards]);
+const NO_AUTH = new Set<number>([Method.GetMapDetails, Method.GetLadderSeasons, Method.GetLadderPlayers, Method.GetLadderGames, Method.GetTemplate, Method.GetClans, Method.GetOpenClans, Method.GetClanWars, Method.GetTemplateLengths, Method.GetQuickmatchLeaderboards, Method.GetGameSettings]);
 
 export interface WarappExchange {
   path: string;

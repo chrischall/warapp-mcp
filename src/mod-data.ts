@@ -125,11 +125,16 @@ function tableOf(node: Node): ModTable | undefined {
   return out;
 }
 
-/** A mod's stored table from its XML; `undefined` when the text is not one this parser understands. */
-export function parseModTable(xml: string): ModTable | undefined {
+/**
+ * A mod's stored table from its XML; `undefined` when the text is not one this parser understands. `anyRoot`: read the
+ * root's entries whatever the root is called, as the client's parser does — a mod's settings (`Mod.Settings`, a game's
+ * `ModGame.SettingsSerialized`, #860) are `<Root/>` until the host saves some, and are otherwise written under `m`; the
+ * stored data keep the stricter check.
+ */
+export function parseModTable(xml: string, opts: { anyRoot?: boolean } = {}): ModTable | undefined {
   try {
     const root = parseXml(xml);
-    if (root?.name !== 'm') return undefined;
+    if (!root || (!opts.anyRoot && root.name !== 'm')) return undefined;
     return tableOf(root);
   } catch {
     return undefined;
@@ -151,4 +156,42 @@ export function luaArray(v: ModValue | undefined): ModValue[] | undefined {
 export function intField(t: ModTable, key: string): number | undefined {
   const v = t.get(key);
   return typeof v === 'number' && Number.isInteger(v) ? v : undefined;
+}
+
+/** #860: the most entries one table shows, all tables of one view together, and how deep tables nest in a view. */
+export const MOD_VIEW_TABLE_ENTRIES = 40;
+export const MOD_VIEW_TOTAL_ENTRIES = 200;
+export const MOD_VIEW_DEPTH = 4;
+/** The key a view puts where it stopped. */
+const MORE = '…';
+/** A key shown as it is: a plain name (any other key is third-party text and goes through `text`). */
+const PLAIN_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,40}$/;
+
+/**
+ * #860: a mod table as plain keys and values for a tool result, bounded: at most {@link MOD_VIEW_TABLE_ENTRIES} entries
+ * per table and {@link MOD_VIEW_TOTAL_ENTRIES} in all, tables nested at most {@link MOD_VIEW_DEPTH} deep (where it stops,
+ * a `…` entry says what was left out). A Lua array (keys 1..n) shown whole is a list. Every string value, and every key
+ * that is not a plain name, goes through `text` (the caller's untrusted-text cleaner): a mod's tables are written by its
+ * author's code and the game's host. Pure.
+ */
+export function modTableView(t: ModTable, text: (s: string) => string): unknown {
+  let budget = MOD_VIEW_TOTAL_ENTRIES;
+  const value = (v: ModValue, depth: number): unknown => {
+    if (!(v instanceof Map)) return typeof v === 'string' ? text(v) : v;
+    if (depth >= MOD_VIEW_DEPTH) return { [MORE]: `a table of ${v.size} ${v.size === 1 ? 'entry' : 'entries'} not shown` };
+    const list = luaArray(v);
+    const shown: [string, unknown][] = [];
+    for (const [k, x] of v) {
+      if (shown.length >= MOD_VIEW_TABLE_ENTRIES || budget <= 0) break;
+      budget--;
+      const key = typeof k === 'number' ? String(k) : PLAIN_KEY.test(k) ? k : text(k);
+      shown.push([key, value(x, depth + 1)]);
+    }
+    const left = v.size - shown.length;
+    if (list?.length && !left) return shown.map(([, x]) => x);
+    if (left) shown.push([MORE, `${left} more ${left === 1 ? 'entry' : 'entries'}`]);
+    // Own data properties only: a key such as `__proto__` stays a key and never sets a prototype.
+    return Object.fromEntries(shown);
+  };
+  return value(t, 0);
 }

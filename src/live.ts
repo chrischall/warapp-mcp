@@ -46,6 +46,36 @@ interface LiveSpecialUnit {
   owner: number;
   /** The registered class name, kept only when the kind is `unknown`. */
   type?: string;
+  /**
+   * #860, a custom unit (a mod's): its name, from the JSON metadata the client reads it from (`Name`; third-party text,
+   * not cleaned here, at most {@link MAX_UNIT_NAME} characters), and the mod that made it. Absent when they do not read.
+   */
+  name?: string;
+  mod?: number;
+}
+
+/** The longest custom unit name kept (#860). */
+export const MAX_UNIT_NAME = 200;
+
+/**
+ * #860: a custom unit's name and mod. The client's CustomSpecialUnit reader reads an optional mod id, then a metadata
+ * string (JSON: `Name`, `AttackPower`, …), then the unit base (GUID, owner) — read from the bundle, decoded offline
+ * through it; UNVERIFIED live.
+ */
+function customUnitInfo(values: readonly unknown[]): Pick<LiveSpecialUnit, 'name' | 'mod'> {
+  const out: Pick<LiveSpecialUnit, 'name' | 'mod'> = {};
+  const [mod, meta] = values;
+  if (Number.isInteger(mod)) out.mod = mod as number;
+  if (typeof meta === 'string' && meta.length <= 100_000) {
+    try {
+      const parsed: unknown = JSON.parse(meta);
+      const name = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>).Name : undefined;
+      if (typeof name === 'string' && name) out.name = name.slice(0, MAX_UNIT_NAME);
+    } catch {
+      // Not JSON: no name.
+    }
+  }
+  return out;
 }
 
 /** TerritoryStanding owner values that are not players. */
@@ -137,6 +167,7 @@ function specialUnitOf(u: unknown): LiveSpecialUnit {
     throw new LiveBoardFormatError(`a special unit (${u.$type}) lacks its GUID and owner`);
   }
   const kind = UNIT_KINDS[u.$type] ?? 'unknown';
+  if (kind === 'custom') return { kind, id, owner, ...customUnitInfo(values) };
   return kind === 'unknown' ? { kind, type: u.$type, id, owner } : { kind, id, owner };
 }
 

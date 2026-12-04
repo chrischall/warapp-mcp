@@ -602,7 +602,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   owed). Each read costs one GameRefresh; nothing is cached (a surrender can come any moment). A GameFeed id and
   an in-game id are never one field: results carry `player` (GameFeed id or `null`) beside `inGameId`, and the
   in-game id of a GameFeed player comes from one helper, `inGameOf` (`src/live.ts`).
-- **Diplomacy 2 mod alliances (mod 191; `src/mod-data.ts`, `src/mod-alliances.ts`, `src/tools/mod-alliances.ts`; UNVERIFIED
+- **Diplomacy 2 mod alliances (mod 191; `src/mod-data.ts`, `src/mod-alliances.ts`, `src/tools/mod-alliances.ts`, its data
+  through the shared reader `src/mod-state.ts` since #860; UNVERIFIED
   live).** Mod data rides the same GameRefresh `nonChat` read: `GameWL` field 8 is every mod's `PublicGameData` and
   `GameDetailsAndChat` field 3 my `PlayerGameData` (dicts of mod id → the client's mod-table XML; location and XML format
   VERIFIED on a lobby 2026-11-23, mod 336's table). The mod (FizzerWL/ExampleMods `Diplomacy2Mod`) keeps public `Alliances`
@@ -824,7 +825,28 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `modsWarning` (plan_turn, check_plan, submit preview) name a mod whose published source was read and that changes no turn
   rule — only the Local Deployment Helper (336: zeroes overlapping bonuses at creation, which arrive as `OverriddenBonuses`;
   an auto-deploy in the web client; no turn hook) — with its note instead of "the rules may not hold"; any other id (and
-  ids that did not read) keeps the general warning. Planner untouched: golden unchanged.
+  ids that did not read) keeps the general warning. Planner untouched: golden unchanged. #860: a known mod with
+  `turnRules: true` (Meteor Strike 2, 677: end-of-turn meteor damage, aliens) keeps the general warning AND adds its note.
+- **Any mod's settings, public data, events and custom units (#860; `src/mod-state.ts`, `src/tools/mod-state.ts`;
+  UNVERIFIED live). Generic: no code path branches on a mod id (owner, 2026-12-04).** The stored data come from the
+  GameRefresh read the Diplomacy 2 reader uses (`fetchModData`, now its only reader). The settings (`Mod.Settings`) are
+  NOT in the game details: they are each `ModGame.SettingsSerialized` in the game's `GameSettings`, read with
+  GetGameSettings (49, no auth block, the int32 game id; `GameSettings` 80 fields after its type byte, mods at 58 —
+  decoded offline through the cached real bundle only). `<Root/>` is "no settings saved" (`parseModTable` `anyRoot`).
+  `readModsView` (warapp_get_game, the plan's non-structured answer) shows per GameFeed mod its name, `known` note, and
+  `settings` / `publicData` through `modTableView` (≤ 40 entries a table, 200 in all, depth 4; strings and non-plain keys
+  through `untrustedText`); two requests, none without mods; a failed read is `settingsUnread`/`publicDataUnread`.
+  `warapp_recent_events` with `game_id` on a mod game adds `modActivity` from one board read: the last turn's
+  `GameOrderEvent`s (`modEventsIn`: message 2, mod 4, territory modifications 7, player last int; a mod's own events
+  use player 0 → `null`) and every custom unit (`LiveSpecialUnit.name`/`mod`, from the unit's JSON metadata and mod id).
+  The decision log and the planner read none of it.
+- **Adding a mod.** Read its published source first (the owner's session links it): list its hooks (`Server_Created`,
+  `Server_AdvanceTurn_Start/Order/End`, client hooks) and the keys it reads from `Mod.Settings` and writes to its public
+  and player data. Record them in a `src/known-mods.ts` entry (data only: id, name, `turnRules`, a note in our words that
+  names what changes and points at its settings in the output; mark the id ↔ source link unverified until seen live)
+  and a test in `tests/known-mods.test.ts`. Its settings and public data then show by themselves. Write code only when the
+  mod changes a rule the planner models and the owner asks for it (as Diplomacy 2's alliances); even then read the
+  mod's tables through the shared reader, never a second request.
 - **Cards (`src/cards.ts`).** The hand is read from the live board (`LatestGameInfo` standing →
   my in-game id → GUID → card instance, by bundle type name); the card **type is `Gb`, the LAST
   integer field** (the base reader sets it last) and a Reinforcement card's armies are `tc`, the

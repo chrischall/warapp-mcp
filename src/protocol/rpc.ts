@@ -50,6 +50,8 @@ const NO_AUTH_METHODS: ReadonlySet<number> = new Set([
   // #638: the client writes no auth block for these two (read from the 6.09 bundle, UNVERIFIED live).
   Method.GetTemplateLengths,
   Method.GetQuickmatchLeaderboards,
+  // #860: a game's settings (the mods' settings text); the client writes only the game id (bundle-read, UNVERIFIED live).
+  Method.GetGameSettings,
 ]);
 
 /** Whether a method's parameters start with the auth (email) block. */

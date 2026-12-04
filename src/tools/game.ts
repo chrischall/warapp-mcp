@@ -104,6 +104,8 @@ export function registerGameTool(
   identity?: () => Promise<number | undefined>,
   /** My card state from the live board (src/tools/card-state-view.ts); absent: not read. */
   cards?: (game: Game) => Promise<CardStateRead>,
+  /** #860: every mod's settings and public data (src/tools/mod-state.ts); `{}` for a game without mods; absent: not read. */
+  mods?: (game: Game) => Promise<Record<string, unknown>>,
 ): void {
   server.registerTool(
     'warapp_get_game',
@@ -146,6 +148,10 @@ export function registerGameTool(
           'turn (the last turns read, this one and the next five) the order when known, else `beforeMe`/`afterMe`/`unknown` by ' +
           'player id, each row `known` (read from that turn) or `projected` (Cycle: the order reverses every turn); ' +
           '`perOpponent` for this turn; `firstMover` only when every opponent agrees; Random games project nothing. ' +
+          'A game with mods also gets `mods` (#860; two more requests, none without mods): per mod its name, this ' +
+          'server\'s note when its source was read (`known`), and its `settings` (the host\'s configuration) and ' +
+          '`publicData` as the mod\'s own keys and values, bounded; a failed read is `settingsUnread`/`publicDataUnread`, ' +
+          'never an error (UNVERIFIED live). ' +
           'For the map\'s bonuses and chokepoints use warapp_get_map. Read-only.',
       ),
       _meta: lookupMeta(['warzone game', 'war.app game', 'whose turn is it', 'game status']),
@@ -218,12 +224,14 @@ export function registerGameTool(
         }
       }
       const cardRead = cards ? await cards(game) : {};
+      const modsRead = mods ? await mods(game) : {};
       // #693: the move order this turn and the next ones, from the turns this server kept (no request). The account is
       // the decision log's own.
       const log = dir && game.state === 'Playing' ? await readDecisionLog(dir(), game.id).catch(() => undefined) : undefined;
       const turnOrder = log ? await turnOrderFor({ dataDir: dir!(), game, me: log.playerId, log }) : undefined;
       const folded = {
         ...cardRead,
+        ...modsRead,
         ...(turnOrder ? { turnOrder } : {}),
         ...(fold && fold.status !== 'off' ? { profileFold: fold } : {}),
         ...(lost ? { howLost: lost } : {}),

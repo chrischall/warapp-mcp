@@ -405,7 +405,8 @@ describe('special units', () => {
     ]);
     expect(readLiveStanding(bundle, r)![0]!.specialUnits).toEqual([
       { kind: 'boss', id: BOSS, owner: 123456 },
-      { kind: 'custom', id: CUSTOM, owner: 123456 },
+      // #860: the custom unit's first field is the mod that made it (its metadata, not JSON here, gives no name).
+      { kind: 'custom', id: CUSTOM, owner: 123456, mod: 9 },
       { kind: 'custom', id: CMDR_B, owner: 123456 },
       { kind: 'commander', id: CMDR_A, owner: 123456 },
     ]);
