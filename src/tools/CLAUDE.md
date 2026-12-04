@@ -701,7 +701,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   entry (used, expired, a restart or hosted cold start) is `PENDING_NOT_FOUND`, nothing sent, telling the caller to
   repeat the original call with its arguments plus the token, or preview again; that full-argument confirm keeps
   working. An elicitation-capable client is still prompted on the replay. Annotated as the writes (destructive,
-  open-world); tests/confirm-token-only.test.ts.
+  open-world); tests/confirm-token-only.test.ts. **`expect_tool` (required; gameplay review of #886):** the tool the
+  token was minted for; a kept entry for another tool is refused (`TOOL_MISMATCH`) before anything is taken or replayed,
+  naming the pending tool (the entry stays usable for its own tool). Every answer, refusals included, carries
+  `confirming: { tool, gameId?, action }` (`describeCall`; `action` from ids and counts only, `confirmAction`; a non-id
+  argument through `untrustedText`; `tool: null` when nothing is kept). The gates' phase 1 (and a DRAFT_CHANGED re-preview)
+  say `expectTool` and an instruction naming `expect_tool` (`withExpectTool`, an output wrapper in `registerAllTools`);
+  tests/confirm-expect-tool.test.ts.
 - **`warapp_check_plan`'s `prepare_submit` (`src/tools/prepare-submit.ts`; owner's efficiency plan, 2026-12-04: 83% of
   submit previews directly followed a check of the same game).** Opt-in; refused with `alternatives` before any read.
   After the check, warapp_submit_turn's OWN `plan` (its definition kept per context, `submitTurnDefinition`) runs on the

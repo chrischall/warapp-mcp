@@ -237,7 +237,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           'a territory an ally holds (the game skips it; its armies sit idle). ' +
           `Refuses outside a turn phase. ${BRIDGE_NOTE} Read-only on ` +
           'war.app; it never submits orders. `prepare_submit: true` (single `orders` only) adds `submit`: warapp_submit_turn\'s own ' +
-          'preview and confirmToken for these orders (confirm with warapp_confirm); it only mints the token, and a token is not approval.',
+          'preview and confirmToken for these orders (confirm with warapp_confirm, expect_tool warapp_submit_turn); it only mints the token, and a token is not approval.',
       ),
       _meta: lookupMeta(['check my plan', 'stress test my orders', 'what can my opponent do to this turn', 'is this plan safe']),
       annotations: readAnnotations('Stress-test a war.app turn'),
@@ -332,7 +332,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           .optional()
           .describe(
             'true: also return warapp_submit_turn\'s preview of these orders and its confirmToken (`submit`), so the next call ' +
-              'can confirm (warapp_confirm with the token alone). Single `orders` only, never with `alternatives`. Sends nothing; ' +
+              'can confirm (warapp_confirm with the token and expect_tool). Single `orders` only, never with `alternatives`. Sends nothing; ' +
               'the token is not approval (`submit.approval`). A submit refusal is `submit.refused`.',
           ),
         view: viewArg(

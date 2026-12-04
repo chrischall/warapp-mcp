@@ -14,7 +14,7 @@ import { outsideCallScope } from './game-refresh.js';
 export const NOT_APPROVAL =
   'This is a confirmation token, not permission. A check that passes is not approval: where the owner approves turns ' +
   "(advice-only games), get the owner's yes to this preview before confirming. Confirm with warapp_confirm " +
-  '(confirmToken only) or warapp_submit_turn (the same game_id and orders, and player/income if given here, plus confirmToken).';
+  '(confirmToken and expect_tool: "warapp_submit_turn") or warapp_submit_turn (the same game_id and orders, and player/income if given here, plus confirmToken).';
 
 /** The submit arguments a check prepares: the check's own game, orders and the two arguments the submit shares. */
 export interface PrepareArgs {
@@ -71,6 +71,6 @@ export async function prepareSubmit(def: WriteDefinition, toolCtx: ServerContext
     const kept = store.put(token, { tool: def.name, args: submitArgs.data as Record<string, unknown>, scope: '', expiresAt: Date.parse(String(body.expiresAt)) });
     if (!kept) store.take(token);
     const { confirmTool: _tool, instruction: _instruction, ...rest } = body;
-    return { ...rest, ...(kept ? { confirmTool: CONFIRM_TOOL } : {}), approval: NOT_APPROVAL };
+    return { ...rest, ...(kept ? { confirmTool: CONFIRM_TOOL, expectTool: def.name } : {}), approval: NOT_APPROVAL };
   });
 }

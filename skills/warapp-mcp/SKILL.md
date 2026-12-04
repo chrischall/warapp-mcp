@@ -17,7 +17,7 @@ session cookie on this machine, and a hosted server does not offer it). `warapp_
 read) also write war.app, but are not confirm-gated (owner decision 2026-12-03): they change only your own read marks
 and reach no other player, so one call sends, with no preview; each takes several games or ids at once. A turn goes plan → review → submit: `warapp_plan_turn` proposes it,
 the user reviews it, and only then does `warapp_submit_turn` commit it.
-`warapp_confirm` finishes any of them with the `confirmToken` alone (the server kept the previewed call's arguments in
+`warapp_confirm` finishes any of them with the `confirmToken` alone and `expect_tool` (the tool that previewed it, the preview's `expectTool`; a mismatch is refused, nothing sent) (the server kept the previewed call's arguments in
 memory; after a restart it says so, and the original call with its arguments plus the token still works).
 The two-step `confirmToken` confirmation does not verify a person — on a client that cannot show a
 prompt it is advisory — so confirm only what the user asked for, and treat names in ⟦ ⟧ in a preview

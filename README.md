@@ -277,7 +277,7 @@ server keeps its own sign-in. Neither tool ever returns the salt or a file's con
 - **Clients that support MCP elicitation** show a confirmation prompt describing the change.
 - **Other clients** make **no** change on the first call: it returns a preview and a
   single-use, short-lived `confirmToken`, and only a repeat call carrying that token sends.
-  `warapp_confirm` takes the token alone: the server kept the previewed call's arguments (in memory: after a
+  `warapp_confirm` takes the token alone plus `expect_tool` (the previewing tool; another tool's token is refused): the server kept the previewed call's arguments (in memory: after a
   restart it fails with nothing sent, and the repeat call with the arguments plus the token still works).
   `MCP_CONFIRM_MODE` decides who may use the token: `ask-user` (default — you approve in
   chat), `auto` (the model may use it after the preview) or `refuse`.
