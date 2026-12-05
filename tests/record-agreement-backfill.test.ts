@@ -161,3 +161,44 @@ describe('warapp_record_agreement: an already-sent territory exception', () => {
     expect((await ledger())?.commitments).toBeUndefined();
   });
 });
+
+describe('warapp_record_agreement: a backfilled promise is dated from the turn it was sent', () => {
+  const agreed = () => record({ with: 'Bob', status: 'agreed', notice_turns: 1 });
+
+  it('an exception sent two turns ago, started then and still running: accepted', async () => {
+    await start();
+    await agreed();
+    const r = await record({ commitments: [{ kind: 'exception', agreement: 'a1', territories: [161], turns: [TURN - 2, TURN + 1] }], sent_turn: TURN - 2 });
+    expect(r.isError).toBeFalsy();
+    const l = await ledger();
+    expect(l?.agreements[0]?.exceptions).toEqual([expect.objectContaining({ id: 'e1', direction: 'theirs', fromTurn: TURN - 2, toTurn: TURN + 1 })]);
+    expect(l?.commitments).toEqual([expect.objectContaining({ id: 'c1', sentTurn: TURN - 2, kind: 'exception', exception: 'e1', backfilled: true })]);
+  });
+
+  it('an exception wholly over by this turn: refused, saying so', async () => {
+    await start();
+    await agreed();
+    const r = await record({ commitments: [{ kind: 'exception', agreement: 'a1', territories: [161], turns: [TURN - 2, TURN - 1] }], sent_turn: TURN - 2 });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(new RegExp(`ended on turn ${TURN - 1}, before this turn \\(${TURN}\\): there is nothing left to track`));
+    expect((await ledger())?.commitments).toBeUndefined();
+  });
+
+  it('an exception starting before the turn it was sent: refused', async () => {
+    await start();
+    await agreed();
+    const r = await record({ commitments: [{ kind: 'exception', agreement: 'a1', territories: [161], turns: [TURN - 2, TURN] }], sent_turn: TURN - 1 });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(new RegExp(`start on turn ${TURN - 2}, before the turn it was sent \\(${TURN - 1}\\)`));
+    expect((await ledger())?.commitments).toBeUndefined();
+  });
+
+  it('a card promise sent earlier with its by_turn still ahead: accepted', async () => {
+    await start();
+    const r = await record({ commitments: [{ kind: 'card-play', card: 'Sanctions', players: ['Cat'], due: { by_turn: TURN + 1 } }], sent_turn: TURN - 2 });
+    expect(r.isError).toBeFalsy();
+    expect((await ledger())?.commitments).toEqual([
+      expect.objectContaining({ id: 'c1', sentTurn: TURN - 2, kind: 'card-play', due: { byTurn: TURN + 1 }, backfilled: true }),
+    ]);
+  });
+});

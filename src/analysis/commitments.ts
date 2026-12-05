@@ -198,6 +198,11 @@ export interface CommitmentContext {
   nextPactId?: ((pacts: readonly Agreement[]) => string) | undefined;
   /** The game's cards, for a `card-play` (absent: not read, and a card promise is refused). */
   cards?: CardsInPlay | undefined;
+  /**
+   * warapp_record_agreement's backfill: the turn the promise was sent. An exception may then start on that turn or later
+   * (not only this one) and is refused only when wholly over before this turn.
+   */
+  sentTurn?: number | undefined;
 }
 
 /** #685: `p<n>` one above the highest pact id. */
@@ -274,6 +279,8 @@ export interface AgreementChangeOptions {
   /** #685: the ledger's pacts. */
   pacts?: readonly Agreement[] | undefined;
   nextPactId?: ((pacts: readonly Agreement[]) => string) | undefined;
+  /** A backfill's sent turn (`CommitmentContext.sentTurn`): an exception is dated from it. */
+  sentTurn?: number | undefined;
 }
 
 /** #685: a pact not ended that binds me and `p` (mine while my own notice has not run). */
@@ -458,7 +465,11 @@ function exceptionChange(c: Extract<Commitment, { kind: 'exception' }>, o: Agree
       return { refused: `agreement ${a.id} is over (${st?.reason ?? a.status}): there is nothing to make an exception to` };
   }
   if (c.fromTurn > c.toTurn) return { refused: `the exception's turns [${c.fromTurn}, ${c.toTurn}] run backwards` };
-  if (c.fromTurn < turn) return { refused: `the exception would start on turn ${c.fromTurn}, before this turn (${turn})` };
+  if (o.sentTurn !== undefined) {
+    // A backfill: dated from the turn the promise was sent; refused only when nothing of it is left to track.
+    if (c.fromTurn < o.sentTurn) return { refused: `the exception would start on turn ${c.fromTurn}, before the turn it was sent (${o.sentTurn})` };
+    if (c.toTurn < turn) return { refused: `the exception ended on turn ${c.toTurn}, before this turn (${turn}): there is nothing left to track` };
+  } else if (c.fromTurn < turn) return { refused: `the exception would start on turn ${c.fromTurn}, before this turn (${turn})` };
   if (c.leave !== undefined && (!Number.isInteger(c.leave) || c.leave < 0)) return { refused: '`leave` is a count of armies, 0 or more' };
   const territories = [...new Set(c.territories)].sort((x, y) => x - y);
   if (!territories.length) return { refused: 'an exception names one or more territories' };
@@ -606,7 +617,17 @@ export function checkCommitments(
       });
     }
     if (c.kind === 'exception') {
-      const change = agreementChange(c, { agreements, pacts, turn, me, players, graph, nextAgreementId: input.nextAgreementId, nextPactId: input.nextPactId });
+      const change = agreementChange(c, {
+        agreements,
+        pacts,
+        turn,
+        me,
+        players,
+        graph,
+        nextAgreementId: input.nextAgreementId,
+        nextPactId: input.nextPactId,
+        sentTurn: input.sentTurn,
+      });
       if ('refused' in change) return out({ refused: change.refused });
       const a = change.agreement;
       const pactOne = isPact(a);

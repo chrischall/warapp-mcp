@@ -626,7 +626,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   **A promise sent before this was built** is recorded with `warapp_record_agreement`'s `commitments` (card-play and
   exception only, `backfillCommitmentArg`: the same zod shapes) and `sent_turn` (required with them, not after this turn,
   nothing else changed in the call): `checkBackfillCommitments` (`src/tools/commitments.ts`) runs `checkCommitments` with
-  the same refusals against this turn and the live board (one GetLatestGameInfo; no plan, neither kind reads the orders)
+  the same refusals against this turn and the live board (one GetLatestGameInfo; no plan, neither kind reads the orders),
+  save that the dates run from `sent_turn` (`CommitmentContext.sentTurn` → `agreementChange`): an exception may start on
+  `sent_turn` or later, not before, and is refused only when its last turn is before this one; a card promise's `by_turn`
+  must still not be past (send_chat's own checks keep the current turn),
   but with a `public` audience, since no message is sent and the partner-reads check has nothing to judge; then
   `recordCommitments` with `backfill` writes each as mine with `sentTurn` = `sent_turn` and `backfilled: true` (an
   exception through the same `theirs`-exception path and link). Nothing reaches war.app or a player, so the tool stays

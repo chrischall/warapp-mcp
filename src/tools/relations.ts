@@ -665,6 +665,7 @@ export async function recordCommitments(o: {
             players,
             nextAgreementId: (agreements) => nextAgreementId({ agreements }),
             nextPactId: (pacts) => nextPactId({ pacts }),
+            sentTurn: o.backfill?.sentTurn,
           });
           if ('refused' in change) {
             out.push({ index, kind: c.kind, why: change.refused });
@@ -1003,8 +1004,9 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           'nothing is recorded. A party out of the game or turned AI still leaves on its own, the rest going on. ' +
           '`commitments` with `sent_turn` (alone: no other change in the call) records a promise already sent in chat before ' +
           "warapp_send_chat could record it — a `card-play` or an `exception`, the same shapes warapp_send_chat's `commitments` " +
-          'take, checked by the same code with the same refusals against this turn (the card in the game, the targets and side, ' +
-          'a due turn not past; an agreed truce, covered territories of yours on the live board, from this turn on) — as yours, ' +
+          'take, checked by the same code with the same refusals (the card in the game, the targets and side, a due turn not ' +
+          'past; an agreed truce, covered territories of yours on the live board) but dated from `sent_turn`: an exception may ' +
+          'start on that turn or later and is refused only when its last turn is before this one (nothing left to track) — as yours, ' +
           'with `sentTurn` the turn it was sent and `backfilled: true`, which warapp_get_relations and warapp_diplomacy_board ' +
           "show. No message is sent, so warapp_send_chat's audience check (the partner reads the message) does not apply. " +
           '`sent_turn` is this turn or an earlier one.',

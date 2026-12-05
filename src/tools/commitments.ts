@@ -394,6 +394,7 @@ export interface BackfilledCommitments {
  * warapp_record_agreement's `commitments`: a card-play or exception promise already sent in chat (before
  * warapp_send_chat could record one), checked by the same code and with the same refusals as a send's —
  * the card rules and due turn, the truce and my covered territories on the live board — against this turn,
+ * save that an exception is dated from `sentTurn` (it may start then, and is refused only when wholly over),
  * but with no audience check (no message is sent, so none has readers; the check runs as for a public one)
  * and no plan (neither kind reads the orders). `sentTurn` may not be after this turn. Each check's record
  * carries `sentTurn` and `backfilled: true`. Reads GameFeed's game (given) and the live board; writes and
@@ -429,6 +430,7 @@ export async function checkBackfillCommitments(ctx: LiveContext, game: Game, me:
     source: 'plan',
     audience: { kind: 'public' },
     cards: cardsInPlayOf(game),
+    sentTurn,
   });
   const refused = checks.filter((c) => c.refused !== undefined);
   if (refused.length) {
@@ -436,7 +438,8 @@ export async function checkBackfillCommitments(ctx: LiveContext, game: Game, me:
     refuse(
       `The ledger and the board do not carry ${refused.length === 1 ? 'this commitment' : 'these commitments'} — ${lines.join('; ')}`,
       'Record only a promise warapp_send_chat would have taken: a card promise names a card in the game on players still playing, on the ' +
-        'side the card allows, due this turn or later; an exception names an agreed truce and covered territories of yours, from this turn on.',
+        'side the card allows, due this turn or later; an exception names an agreed truce and covered territories of yours, starting on ' +
+        'sent_turn or later and still running this turn.',
     );
   }
   return {
