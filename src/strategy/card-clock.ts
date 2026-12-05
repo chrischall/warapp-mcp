@@ -170,12 +170,18 @@ export function cardOdds(clock: CardClock, card: string, held: number, turns: nu
   return binomialAtLeast(clock.randomPerTurn * n, share, c.pieces - held - c.minimumPerTurn * n);
 }
 
-/** {@link cardOdds} within 1, 2 and 3 capturing turns, rounded to 2 places. */
+/**
+ * A chance rounded to 2 places that never reads as certain or impossible unless it is: 1 and 0 stay exact, anything
+ * between stays within 0.01..0.99 (#911 review: a "100%" that is not certain may be promised to another player).
+ */
+const roundOdds = (p: number): number => (p >= 1 ? 1 : p <= 0 ? 0 : Math.min(0.99, Math.max(0.01, round2(p))));
+
+/** {@link cardOdds} within 1, 2 and 3 capturing turns, rounded to 2 places (`roundOdds`: 1 and 0 only when exact). */
 export function cardOddsWithin(clock: CardClock, card: string, held: number): { within1: number; within2: number; within3: number } | null | undefined {
   const at = (n: number) => cardOdds(clock, card, held, n);
   const one = at(1);
   if (one === null || one === undefined) return one;
-  return { within1: round2(one), within2: round2(at(2)!), within3: round2(at(3)!) };
+  return { within1: roundOdds(one), within2: roundOdds(at(2)!), within3: roundOdds(at(3)!) };
 }
 
 /** What one turn with a capture earns in card pieces, in armies (#127). */

@@ -287,6 +287,21 @@ describe('cardOdds: the chance a card completes within n capturing turns (a GUES
     expect(cardOddsWithin(w0, 'Sanctions', 4)).toEqual({ within1: 0, within2: 1, within3: 1 });
   });
 
+  it('never rounds a chance that is not certain to 1, nor one that is not impossible to 0 (a "100%" may be promised)', () => {
+    const skew = cardClock(
+      settings({
+        NumberOfCardsToReceiveEachTurn: 5,
+        DiplomacyCard: card({ NumPieces: 6, Weight: 9 }),
+        SanctionsCard: card({ NumPieces: 6, Weight: 1 }),
+      }),
+    )!;
+    // Diplomacy 1 short, 5 draws at 0.9: 1 − 0.1^5, which rounds to 1.00 but is not certain.
+    expect(cardOdds(skew, 'Diplomacy', 5, 1)).toBeLessThan(1);
+    expect(cardOddsWithin(skew, 'Diplomacy', 5)).toEqual({ within1: 0.99, within2: 0.99, within3: 0.99 });
+    // Sanctions 6 short, 5 draws at 0.1: impossible in one turn (0), tiny but possible in two (0.01, not 0).
+    expect(cardOddsWithin(skew, 'Sanctions', 0)).toMatchObject({ within1: 0, within2: 0.01 });
+  });
+
   it('is null when the pieces per turn are not in the settings, undefined for a card not in play', () => {
     const unknown = cardClock(settings({ ReinforcementCard: card({ NumPieces: 5, MinimumPiecesPerTurn: 1 }) }))!;
     expect(cardOdds(unknown, 'Reinforcement', 2, 1)).toBeNull();
