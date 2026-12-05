@@ -943,7 +943,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         '(ContextMint Bridge); the game is read from GameFeed first, so the GameFeed credentials are needed too. ' +
         "The result's `outcome` is `confirmed` when war.app's reply lists it as your newest message on that " +
         'channel, `accepted` when the reply cannot be read, `unconfirmed` when it does not show it. ' +
-        'Whatever the message promises must be declared in `commitments` (no-attack, will-attack, notice, propose, ' +
+        'Whatever the message promises must be declared in `commitments` (no-attack, will-attack, notice, propose, card-play, exception, ' +
         'accept; the text is never read): each is checked against this turn\'s plan (re-planned in the call, or the ' +
         'orders already submitted) and the agreement ledger, a commitment they do not carry refuses the send, and once ' +
         'the message is confirmed or accepted they are recorded in the ledger as yours (a propose or accept creates or ' +

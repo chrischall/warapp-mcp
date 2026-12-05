@@ -25,7 +25,8 @@ import {
 import { TERMINAL_STATUSES, truceBreaksIn } from '../analysis/relations.js';
 import { feedChatLines } from '../chat.js';
 import { parseGameId } from '../client.js';
-import { boardStateFromLive, playersByInGameId } from '../live.js';
+import { handReadable, readHand } from '../cards.js';
+import { boardStateFromLive, inGameId, playersByInGameId } from '../live.js';
 import { isFinished, summarizeMyGames } from '../my-games.js';
 import { myOrdersOf, type MyOrders } from '../my-orders.js';
 import type { Game } from '../normalize.js';
@@ -55,6 +56,10 @@ export const BOARD_NOTE =
   '(warapp_check_plan does). `lastTurn`: what each partner did on the turn just played, read from my cached board of that turn ' +
   'against the live board (a failed attack leaves no trace; warapp_get_relations has the watch flags and trust). ' +
   '`partner: false` marks a statement from a player the ledger does not name. `quiet`: games read with nothing to show. ' +
+  'A card promise (`card-play`, warapp_send_chat) shows whether you hold the card (`held`) and is `honours` when your orders ' +
+  'play it on a promised target, `missing` when held and due, `pending` when not yet held or due, `lapsed` once its last turn ' +
+  'passed unplayed (shown, never counted as a break). An exception promised in chat carries `leave` (at most N armies kept ' +
+  'there) and is `breaks` when your orders leave more or attack a territory it hands over. ' +
   '`knownTo` (on a proposal or truce): who besides its parties is recorded as knowing it (`public`, or ids; absent: its ' +
   'parties only), set with warapp_record_agreement known_to; a plain warapp_send_chat never updates it, by design (only a ' +
   'propose, accept or notice sent as commitments widens it), so a mention in chat is not recorded. Pages run in ascending ' +
@@ -86,7 +91,13 @@ async function ledgerGames(dir: string, me: number): Promise<number[]> {
 const hasOpen = (l: RelationsLedger): boolean =>
   [...l.agreements, ...(l.pacts ?? [])].some((a) => !TERMINAL_STATUSES.has(a.status)) ||
   (l.coordination ?? []).some((c) => c.doneTurn === undefined) ||
-  (l.commitments ?? []).some((c) => c.kind === 'no-attack' || c.kind === 'will-attack');
+  (l.commitments ?? []).some(
+    (c) =>
+      c.kind === 'no-attack' ||
+      c.kind === 'will-attack' ||
+      // A card promise not yet kept (a lapsed one shows a while, then the game reads quiet).
+      (c.kind === 'card-play' && c.fulfilledTurn === undefined),
+  );
 
 /** Why a game comes early in its page (#844 item 3): waiting on me, unread chat, something open in the ledger. */
 export type BoardPriority = 'waiting-on-me' | 'unread-chat' | 'ledger';
@@ -165,7 +176,7 @@ async function readGame(ctx: LiveContext, id: number, me: number, withOrders: bo
   const ledger = ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me) : undefined;
   const truces = ledgerTruces(ledger);
   const proposals = ledger ? openProposals(ledger.agreements, ledger.pacts, turn, players, me) : [];
-  const due = dueThisTurn({ truces, commitments: ledger?.commitments, coordination: ledger?.coordination, turn, players });
+  let due = dueThisTurn({ truces, commitments: ledger?.commitments, coordination: ledger?.coordination, turn, players });
   const partners = partnersOf(due, proposals, me);
   const map = game.map ? mapOf(game) : undefined;
   const lines = feedChatLines(game.chat) ?? [];
@@ -193,11 +204,22 @@ async function readGame(ctx: LiveContext, id: number, me: number, withOrders: bo
       if (prev && partners.length)
         lastTurn = alliesLastTurn({ me, partners, before: prev.board, after: board, lastTurn: turn - 1, truces, coordination: ledger?.coordination });
       else if (partners.length) warnings.push(`No board of turn ${turn - 1} is cached, so the partners' last moves are unknown.`);
+      // My hand, for a card promise's `held` (unread: left unknown).
+      const myId = inGameId(seat);
+      const held = due.some((d) => d.kind === 'card-play') && handReadable(info, myId) ? [...new Set(readHand(info, myId).map((c) => c.name))] : undefined;
+      if (held) due = dueThisTurn({ truces, commitments: ledger?.commitments, coordination: ledger?.coordination, turn, players, held });
       const read: MyOrders | null = myOrdersOf(info, game.players);
       if (!read) warnings.push('war.app sent no list of my orders this turn: unknown, never "none", so nothing is checked.');
       else if (map && (due.length || statements.length)) {
-        const moves = read.orders.flatMap((o) => (o.kind === 'move' ? [{ from: o.from, to: o.to, ...(o.mode ? { mode: o.mode } : {}) }] : []));
+        const moves = read.orders.flatMap((o) =>
+          o.kind === 'move' ? [{ from: o.from, to: o.to, ...(o.mode ? { mode: o.mode } : {}), ...(o.percent ? {} : { armies: o.armies }) }] : [],
+        );
         const bombs = read.orders.flatMap((o) => (o.kind === 'card' && o.cardType === 'Bomb' && o.target !== undefined ? [o.target] : []));
+        // Every card play on players (Diplomacy, Sanctions, …): a card promise reads them.
+        const cardPlays = read.orders.flatMap((o) =>
+          o.kind === 'card' ? [{ card: o.cardType, players: o.players ? [...o.players] : o.player !== undefined ? [o.player] : [] }] : [],
+        );
+        const deploys = read.orders.flatMap((o) => (o.kind === 'deploy' ? [{ territory: o.territory, armies: o.armies }] : []));
         const graph = graphOf(map);
         const breaks = truceBreaksIn({ agreements: truces, graph, board, me, turn, players, moves, bombs });
         const warned = commitmentWarnings({
@@ -208,9 +230,12 @@ async function readGame(ctx: LiveContext, id: number, me: number, withOrders: bo
           board,
           me,
           turn,
-          moves: moves.map((m): OrderMove => ({ from: m.from, to: m.to, ...(m.mode === 'transfer-only' ? { transferOnly: true } : {}) })),
+          moves: moves.map((m): OrderMove => ({ from: m.from, to: m.to, ...(m.mode === 'transfer-only' ? { transferOnly: true } : {}), ...(m.armies !== undefined ? { armies: m.armies } : {}) })),
+          deploys,
+          cardPlays,
+          ...(held ? { held } : {}),
         });
-        checks = orderChecks({ turn, due, moves, breaks, warnings: warned, statements });
+        checks = orderChecks({ turn, due, moves, breaks, warnings: warned, statements, cardPlays });
         ordersSource = seat.hasCommittedOrders ? 'committed' : 'entered';
         if (read.unread.length) warnings.push(`${read.unread.length} order(s) war.app holds could not be read back: not checked.`);
       }
@@ -250,6 +275,7 @@ function namesOf(b: GameBoard): { players: Record<string, string | null>; territ
     if (d.kind === 'exception') for (const t of d.territories) tids.add(t);
     if (d.kind === 'cap') tids.add(d.territory);
     if (d.kind === 'will-attack' && d.territory !== undefined) tids.add(d.territory);
+    if (d.kind === 'card-play') for (const p of [...(d.players ?? []), ...(d.among ?? [])]) pids.add(p);
     if ((d.kind === 'truce' || d.kind === 'no-attack') && typeof d.scope === 'object' && 'territories' in d.scope) for (const t of d.scope.territories) tids.add(t);
   }
   for (const s of b.statements) {
@@ -283,7 +309,9 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
       description: untrustedDescription(
         'One compact page of diplomacy across your war.app (Warzone) games: per game, the `proposals` still open (yours and ' +
           "theirs, with their age in turns), what is `due` this turn (truces active or in notice with their end turn, exceptions " +
-          'in force, territory caps, your `no-attack` / `will-attack` promises, coordination notes due), partners\' chat lines ' +
+          'in force — with `leave` when you promised at most N armies there —, territory caps, your `no-attack` / `will-attack` ' +
+          'promises, card promises (`card-play`: held, pending, lapsed; `backfilled` when recorded after the fact with ' +
+          'warapp_record_agreement, as a chat exception is), coordination notes due), partners\' chat lines ' +
           'stating a timing (`statements`: "leave by move 4", "attack X next turn" — their words, unverified), what each partner ' +
           'did on the turn just played (`lastTurn`: took a territory of yours, took or missed a coordinated target) and ' +
           '`orders.checks`: whether your current orders (as warapp_get_my_orders reads them) honour each item, and where your ' +

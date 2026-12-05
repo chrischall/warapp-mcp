@@ -11,7 +11,8 @@ import { McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-u
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { boardIncome, incomeRules, trackGame, trackOpponents, type MapGraph, type TurnBoard } from '../analysis/index.js';
-import { agreementChange, type Commitment, type CommitmentRecord, type RecordedCommitment } from '../analysis/commitments.js';
+import { agreementChange, cardPlayLapsed, MAX_MESSAGE_COMMITMENTS, type Commitment, type CommitmentRecord, type RecordedCommitment } from '../analysis/commitments.js';
+import { backfillCommitmentArg, checkBackfillCommitments, type BackfillCommitmentArg } from './commitments.js';
 import { playerRecord, recordDelta, recordEntryFor, type BreakContext, type RecordEntry, type RecordLeader } from '../analysis/player-record.js';
 import {
   AGREEMENT_STATUSES,
@@ -233,7 +234,9 @@ export function scopeFrom(
  * #680: a pact (`parties`) adds its parties, source, whether it includes me now (`me`), each party's notice and
  * those gone; its state is the pact's (`pactState`).
  */
-function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, rung: string, me?: number) {
+function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, rung: string, me?: number, commitments?: readonly RecordedCommitment[]) {
+  /** The chat commitment that promised exception `e` of this agreement, when one did. */
+  const linkOf = (e: string) => commitments?.find((c) => c.kind === 'exception' && c.agreement === a.id && c.exception === e);
   const name = namer(map);
   const player = (id: number) => {
     const p = game.players.find((x) => x.id === id);
@@ -295,7 +298,9 @@ function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, run
             turns: [e.fromTurn, e.toTurn],
             inForce: e.fromTurn <= turn && turn <= e.toTurn,
             recordedTurn: e.recordedTurn,
+            ...(e.leave !== undefined ? { leave: e.leave } : {}),
             ...(e.note !== undefined ? { note: untrustedText(e.note) } : {}),
+            ...((link) => (link ? { commitment: link.id, ...(link.kind === 'exception' && link.backfilled ? { backfilled: true } : {}) } : {}))(linkOf(e.id)),
           })),
         }
       : {}),
@@ -637,6 +642,8 @@ export async function recordCommitments(o: {
   game?: { game: Game; me: Player; map: GameMap };
   /** #833: who read the message besides me (GameFeed ids, or `public`): a propose, accept or notice widens its agreement's `knownTo`. */
   readers?: 'public' | readonly number[];
+  /** warapp_record_agreement's backfill: a promise sent earlier, recorded with that `sentTurn` and `backfilled: true`. */
+  backfill?: { sentTurn: number };
 }): Promise<CommitmentRecorded[]> {
   const { dir, env, gameId, meId, turn, players } = o;
   const refusedAll = (why: string) => o.commitments.map(({ commitment }, index) => ({ index, kind: commitment.kind, why }));
@@ -649,7 +656,7 @@ export async function recordCommitments(o: {
       const changes: { agreement: Agreement; before: Agreement | undefined; created: boolean; at: number }[] = [];
       for (const [index, { commitment: c, record }] of o.commitments.entries()) {
         let entry: CommitmentRecord = record;
-        if (c.kind === 'propose' || c.kind === 'accept' || c.kind === 'notice') {
+        if (c.kind === 'propose' || c.kind === 'accept' || c.kind === 'notice' || c.kind === 'exception') {
           const change = agreementChange(c, {
             agreements: ledger.agreements,
             pacts: ledger.pacts,
@@ -658,6 +665,7 @@ export async function recordCommitments(o: {
             players,
             nextAgreementId: (agreements) => nextAgreementId({ agreements }),
             nextPactId: (pacts) => nextPactId({ pacts }),
+            sentTurn: o.backfill?.sentTurn,
           });
           if ('refused' in change) {
             out.push({ index, kind: c.kind, why: change.refused });
@@ -672,11 +680,15 @@ export async function recordCommitments(o: {
           entry =
             c.kind === 'notice'
               ? { sentTurn: turn, kind: 'notice', agreement: a.id, with: a.with, ...parties, endsTurn: record.kind === 'notice' ? record.endsTurn : turn + a.terms.noticeTurns }
-              : { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with, ...parties };
+              : c.kind === 'exception'
+                ? // The exception's id as the ledger now numbers it (a `theirs` exception, linked from the commitment).
+                  { sentTurn: turn, kind: 'exception', agreement: a.id, with: a.with, exception: a.exceptions!.at(-1)!.id, ...parties }
+                : { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with, ...parties };
           out.push({ index, kind: c.kind, agreement: { id: a.id, status: a.status } });
         } else {
           out.push({ index, kind: c.kind });
         }
+        if (o.backfill) entry = { ...entry, sentTurn: o.backfill.sentTurn, backfilled: true } as CommitmentRecord;
         const id = nextCommitmentId(ledger);
         ledger = { ...ledger, commitments: [...(ledger.commitments ?? []), { id, ...entry } as RecordedCommitment] };
         out[out.length - 1]!.id = id;
@@ -726,6 +738,8 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
           `estimated income above ${TRUCE_OUTGROW_RATIO}× yours) and \`kept\` (quiet turns) — and \`trust\`: \`clear\`, or \`watch\` ` +
           'on any flag but kept, on their notice, and in the endgame (no other opponent still a match for either of you). ' +
           'Also `coordination`: the joint attacks recorded with warapp_record_agreement (open, due this turn, or done). ' +
+          'Also `cardPromises`: the card plays you promised in chat (warapp_send_chat `card-play`), each `fulfilled` (with ' +
+          'its turn), `pending` or `lapsed` (its last turn passed unplayed: shown, never counted as a break). ' +
           'Also `tacit`: neighbours with no agreement whose shared border stayed quiet three turns or more — reported, never ' +
           'relied on. In a game that turns private messages off, `privateMessaging: false` and `messagingNote` say so: a ' +
           'proposal can go only to public chat, which every player reads. ' +
@@ -884,7 +898,7 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
           ...agreements.map((x) => ({
             source: 'ledger' as const,
             includesMe: true,
-            ...agreementView(x.agreement, game, map, turn, rung),
+            ...agreementView(x.agreement, game, map, turn, rung, undefined, ledger.commitments),
             ...(x.trust ? { trust: x.trust, endgame: x.endgame } : {}),
             flags: x.flags.map(capFlagTerritories).map((f) => ({ ...f, territories: f.territories.map(name), ...(f.grown ? { grown: f.grown.map((g) => ({ ...name(g.territory), growth: g.growth })) } : {}) })),
             record: x.record,
@@ -894,7 +908,7 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
           ...(ledger.pacts ?? []).map((p) => {
             const partners = partnersOf.get(p.id) ?? [];
             return {
-              ...agreementView(p, game, map, turn, rung, me.id),
+              ...agreementView(p, game, map, turn, rung, me.id, ledger.commitments),
               ...(partners.length
                 ? {
                     partners: partners.map((x) => ({
@@ -931,6 +945,9 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
           : {}),
         tacit: tacit.map((t) => ({ player: playerName(t.player), quietTurns: t.quietTurns, border: t.border.map(name) })),
         ...(ledger.coordination?.length ? { coordination: ledger.coordination.map((c) => coordinationView(c, game, map, turn)) } : {}),
+        ...((cp) => (cp.length ? { cardPromises: cp } : {}))(
+          (ledger.commitments ?? []).flatMap((c) => (c.kind === 'card-play' ? [cardPromiseView(c, turn, playerName)] : [])),
+        ),
         ...(modView ? { modAlliances: modView } : {}),
         boards: { turns: boards.map((b) => b.turn).sort((a, b) => a - b), live },
         incomes: { mine: incomes.mine, opponents: Object.fromEntries(incomes.opponents) },
@@ -984,7 +1001,15 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           'notice-by-them with `notice_by`; status agreed with `notice_by` withdraws it). On a pact of three or more still ' +
           'bound a notice needs `rest` — ask the owner, it is never decided automatically: `continue` (the party leaves once ' +
           'its notice has run, the rest go on while two or more remain) or `end` (the whole pact ends then); without it ' +
-          'nothing is recorded. A party out of the game or turned AI still leaves on its own, the rest going on.',
+          'nothing is recorded. A party out of the game or turned AI still leaves on its own, the rest going on. ' +
+          '`commitments` with `sent_turn` (alone: no other change in the call) records a promise already sent in chat before ' +
+          "warapp_send_chat could record it — a `card-play` or an `exception`, the same shapes warapp_send_chat's `commitments` " +
+          'take, checked by the same code with the same refusals (the card in the game, the targets and side, a due turn not ' +
+          'past; an agreed truce, covered territories of yours on the live board) but dated from `sent_turn`: an exception may ' +
+          'start on that turn or later and is refused only when its last turn is before this one (nothing left to track) — as yours, ' +
+          'with `sentTurn` the turn it was sent and `backfilled: true`, which warapp_get_relations and warapp_diplomacy_board ' +
+          "show. No message is sent, so warapp_send_chat's audience check (the partner reads the message) does not apply. " +
+          '`sent_turn` is this turn or an earlier one.',
       ),
       annotations: toolAnnotations({ title: 'Record a war.app agreement', readOnly: false, destructive: false, idempotent: false, openWorld: true }),
       inputSchema: z.object({
@@ -1073,6 +1098,20 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           .describe(
             "#833: who knows of this agreement beyond its parties — `private` (its parties only, the default), `public` (everyone), or the players (names or GameFeed ids) told of it, replacing the list. warapp_send_chat's preview warns when a message names it to anyone else. A propose, accept or notice sent with warapp_send_chat's `commitments` widens it to that message's readers on its own.",
           ),
+        commitments: z
+          .array(backfillCommitmentArg)
+          .min(1)
+          .max(MAX_MESSAGE_COMMITMENTS)
+          .optional()
+          .describe(
+            "Promises already sent in chat, recorded without sending anything: `card-play` or `exception`, as warapp_send_chat's `commitments` take them (same checks, no audience check). Needs `sent_turn`; alone in the call.",
+          ),
+        sent_turn: z.coerce
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe('With `commitments`, and required there: the turn the message carrying them was sent (this turn or an earlier one).'),
       }),
     },
     async (args) => {
@@ -1099,6 +1138,7 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
       const refuse = (why: string, hint: string): never => {
         throw new McpToolError(`${why}: nothing was recorded.`, { hint });
       };
+      if (args.commitments !== undefined || args.sent_turn !== undefined) return recordBackfill(ctx, env, game, me, args);
       const termsGiven =
         args.territories !== undefined ||
         args.bonuses !== undefined ||
@@ -1487,6 +1527,80 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
   );
 }
 
+/** The arguments of warapp_record_agreement that change an agreement: none goes beside `commitments`. */
+const BACKFILL_ALONE = [
+  'agreement_id',
+  'with',
+  'parties',
+  'notice_by',
+  'rest',
+  'status',
+  'territories',
+  'bonuses',
+  'notice_turns',
+  'border_cap',
+  'until_turn',
+  'until_player_out',
+  'against',
+  'retaliated',
+  'exceptions',
+  'coordination',
+  'coordination_done',
+  'caps',
+  'caps_remove',
+  'known_to',
+] as const;
+
+/**
+ * warapp_record_agreement's `commitments` + `sent_turn`: promises already sent in chat, recorded as mine with that
+ * `sentTurn` and `backfilled: true` after the same check warapp_send_chat makes (no audience check: nothing is sent).
+ * An exception goes through `recordCommitments`' path (the `theirs` exception on the agreement, the link back, the
+ * partner's player record). Writes only the ledger and the player record; nothing reaches war.app or a player.
+ */
+async function recordBackfill(
+  ctx: LiveContext,
+  env: EnvSource | undefined,
+  game: Game,
+  me: Player,
+  args: { commitments?: BackfillCommitmentArg[] | undefined; sent_turn?: number | undefined } & { [K in (typeof BACKFILL_ALONE)[number]]?: unknown },
+) {
+  const refuse = (why: string, hint: string): never => {
+    throw new McpToolError(`${why}: nothing was recorded.`, { hint });
+  };
+  const beside = BACKFILL_ALONE.filter((k) => args[k] !== undefined);
+  if (beside.length)
+    refuse(
+      `\`commitments\` is recorded alone, not beside ${beside.map((k) => `\`${k}\``).join(', ')}`,
+      'Record the promises already sent in one call and the agreement change in another.',
+    );
+  if (!args.commitments?.length) return refuse('`sent_turn` goes with `commitments`', 'Give the promises already sent as `commitments`, or leave out `sent_turn`.');
+  if (args.sent_turn === undefined) return refuse('`commitments` needs `sent_turn`, the turn the message was sent', 'Give `sent_turn`: this turn or an earlier one.');
+  const checked = await checkBackfillCommitments(ctx, game, me, args.commitments, args.sent_turn);
+  const recorded = await recordCommitments({
+    dir: ctx.dataDir!,
+    env,
+    gameId: game.id,
+    meId: me.id,
+    turn: checked.turn,
+    players: checked.players,
+    commitments: checked.commitments.map((commitment, index) => ({ commitment, record: checked.checks.find((c) => c.index === index)!.record! })),
+    game: { game, me, map: mapOf(game) },
+    backfill: { sentTurn: checked.sentTurn },
+  });
+  if (recorded.every((r) => r.id === undefined)) {
+    throw new McpToolError(`The promises could not be recorded — ${recorded.map((r) => `commitment ${r.index + 1} (${r.kind}): ${r.why}`).join('; ')}. Nothing was recorded.`, {
+      hint: "Check that the server's data directory is writable and the ledger reads, then record again.",
+    });
+  }
+  return respond(undefined, ['compact'], () => ({
+    game: { id: game.id, turn: checked.turn },
+    recorded: 'commitments',
+    commitments: { backfilled: true, sentTurn: checked.sentTurn, recorded, carried: checked.checks.map((c) => c.carried) },
+    sent: 'nothing: recorded only in the ledger',
+    written: LEDGER_NOTE,
+  }));
+}
+
 /** `warapp_record_intel`: the avoid lists and stated incomes the planner applies by default (#386). */
 function registerRecordIntelTool(server: McpServer, ctx: LiveContext): void {
   server.registerTool(
@@ -1630,4 +1744,20 @@ function registerRecordIntelTool(server: McpServer, ctx: LiveContext): void {
       }));
     },
   );
+}
+
+/** A card promise as warapp_get_relations shows it: its card, targets, due turn and status (fulfilled, pending, lapsed). */
+function cardPromiseView(c: Extract<RecordedCommitment, { kind: 'card-play' }>, turn: number, playerName: (id: number) => unknown) {
+  return {
+    id: c.id,
+    sentTurn: c.sentTurn,
+    card: c.card,
+    ...(c.with !== undefined ? { with: playerName(c.with) } : {}),
+    ...(c.players ? { players: c.players.map(playerName) } : {}),
+    ...(c.among ? { among: c.among.map(playerName) } : {}),
+    due: c.due === 'when-complete' ? 'when-complete' : { byTurn: c.due.byTurn },
+    status: c.fulfilledTurn !== undefined ? 'fulfilled' : cardPlayLapsed(c, turn) ? 'lapsed' : 'pending',
+    ...(c.fulfilledTurn !== undefined ? { fulfilledTurn: c.fulfilledTurn } : {}),
+    ...(c.backfilled ? { backfilled: true } : {}),
+  };
 }

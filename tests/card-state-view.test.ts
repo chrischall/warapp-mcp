@@ -25,7 +25,7 @@ describe('readCardState: turns to each next card', () => {
     const r = await readCardState(ctx, game, info);
     // Turn 7 is being played (6 completed): a capture now completes Diplomacy at best, playable on turn 8.
     expect(r.cards?.pieces).toEqual([
-      { type: 8, name: 'Diplomacy', pieces: 5, of: 6, turnsAway: { guaranteed: 1, fastest: 1 }, firstPlayableTurn: { guaranteed: 8, fastest: 8 } },
+      { type: 8, name: 'Diplomacy', pieces: 5, of: 6, turnsAway: { guaranteed: 1, fastest: 1 }, firstPlayableTurn: { guaranteed: 8, fastest: 8 }, odds: { within1: 1, within2: 1, within3: 1 } },
     ]);
   });
 });

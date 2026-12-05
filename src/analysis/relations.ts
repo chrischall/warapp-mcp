@@ -229,6 +229,11 @@ export interface AgreementException {
   recordedTurn: number;
   /** The owner's own words, player names scrubbed to `Player <id>`; absent when none. */
   note?: string;
+  /**
+   * `theirs` only (a chat `exception` commitment): the most armies I promised to leave on each of `territories` while it
+   * runs (owner decision: "at most N" — more is warned on, fewer never). Absent: no count promised.
+   */
+  leave?: number;
 }
 
 /** The next exception id on `a`: `e1`, `e2`, … */
