@@ -246,6 +246,7 @@ export function adviseCards(input: CardAdviceInput): { view: CardAdviceView; war
       'land-last': 'is named in land_last',
       neutral: 'is a neutral another player could take from my survivors by moving first',
       'win-chance': `is an attack under ${Math.round(DELAY_WIN_BELOW * 100)}% the opponent can answer first`,
+      'win-chance-unknown': 'is an attack the opponent can answer first whose win chance was not computed',
     };
     const why = delay.needs.length
       ? delay.needs.map((n) => `${moveLabel(n.move)} ${needWhy[n.why]}`).join('; ')

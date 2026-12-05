@@ -409,7 +409,8 @@ export function advisedOrderPriority(hand: readonly Card[], choice: CardChoice):
 export const DELAY_WIN_BELOW = 0.9;
 
 /** Why a move needs to land after the opponents' (the decision log's reason codes). */
-export type OrderDelayNeedWhy = 'neutral' | 'win-chance' | 'land-last';
+/** `win-chance-unknown`: the plan gave the attack no win chance (played, cautiously; kept apart so the log shows how often). */
+export type OrderDelayNeedWhy = 'neutral' | 'win-chance' | 'win-chance-unknown' | 'land-last';
 
 /** Where to play an Order Delay this turn (#163). */
 export interface OrderDelayAdvice {
@@ -480,7 +481,8 @@ export function adviseOrderDelay(
     if (landLast.some((l) => l.from === m.from && l.to === m.to)) needs.push({ move: i + 1, why: 'land-last' });
     else if (m.kind !== 'attack' || slots[i] !== 'last') return;
     else if (ownerKind.get(m.to) !== 'player') needs.push({ move: i + 1, why: 'neutral' });
-    else if ((m.winChance ?? 0) < DELAY_WIN_BELOW) needs.push({ move: i + 1, why: 'win-chance' });
+    else if (m.winChance === undefined) needs.push({ move: i + 1, why: 'win-chance-unknown' });
+    else if (m.winChance < DELAY_WIN_BELOW) needs.push({ move: i + 1, why: 'win-chance' });
   });
   if (needs.length) return { card, before: needs[0]!.move, attacks, needs };
   if (!attacks.length) return undefined;

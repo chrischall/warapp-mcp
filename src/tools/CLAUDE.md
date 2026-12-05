@@ -1048,10 +1048,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   plan has no attack for it to delay. **Order Delay is played only when a move needs to land last (owner
   decision 2026-12-05, `adviseOrderDelay` in `src/cards.ts`, pure):** a `last` attack on a neutral (the schedule
   puts one last only when another player's reach would take my survivors), a `last` attack on a player's
-  territory whose `winChance` is below `DELAY_WIN_BELOW` (0.9; none given counts as below), or a move the owner
+  territory whose `winChance` is below `DELAY_WIN_BELOW` (0.9; none given counts as below, under its own reason `win-chance-unknown`), or a move the owner
   names in `land_last` (warapp_plan_turn and warapp_check_plan: `{from, to}` pairs, each one of the turn's moves,
   else refused by `checkLandLast`; never filled from chat). The card goes above the FIRST such move
-  (`orderDelay.needs` lists each and why; the decision log's reason `land-last` when one was named). None: a hand
+  (`orderDelay.needs` lists each and why; the decision log's reason `land-last` when one was named, else `win-chance-unknown` when the move that placed the card had no win chance). None: a hand
   that must shed it plays it as before (above the calm orders when an attack is `last`, else discards it); else
   the card is kept, no order, with a one-line `cards.advice.orderDelayKept` when an attack was put last.
   warapp_check_plan's `land_last` warns (`landLastWarning`) when the orders' Order Delay is missing or below the

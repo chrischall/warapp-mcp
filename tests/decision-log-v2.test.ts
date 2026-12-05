@@ -249,6 +249,10 @@ describe('the pure capture helpers', () => {
     expect(cardAdviceLog({ orderDelay: { card: 'x', before: 1, attacks: [], needs: [{ move: 1, why: 'land-last' }], order: {} } })).toEqual([
       { kind: 'orderDelay', targets: [], reason: 'land-last', before: 1 },
     ]);
+    // #907 review: a card placed above an attack with no win chance logs that, so how often it happens can be seen.
+    expect(cardAdviceLog({ orderDelay: { card: 'x', before: 2, attacks: [2], needs: [{ move: 2, why: 'win-chance-unknown' }], order: {} } })).toEqual([
+      { kind: 'orderDelay', targets: [], reason: 'win-chance-unknown', before: 2 },
+    ]);
     // #434: a redeploy says where from and to.
     expect(cardAdviceLog({ airlift: { from: 7, to: 4, armies: 8, redeploy: { source: 'disconnected', target: 'border' }, order: {} } })).toEqual([
       { kind: 'airlift', targets: [7, 4], reason: 'disconnected-to-border' },

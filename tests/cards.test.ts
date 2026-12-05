@@ -498,8 +498,8 @@ describe('adviseOrderDelay (#163; owner decision: only when a move needs to land
       attacks: [3],
       needs: [{ move: 3, why: 'win-chance' }],
     });
-    // A win chance the plan did not give is not a sure one.
-    expect(adviseOrderDelay([od], none, [mv(1, 3)], ['last'], ctx())).toMatchObject({ before: 1, needs: [{ move: 1, why: 'win-chance' }] });
+    // A win chance the plan did not give is not a sure one: played, under its own reason so the log tells it apart.
+    expect(adviseOrderDelay([od], none, [mv(1, 3)], ['last'], ctx())).toMatchObject({ before: 1, needs: [{ move: 1, why: 'win-chance-unknown' }] });
   });
 
   it('is played above the first move the owner names in land_last, a transfer included', () => {
@@ -508,6 +508,12 @@ describe('adviseOrderDelay (#163; owner decision: only when a move needs to land
     expect(a).toEqual({ card: od, before: 2, attacks: [3], needs: [{ move: 2, why: 'land-last' }] });
     const b = adviseOrderDelay([od], none, moves, ['filler', 'filler', 'last'], ctx({ landLast: [{ from: 1, to: 3 }] }));
     expect(b).toMatchObject({ before: 3, needs: [{ move: 3, why: 'land-last' }] });
+    // A split (two moves on one from→to) matches both; the card goes above the first.
+    const split = [mv(1, 2, 'attack', 1), mv(1, 3, 'attack', 0.95), mv(1, 3, 'attack', 0.95)];
+    expect(adviseOrderDelay([od], none, split, ['filler', 'filler', 'filler'], ctx({ landLast: [{ from: 1, to: 3 }] }))).toMatchObject({
+      before: 2,
+      needs: [{ move: 2, why: 'land-last' }, { move: 3, why: 'land-last' }],
+    });
     // Without a schedule, land_last alone still plays it.
     expect(adviseOrderDelay([od], none, moves, undefined, ctx({ landLast: [{ from: 1, to: 2 }] }))).toMatchObject({ before: 1, attacks: [] });
   });
