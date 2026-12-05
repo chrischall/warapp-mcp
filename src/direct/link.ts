@@ -20,7 +20,7 @@
 import { McpToolError, readPortEnv } from '@chrischall/mcp-utils';
 import { captureBearerHeader, type CaptureBearerHeaderOptions } from '@chrischall/mcp-utils/fetchproxy';
 import { isHosted } from '../hosted.js';
-import { DEFAULT_WS_PORT, SERVER_NAME, WS_PORT_ENV } from '../transport-bridge.js';
+import { SERVER_NAME, WS_PORT_ENV } from '../transport-bridge.js';
 import { VERSION } from '../version.js';
 import { scrubError, SESSION_HOST, writeSession, type Session } from './session.js';
 
@@ -99,7 +99,7 @@ function captureWarappCookie(opts: LinkSessionOptions): Promise<string> {
     // it intact (no Bearer-stripping) and never reject on length.
     minLength: 1,
     normalise: (raw) => raw,
-    port: opts.port ?? readPortEnv(WS_PORT_ENV, DEFAULT_WS_PORT, { env }),
+    port: opts.port ?? readPortEnv(WS_PORT_ENV, undefined, { env }),
     what: 'your war.app session',
     guidance:
       'Open a signed-in war.app tab (e.g. war.app/MultiPlayer) and load or click into a game so the tab sends a ' +
