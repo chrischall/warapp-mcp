@@ -741,12 +741,13 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   each says what it costs (`lost`, `capturesFailed`, `retaken`, `bonusesLost`, `commanderLost`)
   and `needsFirstMove` (who has to move first for it to work). `atRisk` is everything some
   single reply costs — only one of them happens, since one deploy lands in one place — and
-  `plan` is what the orders do unanswered; with the user's commander on the board, `commander` gives its
+  `plan` is what the orders do unanswered (`softened`: a failed attack on a territory a later order takes, not a
+  failure); with the user's commander on the board, `commander` gives its
   territory, the armies there and `needs` (the armies that survive every reply tried), and when a reply
   kills it the `summary` starts with it (#274). `plan` also has `shortOrders` for an order that sends fewer
   armies than ordered or none; `warnings` says when the deploys are not the income. `safe: true`
   means safe against the replies tried, never more, and `safe: null` means nothing could be
-  tried (no opposing stack in view): it does not test stacks hidden in the fog (`blindBorders`,
+  tried (no opposing stack in view): it does not test stacks hidden in the fog (`blindBorders`, `blindCaptures`,
   `unseenOpponents`), a deploy above the estimate (pass `enemy_deploy` to test a stronger
   opponent), a split deploy, opponents together other than on one territory (and free-for-all
   opponents together unless the user leads), more than one chain per stack under Multi-Attack,

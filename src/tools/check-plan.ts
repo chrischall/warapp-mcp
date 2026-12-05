@@ -182,7 +182,7 @@ export function truceAttacks(
 
 /** What the stress test does not try, said with every answer so "safe" is never read as more. */
 export const CHECK_PLAN_NOT_COVERED = [
-  'stacks hidden by fog, armies included (see blindBorders), and opponents with nothing in view (see unseenOpponents)',
+  'stacks hidden by fog, armies included (see blindBorders and blindCaptures), and opponents with nothing in view (see unseenOpponents)',
   'an opponent that deploys more than the estimate (raise enemy_deploy to test it)',
   'a deploy split over several stacks',
   'two opponents together other than on one of your territories, and two free-for-all opponents together at all unless you lead (see leader)',
@@ -208,7 +208,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           'Decide on the fields, not on the wording of `summary`: `safe` (true, false, or null when no reply could be ' +
           'tried), the `worst` reply and `otherReplies` that cost you something (territories `lost`, captures that fail or ' +
           'are `retaken`, bonuses, income, your commander), `atRisk` (to some single reply: only one happens), `plan` (what ' +
-          'your orders do unanswered), `blindBorders` (next to the fog: nothing could be tested), `exposedNextTurn` (taken ' +
+          'your orders do unanswered; `softened`: a failed attack a later order took), `blindBorders` (your territories next ' +
+          'to the fog: nothing could be tested; `blindCaptures` for those your orders take), `exposedNextTurn` (taken ' +
           'next turn through the territory in between), `eliminationsFailed`, `headroom` (each border\'s smallest single ' +
           'deploy that takes it, weakest first), `enemyDeploy` (each opponent\'s estimate, `cardBonus` and `sanctionApplied` ' +
           'apart), `commander` (where it ends and the armies it `needs` against every reply, as warapp_submit_turn checks ' +
@@ -815,7 +816,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         const dodgeText = (d: StressDodge): string => {
           const hit = d.strikes.length ? ` Your ${plural(d.strikes.length, 'strike', 'strikes')} on territory ${d.stack} then ${d.strikes.map((x) => x.result).join(', ')}.` : '';
           return d.took
-            ? `Player ${d.opponent} can move its stack on territory ${d.stack} (with its ${d.deploy}) out first into territory ${d.exit} (${d.exitOwner}), ${d.escaped} getting away${d.commander ? ' with its commander' : ''}.${hit}`
+            ? `Player ${d.opponent} can move its ${d.armies} ${plural(d.armies, 'army', 'armies')} on territory ${d.stack}${d.deploy > 0 ? `, plus a deploy of up to ${d.deploy} (its estimate),` : ''} out first into territory ${d.exit} (${d.exitOwner}), ${d.escaped} getting away${d.commander ? ' with its commander' : ''}.${hit}`
             : `Player ${d.opponent} moving its stack on territory ${d.stack} out first into territory ${d.exit} (${d.exitOwner}) fails.${hit}`;
         };
         const dodgeView = (d: StressDodge) => ({
@@ -824,6 +825,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           stack: name(d.stack),
           exit: name(d.exit),
           exitOwner: d.exitOwner,
+          armies: d.armies,
           deploy: d.deploy,
           sent: d.sent,
           took: d.took,
@@ -883,9 +885,14 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           (e) => e.result === 'skipped' || (moves[e.index]?.byPercent ? e.sent === 0 : e.sent < e.ordered),
         );
         const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-        const blind = report.blindBorders.length
-          ? ` ${report.blindBorders.length} of your territories border the fog and were not tested.`
-          : '';
+        const nb = report.blindBorders.length;
+        const nc = report.blindCaptures.length;
+        const takes = `${nc} ${plural(nc, 'territory', 'territories')} your orders take`;
+        const blind = nb
+          ? ` ${nb} of your territories ${plural(nb, 'borders', 'border')} the fog and ${plural(nb, 'was', 'were')} not tested${nc ? `; so ${plural(nc, 'does', 'do')} ${takes}` : ''}.`
+          : nc
+            ? ` ${takes} ${plural(nc, 'borders', 'border')} the fog: not tested.`
+            : '';
         const inexact = report.exact ? '' : ' Battles are not exact in this game (luck or weighted rounding): each was resolved at its expectation.';
         // #376: an exposure only a truce break reaches is counted apart, after the real ones.
         const reachable = report.exposedNextTurn.filter((x) => !x.breaksTruce);
@@ -1210,6 +1217,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           plan: {
             captures: report.baseline.captured.map(name),
             failedAttacks: report.baseline.failed.map(name),
+            // Failed attacks on a territory a later order of mine took: softeners, not failures.
+            softened: report.baseline.softened.map(name),
             // Orders that sent fewer armies than ordered, or none: a typo, or armies that are not there.
             shortOrders: short.map(orderView),
             ...(rung === 'full' ? { orders: report.baseline.log.map(orderView), bonusesHeld: report.baseline.heldBonuses.map(bonusOf) } : {}),
@@ -1292,6 +1301,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
               }
             : {}),
           blindBorders: report.blindBorders.map(name),
+          // Territories the orders take beside the fog: nothing there was tested either.
+          blindCaptures: report.blindCaptures.map(name),
           // One turn ahead (#156): what the orders leave within reach of a stack two steps away.
           exposedNextTurn: report.exposedNextTurn.slice(0, LIST_MAX).map(exposureView),
           ...(report.exposedNextTurn.length > LIST_MAX ? { exposedMore: report.exposedNextTurn.length - LIST_MAX } : {}),
@@ -1398,6 +1409,7 @@ export function compareRow(a: {
     captures: report.baseline.captured.slice(0, LIST_MAX).map(name),
     ...(report.baseline.captured.length > LIST_MAX ? { capturesMore: report.baseline.captured.length - LIST_MAX } : {}),
     failedAttacks: report.baseline.failed.length,
+    softened: report.baseline.softened.length,
     shortOrders: short,
     deployed: a.deployed,
     worst: w

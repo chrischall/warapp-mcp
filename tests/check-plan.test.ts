@@ -95,6 +95,7 @@ interface CheckPayload {
   plan: {
     captures: Named[];
     failedAttacks: Named[];
+    softened: Named[];
     shortOrders: Array<{ order: number; ordered: number; sent: number; result: string; reason?: string }>;
     orders?: unknown[];
   };
@@ -128,6 +129,7 @@ interface CheckPayload {
   }>;
   exposedMore?: number;
   blindBorders: Named[];
+  blindCaptures: Named[];
   leader: boolean;
   dodges: Array<{
     text: string;
@@ -253,7 +255,7 @@ describe('warapp_check_plan', () => {
     expect(p.unseenOpponents.map((o) => o.id)).not.toContain(Number(BOB.feed));
     // 159 borders the fogged 135: said, since nothing there could be tested.
     expect(p.blindBorders.map((t) => t.id)).toEqual([159]);
-    expect(p.summary).toMatch(/border the fog/);
+    expect(p.summary).toMatch(/1 of your territories borders the fog and was not tested\./);
     expect(p.notCovered).toEqual([...CHECK_PLAN_NOT_COVERED]);
     expect(p.exact).toBe(true);
     expect(p.untrusted_content).toBe(true);
@@ -451,10 +453,33 @@ describe('warapp_check_plan', () => {
         strikes: [{ from: expect.objectContaining({ id: 159 }), result: 'captured', sent: 19 }],
       }),
     ]);
-    expect(p.dodges[0]!.text).toMatch(/out first into territory 157 \(neutral\), 6 getting away\. Your strike on territory 158 then captured\./);
+    expect(p.dodges[0]!.text).toMatch(
+      /can move its 3 armies on territory 158, plus a deploy of up to 5 \(its estimate\), out first into territory 157 \(neutral\), 6 getting away\. Your strike on territory 158 then captured\./,
+    );
+    expect(p.dodges[0]!.text).not.toMatch(/with its/);
+    // 158, taken, borders the fogged 135: a blind capture, apart from my own 159 beside it.
+    expect(p.blindBorders.map((t) => t.id)).toEqual([159]);
+    expect(p.blindCaptures.map((t) => t.id)).toEqual([158]);
+    expect(p.summary).toMatch(/1 of your territories borders the fog and was not tested; so does 1 territory your orders take\./);
     expect(p.summary).toMatch(/1 of the stacks you attack can move out first and get away/);
     // Known to move first, I strike it where it stands: no dodge is tried.
     expect((await check({ orders, first_mover: 'me' })).dodges).toEqual([]);
+  });
+
+  it('a softener then a finisher on one target: in captures and softened, never in failedAttacks', async () => {
+    h = await live(at(20, 20, 3));
+    const orders = [
+      // 157 borders 161 alone of mine: two orders from it, 2 armies each.
+      { kind: 'move', from: 161, to: 157, armies: 2 },
+      { kind: 'move', from: 161, to: 157, armies: 2 },
+    ];
+    const p = await check({ orders });
+    expect(p.plan.captures.map((t) => t.id)).toEqual([157]);
+    expect(p.plan.failedAttacks).toEqual([]);
+    expect(p.plan.softened.map((t) => t.id)).toEqual([157]);
+    const lone = await check({ orders: orders.slice(0, 1) });
+    expect(lone.plan.failedAttacks.map((t) => t.id)).toEqual([157]);
+    expect(lone.plan.softened).toEqual([]);
   });
 
   it('tries two free-for-all opponents on one territory when I lead, and says what would hold it (#180)', async () => {
@@ -745,6 +770,7 @@ describe('warapp_check_plan alternatives (#791 item 5)', () => {
     safe: boolean | null;
     captures: Named[];
     failedAttacks: number;
+    softened: number;
     worst: { opponent: number; lost: number; incomeLost: number } | null;
     atRisk: { territories: number; captures: number; bonuses: Named[] };
     exposedNextTurn: number;
@@ -815,6 +841,19 @@ describe('warapp_check_plan alternatives (#791 item 5)', () => {
     const [a, b] = await rowsOf({ orders: [{ kind: 'deploy', territory: 161, armies: 5 }], alternatives: [[{ kind: 'deploy', territory: 161, armies: 5 }, { kind: 'move', from: 159, to: 158, armies: 4 }]] });
     expect(a!.warnings.find((w) => w.code === 'bait')).toBeUndefined();
     expect(b!.warnings).toContainEqual({ code: 'bait', territories: [158] });
+  });
+
+  it('counts a softened target apart from the failed attacks', async () => {
+    h = await live(at(20, 20, 3));
+    const soften = [
+      // 157 borders 161 alone of mine: two orders from it, 2 armies each.
+      { kind: 'move', from: 161, to: 157, armies: 2 },
+      { kind: 'move', from: 161, to: 157, armies: 2 },
+    ];
+    const [a, b] = await rowsOf({ orders: soften, alternatives: [soften.slice(0, 1)] });
+    expect(a).toMatchObject({ failedAttacks: 0, softened: 1 });
+    expect(a!.captures.map((t) => t.id)).toEqual([157]);
+    expect(b).toMatchObject({ failedAttacks: 1, softened: 0 });
   });
 
   it('refuses more than two alternatives', async () => {
@@ -893,7 +932,7 @@ describe('warapp_check_plan staging (#791 item 9)', () => {
   it('#808 item 10: a compare row with nothing staged leaves the field out', () => {
     const report = {
       safe: true,
-      baseline: { captured: [], failed: [], log: [] },
+      baseline: { captured: [], failed: [], softened: [], log: [] },
       worst: undefined,
       harmful: 0,
       considered: 0,

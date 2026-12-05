@@ -106,6 +106,79 @@ describe('stressPlan', () => {
     expect(r.dodges).toEqual([expect.objectContaining({ stack: 3, exit: 4, exitOwner: 'own', harmful: false })]);
   });
 
+  describe('a target softened by one order and taken by a later one', () => {
+    // 1 ─ 3 ─ 2: my 1 and my 2 both border the neutral 3 (2 armies).
+    const V = makeMap(3, [[1, 3], [2, 3]]);
+    const none = { opponents: [] as StressInput['opponents'] };
+
+    it('lists it in captures and softened, never in failed', () => {
+      // 2 attack 2 and fail (kill 1, lose 1 or so); the next 2 take what is left.
+      const r = stress(V, [mine(1, 3), mine(2, 3), neutral(3, 2)], {
+        ...none,
+        moves: [
+          { from: 1, to: 3, armies: 2 },
+          { from: 2, to: 3, armies: 2 },
+        ],
+      });
+      expect(r.baseline.log.map((e) => e.result)).toEqual(['failed', 'captured']);
+      expect(r.baseline.captured).toEqual([3]);
+      expect(r.baseline.failed).toEqual([]);
+      expect(r.baseline.softened).toEqual([3]);
+    });
+
+    it('keeps a lone failed attack in failed', () => {
+      const r = stress(V, [mine(1, 3), mine(2, 3), neutral(3, 2)], { ...none, moves: [{ from: 1, to: 3, armies: 2 }] });
+      expect(r.baseline.captured).toEqual([]);
+      expect(r.baseline.failed).toEqual([3]);
+      expect(r.baseline.softened).toEqual([]);
+    });
+  });
+
+  describe('a chain A → B → C', () => {
+    // 1 (mine) ─ 2 (neutral 1) ─ 3 (neutral 6).
+    const L = makeMap(3, [[1, 2], [2, 3]]);
+    const moves = [
+      { from: 1, to: 2, armies: 9 },
+      { from: 2, to: 3, armies: 5 },
+    ];
+
+    it('without Multi-Attack the second order sends nothing: C is a short order, not a failed attack', () => {
+      const r = stress(L, [mine(1, 10), neutral(2, 1), neutral(3, 6)], { opponents: [], moves });
+      expect(r.baseline.captured).toEqual([2]);
+      expect(r.baseline.failed).toEqual([]);
+      expect(r.baseline.softened).toEqual([]);
+      expect(r.baseline.log[1]).toMatchObject({ to: 3, result: 'skipped', reason: 'no-armies' });
+    });
+
+    it('with Multi-Attack a failing B → C leaves C failed and B captured', () => {
+      const r = stress(L, [mine(1, 10), neutral(2, 1), neutral(3, 6)], { opponents: [], moves, settings: { ...STD, multiAttack: true } });
+      expect(r.baseline.log[1]).toMatchObject({ to: 3, result: 'failed' });
+      expect(r.baseline.captured).toEqual([2]);
+      expect(r.baseline.failed).toEqual([3]);
+      expect(r.baseline.softened).toEqual([]);
+    });
+  });
+
+  describe('dodges', () => {
+    // 1 (mine) ─ 2 (its) ─ 3 (its own exit).
+    const D = makeMap(3, [[1, 2], [2, 3]]);
+
+    it('tries no dodge out of a territory with nothing to move (0 armies, no commander)', () => {
+      const r = stress(D, [mine(1, 10), foe(2, 0), foe(3, 1)], {
+        opponents: [{ id: FOE, deploy: 43 }],
+        settings: { ...STD, oneArmyStandsGuard: false },
+        moves: [{ from: 1, to: 2, armies: 9 }],
+      });
+      expect(r.dodges).toEqual([]);
+      expect(r.replies.some((x) => x.kind === 'dodge')).toBe(false);
+    });
+
+    it('carries the stack\'s own standing armies beside its deploy', () => {
+      const r = stress(D, [mine(1, 60), foe(2, 5), foe(3, 1)], { opponents: [{ id: FOE, deploy: 43 }], moves: [{ from: 1, to: 2, armies: 59 }] });
+      expect(r.dodges).toEqual([expect.objectContaining({ stack: 2, exit: 3, armies: 5, deploy: 43 })]);
+    });
+  });
+
   describe('gather (#593 5c): its stacks beside a territory I attack move in first', () => {
     // 1 (mine) ─ 2 (its 1) ─ 3 (its 24): the Tibet case, a 1-army territory beside its big stack.
     const BAIT = makeMap(3, [[1, 2], [2, 3]]);
@@ -210,11 +283,20 @@ describe('stressPlan', () => {
     expect(r.safe).toBeNull();
   });
 
-  it('counts a territory the plan takes beside the fog as a blind border too', () => {
+  it('lists a territory the plan takes beside the fog as a blind capture, never a blind border', () => {
     const map = makeMap(4, [[1, 2], [2, 3], [3, 4]]);
     const r = stress(map, [mine(1, 1), mine(2, 4), neutral(3, 2), fogged(4)], { moves: [{ from: 2, to: 3, armies: 3 }] });
-    expect(r.blindBorders).toEqual([3]);
+    expect(r.blindBorders).toEqual([]);
+    expect(r.blindCaptures).toEqual([3]);
     expect(r.safe).toBeNull();
+  });
+
+  it('keeps a starting border beside the fog in blindBorders, apart from a capture beside it', () => {
+    // 1 ─ 2 ─ 3 ─ 4, 2 ─ 5: my 2 borders the fog on 5 from the start; I take the neutral 3, beside the fog on 4.
+    const map = makeMap(5, [[1, 2], [2, 3], [3, 4], [2, 5]]);
+    const r = stress(map, [mine(1, 1), mine(2, 6), neutral(3, 2), fogged(4), fogged(5)], { moves: [{ from: 2, to: 3, armies: 4 }] });
+    expect(r.blindBorders).toEqual([2]);
+    expect(r.blindCaptures).toEqual([3]);
   });
 
   it('treats a territory whose owner shows but whose armies do not as fog: no reply from a stack of unknown size', () => {
