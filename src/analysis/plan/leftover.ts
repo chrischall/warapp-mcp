@@ -29,7 +29,7 @@ export const CENTRE_SLACK = 1;
 export const DETERRENT_MIN_VALUE = 5;
 /** #440: how many times the most any border being topped up protects that territory must protect. */
 export const DETERRENT_VALUE_RATIO = 2;
-import { knownFirst, lateArrivals, lateNet, type Holds } from './holds.js';
+import { firstSlotOf, knownFirst, lateArrivals, lateNet, type Holds } from './holds.js';
 import { isDoomedOut } from './doomed-out.js';
 import type { DeployBook } from './orders.js';
 import type { SaveStep } from './stand-still.js';
@@ -179,7 +179,7 @@ export function leftoverDeploy(
      * move first (ties in decision order, schedule.ts); the withdrawals are the early moves known here.
      */
     const firstInto =
-      pc.opts.movesFirst === false
+      pc.opts.movesFirst === false || knownFirst(pc)
         ? undefined
         : moves
             .filter((m) => m.kind === 'transfer' && m.reason === 'withdraws from a conceded border' && lateArrivals(pc, ps, m.to) > 0)
@@ -220,7 +220,11 @@ export function leftoverDeploy(
       }
       const sent = late - net;
       rationale.push(
-        `Deploy ${d} to ${label(b.id)} so it holds whoever moves first (protects +${valueOf(b.id)}): the ${late} withdrawn into it land after player ${b.player}'s attack if it moves first, and without them its ${own + d - unitsAt(b.id)}${sent > 0 ? ` (the ${sent} its own orders send out not yet gone)` : ''} need ${toTake(own + d)} to take, above the ~${b.threat} threat.`,
+        `Deploy ${d} to ${label(b.id)} so it holds ${
+          knownFirst(pc)
+            ? `(protects +${valueOf(b.id)}): I move first, but the ${late} withdrawn into it come after my first order, so they land after player ${b.player}'s first attack`
+            : `whoever moves first (protects +${valueOf(b.id)}): the ${late} withdrawn into it land after player ${b.player}'s attack if it moves first`
+        }, and without them its ${own + d - unitsAt(b.id)}${sent > 0 ? ` (the ${sent} its own orders send out not yet gone)` : ''} need ${toTake(own + d)} to take, above the ~${b.threat} threat.`,
       );
       deploy(b.id, d);
       locked.add(b.id);
@@ -257,7 +261,8 @@ export function leftoverDeploy(
      * withdrawal (0 when it holds anyway or when this does not apply; -1 when it never holds).
      */
     const refillFor = (out: PlannedMove): number => {
-      if (knownFirst(pc)) return 0;
+      // Known to move first, a withdrawal in my first slot lands in time: nothing to refill.
+      if (knownFirst(pc) && firstSlotOf(pc, ps) === out) return 0;
       const dest = borders.get(out.to);
       if (!dest || conceded.has(out.to) || !open(out.to) || orderOf(out.to)) return 0;
       const at = stayAt(out.to) + unitsAt(out.to);
