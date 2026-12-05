@@ -486,7 +486,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **The agreement ledger (part A2 of `docs/PLAN-TEAMS.md`).** An agreement (a truce) exists only when
   recorded with `warapp_record_agreement` (structured terms; chat is never parsed into one), at
   `<dataDir>/relations/<gameId>-<playerId>.json` (`src/relations-store.ts`: one file per account, ids,
-  turns and statuses only, 0600, atomic; registered hosted too, on the per-user data dir). The model is pure in
+  turns and statuses only, 0600, atomic; registered hosted too, on the per-user data dir). Its `commitments` +
+  `sent_turn` (alone in the call) record a `card-play` or `exception` promise already sent in chat, without sending
+  anything (below, B4). The model is pure in
   `src/analysis/relations.ts`: the status table (terminal: ended, broken-by-them / -by-me), the state on a
   turn (over when the partner is out or turned AI, two players remain, or its turn / player / notice end
   came), `breachWatch` over consecutive cached boards from the turn agreed (visibility as `observeDeploy`:
@@ -621,6 +623,15 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   its `fulfilledTurn` (`recordCardPlaysFulfilled`, the result's `cardPromisesFulfilled`). The diplomacy board's
   `card-play` due item and `pending` / `lapsed` verdicts, and an exception item's `leave` and `commitment`, follow.
   `commitmentsOf` keeps entries of a kind it does not know (`foreignCommitments`) and writes them back unchanged.
+  **A promise sent before this was built** is recorded with `warapp_record_agreement`'s `commitments` (card-play and
+  exception only, `backfillCommitmentArg`: the same zod shapes) and `sent_turn` (required with them, not after this turn,
+  nothing else changed in the call): `checkBackfillCommitments` (`src/tools/commitments.ts`) runs `checkCommitments` with
+  the same refusals against this turn and the live board (one GetLatestGameInfo; no plan, neither kind reads the orders)
+  but with a `public` audience, since no message is sent and the partner-reads check has nothing to judge; then
+  `recordCommitments` with `backfill` writes each as mine with `sentTurn` = `sent_turn` and `backfilled: true` (an
+  exception through the same `theirs`-exception path and link). Nothing reaches war.app or a player, so the tool stays
+  not confirm-gated. warapp_get_relations' `cardPromises` and agreement exceptions (now with `leave` and the linking
+  `commitment`) and the diplomacy board's card-play and exception items carry `backfilled`.
 - **A pending surrender is read from the game details (#317, `src/surrender-pending.ts`, UNVERIFIED live).**
   GameFeed keeps a player who asked to surrender `Playing`, and GetMyGames / LatestGameInfo carry nothing:
   only GameRefresh (40) asked with `nonChat` does — `GameDetailsAndChat` → `GameWL` (14 fields, players at 7) →

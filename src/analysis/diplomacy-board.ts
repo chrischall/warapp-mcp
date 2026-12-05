@@ -63,13 +63,14 @@ export function openProposals(
 /** One thing that binds me (or a partner) this turn. Ids only. */
 export type DueItem =
   | { kind: 'truce'; agreement: string; with: number; state: 'active' | 'notice'; endsTurn?: number; untilTurn?: number; scope: AgreementScope; borderCap?: number; knownTo?: 'public' | number[] }
-  /** `leave`: the most armies I promised to keep there; `commitment`: the chat commitment that promised it (it is then checked). */
-  | { kind: 'exception'; agreement: string; id: string; with: number; direction: 'mine' | 'theirs'; territories: number[]; toTurn: number; leave?: number; commitment?: string }
+  /** `leave`: the most armies I promised to keep there; `commitment`: the chat commitment that promised it (it is then checked); `backfilled`: that commitment was recorded after the fact (warapp_record_agreement). */
+  | { kind: 'exception'; agreement: string; id: string; with: number; direction: 'mine' | 'theirs'; territories: number[]; toTurn: number; leave?: number; commitment?: string; backfilled?: true }
   /**
    * A card I promised to play (warapp_send_chat `card-play`), not yet played: `held` whether I hold a whole one now
-   * (`null`: the hand was not read), `byTurn` its last turn (absent: once complete), `lapsed` once that turn passed.
+   * (`null`: the hand was not read), `byTurn` its last turn (absent: once complete), `lapsed` once that turn passed,
+   * `backfilled` when it was recorded after the fact (warapp_record_agreement).
    */
-  | { kind: 'card-play'; commitment: string; card: string; with?: number; players?: number[]; among?: number[]; held: boolean | null; byTurn?: number; lapsed?: true }
+  | { kind: 'card-play'; commitment: string; card: string; with?: number; players?: number[]; among?: number[]; held: boolean | null; byTurn?: number; lapsed?: true; backfilled?: true }
   | { kind: 'cap'; agreement: string; with: number; territory: number; max: number }
   | { kind: 'no-attack'; commitment: string; with: number; scope: AgreementScope; toTurn: number }
   | { kind: 'will-attack'; commitment: string; with?: number; territory?: number }
@@ -117,7 +118,7 @@ export function dueThisTurn(input: {
           territories: [...e.territories],
           toTurn: e.toTurn,
           ...(e.leave !== undefined ? { leave: e.leave } : {}),
-          ...(link ? { commitment: link.id } : {}),
+          ...(link ? { commitment: link.id, ...(link.kind === 'exception' && link.backfilled ? { backfilled: true as const } : {}) } : {}),
         });
       }
     for (const c of a.caps ?? []) out.push({ kind: 'cap', agreement: a.id, with: a.with, territory: c.territory, max: c.max });
@@ -138,6 +139,7 @@ export function dueThisTurn(input: {
         held: input.held ? input.held.includes(c.card) : null,
         ...(c.due !== 'when-complete' ? { byTurn: c.due.byTurn } : {}),
         ...(cardPlayLapsed(c, turn) ? { lapsed: true as const } : {}),
+        ...(c.backfilled ? { backfilled: true as const } : {}),
       });
   }
   for (const k of input.coordination ?? [])

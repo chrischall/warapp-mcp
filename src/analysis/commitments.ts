@@ -120,10 +120,10 @@ export type RecordedCommitment = { id: string; sentTurn: number } & (
   | { kind: 'will-attack'; with?: number; territory?: number; turn: number }
   | { kind: 'notice'; agreement: string; with: number; endsTurn: number; parties?: number[] }
   | { kind: 'propose' | 'accept'; agreement: string; with: number; parties?: number[] }
-  /** `fulfilledTurn`: the turn a confirmed submit played it. */
-  | { kind: 'card-play'; card: PromisedCard; with?: number; players?: number[]; among?: number[]; due: CardPlayDue; fulfilledTurn?: number }
-  /** The link to the `theirs` exception (`exception`, its id on the agreement) the message wrote. */
-  | { kind: 'exception'; agreement: string; with: number; exception: string; parties?: number[] }
+  /** `fulfilledTurn`: the turn a confirmed submit played it. `backfilled`: recorded after the fact by warapp_record_agreement (no message sent then). */
+  | { kind: 'card-play'; card: PromisedCard; with?: number; players?: number[]; among?: number[]; due: CardPlayDue; fulfilledTurn?: number; backfilled?: true }
+  /** The link to the `theirs` exception (`exception`, its id on the agreement) the message wrote; `backfilled` as above. */
+  | { kind: 'exception'; agreement: string; with: number; exception: string; parties?: number[]; backfilled?: true }
 );
 // #685: `parties` (a pact's other parties, ascending) is set only on a pact's commitment; `with` is then its lowest.
 

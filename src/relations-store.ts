@@ -253,11 +253,12 @@ export function commitmentOf(v: unknown): RecordedCommitment | undefined {
         ...(among?.length ? { among } : {}),
         due,
         ...(isInt(v.fulfilledTurn) ? { fulfilledTurn: v.fulfilledTurn } : {}),
+        ...(v.backfilled === true ? { backfilled: true as const } : {}),
       };
     }
     case 'exception':
       if (typeof v.agreement !== 'string' || !isInt(v.with) || typeof v.exception !== 'string' || !/^e\d{1,9}$/.test(v.exception)) return undefined;
-      return { ...base, kind: 'exception', agreement: v.agreement, with: v.with, exception: v.exception, ...partiesOf(v.parties) };
+      return { ...base, kind: 'exception', agreement: v.agreement, with: v.with, exception: v.exception, ...partiesOf(v.parties), ...(v.backfilled === true ? { backfilled: true as const } : {}) };
     case 'notice':
       if (typeof v.agreement !== 'string' || !isInt(v.with) || !isInt(v.endsTurn)) return undefined;
       return { ...base, kind: 'notice', agreement: v.agreement, with: v.with, ...partiesOf(v.parties), endsTurn: v.endsTurn };

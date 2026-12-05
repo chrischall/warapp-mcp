@@ -310,7 +310,8 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
         'One compact page of diplomacy across your war.app (Warzone) games: per game, the `proposals` still open (yours and ' +
           "theirs, with their age in turns), what is `due` this turn (truces active or in notice with their end turn, exceptions " +
           'in force — with `leave` when you promised at most N armies there —, territory caps, your `no-attack` / `will-attack` ' +
-          'promises, card promises (`card-play`: held, pending, lapsed), coordination notes due), partners\' chat lines ' +
+          'promises, card promises (`card-play`: held, pending, lapsed; `backfilled` when recorded after the fact with ' +
+          'warapp_record_agreement, as a chat exception is), coordination notes due), partners\' chat lines ' +
           'stating a timing (`statements`: "leave by move 4", "attack X next turn" — their words, unverified), what each partner ' +
           'did on the turn just played (`lastTurn`: took a territory of yours, took or missed a coordinated target) and ' +
           '`orders.checks`: whether your current orders (as warapp_get_my_orders reads them) honour each item, and where your ' +
