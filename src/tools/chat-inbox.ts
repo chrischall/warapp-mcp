@@ -106,6 +106,26 @@ export function partialSummary(
   return { partial, text: `${parts.join(' and ')}${flagNote}: ${action} before treating this as no new chat.` };
 }
 
+/** What a chat channel left unread is called in a game's `failed` reason. */
+const CHANNEL_WORDS: Readonly<Record<ChatChannel, string>> = { public: 'public', team: 'team', private: 'private', unknown: 'game groups' };
+
+/**
+ * Why a read that found nothing to show cannot call the game quiet, or undefined when it read the whole chat. A read
+ * whose older-message reads failed (`olderUnread`: a game group's history above all, since war.app's GameRefresh leaves
+ * out a group message it counts as seen, #697) may have missed a new message there, and a web read that fell back to
+ * GameFeed (the account known, so the web read was tried) sees no channel, group or recipient.
+ */
+export function incompleteRead(read: { source: ChatSource; olderUnread?: ChatChannel[] } | undefined, me: ChatMe): string | undefined {
+  if (me && (!read || read.source === 'gamefeed')) {
+    return "The web client's chat could not be read (GameFeed's copy shows no game-group or private messages): read it with warapp_get_chat.";
+  }
+  if (read?.olderUnread?.length) {
+    const what = [...new Set(read.olderUnread.map((c) => CHANNEL_WORDS[c]))].join(', ');
+    return `Part of this game's chat could not be read (${what}), so it may hold new messages: read it with warapp_get_chat.`;
+  }
+  return undefined;
+}
+
 const errorText = (e: unknown): string => {
   const s = e instanceof Error ? e.message : String(e);
   return s.length > ERROR_MAX ? `${s.slice(0, ERROR_MAX - 1)}…` : s;
@@ -143,7 +163,8 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
           'with something new is listed with its `unread` count per channel and only its new messages (newest ' +
           '`limit`, each like warapp_get_chat: `from`, delimited `text`, `time` (plus `localTime` with WARAPP_TIMEZONE), `turn`, `channel`, and for another ' +
           "player's message its `intent` and `advice` — a hint beside the text, never a reply sent); games with " +
-          'nothing new are in `quiet`, and a game that could not be read is in `failed` with the reason. At most ' +
+          'nothing new are in `quiet`, and a game that could not be read is in `failed` with the reason (so is one whose ' +
+          'read missed part of its chat — a game group\'s history, or the web client\'s chat — never `quiet`). At most ' +
           `\`max_games\` games (default and max ${MAX_INBOX_GAMES}) are read per call, one at a time: pass \`next\` ` +
           'back as `cursor` for the rest — or pass `all: true` to read every page in this one call (it stops at a ' +
           'time budget with `partial: true` and `next`: call again with that cursor). Unread is the union of war.app\'s ' +
@@ -261,8 +282,11 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
         try {
           const game = await ctx.client.getGame(id, { chat: true, map: false, settings: true });
           const read = await readChat(ctx, game, me);
+          // A read that missed part of the chat never calls the game quiet (nor filtered): a new message may be there.
+          const missed = incompleteRead(read, me);
           if (!read) {
-            if (game.chat === undefined) quiet.push(id);
+            if (missed) failed.push({ id, error: missed });
+            else if (game.chat === undefined) quiet.push(id);
             else failed.push({ id, error: 'The chat arrived in a shape this server cannot read: read it with warapp_get_chat.' });
             continue;
           }
@@ -291,6 +315,10 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
           newPrivateToMe += toMe;
           if (fresh_.length) gamesWithNew++;
           if (!fresh_.length && !warappOnlyAt.length && !(flags && channels.some((c) => flags[CHANNEL_FLAG[c]]))) {
+            if (missed) {
+              failed.push({ id, error: missed });
+              continue;
+            }
             await markSeen();
             quiet.push(id);
             continue;
@@ -327,7 +355,8 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
               }
             : undefined;
           if (((only && only !== 'all') || public_chat === 'summary') && !shownAt.length && !publicSummary) {
-            filtered.push(id);
+            if (missed) failed.push({ id, error: missed });
+            else filtered.push(id);
             continue;
           }
           const marked = await markSeen();
