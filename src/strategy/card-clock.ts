@@ -138,6 +138,46 @@ export function turnsToCard(clock: CardClock, card: string, held: number): { gua
   return { guaranteed: perTurn(need, guaranteedRate), fastest: perTurn(need, fastestRate) };
 }
 
+/** P(X ≥ k) for X ~ Binomial(n, p), summed exactly. */
+function binomialAtLeast(n: number, p: number, k: number): number {
+  if (k <= 0) return 1;
+  if (k > n || p <= 0) return 0;
+  if (p >= 1) return 1;
+  // 1 − P(X < k), the pmf by its recurrence from P(X = 0) = (1 − p)^n.
+  let pmf = (1 - p) ** n;
+  let below = 0;
+  for (let i = 0; i < k; i++) {
+    below += pmf;
+    pmf *= ((n - i) / (i + 1)) * (p / (1 - p));
+  }
+  return Math.min(1, Math.max(0, 1 - below));
+}
+
+/**
+ * The chance the next `card` completes within `turns` capturing turns from `held` pieces. A GUESS at the draw, UNVERIFIED
+ * live: each capturing turn brings the card's minimum for certain, and each random piece is drawn on its own, by weight,
+ * with replacement (this card's share: its weight over the weights of the cards with one above 0; a completed or
+ * held-limit card is still drawn). So P(minimum·n + Binomial(random·n, share) ≥ need). `null` when the game's pieces per
+ * turn are not in its settings; `undefined` when the card is not in play. Assumes a capture every turn.
+ */
+export function cardOdds(clock: CardClock, card: string, held: number, turns: number): number | null | undefined {
+  const c = clock.cards.find((e) => e.card === card);
+  if (!c) return undefined;
+  if (!clock.piecesPerTurnKnown) return null;
+  const drawWeight = clock.cards.reduce((n, e) => n + e.weight, 0);
+  const share = c.weight > 0 && drawWeight > 0 ? c.weight / drawWeight : 0;
+  const n = Math.max(0, turns);
+  return binomialAtLeast(clock.randomPerTurn * n, share, c.pieces - held - c.minimumPerTurn * n);
+}
+
+/** {@link cardOdds} within 1, 2 and 3 capturing turns, rounded to 2 places. */
+export function cardOddsWithin(clock: CardClock, card: string, held: number): { within1: number; within2: number; within3: number } | null | undefined {
+  const at = (n: number) => cardOdds(clock, card, held, n);
+  const one = at(1);
+  if (one === null || one === undefined) return one;
+  return { within1: round2(one), within2: round2(at(2)!), within3: round2(at(3)!) };
+}
+
 /** What one turn with a capture earns in card pieces, in armies (#127). */
 interface CapturePieceValue {
   /** Armies a capturing turn's pieces are worth; `null` when the game does not say (see `why`). */

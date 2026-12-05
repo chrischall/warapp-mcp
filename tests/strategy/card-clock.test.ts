@@ -2,7 +2,7 @@
 // (pieces per card, starting pieces, guaranteed pieces per turn, pieces handed out per turn).
 import { describe, expect, it } from 'vitest';
 import { normalizeSettings } from '../../src/normalize.js';
-import { capturePieceValue, cardArmiesBy, cardArmyCeiling, cardClock, reinforcementHand, turnsToCard } from '../../src/strategy/card-clock.js';
+import { capturePieceValue, cardArmiesBy, cardArmyCeiling, cardClock, cardOdds, cardOddsWithin, reinforcementHand, turnsToCard } from '../../src/strategy/card-clock.js';
 import { fixtureSettings } from '../analysis/helpers.js';
 
 const card = (o: Record<string, unknown>) => ({ NumPieces: 4, InitialPieces: 0, MinimumPiecesPerTurn: 0, Weight: 1, ...o });
@@ -245,5 +245,52 @@ describe('turnsToCard: capturing turns to the next card, from the pieces held no
     const clock = cardClock(settings({ ReinforcementCard: card({ NumPieces: 5, MinimumPiecesPerTurn: 1 }) }))!;
     expect(clock.piecesPerTurnKnown).toBe(false);
     expect(turnsToCard(clock, 'Reinforcement', 2)).toBeNull();
+  });
+});
+
+describe('cardOdds: the chance a card completes within n capturing turns (a GUESS at the draw model, unverified live)', () => {
+  // The lobby fixture: 6 pieces a turn, Reinforcement minimum 1, six cards all weight 1: 5 random pieces a turn, p = 1/6.
+  const clock = cardClock(fixtureSettings())!;
+  const within = (card: string, held: number) => [1, 2, 3].map((n) => Math.round(cardOdds(clock, card, held, n)! * 100) / 100);
+
+  it('one independent draw per random piece, by weight, with replacement: exact binomial sums', () => {
+    // Sanctions (8, no minimum): 1, 2 and 3 short.
+    expect(within('Sanctions', 7)).toEqual([0.6, 0.84, 0.94]);
+    expect(within('Sanctions', 6)).toEqual([0.2, 0.52, 0.74]);
+    expect(within('Sanctions', 5)).toEqual([0.04, 0.22, 0.47]);
+    // Reinforcement 3 of 5, minimum 1: 2 short, so one more random piece in turn 1, certain by turn 2.
+    expect(within('Reinforcement', 3)).toEqual([0.6, 1, 1]);
+    expect(cardOdds(clock, 'Sanctions', 7, 1)).toBeCloseTo(1 - (5 / 6) ** 5, 12);
+  });
+
+  it('cardOddsWithin rounds to 2 places for 1, 2 and 3 turns', () => {
+    expect(cardOddsWithin(clock, 'Sanctions', 6)).toEqual({ within1: 0.2, within2: 0.52, within3: 0.74 });
+    expect(cardOddsWithin(clock, 'Bomb', 0)).toBeUndefined();
+  });
+
+  it('is certain when nothing is needed, and 0 for a card never drawn with no minimum', () => {
+    expect(cardOdds(clock, 'Sanctions', 8, 1)).toBe(1);
+    expect(cardOdds(clock, 'Sanctions', 0, 0)).toBe(0);
+    const w0 = cardClock(
+      settings({
+        NumberOfCardsToReceiveEachTurn: 3,
+        ReinforcementCard: card({ NumPieces: 6, MinimumPiecesPerTurn: 1, Weight: 0 }),
+        DiplomacyCard: card({ NumPieces: 6, Weight: 0 }),
+        SanctionsCard: card({ NumPieces: 8, Weight: 2 }),
+      }),
+    )!;
+    // Diplomacy weight 0, no minimum: never.
+    expect(cardOddsWithin(w0, 'Diplomacy', 5)).toEqual({ within1: 0, within2: 0, within3: 0 });
+    // Reinforcement weight 0: its minimum only, 1 a turn.
+    expect(cardOddsWithin(w0, 'Reinforcement', 4)).toEqual({ within1: 0, within2: 1, within3: 1 });
+    // Sanctions is the only card drawn at random: every random piece (2 a turn) is its own.
+    expect(cardOddsWithin(w0, 'Sanctions', 4)).toEqual({ within1: 0, within2: 1, within3: 1 });
+  });
+
+  it('is null when the pieces per turn are not in the settings, undefined for a card not in play', () => {
+    const unknown = cardClock(settings({ ReinforcementCard: card({ NumPieces: 5, MinimumPiecesPerTurn: 1 }) }))!;
+    expect(cardOdds(unknown, 'Reinforcement', 2, 1)).toBeNull();
+    expect(cardOddsWithin(unknown, 'Reinforcement', 2)).toBeNull();
+    expect(cardOdds(clock, 'Bomb', 0, 1)).toBeUndefined();
   });
 });
