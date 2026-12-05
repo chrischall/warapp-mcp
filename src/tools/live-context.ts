@@ -349,6 +349,15 @@ export function writeAccount(token: number | string | undefined): string | undef
 }
 
 /**
+ * The second read of the signed-in account when the first one in a write's execute step reads nothing: after
+ * `delayMs`, once. `sleep` is replaceable so tests never wait.
+ */
+export const ACCOUNT_READ_RETRY: { delayMs: number; sleep: (ms: number) => Promise<void> } = {
+  delayMs: 500,
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+/**
  * Refuse a write's execute step unless the signed-in account is still the one
  * its plan bound (`approved`, from {@link writeAccount}). Plan and execute are
  * separated by the user's confirmation, and the account behind the transport
@@ -362,12 +371,19 @@ export async function requireApprovedAccount(
   approved: string | undefined,
 ): Promise<void> {
   if (approved === undefined) return;
-  const now = await ctx.myInviteToken({ fresh: true });
+  let now = await ctx.myInviteToken({ fresh: true });
+  // An unreadable account is read once more after a short wait (a confirm once failed on one dropped read); a read
+  // of another account is never retried.
   if (now === undefined) {
-    throw new McpToolError('Could not confirm which war.app account is signed in, so nothing was sent.', {
+    await ACCOUNT_READ_RETRY.sleep(ACCOUNT_READ_RETRY.delayMs);
+    now = await ctx.myInviteToken({ fresh: true });
+  }
+  if (now === undefined) {
+    throw new McpToolError('Could not confirm which war.app account is signed in (read twice), so nothing was sent.', {
       hint:
-        'Make sure a signed-in war.app tab is open and paired (or the linked session is current), then preview ' +
-        'the action again.',
+        'The confirmToken is used up: do not retry warapp_confirm with it. Make sure a signed-in war.app tab is open and ' +
+        'paired (or the linked session is current), then preview the action again — for a turn, warapp_check_plan with ' +
+        'prepare_submit: true (or warapp_submit_turn) — and confirm the new token.',
     });
   }
   if (String(now) !== approved) {

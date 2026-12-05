@@ -1,11 +1,14 @@
 // warapp_check_plan prepare_submit, hardened after the gameplay review of #886: `game_note` rides on the prepared
 // submit (saved only once the orders are sent), and a submit the pending store could not keep says plainly how to
-// confirm it. Synthetic fixtures only.
+// confirm it. `override_reason` / `override_by` ride along the same way (logged once the orders are sent).
+// Synthetic fixtures only.
+import { readFileSync } from 'node:fs';
 import { processPendingCalls } from '@chrischall/mcp-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { decisionLogPath, readDecisionLog } from '../src/decision-log.js';
 import { readGameNote } from '../src/game-note-store.js';
 import { payload, textOf, type Harness } from './helpers.js';
-import { ANN, GAME, GOOD, harness as start, tmp, type Phase1 } from './turn-calls-fixture.js';
+import { ANN, BOB, GAME, GOOD, harness as start, tmp, type Phase1 } from './turn-calls-fixture.js';
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -67,5 +70,48 @@ describe('prepare_submit when the pending store cannot keep the call', () => {
     const ok = payload<Record<string, unknown>>(await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD, confirmToken: p.submit.confirmToken }));
     expect(ok).toMatchObject({ status: 'committed' });
     expect(s.sent).toHaveLength(1);
+  });
+});
+
+describe('override_reason and override_by on prepare_submit', () => {
+  it('ride into the kept submit: warapp_confirm logs the override beside the sent orders, names scrubbed', async () => {
+    const dir = tmp();
+    const s = await harness({ dataDir: dir });
+    const p = payload<Prepared>(await check({ prepare_submit: true, override_reason: 'Bob looks weak; stack 159.', override_by: 'agent' }));
+    expect(typeof p.submit.confirmToken).toBe('string');
+    expect(p.submit.approval).toMatch(/override_reason/);
+    // Nothing logged by the check.
+    expect((await readDecisionLog(dir, GAME))?.turns['3']?.override).toBeUndefined();
+    const done = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken, expect_tool: 'warapp_submit_turn' }));
+    expect(done).toMatchObject({ status: 'committed' });
+    expect(s.sent).toHaveLength(1);
+    const e = (await readDecisionLog(dir, GAME))!.turns['3']!;
+    expect(e.override).toEqual({ by: 'agent', reason: `Player ${BOB.feed} looks weak; stack 159.` });
+    expect(readFileSync(decisionLogPath(dir, GAME), 'utf8')).not.toMatch(/\bBob\b/);
+  });
+
+  it.each([
+    ['override_reason', { override_reason: 'x' }],
+    ['override_by', { override_by: 'hand' }],
+  ])('%s is refused without prepare_submit, before anything is read', async (field, args) => {
+    await harness();
+    const r = await check(args);
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(new RegExp(field));
+    expect(textOf(r)).toMatch(/prepare_submit/);
+    expect(h!.exchanges).toEqual([]);
+  });
+
+  it('the full-argument warapp_submit_turn confirm with the same fields and the token sends and logs them', async () => {
+    const dir = tmp();
+    const s = await harness({ dataDir: dir });
+    const fields = { override_reason: 'Entered by hand.', override_by: 'hand' };
+    const p = payload<Prepared>(await check({ prepare_submit: true, ...fields }));
+    const ok = payload<Record<string, unknown>>(
+      await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD, ...fields, confirmToken: p.submit.confirmToken }),
+    );
+    expect(ok).toMatchObject({ status: 'committed' });
+    expect(s.sent).toHaveLength(1);
+    expect((await readDecisionLog(dir, GAME))!.turns['3']!.override).toEqual({ by: 'hand', reason: 'Entered by hand.' });
   });
 });

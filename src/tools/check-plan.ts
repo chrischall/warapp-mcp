@@ -44,6 +44,7 @@ import {
   friendsOf,
   guardOffWarnings,
   localDeployProblem,
+  MAX_OVERRIDE_REASON,
   modsWarning,
   requirePlayingSeat,
   requireTurnPhase,
@@ -326,6 +327,17 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
             'With prepare_submit only: warapp_submit_turn\'s `game_note`, kept in the prepared submit (its preview shows it) and saved ' +
               'once the orders are sent. Refused without prepare_submit (a check saves nothing).',
           ),
+        override_reason: z
+          .string()
+          .max(MAX_OVERRIDE_REASON)
+          .optional()
+          .describe(
+            "With prepare_submit only: warapp_submit_turn's `override_reason`, kept in the prepared submit, logged once the orders are sent.",
+          ),
+        override_by: z
+          .enum(['hand', 'agent'])
+          .optional()
+          .describe("With prepare_submit only: warapp_submit_turn's `override_by`, kept in the prepared submit, logged once the orders are sent."),
         prepare_submit: z
           .boolean()
           .optional()
@@ -342,10 +354,16 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ),
       }),
     },
-    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, land_last, first_mover, assume_enemy_cards, staging: stagingArg, prepare_submit, game_note, view }, toolCtx: ServerContext) => {
+    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, land_last, first_mover, assume_enemy_cards, staging: stagingArg, prepare_submit, game_note, override_reason, override_by, view }, toolCtx: ServerContext) => {
       if (game_note !== undefined && prepare_submit !== true) {
         throw new McpToolError('game_note is saved only with the orders, so it needs prepare_submit: true (a check saves nothing): nothing was checked.', {
           hint: 'Pass prepare_submit: true with it, or keep the note with warapp_set_game_note or warapp_submit_turn\'s game_note.',
+        });
+      }
+      const overrideArgs = [...(override_reason !== undefined ? ['override_reason'] : []), ...(override_by !== undefined ? ['override_by'] : [])];
+      if (overrideArgs.length && prepare_submit !== true) {
+        throw new McpToolError(`${overrideArgs.join(' and ')} is logged only with the orders, so it needs prepare_submit: true (a check logs nothing): nothing was checked.`, {
+          hint: "Pass prepare_submit: true with it, or give it to warapp_submit_turn's own call.",
         });
       }
       // A token for one order set only: refused before anything is read.
@@ -1314,7 +1332,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         const def = prepare_submit === true ? submitTurnDefinition(ctx) : undefined;
         // The owner approves this game's turns: no token is minted here; he sees submit_turn's own preview.
         const ownerOnly = def ? await ownerApproves(ctx.dataDir, game.id, me.id) : false;
-        const submit = ownerOnly ? { refused: OWNER_APPROVES_REFUSAL } : def ? await prepareSubmit(def, toolCtx, { game_id, orders, ...(player !== undefined ? { player } : {}), ...(givenIncome !== undefined ? { income: givenIncome } : {}), ...(game_note !== undefined ? { game_note } : {}) }) : undefined;
+        const submit = ownerOnly ? { refused: OWNER_APPROVES_REFUSAL } : def ? await prepareSubmit(def, toolCtx, { game_id, orders, ...(player !== undefined ? { player } : {}), ...(givenIncome !== undefined ? { income: givenIncome } : {}), ...(game_note !== undefined ? { game_note } : {}), ...(override_reason !== undefined ? { override_reason } : {}), ...(override_by !== undefined ? { override_by } : {}) }) : undefined;
         return respond(view, VIEWS, (rung) => ({ ...main.build(rung), ...(submit ? { submit } : {}) }));
       }
       // #791 item 5: two or three order sets side by side; only the first is kept in the decision log.
