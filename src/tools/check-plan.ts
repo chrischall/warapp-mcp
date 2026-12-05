@@ -57,10 +57,10 @@ import { ownerApproves } from './game-note.js';
 import { MAX_GAME_NOTE_CHARS } from '../game-note-store.js';
 import { pactPairs } from '../analysis/pacts.js';
 import { plannerSettings } from '../analysis/planner-settings.js';
-import { stressOpponents } from './stress-opponents.js';
+import { stressOpponents, type StressOpponentsInput } from './stress-opponents.js';
+import { readReinforcementPlays } from './estimate-context.js';
 import { observedLowWarning } from '../analysis/opponents.js';
 import { statedShiftWarning } from '../analysis/plan/estimates.js';
-import { trackCalibrationDampingFor, trackCalibrationLeadGateFor } from '../analysis/plan/deploy-estimates.js';
 import { sanctionPercentage } from '../analysis/cards-in-effect.js';
 import { CARD_SANCTIONS, sanctionsPlayed } from './sanctions-played.js';
 import type { CommanderAirlift, CommanderSafety } from '../analysis/commander-safety.js';
@@ -385,6 +385,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
       const mapPace = await fogPaceFor(ctx.dataDir, undefined, game.settings?.mapId ?? map.id, mapMatchOf(profileFormatOf(game.players), game.settings), turn === null ? null : turn - 1);
       // #568: past games' calibration of the tracked figures, as warapp_plan_turn reads it.
       const trackCalibration = await trackCalibrationFor(ctx.dataDir, undefined, profileFormatOf(game.players));
+      const plays = await readReinforcementPlays(ctx.dataDir, game, me, info, turn);
 
       const s = game.settings;
       // A team shares one hand (#163): mine and my teammates' cards.
@@ -403,19 +404,24 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         board,
         seen,
         boards: history.boards,
-        ...(history.previous ? { previous: history.previous.board } : {}),
+        previous: history.previous?.board,
         turn,
         settings,
         hand,
         info,
-        ...(opening ? { opening } : {}),
-        ...(mapPace ? { mapPace } : {}),
-        ...(trackCalibration ? { trackCalibration, trackCalibrationDamping: trackCalibrationDampingFor(profileFormatOf(game.players)), ...(trackCalibrationLeadGateFor(profileFormatOf(game.players)) ? { trackCalibrationLeadGate: true } : {}) } : {}),
-        ...(enemy_deploy !== undefined ? { enemyDeploy: enemy_deploy } : {}),
+        // Every optional input is a plain property, never a conditional spread, so `satisfies` refuses a field
+        // stressOpponents does not take (spread properties escape the excess-property check).
+        opening,
+        mapPace,
+        // #568's damping and #775's lead gate follow the format inside stressOpponents, as warapp_plan_turn's.
+        trackCalibration,
+        // #427: the Reinforcement plays seen, as warapp_plan_turn reads them.
+        reinforcementPlays: plays.reinforcementPlays,
+        enemyDeploy: enemy_deploy,
         assumeCards,
         // #444: the stated incomes scale the other opponents' prior, as warapp_plan_turn has them.
-        ...(intel.knownIncome?.length ? { known: intel.knownIncome } : {}),
-      });
+        known: intel.knownIncome?.length ? intel.knownIncome : undefined,
+      } satisfies StressOpponentsInput);
       const { tracks, income, effect, friend, teams, inView, leader, estimates } = so;
       // #275 (b): an opponent whose estimate an observation broke is tried at the larger of what tripped it
       // and my own income (never below its estimate). Read only: warapp_plan_turn keeps the marks.

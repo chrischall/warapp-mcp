@@ -1,19 +1,19 @@
 // Who the stress test tries, and with what deploy: the same per-opponent estimates
 // warapp_plan_turn works from. Shared by warapp_check_plan and warapp_submit_turn's commander
 // check (#274), so both size a reply alike.
-import { incomeDetail, planEnemyEstimates, symmetricStart, trackGame, trackOpponents, unevenStart, type PlannerSettings } from '../analysis/index.js';
+import { incomeDetail, planEnemyEstimates, trackGame, trackOpponents, type PlannerSettings } from '../analysis/index.js';
 import type { MapGraph } from '../analysis/graph.js';
-import type { CardBonusBasis, EnemyDeployEstimate, FogPace, KnownIncome } from '../analysis/plan/shared.js';
+import type { CardBonusBasis, EnemyDeployEstimate, FogPace, KnownIncome, ReinforcementPlays } from '../analysis/plan/shared.js';
 import type { OutlookCalibration } from '../analysis/outlook.js';
 import { statedShifts } from '../analysis/plan/estimates.js';
-import { neutralizeSeats, seatEndRules, staticSeats } from '../analysis/static-seats.js';
+import { neutralizeSeats, staticSeats } from '../analysis/static-seats.js';
 import type { TurnBoard } from '../analysis/opponents.js';
 import type { BoardState } from '../board.js';
 import type { Card } from '../cards.js';
 import type { Game, GameMap, Player } from '../normalize.js';
 import { carriesTeam } from '../teams.js';
-import { opponentReinforcement } from '../analysis/planner-settings.js';
-import { boardCardsInEffect } from './card-effects.js';
+import { boardCardsInEffect, sanctionMyIncome } from './card-effects.js';
+import { estimateGameContext } from './estimate-context.js';
 import { commerceDeployOf } from './commerce-deploy.js';
 
 export interface StressOpponentsInput {
@@ -38,8 +38,13 @@ export interface StressOpponentsInput {
   opening?: ReadonlyMap<number, number>;
   /** #419: the past winners' pace at this turn (`fogPaceFor`), as warapp_plan_turn reads it. */
   mapPace?: FogPace;
-  /** #568: past games' tracker estimate ÷ truth per coverage band, as warapp_plan_turn reads it. */
+  /**
+   * #568: past games' tracker estimate ÷ truth per coverage band, as warapp_plan_turn reads it; its damping and #775's
+   * lead gate follow the game's format (`estimateGameContext`).
+   */
   trackCalibration?: OutlookCalibration;
+  /** #427: the Reinforcement plays seen in the turns' orders (`readReinforcementPlays`), as warapp_plan_turn reads them. */
+  reinforcementPlays?: ReinforcementPlays;
   /** Overrides every estimate. */
   enemyDeploy?: number;
   /**
@@ -88,36 +93,34 @@ export function stressOpponents(input: StressOpponentsInput) {
   const earnedIncome = incomeOnBoard.cap ? incomeOnBoard.cap.uncapped : income;
   // PLAN-TEAMS D3: the cards in effect the decoder is sure of.
   const effect = boardCardsInEffect(game, me, turn, info);
+  const sanctioned = sanctionMyIncome(incomeOnBoard.income, effect, { localDeployments: settings.localDeployments === true }).income;
+  const estimateIncome = commerce ? commerceDeployOf(game, me, info, sanctioned)!.armies : sanctioned;
   const previousOrders = previous && turn !== null ? input.boards.find((b) => b.turn === turn - 1)?.orders : undefined;
   const estimateArgs: Parameters<typeof planEnemyEstimates>[0] = {
     graph,
     board,
     me: me.id,
-    income,
+    // The fog prior reads my income after the Sanctions on me (and, in a commerce game, what that gold buys), as
+    // warapp_plan_turn's does; `income` below stays the board's, which callers cut themselves.
+    income: estimateIncome,
     ...(incomeOnBoard.cap ? { incomeCap: incomeOnBoard.cap } : {}),
     settings,
     ...(previous ? { previousBoard: previous } : {}),
     // #226: my orders on that turn, when this server sent them.
     ...(previousOrders ? { previousOrders } : {}),
     ...(tracks ? { tracks } : {}),
-    // The fog prior in a 1v1 that started even (#119) and the turn (#128), as warapp_plan_turn has them.
-    game: {
-      players: game.players.map((p) => ({
-        id: p.id,
-        ...(p.team !== undefined ? { team: p.team } : {}),
-        ...(p.state !== undefined ? { state: p.state } : {}),
-        ...(p.humanTurnedIntoAI ? { humanTurnedIntoAI: true } : {}),
-      })),
-      ...(game.endRules && Object.keys(seatEndRules(game.endRules)).length ? { endRules: seatEndRules(game.endRules) } : {}),
+    // The game context warapp_plan_turn's estimates read, from the one builder (estimate-context.ts): the fog prior
+    // (#119), the turn (#128), the opening (#166), the pace (#419), the calibration with its damping and lead gate
+    // (#568, #775), the opponents' card clock (#164) and the plays seen (#427).
+    game: estimateGameContext({
+      game,
       turn,
-      symmetricStart: symmetricStart(game.settings),
-      ...(unevenStart(game.settings) ? { unevenStart: unevenStart(game.settings)! } : {}),
-      ...(input.opening ? { opening: input.opening } : {}),
-      ...(input.mapPace ? { mapPace: input.mapPace } : {}),
-      ...(input.trackCalibration ? { trackCalibration: input.trackCalibration } : {}),
-      ...(game.settings?.fog !== undefined ? { fog: game.settings.fog } : {}),
-      ...(opponentReinforcement(game.settings, hand) ? { reinforcement: opponentReinforcement(game.settings, hand)! } : {}),
-    },
+      hand,
+      opening: input.opening,
+      mapPace: input.mapPace,
+      trackCalibration: input.trackCalibration,
+      reinforcementPlays: input.reinforcementPlays,
+    }),
     turn,
     ...(effect.sanctionsOnOthers.length ? { sanctions: effect.sanctionsOnOthers } : {}),
   };

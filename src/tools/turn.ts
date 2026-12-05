@@ -46,8 +46,6 @@ import {
   guessSeed,
   AHEAD_PRESSURE_FACTOR,
   PRESSURE_FACTOR,
-  symmetricStart,
-  unevenStart,
   trackGame,
   trackOpponents,
   type MyOrders,
@@ -62,11 +60,10 @@ import {
 } from '../analysis/index.js';
 import { poolOverspend, type PoolOverspend } from '../analysis/local-deploy.js';
 import { statedShifts, statedShiftWarning } from '../analysis/plan/estimates.js';
-import { trackCalibrationDampingFor, trackCalibrationLeadGateFor } from '../analysis/plan/deploy-estimates.js';
 import { parseGameId } from '../client.js';
 import { COMMANDER_STRENGTH, type CombatSettings, luckFraction, straightKills } from '../analysis/combat.js';
 import { guardOffExposure } from '../analysis/guard-off.js';
-import { opponentReinforcement, plannerSettings } from '../analysis/planner-settings.js';
+import { plannerSettings } from '../analysis/planner-settings.js';
 import { bonusDelay, bonusDelayWarning, type BonusDelay } from '../analysis/bonus-delay.js';
 import { BELOW_PLAN_MIN_SHORT, holdsBelowPlan, type HoldOrders, type HoldShortfall } from '../analysis/hold-diff.js';
 import { guardCase } from '../analysis/profile.js';
@@ -111,7 +108,7 @@ import { stressPlan } from '../analysis/stress.js';
 import { baitAttackWarning } from './bait.js';
 import { breaksInOrders } from '../mod-alliances.js';
 import { allyAttackLine, attacksOnAllies, MOD_ALLIANCES_NOTE, modAllianceWarnings, modPacts, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
-import { adviseCards, cardGame, cardPieceOption, giftInOrders, intelOrders, handOwners, lastTurnPlays, opponentCanHold, reinforcementPlaysShown, seenReinforcementPlays, TEAM_HAND } from './card-advice.js';
+import { adviseCards, cardGame, cardPieceOption, giftInOrders, intelOrders, handOwners, opponentCanHold, TEAM_HAND } from './card-advice.js';
 import {
   currentTurn,
   turnsCompleted,
@@ -166,7 +163,6 @@ import {
   readBoardHistory,
   readCachedOrders,
   readExpectedIncome,
-  readSeenPlays,
   writeBoardCache,
   writeOrdersCache,
   writeSeenPlays,
@@ -177,7 +173,7 @@ import { gameOutlook } from '../analysis/outlook.js';
 import { farSummary, opponentScope } from '../analysis/scale.js';
 import { atWarWith, coalitionAdvice, leaderBonuses, surrenderStreak } from '../analysis/coalition.js';
 import { holdsSeat } from '../player-states.js';
-import { neutralizeSeats, seatEndRules, staticSeats } from '../analysis/static-seats.js';
+import { neutralizeSeats, staticSeats } from '../analysis/static-seats.js';
 import { cardArmyCeiling } from '../strategy/card-clock.js';
 import { hasCostlyBonus, noteContext, notesFor } from '../strategy/notes.js';
 import { sinceLastTurn, type SinceLast } from '../analysis/since-last.js';
@@ -203,7 +199,7 @@ import {
   unclaimedFirst,
   type TeamCardLimit,
 } from '../team-cards.js';
-import { isTeamGame, teammatesOf } from '../teams.js';
+import { teammatesOf } from '../teams.js';
 import { ledgerTruces, readLedger, recordCardPlaysFulfilled, recordTruceUsage } from '../relations-store.js';
 import { atPeaceWith, pactJointThreats, pactsBasis, pactsWithoutMe, pactThreatWarnings, type KnownPact } from '../analysis/pacts.js';
 import { coordinationDue, coordinationLine } from '../analysis/coordination.js';
@@ -219,7 +215,8 @@ import { resolveTeams, resolveTeamsFor } from './team-source.js';
 import { inCallScope } from './game-refresh.js';
 import type { RawMyGame } from '../my-games.js';
 import { forgetPaceGame } from './pace.js';
-import { stressOpponents } from './stress-opponents.js';
+import { stressOpponents, type StressOpponentsInput } from './stress-opponents.js';
+import { estimateGameContext, readReinforcementPlays } from './estimate-context.js';
 import { myCommanderTerritory } from '../analysis/commander-safety.js';
 import {
   commanderCheckOn,
@@ -2182,11 +2179,7 @@ export async function livePlanSetup(
   const opponents = game.players.filter((p) => p.id !== me.id && (p.state ?? 'Playing') === 'Playing').length;
   // #427: who played a Reinforcement card in the last turn's orders, and the turns kept before it — read
   // only when the game does not fog card plays (else every play would not show).
-  const lastPlays = lastTurnPlays(info, game.players, turn);
-  const playsShown = reinforcementPlaysShown(game.settings);
-  const keptPlays = playsShown && ctx.dataDir ? await readSeenPlays(ctx.dataDir, game.id, me.id) : new Map<number, number[]>();
-  if (lastPlays) keptPlays.set(lastPlays.turn, lastPlays.players);
-  const reinforcementPlays = seenReinforcementPlays(game.settings, keptPlays);
+  const { lastPlays, playsShown, reinforcementPlays } = await readReinforcementPlays(ctx.dataDir, game, me, info, turn);
   // #419: the pace past winners set on this map (else in this format) at this turn: thin evidence's upper bound.
   const mapPace = await fogPaceFor(
     ctx.dataDir,
@@ -2195,39 +2188,10 @@ export async function livePlanSetup(
     mapMatchOf(profileFormatOf(game.players), game.settings),
     turn === null ? null : turn - 1,
   );
-  const gameContext: PlanGameContext = {
-    players: game.players.map((p) => ({
-      id: p.id,
-      ...(p.team !== undefined ? { team: p.team } : {}),
-      ...(p.state !== undefined ? { state: p.state } : {}),
-      ...(p.isAI ? { isAI: true } : {}),
-      ...(p.humanTurnedIntoAI ? { humanTurnedIntoAI: true } : {}),
-    })),
-    // #178, #270: who the game ends with, and whether a surrendered or booted seat is an AI's.
-    ...(game.endRules && Object.keys(seatEndRules(game.endRules)).length ? { endRules: seatEndRules(game.endRules) } : {}),
-    turn,
-    ...(game.settings?.fog !== undefined ? { fog: game.settings.fog } : {}),
-    ...(game.settings?.commanders !== undefined ? { commanders: game.settings.commanders } : {}),
-    // PLAN-TEAMS C3.6: a joint capture under a cyclic order says whose attack must run first.
-    ...(isTeamGame(game.players) && game.settings?.moveOrder !== undefined ? { moveOrder: game.settings.moveOrder } : {}),
-    cards: rules.inPlay.length > 0,
-    // #435: the shared-bonus handover needs a Gift card in play.
-    cardsInPlay: [...rules.inPlay],
-    // #119: a 1v1 that started even gets the fog prior (an opponent in the fog earns at least my income).
-    symmetricStart: symmetricStart(game.settings),
-    // #235: why not, when it was not (the plan says so in a free-for-all).
-    ...(unevenStart(game.settings) ? { unevenStart: unevenStart(game.settings)! } : {}),
-    // #166: the opponent's opening simulated from the starts the award proved, as the prior.
-    ...(opening ? { opening } : {}),
-    ...(mapPace ? { mapPace } : {}),
-    // #568: this format's own calibration raises each tracked figure by its coverage band's damped factor
-    // (none in a 1v1, where the fog prior already lifts the tracker: trackCalibrationFor).
-    ...(trackCalibration ? { trackCalibration, trackCalibrationDamping: trackCalibrationDampingFor(profileFormatOf(game.players)), ...(trackCalibrationLeadGateFor(profileFormatOf(game.players)) ? { trackCalibrationLeadGate: true } : {}) } : {}),
-    // #164: an opponent's Reinforcement card, from the turn the card clock says one can be in hand.
-    ...(opponentReinforcement(game.settings, hand) ? { reinforcement: opponentReinforcement(game.settings, hand)! } : {}),
-    // #427: the Reinforcement plays seen in the turns' orders (card plays not fogged): a play restarts the clock.
-    ...(reinforcementPlays ? { reinforcementPlays } : {}),
-  };
+  // One builder for this context and the stress test's (warapp_check_plan, the commander check), so both estimate
+  // every opponent alike: the fog prior (#119, #235), the opening (#166), the pace (#419), the calibration with its
+  // damping and lead gate (#568, #775), the card clock (#164) and the plays seen (#427).
+  const gameContext: PlanGameContext = estimateGameContext({ game, turn, hand, opening, mapPace, trackCalibration, reinforcementPlays });
   // B2: the truces in force, from the agreement ledger (warapp_record_agreement) and my board
   // history, and the tacit truces (reported, never planned on).
   const truces = await truceRelations(ctx, {
@@ -2811,6 +2775,7 @@ export async function commanderCheck(
   const mapPace = await fogPaceFor(ctx.dataDir, undefined, a.game.settings?.mapId ?? a.map.id, mapMatchOf(profileFormatOf(a.game.players), a.game.settings), a.turn === null ? null : a.turn - 1);
   // #568: past games' calibration of the tracked figures, as the plan reads it.
   const trackCalibration = await trackCalibrationFor(ctx.dataDir, undefined, profileFormatOf(a.game.players));
+  const plays = await readReinforcementPlays(ctx.dataDir, a.game, a.me, a.info, a.turn);
   // stressOpponents reads a static seat's territories as neutrals (#270), on its own `board` too.
   const so = stressOpponents({
     graph,
@@ -2820,15 +2785,18 @@ export async function commanderCheck(
     board: award?.board ?? a.seen,
     seen: a.seen,
     boards: history.boards,
-    ...(history.previous ? { previous: history.previous.board } : {}),
+    previous: history.previous?.board,
     turn: a.turn,
     settings,
     hand: a.hand,
     info: a.info,
-    ...(opening ? { opening } : {}),
-    ...(mapPace ? { mapPace } : {}),
-    ...(trackCalibration ? { trackCalibration, trackCalibrationDamping: trackCalibrationDampingFor(profileFormatOf(a.game.players)), ...(trackCalibrationLeadGateFor(profileFormatOf(a.game.players)) ? { trackCalibrationLeadGate: true } : {}) } : {}),
-  });
+    // Plain properties, never conditional spreads, so `satisfies` refuses a field stressOpponents does not take.
+    opening,
+    mapPace,
+    trackCalibration,
+    // #427: the Reinforcement plays seen, as the plan reads them.
+    reinforcementPlays: plays.reinforcementPlays,
+  } satisfies StressOpponentsInput);
   // #275: an untrusted opponent's reply is sized at least at the figure its tripwire gave it, as
   // warapp_check_plan's stress test tries it (read only: warapp_plan_turn keeps the marks).
   const tripwires =
