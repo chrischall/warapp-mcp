@@ -99,6 +99,10 @@ export interface OpponentOrder {
   thisTurn: OrderRelation | null;
   basis: OrderBasis | null;
   fromTurn?: number;
+  /** A relation read: the turns (facts) that placed this player, all agreeing through the cycle. */
+  facts?: number;
+  /** A relation read: one of those turns was war.app's own MoveOrder, not an inference from the visible moves. */
+  fromMoveOrder?: true;
   /** Facts that disagree (a fogged Order Priority/Delay, or a misread): left unknown. */
   conflict?: true;
 }
@@ -161,15 +165,21 @@ export function readTurnOrder(a: {
     if (!cyclic) return { player, thisTurn: null, basis: null };
     let seen: { rel: OrderRelation; basis: OrderBasis; from: number } | undefined;
     let conflict = false;
+    let count = 0;
+    let fromMoveOrder = false;
     for (const f of facts) {
       const r = relationsOf(f, me).get(player);
       if (!r) continue;
       const now = at(r, f.turn, turn);
       if (seen && seen.rel !== now) conflict = true;
       seen = { rel: now, basis: f.source, from: f.turn };
+      count++;
+      if (f.source === 'move-order') fromMoveOrder = true;
     }
     if (conflict) return { player, thisTurn: null, basis: null, conflict: true };
-    return seen ? { player, thisTurn: seen.rel, basis: seen.basis, fromTurn: seen.from } : { player, thisTurn: null, basis: null };
+    return seen
+      ? { player, thisTurn: seen.rel, basis: seen.basis, fromTurn: seen.from, facts: count, ...(fromMoveOrder ? { fromMoveOrder: true as const } : {}) }
+      : { player, thisTurn: null, basis: null };
   });
 
   const ahead: TurnOrderRow[] = [];

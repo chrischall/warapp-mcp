@@ -32,17 +32,19 @@ afterEach(async () => {
 const GAME = 12345678;
 const ANN = { feed: '3312345644', inGame: 123456 };
 const BOB = { feed: '7176543229', inGame: 765432 };
+const CAT = { feed: '5524681355', inGame: 246813 };
 const ME = Number(ANN.feed);
 const OPP = Number(BOB.feed);
+const OPP2 = Number(CAT.feed);
 const CARD = { NumPieces: 6, InitialPieces: 0, MinimumPiecesPerTurn: 1, Weight: 1 };
 
-/** A 1v1 of the fixture's first two players on turn `turn` (the fixture: Cycle, Order Priority and Delay 'none'). */
-function game(turn: number, settings: Record<string, unknown> = {}): Record<string, unknown> {
+/** A game of the fixture's first `seats` players on turn `turn` (the fixture: Cycle, Order Priority and Delay 'none'). */
+function game(turn: number, settings: Record<string, unknown> = {}, seats = 2): Record<string, unknown> {
   const f = lobbyFixture();
-  const ids = [ANN, BOB];
+  const ids = [ANN, BOB, CAT];
   const players = (f.players as Array<Record<string, string>>)
-    .slice(0, 2)
-    .map((p, i) => ({ ...p, id: ids[i]!.feed, name: ['Ann', 'Bob'][i]!, state: 'Playing' }));
+    .slice(0, seats)
+    .map((p, i) => ({ ...p, id: ids[i]!.feed, name: ['Ann', 'Bob', 'Cat'][i]!, state: 'Playing' }));
   return { ...f, state: 'Playing', numberOfTurns: String(turn - 1), players, settings: { ...(f.settings as object), ...settings } };
 }
 
@@ -61,12 +63,19 @@ interface Payload {
   firstMover: { who: 'you' | 'opponent'; source: string; verified?: boolean; line: string } | null;
 }
 
-/** Plans turn 9 after a kept turn 8 on which Bob's first move ran before mine: I move first on turn 9. */
-async function planTurn9(settings: Record<string, unknown> = {}, args: Record<string, unknown> = {}) {
+type Seen = Parameters<typeof recordSeenTurn>[3];
+/** Two agreeing inferred turns: Bob's first move ran before mine on turns 6 and 8, so I move first on turn 9. */
+const TWO_INFERRED: Seen[] = [
+  { turn: 6, orders: [mv(OPP), mv(ME)] },
+  { turn: 8, orders: [mv(OPP), mv(ME)] },
+];
+
+/** Plans turn 9 on the kept turns `seen` (default: two agreeing inferred turns, I move first). */
+async function planTurn9(settings: Record<string, unknown> = {}, args: Record<string, unknown> = {}, o: { seen?: Seen[]; seats?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-turn-order-first-'));
-  await recordSeenTurn(dir, GAME, ME, { turn: 8, orders: [mv(OPP), mv(ME)] });
+  for (const s of o.seen ?? TWO_INFERRED) await recordSeenTurn(dir, GAME, ME, s);
   h = await liveHarness({
-    feed: [game(9, settings)],
+    feed: [game(9, settings, o.seats)],
     dataDir: dir,
     warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
       if (req.method !== Method.GetLatestGameInfo) throw new Error(`unexpected method ${req.method}`);
@@ -90,6 +99,35 @@ describe('warapp_plan_turn — a first mover from the turn order (owner decision
     expect(knownFirst({ opts: options } as unknown as PlanCtx)).toBe(true);
     // Never written to the move-order store.
     expect(await readFirstMover(dir, GAME, ME)).toBeUndefined();
+  });
+
+  it('stays unverified on one inferred turn: the relation rests on one move-parity reading under fog', async () => {
+    const { p, options } = await planTurn9({}, {}, { seen: [{ turn: 8, orders: [mv(OPP), mv(ME)] }] });
+    expect(p.firstMover).toMatchObject({ who: 'you', source: 'turn-order', verified: false });
+    expect(p.firstMover!.line).toContain(`one inferred turn for player ${OPP}: not verified`);
+    expect(options.movesFirst).toBe(true);
+    expect(options.movesFirstUnverified).toBe(true);
+    expect(knownFirst({ opts: options } as unknown as PlanCtx)).toBe(false);
+  });
+
+  it("is known on one turn read from war.app's own MoveOrder", async () => {
+    // Turn 8's MoveOrder put Bob first, so I move first on turn 9.
+    const { p, options } = await planTurn9({}, {}, { seen: [{ turn: 8, orders: [mv(OPP), mv(ME)], moveOrder: [OPP, ME] }] });
+    expect(p.firstMover).toMatchObject({ who: 'you', source: 'turn-order', verified: true });
+    expect(knownFirst({ opts: options } as unknown as PlanCtx)).toBe(true);
+  });
+
+  it('stays unverified when one opponent of several has only one inferred turn', async () => {
+    // Bob and Cat ran before me on turn 8 (both after me on 9); only Bob also on turn 6.
+    const seen: Seen[] = [
+      { turn: 6, orders: [mv(OPP), mv(ME)] },
+      { turn: 8, orders: [mv(OPP), mv(OPP2), mv(ME)] },
+    ];
+    const { p, options } = await planTurn9({}, {}, { seen, seats: 3 });
+    expect(p.firstMover).toMatchObject({ who: 'you', source: 'turn-order', verified: false });
+    expect(p.firstMover!.line).toContain(`one inferred turn for player ${OPP2}: not verified`);
+    expect(p.firstMover!.line).not.toContain(`player ${OPP}:`);
+    expect(knownFirst({ opts: options } as unknown as PlanCtx)).toBe(false);
   });
 
   it('is known in a No-luck Cycle game too', async () => {

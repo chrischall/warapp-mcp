@@ -2373,18 +2373,23 @@ const TURN_ORDER_CYCLES: Readonly<Record<string, string>> = { Cycle: 'Cycle', No
  * Owner decision 2026-12-05: a first mover read from the turn order counts as known when the game's MoveOrder is
  * Cycle or No-luck Cycle (never Random), neither Order Priority nor Order Delay is in play (either card re-sorts a
  * turn, for me or for them), every opponent still playing agrees (`firstMover` set) and no opponent's facts conflict.
- * Returns the move order's name when it holds, else `undefined`.
+ * #913 review: the 198/198 evidence verifies the reversal rule, not the move-parity inference under fog, so each
+ * opponent's relation must also rest on war.app's own MoveOrder for a resolved turn, or on two or more turns that
+ * agree once projected through the cycle. `cycle` names the move order when it holds; else `why`, when the evidence
+ * is what fell short (one inferred turn for a player).
  */
 export function turnOrderVerified(
   read: Pick<TurnOrderRead, 'cyclic' | 'firstMover' | 'perOpponent'>,
   settings: GameSettings | undefined,
-): string | undefined {
+): { cycle: string; why?: undefined } | { cycle?: undefined; why?: string } {
   const cycle = settings?.moveOrder !== undefined ? TURN_ORDER_CYCLES[settings.moveOrder] : undefined;
-  if (cycle === undefined || !read.cyclic || !read.firstMover) return undefined;
-  if (read.perOpponent.some((p) => p.conflict)) return undefined;
+  if (cycle === undefined || !read.cyclic || !read.firstMover) return {};
+  if (read.perOpponent.some((p) => p.conflict)) return {};
   const cards = cardRules(settings).inPlay;
-  if (cards.includes('Order Priority') || cards.includes('Order Delay')) return undefined;
-  return cycle;
+  if (cards.includes('Order Priority') || cards.includes('Order Delay')) return {};
+  const thin = read.perOpponent.filter((p) => !p.fromMoveOrder && (p.facts ?? 0) < 2);
+  if (thin.length) return { why: thin.map((p) => `one inferred turn for player ${p.player}`).join(', ') };
+  return { cycle };
 }
 
 /**
@@ -2394,7 +2399,7 @@ export function turnOrderVerified(
 function fromTurnOrder(read: TurnOrderRead, settings: GameSettings | undefined, warnings: string[]): Awaited<ReturnType<typeof firstMoverFor>> {
   const f = read.firstMover!;
   const said = f.basis === 'move-order' ? "war.app's move order for an earlier turn" : 'the order earlier turns\' visible moves ran in';
-  const cycle = turnOrderVerified(read, settings);
+  const { cycle, why } = turnOrderVerified(read, settings);
   const verified = cycle !== undefined;
   return {
     firstMover: f.who,
@@ -2406,7 +2411,7 @@ function fromTurnOrder(read: TurnOrderRead, settings: GameSettings | undefined, 
       line:
         `${f.who === 'me' ? 'You move' : 'Every opponent moves'} first on turn ${f.turn} (the move order alternates every turn; ` +
         `from ${said}; ` +
-        (verified ? `from the turn order (${cycle}, no Order Priority/Delay in play): verified).` : 'not verified).'),
+        (verified ? `from the turn order (${cycle}, no Order Priority/Delay in play): verified).` : `${why ? `${why}: ` : ''}not verified).`),
     },
     warnings,
   };
@@ -3317,7 +3322,8 @@ function planTurnInput() {
               'opponent may hold one too and the order ends a player). In a ' +
               'two-player game under a cyclic order it is remembered and later turns default to it, alternated; ' +
               'omitted, the default is that, else the award of picks, else the turn order (verified only in a Cycle game ' +
-              'with no Order Priority/Delay in play), else unknown (`firstMover` says which).',
+              "with no Order Priority/Delay in play, on war.app's move order or two agreeing turns), else unknown " +
+              '(`firstMover` says which).',
           ),
         keep_cards: z.coerce
           .number()

@@ -93,8 +93,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   source `turn-order`, never written to the move-order store. **Owner decision 2026-12-05 (`turnOrderVerified` in
   `src/tools/turn.ts`):** it is verified — `knownFirst`, so it sizes holds (#908/#912) — only when the MoveOrder is
   `Cycle` or `NoLuckCycle`, neither Order Priority nor Order Delay is in play (either re-sorts a turn, for me or for
-  them), every opponent still playing agrees and no opponent's facts conflict; the line then says "from the turn order
-  (Cycle, no Order Priority/Delay in play): verified". Otherwise it stays inferred and unverified (it orders moves,
+  them), every opponent still playing agrees and no opponent's facts conflict, and (#913 review: the 198/198 evidence
+  verifies the reversal, not `factOfTurn`'s move-parity inference under fog) each opponent's relation rests on war.app's
+  own MoveOrder for a resolved turn or on two or more turns agreeing through the cycle (`perOpponent`'s `facts`, the
+  turns that placed it, and `fromMoveOrder`); the line then says "from the turn order (Cycle, no Order Priority/Delay in
+  play): verified", and one short of the evidence says "one inferred turn for player P: not verified". Otherwise it stays inferred and unverified (it orders moves,
   never sizes a hold). Every `livePlanSetup` caller reads it so (warapp_check_plan's and the submit preview's
   `belowPlan` default plan, build_orders, team_brief, advise_diplomacy, a chat send's commitments); check_plan's own
   stress test still takes only `first_mover`.
