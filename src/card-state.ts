@@ -8,13 +8,13 @@
 // the player's PlayerCards that is a list of `[card type, count]` pairs (a type id, or a record whose one integer
 // is the type id). Several ids (a team) sum the pieces, as the client's merged team hand does. Pure; never throws.
 
-import { cardTypeByName, cardTypeName, readHand, type Card } from './cards.js';
+import { cardTypeByName, cardTypeName, handReadable, readHand, type Card } from './cards.js';
 import { sanctionsSettings, type SanctionsSettings } from './analysis/cards-in-effect.js';
-import { currentStanding } from './live.js';
+import { currentStanding, standingFromInfo } from './live.js';
 import type { GameSettings } from './normalize.js';
 import { fields, isObj } from './protocol/decoded.js';
-import { cardClock, cardOddsWithin, turnsToCard } from './strategy/card-clock.js';
-import { isInt } from './scalars.js';
+import { cardClock, cardOddsWithin, turnsToCard, type CardClock } from './strategy/card-clock.js';
+import { asInt, isInt } from './scalars.js';
 
 /** One card type I hold. */
 export interface HeldCards {
@@ -67,6 +67,11 @@ export interface CardState {
   turnsAwayNote?: string;
   /** What `odds` assumes (a capture every turn, an UNVERIFIED draw model), and why it is `null` when it is. Present with `pieces`. */
   oddsNote?: string;
+  /**
+   * `none-earned-yet`: the standing carries no entry for me and the game's card rules say no whole card can exist yet
+   * ({@link handEmptyByRule}), so the hand is read as empty (on turn 1 the pieces as the starting pieces).
+   */
+  handBasis?: 'none-earned-yet';
 }
 
 /** One card's settings, as the game's settings give them. */
@@ -146,6 +151,76 @@ export function readPieces(info: unknown, ids: number | readonly number[]): Map<
   return found ? total : undefined;
 }
 
+/**
+ * Whether a hand with no PlayerCards entry is empty by the game's own card rules: war.app appears to write a player's
+ * entry only once it has pieces (seen live on turn 1; docs/WEB-PROTOCOL.md "An unreadable hand"), so a missing entry
+ * reads as "no cards" only when no whole card can exist yet. True only when ALL hold: the standing decoded with its
+ * territories; the game runs no mods (`modIds` read and empty); every card in play has its `<X>Card` record with
+ * `NumPieces`; on turn 1 every card starts short of a whole one (`InitialPieces < NumPieces`), on a later turn the
+ * pieces per turn are in the settings and the turn is before every card's fastest first playable turn; not a team
+ * game (several owners, or `team`: a team's pieces may pool, so it stays unknown); and no player's entry in the
+ * standing shows a whole card, or more pieces of a card than the clock allows by this turn. Pure; never throws.
+ */
+export function handEmptyByRule(
+  info: unknown,
+  owners: number | readonly number[],
+  settings: GameSettings | undefined,
+  turn: number | null | undefined,
+  opts: { team?: boolean } = {},
+): boolean {
+  try {
+    if (opts.team || (typeof owners !== 'number' && new Set(owners).size !== 1)) return false;
+    if (!settings?.cards.length || typeof turn !== 'number' || !Number.isInteger(turn) || turn < 1) return false;
+    if (!settings.modIds || settings.modIds.length > 0) return false;
+    const standing = currentStanding(info);
+    if (!standing || !standingFromInfo(info)?.length) return false;
+    // Every card in play has its record with its pieces.
+    for (const key of settings.cards) {
+      const r = settings.raw[`${key}Card`];
+      if (!isObj(r) || asInt(r.NumPieces) === undefined) return false;
+    }
+    const clock = cardClock(settings);
+    if (!clock || clock.cards.length !== settings.cards.length) return false;
+    if (!clock.cards.every((c) => c.initialPieces < c.pieces)) return false;
+    if (turn > 1) {
+      if (!clock.piecesPerTurnKnown) return false;
+      if (!clock.cards.every((c) => c.firstPlayableTurn.fastest === null || turn < c.firstPlayableTurn.fastest)) return false;
+    }
+    // The most pieces of each card any player can hold at the start of this turn.
+    const allowed = new Map<number, number>();
+    for (const c of clock.cards) {
+      const type = cardTypeByName(c.card);
+      if (type === undefined) return false;
+      const rate = c.minimumPerTurn + (c.weight > 0 ? clock.randomPerTurn : 0);
+      allowed.set(type, c.initialPieces + (turn - 1) * rate);
+    }
+    // Sanity: no entry in the standing contradicts the rule (a whole card anywhere, or pieces past the clock).
+    let contradicted = false;
+    const walk = (v: unknown, depth: number): void => {
+      if (contradicted || depth > MAX_DEPTH) return;
+      if (Array.isArray(v)) {
+        for (const item of v) walk(item, depth + 1);
+        return;
+      }
+      if (!isObj(v)) return;
+      const type = String(v.$type ?? '');
+      if (/CardInstance$/.test(type)) {
+        contradicted = true;
+        return;
+      }
+      if (/PlayerCards$/.test(type)) {
+        const dict = fields(v).map(piecesDict).find((d) => d !== undefined);
+        for (const [t, n] of dict ?? []) if (n > (allowed.get(t) ?? 0)) contradicted = true;
+      }
+      for (const [k, f] of Object.entries(v)) if (k !== '$type') walk(f, depth + 1);
+    };
+    walk(standing, 0);
+    return !contradicted;
+  } catch {
+    return false;
+  }
+}
+
 /** Whole cards grouped by type. */
 export function heldCards(hand: readonly Card[]): HeldCards[] {
   const by = new Map<number, HeldCards>();
@@ -171,7 +246,9 @@ export function cardState(info: unknown, ids: number | readonly number[], settin
   if (!clock) return undefined;
   const hand = readHand(info, ids);
   const held = heldCards(hand);
-  const read = readPieces(info, ids);
+  const emptyByRule = hand.length === 0 && !handReadable(info, ids) && handEmptyByRule(info, ids, settings, turn);
+  // On turn 1 an empty hand by rule holds every card's starting pieces (no capturing turn has passed).
+  const read = readPieces(info, ids) ?? (emptyByRule && turn === 1 ? startingPieces(clock) : undefined);
   const pieces = read
     ? clock.cards.flatMap((c) => {
         const type = cardTypeByName(c.card);
@@ -197,7 +274,18 @@ export function cardState(info: unknown, ids: number | readonly number[], settin
         ? 'Pieces are read from it too, by their shape: UNVERIFIED live — check one against the web client before relying on it.'
         : 'Pieces could not be read from the live board (their encoding is unverified), so none are shown.'),
     ...(pieces ? { turnsAwayNote: turnsAwayNote(clock.piecesPerTurnKnown), oddsNote: oddsNote(clock.piecesPerTurnKnown) } : {}),
+    ...(emptyByRule ? { handBasis: 'none-earned-yet' as const } : {}),
   };
+}
+
+/** Every card's starting pieces, by type. */
+function startingPieces(clock: CardClock): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const c of clock.cards) {
+    const type = cardTypeByName(c.card);
+    if (type !== undefined) out.set(type, c.initialPieces);
+  }
+  return out;
 }
 
 const turnsAwayNote = (known: boolean): string =>

@@ -541,8 +541,15 @@ it, and `warapp_uncommit_turn` carries it in its preview and result (`withdrawnO
 **An unreadable hand (#130) — unverified.** The hand sits under a per-player entry keyed by the
 in-game id. When cards are in play and the current standing has no entry for my id,
 `handReadable` is false: `warapp_plan_turn` reports `cards.handReadable: false` with a warning, and
-`warapp_submit_turn` warns in its preview, instead of treating the hand as empty. That every
-player's entry is sent even with no cards is assumed from the synthetic shape, not checked live.
+`warapp_submit_turn` warns in its preview, instead of treating the hand as empty. The entry appears
+to be absent until a player has pieces: live turn-1 games carried no entry for me (seen live; to
+confirm against the first capture). So a missing entry reads as an empty hand when the game's own
+card rules say no whole card can exist yet (`handEmptyByRule`, `src/card-state.ts`): the standing
+decoded, no mods, every card in play with its `NumPieces`, on turn 1 every card's `InitialPieces`
+short of a whole one, on a later turn the pieces per turn known and the turn before every card's
+fastest first playable turn, not a team game, and no player's entry showing a whole card or more
+pieces than the clock allows. Then no warning is given (the plan's full view says
+`handBasis: 'none-earned-yet'`); otherwise the hand stays unreadable as above.
 
 ## Verified end to end through the browser bridge
 

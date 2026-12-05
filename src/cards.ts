@@ -150,9 +150,10 @@ export function readHand(info: unknown, myInGameId: number | readonly number[]):
 /**
  * Whether my hand can be read at all: the current standing carries a player entry keyed by
  * `myInGameId` (a `[id, value]` pair). Without one, {@link readHand}'s empty hand means "unknown",
- * not "no cards" (#130). Unverified live: assumes war.app sends every player's entry, as the
- * synthetic shape does. Given several ids (a team's hand, as {@link readHand} takes them), an
- * entry under any of them will do.
+ * not "no cards" (#130). The entry appears to be absent until a player has pieces (seen live on
+ * turn 1), so the tools read a missing entry as empty when the card rules allow no whole card yet
+ * (`handEmptyByRule`, src/card-state.ts). Given several ids (a team's hand, as {@link readHand}
+ * takes them), an entry under any of them will do.
  */
 export function handReadable(info: unknown, myInGameId: number | readonly number[]): boolean {
   const owners = new Set(typeof myInGameId === 'number' ? [myInGameId] : myInGameId);
