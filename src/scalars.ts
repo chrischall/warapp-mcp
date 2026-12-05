@@ -24,8 +24,8 @@ export function asBool(v: unknown): boolean | undefined {
   return s === 'true' ? true : s === 'false' ? false : undefined;
 }
 
-/** A plain record (an object, not an array, not null). */
-export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** A plain record (an object, not an array, not null): mcp-utils' json narrowing. */
+export { isRecord } from '@chrischall/mcp-utils';
 
 /**
  * An integer the loose way the history walkers read one (`Number` of a number or a non-blank string, kept when an
