@@ -2,7 +2,7 @@
 // (pieces per card, starting pieces, guaranteed pieces per turn, pieces handed out per turn).
 import { describe, expect, it } from 'vitest';
 import { normalizeSettings } from '../../src/normalize.js';
-import { capturePieceValue, cardArmiesBy, cardArmyCeiling, cardClock, reinforcementHand } from '../../src/strategy/card-clock.js';
+import { capturePieceValue, cardArmiesBy, cardArmyCeiling, cardClock, reinforcementHand, turnsToCard } from '../../src/strategy/card-clock.js';
 import { fixtureSettings } from '../analysis/helpers.js';
 
 const card = (o: Record<string, unknown>) => ({ NumPieces: 4, InitialPieces: 0, MinimumPiecesPerTurn: 0, Weight: 1, ...o });
@@ -213,8 +213,7 @@ describe('reinforcementHand (#275 review): the Reinforcement cards a player can 
   });
 });
 
-describe('turnsToCard: capturing turns to the next card, from the pieces held now (play-session request)', async () => {
-  const { turnsToCard } = await import('../../src/strategy/card-clock.js');
+describe('turnsToCard: capturing turns to the next card, from the pieces held now (play-session request)', () => {
   it('counts from the pieces held: the minimum alone is guaranteed, every random piece is the fastest', () => {
     // The lobby fixture: 6 pieces a turn, 1 always Reinforcement, 5 random among the six cards.
     const clock = cardClock(fixtureSettings())!;

@@ -1,7 +1,8 @@
 // My card state (owner request 2026-11-24, Airlift part 1): whole cards by type and the pieces toward the next.
 // Synthetic shapes only (made-up GUIDs and ids), in the decoded GameStanding's shape `readHand` reads.
 import { describe, expect, it } from 'vitest';
-import { cardState, countOf, heldCards, readPieces } from '../src/card-state.js';
+import { cardState, cardsNextLine, countOf, heldCards, readPieces } from '../src/card-state.js';
+import { fixtureSettings } from './analysis/helpers.js';
 import { normalizeSettings } from '../src/normalize.js';
 
 const ME = 123456;
@@ -145,8 +146,7 @@ describe('turns to each next card (play-session request): from the pieces held, 
   });
 });
 
-describe('cardsNextLine: the one-line turns to each next card, for warapp_turn_queue', async () => {
-  const { cardsNextLine } = await import('../src/card-state.js');
+describe('cardsNextLine: the one-line turns to each next card, for warapp_turn_queue', () => {
   const CLOCKED = normalizeSettings({
     NumberOfCardsToReceiveEachTurn: 3,
     ReinforcementCard: { NumPieces: 6, MinimumPiecesPerTurn: 1, Weight: 0 },
@@ -166,8 +166,7 @@ describe('cardsNextLine: the one-line turns to each next card, for warapp_turn_q
     expect(cardsNextLine(cardState(info({ [MATE]: { cards: [] } }), ME, SETTINGS)!)).toBeUndefined();
     expect(cardsNextLine(undefined)).toBeUndefined();
   });
-  it('gives a range when the guaranteed figure is slower than the fastest', async () => {
-    const { fixtureSettings } = await import('./analysis/helpers.js');
+  it('gives a range when the guaranteed figure is slower than the fastest', () => {
     const s = cardState(info({ [ME]: { cards: [], pieces: [[1, 2]] } }), ME, fixtureSettings(), 3)!;
     expect(cardsNextLine(s)).toMatch(/Reinforcement 2\/5 in 1–3;/);
   });
