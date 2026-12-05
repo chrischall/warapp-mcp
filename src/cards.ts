@@ -402,13 +402,33 @@ export function advisedOrderPriority(hand: readonly Card[], choice: CardChoice):
   return hand.find((c) => c.type === CARD_ORDER_PRIORITY && !discarded.has(c.id));
 }
 
+/**
+ * Owner decision (2026-12-05): a `last` attack on a player's territory needs the Order Delay only when
+ * its win chance is below this; at or above it the attack lands whoever moves first.
+ */
+export const DELAY_WIN_BELOW = 0.9;
+
+/** Why a move needs to land after the opponents' (the decision log's reason codes). */
+export type OrderDelayNeedWhy = 'neutral' | 'win-chance' | 'land-last';
+
 /** Where to play an Order Delay this turn (#163). */
-interface OrderDelayAdvice {
+export interface OrderDelayAdvice {
   card: Card;
   /** The move (1-based, in the plan's order) the card goes above. */
   before: number;
-  /** The attacks (1-based) the opponent can answer first: the reason the card is advised. */
+  /** The attacks (1-based) the schedule put last (the opponent can answer them first). */
   attacks: number[];
+  /**
+   * The moves (1-based) that need to land last, and why; the card goes above the first. Empty only
+   * when the hand must shed the card and none needs it: then it is played where it was before.
+   */
+  needs: Array<{ move: number; why: OrderDelayNeedWhy }>;
+}
+
+/** An Order Delay held and not played this turn: why, in one line. */
+export interface OrderDelayKept {
+  card: Card;
+  kept: string;
 }
 
 /** A move as the card advice reads it. */
@@ -416,33 +436,66 @@ interface AdviceMove {
   from: number;
   to: number;
   kind: 'attack' | 'transfer';
+  winChance?: number;
+}
+
+/** What `adviseOrderDelay` reads beside the plan: the board (owners), whether the hand must shed the card, and the owner's `land_last`. */
+export interface OrderDelayContext {
+  board: { territories: ReadonlyArray<{ territoryId: number; owner: { kind: string } }> };
+  /** The card choice had to discard an Order Delay (the hand is over its limit). */
+  mustShed: boolean;
+  /** Moves the owner says must come after a partner's or opponent's stated move (each one of `moves`). */
+  landLast?: ReadonlyArray<{ from: number; to: number }>;
 }
 
 /**
- * The Order Delay to play, and where: when the schedule (#127) puts an attack last because the
- * opponent can answer it first (`moveSlots` `last`) and I hold an Order Delay the choice neither
- * plays nor discards, the card goes above every order that is not urgent — after the protected
- * and early orders (withdrawals, transfers into a threatened border), before the rest — as the
- * sources and the developer's own bot play it. `undefined` otherwise. The planner never plays it:
- * warapp_submit_turn writes the card after every move (its only live-verified position), where it
- * delays nothing, unless the card order carries `before` (#186) — a placement unverified live, so
- * the advice stays advice until one commit verifies it.
+ * The Order Delay to play, and where (owner decision 2026-12-05: only when a move needs to land last).
+ * A move needs it when (a) the schedule (#127) put an attack on a neutral `last` — it does so only when
+ * another player's reach would take my survivors; (b) it put an attack on a player's territory `last`
+ * and the attack's win chance is below `DELAY_WIN_BELOW` (none given counts as below); or (c) the owner
+ * names it in `landLast`. Then the card goes above the FIRST such move, so only it and the later moves
+ * wait. Otherwise, when the hand must shed the card, it is played as before #163's review — above every
+ * order that is not urgent when an attack is `last`, else `undefined` (discarded); else the card is
+ * kept (`kept`, why in one line) when an attack was `last`, and `undefined` when none was. Ownership is
+ * read from the board. The planner never plays it: warapp_submit_turn writes the card after every
+ * move, where it delays nothing, unless the card order carries `before` (#186).
  */
 export function adviseOrderDelay(
   hand: readonly Card[],
   choice: CardChoice,
   moves: readonly AdviceMove[],
   moveSlots: readonly string[] | undefined,
-): OrderDelayAdvice | undefined {
-  if (!moveSlots) return undefined;
+  ctx: OrderDelayContext,
+): OrderDelayAdvice | OrderDelayKept | undefined {
+  const landLast = ctx.landLast ?? [];
+  if (!moveSlots && !landLast.length) return undefined;
   const gone = new Set([...choice.plays, ...choice.discards].map((c) => c.id));
   const card = hand.find((c) => c.type === CARD_ORDER_DELAY && !gone.has(c.id));
   if (!card) return undefined;
-  const attacks = moves.flatMap((m, i) => (m.kind === 'attack' && moveSlots[i] === 'last' ? [i + 1] : []));
+  const slots = moveSlots ?? [];
+  const attacks = moves.flatMap((m, i) => (m.kind === 'attack' && slots[i] === 'last' ? [i + 1] : []));
+  const ownerKind = new Map(ctx.board.territories.map((t) => [t.territoryId, t.owner.kind]));
+  const needs: OrderDelayAdvice['needs'] = [];
+  moves.forEach((m, i) => {
+    if (landLast.some((l) => l.from === m.from && l.to === m.to)) needs.push({ move: i + 1, why: 'land-last' });
+    else if (m.kind !== 'attack' || slots[i] !== 'last') return;
+    else if (ownerKind.get(m.to) !== 'player') needs.push({ move: i + 1, why: 'neutral' });
+    else if ((m.winChance ?? 0) < DELAY_WIN_BELOW) needs.push({ move: i + 1, why: 'win-chance' });
+  });
+  if (needs.length) return { card, before: needs[0]!.move, attacks, needs };
   if (!attacks.length) return undefined;
-  const firstCalm = moveSlots.findIndex((s) => s !== 'protected' && s !== 'early');
-  const before = firstCalm < 0 ? moves.length + 1 : firstCalm + 1;
-  return { card, before, attacks };
+  if (ctx.mustShed) {
+    const firstCalm = slots.findIndex((s) => s !== 'protected' && s !== 'early');
+    return { card, before: firstCalm < 0 ? moves.length + 1 : firstCalm + 1, attacks, needs };
+  }
+  const which = `move${attacks.length === 1 ? '' : 's'} ${attacks.join(', ')}`;
+  return {
+    card,
+    kept:
+      `Order Delay kept: the attack${attacks.length === 1 ? '' : 's'} put last (${which}) ${attacks.length === 1 ? 'is' : 'are'} on players' ` +
+      `territories at ${Math.round(DELAY_WIN_BELOW * 100)}%+ win chance, so none needs to land after the opponents' moves ` +
+      "(name a move in `land_last` when it must come after a partner's or opponent's stated move).",
+  };
 }
 
 /** A card in effect on the board (#163): Diplomacy, Sanctions and the like, while they last. */

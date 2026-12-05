@@ -1045,7 +1045,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   Emergency Blockade, Bomb, Airlift — last). An Order Priority that must go is played, not discarded, one
   at most (#127); an Order Delay that must go is played where the schedule advises it
   (`cards.advice.orderDelay`, `insteadOfDiscard`) rather than discarded, and is discarded only when the
-  plan has no attack for it to delay. `chooseCardPlays` itself never plays
+  plan has no attack for it to delay. **Order Delay is played only when a move needs to land last (owner
+  decision 2026-12-05, `adviseOrderDelay` in `src/cards.ts`, pure):** a `last` attack on a neutral (the schedule
+  puts one last only when another player's reach would take my survivors), a `last` attack on a player's
+  territory whose `winChance` is below `DELAY_WIN_BELOW` (0.9; none given counts as below), or a move the owner
+  names in `land_last` (warapp_plan_turn and warapp_check_plan: `{from, to}` pairs, each one of the turn's moves,
+  else refused by `checkLandLast`; never filled from chat). The card goes above the FIRST such move
+  (`orderDelay.needs` lists each and why; the decision log's reason `land-last` when one was named). None: a hand
+  that must shed it plays it as before (above the calm orders when an attack is `last`, else discards it); else
+  the card is kept, no order, with a one-line `cards.advice.orderDelayKept` when an attack was put last.
+  warapp_check_plan's `land_last` warns (`landLastWarning`) when the orders' Order Delay is missing or below the
+  first named move. Ownership is read from the board, so the planner and the golden corpus are untouched.
+  `chooseCardPlays` itself never plays
   Blockade (it gives a territory away) or Order Delay (where it goes is the schedule's call). A discard (`GameOrderDiscard`) is tag 9, the GUID, the
   base — from the bundle's writer, not yet live-verified. Card plays must come in war.app's
   turn-phase order or the server answers **error 10 `OrdersInIncorrectOrder`**, so
@@ -1123,7 +1134,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (the in-game id read under, mine when under me at all; V8 verified, #310): the planner plays, discards and
   advises only my own, says how many must go from the teammates', and `warapp_submit_turn` warns on a
   teammate's card. An Order Delay that must leave the hand is played where the schedule advises it, not
-  discarded.
+  discarded (otherwise only when a move needs to land last, above).
   **The cards in effect (D3, UNVERIFIED live: `readActiveCards` is not yet checked on a live board).**
   `src/analysis/cards-in-effect.ts` (pure) keeps a decoded ActiveCard only when sure: turn known, the card
   in play with a `Duration`, its `untilTurn` after this turn and at most Duration turns ahead (the

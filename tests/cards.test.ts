@@ -8,6 +8,7 @@ import {
   holdsOrderPriority,
   advisedOrderPriority,
   adviseOrderDelay,
+  DELAY_WIN_BELOW,
   readActiveCards,
   readTurnReinforcementPlays,
   playRequired,
@@ -449,29 +450,93 @@ describe('advisedOrderPriority', () => {
   });
 });
 
-describe('adviseOrderDelay (#163)', () => {
+describe('adviseOrderDelay (#163; owner decision: only when a move needs to land last)', () => {
   const od: Card = { id: G3, type: 5, name: 'Order Delay' };
   const op: Card = { id: G2, type: 4, name: 'Order Priority' };
   const none = { required: false, plays: [], discards: [], extraArmies: 0, warnings: [] };
-  const mv = (from: number, to: number, kind: 'attack' | 'transfer' = 'attack') => ({ from, to, kind });
-  const moves = [mv(4, 1, 'transfer'), mv(1, 3), mv(1, 2)];
+  const FOE_ID = 99;
+  // Territories 1 and 4: mine; 2: a neutral; 3: the opponent's.
+  const board = {
+    territories: [
+      { territoryId: 1, owner: { kind: 'player' as const, playerId: ME } },
+      { territoryId: 2, owner: { kind: 'neutral' as const } },
+      { territoryId: 3, owner: { kind: 'player' as const, playerId: FOE_ID } },
+      { territoryId: 4, owner: { kind: 'player' as const, playerId: ME } },
+    ],
+  };
+  const mv = (from: number, to: number, kind: 'attack' | 'transfer' = 'attack', winChance?: number) => ({
+    from,
+    to,
+    kind,
+    ...(winChance !== undefined ? { winChance } : {}),
+  });
+  const ctx = (over: { mustShed?: boolean; landLast?: { from: number; to: number }[] } = {}) => ({ board, mustShed: false, ...over });
 
-  it('advises the card above the first order that is not urgent when an answerable attack is planned', () => {
-    const a = adviseOrderDelay([op, od], none, moves, ['early', 'filler', 'last']);
-    expect(a).toEqual({ card: od, before: 2, attacks: [3] });
+  it('is played above a `last` attack on a neutral (another player would take my survivors)', () => {
+    const moves = [mv(4, 1, 'transfer'), mv(1, 3, 'attack', 0.99), mv(1, 2, 'attack', 1)];
+    expect(adviseOrderDelay([op, od], none, moves, ['early', 'sure', 'last'], ctx())).toEqual({
+      card: od,
+      before: 3,
+      attacks: [3],
+      needs: [{ move: 3, why: 'neutral' }],
+    });
   });
 
-  it('goes above every move when none is urgent', () => {
-    expect(adviseOrderDelay([od], none, moves, ['filler', 'sure', 'last'])?.before).toBe(1);
+  it('is kept when every `last` attack is on a player territory at 90% or more', () => {
+    expect(DELAY_WIN_BELOW).toBe(0.9);
+    const moves = [mv(4, 1, 'transfer'), mv(1, 3, 'attack', 0.9)];
+    const a = adviseOrderDelay([od], none, moves, ['early', 'last'], ctx());
+    expect(a).toMatchObject({ card: od });
+    expect(a && 'kept' in a ? a.kept : '').toMatch(/^Order Delay kept: .*move 2.*90%/);
   });
 
-  it('is not advised without a late attack, without the card, or when the card is discarded', () => {
-    expect(adviseOrderDelay([od], none, moves, ['early', 'filler', 'sure'])).toBeUndefined();
-    expect(adviseOrderDelay([op], none, moves, ['early', 'filler', 'last'])).toBeUndefined();
-    expect(adviseOrderDelay([od], { ...none, discards: [od] }, moves, ['early', 'filler', 'last'])).toBeUndefined();
-    expect(adviseOrderDelay([od], none, moves, undefined)).toBeUndefined();
+  it('is played above a `last` attack on a player territory below 90%', () => {
+    const moves = [mv(4, 1, 'transfer'), mv(1, 2, 'attack', 1), mv(1, 3, 'attack', 0.6)];
+    expect(adviseOrderDelay([od], none, moves, ['early', 'filler', 'last'], ctx())).toEqual({
+      card: od,
+      before: 3,
+      attacks: [3],
+      needs: [{ move: 3, why: 'win-chance' }],
+    });
+    // A win chance the plan did not give is not a sure one.
+    expect(adviseOrderDelay([od], none, [mv(1, 3)], ['last'], ctx())).toMatchObject({ before: 1, needs: [{ move: 1, why: 'win-chance' }] });
+  });
+
+  it('is played above the first move the owner names in land_last, a transfer included', () => {
+    const moves = [mv(1, 2, 'attack', 1), mv(4, 1, 'transfer'), mv(1, 3, 'attack', 0.95)];
+    const a = adviseOrderDelay([od], none, moves, ['filler', 'filler', 'last'], ctx({ landLast: [{ from: 4, to: 1 }] }));
+    expect(a).toEqual({ card: od, before: 2, attacks: [3], needs: [{ move: 2, why: 'land-last' }] });
+    const b = adviseOrderDelay([od], none, moves, ['filler', 'filler', 'last'], ctx({ landLast: [{ from: 1, to: 3 }] }));
+    expect(b).toMatchObject({ before: 3, needs: [{ move: 3, why: 'land-last' }] });
+    // Without a schedule, land_last alone still plays it.
+    expect(adviseOrderDelay([od], none, moves, undefined, ctx({ landLast: [{ from: 1, to: 2 }] }))).toMatchObject({ before: 1, attacks: [] });
+  });
+
+  it('a hand that must shed it: as before — above the calm orders when an attack is `last`, else not advised (discarded)', () => {
+    const moves = [mv(4, 1, 'transfer'), mv(1, 3, 'attack', 0.99), mv(1, 3, 'attack', 0.99)];
+    expect(adviseOrderDelay([od], none, moves, ['early', 'filler', 'last'], ctx({ mustShed: true }))).toEqual({
+      card: od,
+      before: 2,
+      attacks: [3],
+      needs: [],
+    });
+    expect(adviseOrderDelay([od], none, moves, ['filler', 'sure', 'last'], ctx({ mustShed: true }))).toMatchObject({ before: 1 });
+    expect(adviseOrderDelay([od], none, moves, ['early', 'filler', 'sure'], ctx({ mustShed: true }))).toBeUndefined();
+    // A move that needs it still sets the place.
+    expect(adviseOrderDelay([od], none, [mv(4, 1, 'transfer'), mv(1, 2, 'attack', 1)], ['early', 'last'], ctx({ mustShed: true }))).toMatchObject({
+      before: 2,
+      needs: [{ move: 2, why: 'neutral' }],
+    });
+  });
+
+  it('is not advised (nor noted) without a late attack, without the card, or when the card is discarded', () => {
+    const moves = [mv(4, 1, 'transfer'), mv(1, 3), mv(1, 2)];
+    expect(adviseOrderDelay([od], none, moves, ['early', 'filler', 'sure'], ctx())).toBeUndefined();
+    expect(adviseOrderDelay([op], none, moves, ['early', 'filler', 'last'], ctx())).toBeUndefined();
+    expect(adviseOrderDelay([od], { ...none, discards: [od] }, moves, ['early', 'filler', 'last'], ctx())).toBeUndefined();
+    expect(adviseOrderDelay([od], none, moves, undefined, ctx())).toBeUndefined();
     // A transfer put last is not an attack the opponent can answer.
-    expect(adviseOrderDelay([od], none, [mv(1, 2, 'transfer')], ['last'])).toBeUndefined();
+    expect(adviseOrderDelay([od], none, [mv(1, 2, 'transfer')], ['last'], ctx())).toBeUndefined();
   });
 });
 

@@ -119,6 +119,8 @@ import {
   knownIncomeArg,
   avoidPlayersArg,
   avoidTerritoriesArg,
+  checkLandLast,
+  landLastArg,
   graphOf,
   namer,
   playerNamer,
@@ -3271,6 +3273,7 @@ function planTurnInput() {
         ),
         avoid_territories: avoidTerritoriesArg,
         avoid_players: avoidPlayersArg,
+        land_last: landLastArg,
         first_mover: z
           .enum(['me', 'opponent'])
           .optional()
@@ -3368,7 +3371,7 @@ export interface PlanPrefetch {
   myGames?: readonly RawMyGame[];
 }
 
-async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs, pre: PlanPrefetch): Promise<CallToolResult> {
+async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, land_last, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs, pre: PlanPrefetch): Promise<CallToolResult> {
       // Owner, 2026-12-04: with neither `structured` nor view "full", the answer is the lean structured view
       // (src/tools/plan-lean.ts); `structured: false` keeps the older prose answer in `view`'s rung.
       const lean = structured === undefined && view !== 'full';
@@ -3437,6 +3440,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       const { settings, outlookInput, truces, effect, sanction, estimates } = setup;
       let { outlook } = setup;
       const plan = planTurn(setup.input);
+      // Owner decision 2026-12-05: a land_last pair must be one of the plan's moves.
+      checkLandLast(land_last, plan.moves, "the plan's moves");
       // #228: and the plan's profile standing, so an `even` outlook beside `behind` says why they differ.
       // Neither changes whether the turn reads winning or losing (the state the plan acted on): losing
       // on the estimate reads the front on my boards' incomes, never the plan's (#228 review); only a
@@ -3541,6 +3546,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             ...(sanction.applied ? { sanctionsApplied: true } : {}),
             // Owner request 2026-11-24: a self-Sanctions boost is measured on the plan's next income.
             nextIncome: plan.expected.nextIncome,
+            ...(land_last?.length ? { landLast: land_last } : {}),
           })
         : { view: {}, warnings: [] };
       // #568: my fogged view of every turn kept while the game is played (one GetTurns for the turns not kept yet),

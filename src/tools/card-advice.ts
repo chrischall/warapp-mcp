@@ -6,7 +6,7 @@
 // (#435, verified live) and a spy card whose play is verified live (#434) are added to the orders; my Bomb
 // and Emergency Blockade and the other D2 cards carry an `order` to pass to warapp_submit_turn.
 
-import { adviseOrderDelay, CARD_BLOCKADE, CARD_ORDER_DELAY, CARD_REINFORCEMENT, isMyCard, readActiveCards, readTurnReinforcementPlays, type Card, type CardChoice, type CardGame } from '../cards.js';
+import { adviseOrderDelay, CARD_BLOCKADE, DELAY_WIN_BELOW, type OrderDelayNeedWhy, CARD_ORDER_DELAY, CARD_REINFORCEMENT, isMyCard, readActiveCards, readTurnReinforcementPlays, type Card, type CardChoice, type CardGame } from '../cards.js';
 import { blockadeOffer, bombAdvice, bombExposure, wallOffer, wallThreats, type CardBoard } from '../analysis/card-threats.js';
 import { bonusTerritories } from '../analysis/bonuses.js';
 import { sanctionsSettings } from '../analysis/cards-in-effect.js';
@@ -95,9 +95,13 @@ interface CardAdviceView extends SupportView {
     card: string;
     before: number;
     attacks: number[];
+    /** The moves (1-based) that need to land last and why (owner decision 2026-12-05); empty only for a card the hand had to shed. */
+    needs: Array<{ move: number; why: OrderDelayNeedWhy }>;
     order: { kind: 'card'; card: string; before: number };
     insteadOfDiscard?: true;
   };
+  /** An Order Delay held and kept this turn: why no move needs it, in one line. */
+  orderDelayKept?: string;
   /** `order`, only with a target: the card order to pass to warapp_submit_turn (encoding UNVERIFIED live, V9). */
   bomb?: { target: number | null; kind: string | null; why: string; order?: { kind: 'card'; card: string; target: number } };
   emergencyBlockade?: {
@@ -157,6 +161,8 @@ export interface CardAdviceInput {
   unverifiedPlays?: ReadonlySet<string>;
   /** My next income as the plan projects it: what a self-Sanctions boost (a negative percentage) is measured on. */
   nextIncome?: number;
+  /** Moves (each one of the plan's) the owner says must land after a partner's or opponent's stated move: `land_last`. */
+  landLast?: ReadonlyArray<{ from: number; to: number }>;
 }
 
 /**
@@ -214,24 +220,40 @@ export function adviseCards(input: CardAdviceInput): { view: CardAdviceView; war
     return `${label(m.from)} → ${label(m.to)}`;
   };
 
-  // Order Delay: above every order that is not urgent, when an attack the opponent can answer is planned.
-  // #163: an Order Delay that must leave the hand is played where the plan can use it, not discarded.
+  // Order Delay (owner decision 2026-12-05): only when a move needs to land last — a `last` attack on a
+  // neutral, a `last` attack on a player's territory below DELAY_WIN_BELOW, or a move the owner names in
+  // `land_last` — above the first such move. #163: one that must leave the hand is played as before
+  // (above the calm orders when an attack is `last`) rather than discarded.
   const keepDelay = { ...choice, discards: choice.discards.filter((c) => c.type !== CARD_ORDER_DELAY) };
-  const delay = adviseOrderDelay(own, keepDelay, plan.moves, plan.moveSlots);
-  if (delay) {
+  const delay = adviseOrderDelay(own, keepDelay, plan.moves, plan.moveSlots, {
+    board: input.board,
+    mustShed: choice.discards.some((c) => c.type === CARD_ORDER_DELAY),
+    ...(input.landLast?.length ? { landLast: input.landLast } : {}),
+  });
+  if (delay && 'kept' in delay) view.orderDelayKept = delay.kept;
+  else if (delay) {
     const insteadOfDiscard = choice.discards.some((c) => c.id === delay.card.id);
     view.orderDelay = {
       card: delay.card.id,
       before: delay.before,
       attacks: delay.attacks,
+      needs: delay.needs,
       order: { kind: 'card', card: delay.card.id, before: delay.before },
       ...(insteadOfDiscard ? { insteadOfDiscard: true as const } : {}),
     };
     if (insteadOfDiscard) warnings.push('The Order Delay that had to leave the hand is played (below) instead of discarded.');
+    const needWhy: Record<OrderDelayNeedWhy, string> = {
+      'land-last': 'is named in land_last',
+      neutral: 'is a neutral another player could take from my survivors by moving first',
+      'win-chance': `is an attack under ${Math.round(DELAY_WIN_BELOW * 100)}% the opponent can answer first`,
+    };
+    const why = delay.needs.length
+      ? delay.needs.map((n) => `${moveLabel(n.move)} ${needWhy[n.why]}`).join('; ')
+      : `${delay.attacks.map(moveLabel).join(', ')} ${delay.attacks.length === 1 ? 'is an attack' : 'are attacks'} the opponent can answer first (the card had to leave the hand)`;
     warnings.push(
       `Play Order Delay above move ${delay.before}${delay.before <= plan.moves.length ? ` (${moveLabel(delay.before)})` : ''}: ` +
-        `${delay.attacks.map(moveLabel).join(', ')} ${delay.attacks.length === 1 ? 'is an attack' : 'are attacks'} the opponent can answer first, ` +
-        'and the orders after the card wait until the opponent has moved. The orders carry it (the card with `before`): ' +
+        `${why}, and the orders after the card wait until the opponent has moved. ` +
+        'The orders carry it (the card with `before`): ' +
         'war.app accepts a card placed among the moves (verified live); that the later moves then wait for the ' +
         "opponent's is read from the client, not yet seen in a replay. Drop it from the orders to keep the card.",
     );

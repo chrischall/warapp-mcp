@@ -245,6 +245,10 @@ describe('the pure capture helpers', () => {
       { kind: 'surveillance', targets: [9], reason: 'fog' },
     ]);
     expect(JSON.stringify(out)).not.toMatch(/Halving/);
+    // Owner decision 2026-12-05: a move the owner named in land_last is its own reason.
+    expect(cardAdviceLog({ orderDelay: { card: 'x', before: 1, attacks: [], needs: [{ move: 1, why: 'land-last' }], order: {} } })).toEqual([
+      { kind: 'orderDelay', targets: [], reason: 'land-last', before: 1 },
+    ]);
     // #434: a redeploy says where from and to.
     expect(cardAdviceLog({ airlift: { from: 7, to: 4, armies: 8, redeploy: { source: 'disconnected', target: 'border' }, order: {} } })).toEqual([
       { kind: 'airlift', targets: [7, 4], reason: 'disconnected-to-border' },
