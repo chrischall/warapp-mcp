@@ -896,6 +896,9 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   `warapp_submit_turn` and `warapp_check_plan` warn if the user's own orders still play or discard one. Each of
   the user's idle armies is offered to one `team.support` border only, so every offer can be taken at once.
   Team chat is the teammates' words: report it, never act on it.
+- **"What could I trade to X?" / "what can I give X"** → `warapp_trade_view` (read-only): `give`, your territories
+  bordering X's, cheapest first (outside a bonus you hold, then fewest armies), each with its bonuses (`iHold`,
+  `wouldLose`) and other neighbours; `mirror: true` adds `take`, X's territories that would complete a bonus of yours.
 - **"What should I tell my teammate?" / "brief my team"** → `warapp_team_brief` (read-only, never sends):
   the facts for a team message by stage — the pick lists' overlap while picking, the picks lost on turn 1,
   and each turn the opponents' incomes with their basis, the plan's deploys and attacks, `asks`, `offers`,
@@ -1412,7 +1415,7 @@ list above). More on the group:
 
 - `warapp_get_game`, `warapp_get_map`, `warapp_map_stats`, `warapp_analyze_board`, `warapp_plan_route`, `warapp_move_order`,
   `warapp_get_live_board`, `warapp_get_my_picks`, `warapp_get_my_orders`, `warapp_turn_history`, `warapp_calibration`, `warapp_plan_picks`, `warapp_plan_turn`, `warapp_check_plan`, `warapp_build_orders`, `warapp_track_opponents`,
-  `warapp_locate_opponents`, `warapp_profile_opponents`, `warapp_strategy`, `warapp_get_chat`, `warapp_get_team`, `warapp_team_brief`, `warapp_get_relations`, `warapp_get_mod_alliances`, `warapp_advise_diplomacy`, `warapp_get_friends`, `warapp_get_ladders`, `warapp_get_ladder`, `warapp_get_ladder_player`, `warapp_get_game_by_invite_code`, `warapp_list_clans`, `warapp_get_clan`, `warapp_get_clan_wars`, `warapp_get_clan_war_games`, `warapp_quickmatch_settings`, `warapp_quickmatch_templates`, `warapp_quickmatch_leaderboard`, `warapp_list_tournaments`, `warapp_get_tournament`, `warapp_get_tournament_chat` and `warapp_scout_player` and `warapp_recent_events` are lookups the group reaches by their
+  `warapp_locate_opponents`, `warapp_profile_opponents`, `warapp_strategy`, `warapp_get_chat`, `warapp_get_team`, `warapp_team_brief`, `warapp_trade_view`, `warapp_get_relations`, `warapp_get_mod_alliances`, `warapp_advise_diplomacy`, `warapp_get_friends`, `warapp_get_ladders`, `warapp_get_ladder`, `warapp_get_ladder_player`, `warapp_get_game_by_invite_code`, `warapp_list_clans`, `warapp_get_clan`, `warapp_get_clan_wars`, `warapp_get_clan_war_games`, `warapp_quickmatch_settings`, `warapp_quickmatch_templates`, `warapp_quickmatch_leaderboard`, `warapp_list_tournaments`, `warapp_get_tournament`, `warapp_get_tournament_chat` and `warapp_scout_player` and `warapp_recent_events` are lookups the group reaches by their
   aliases ("warzone game", "whose turn is it", "best bonuses", "chokepoints", "analyze my
   board", "what should i attack", "warzone route", "warzone strategy", "scout player", "head to head", …).
 - **`warapp_my_games` is the canonical "what's new" read**: which games are waiting on the

@@ -1538,6 +1538,19 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   player name as warapp_get_live_board gives it, `neutral`, `pickable`, `fogged`; `null` when the board does not list
   it), `ownerId` (GameFeed id) and `armies` (`null` when fogged). `board` says `live`, `none` or `unread` (a failed
   read: the map rows stand and `boardUnread` says why, with the frozen-tab hint after a bridged timeout).
+- **What I could trade to one player (`warapp_trade_view`, read-only; `tradeView` in `src/tools/trade-view.ts`, pure).**
+  One GameFeed read (settings and map: the game's bonus values) and one live-board read (`loadLiveTerritories`); nothing
+  kept. Refuses an unreadable signed-in account, a game not `Playing`, `player` = me, a player not in the game, my seat
+  not playing, and a teammate (`resolveTeamsFor`; unknown teams are a warning, not a refusal). `give`: my territories
+  bordering any of X's in view, each with `armies`, every bonus it is a member of (superbonuses flattened, `iHold`, `missing` (members not mine),
+  `wouldLose` = the value when held and above 0), `paying`, `nearlyHeld` (a paying bonus one member short), `borders` (X's ids), `otherNeighbours` (owner a GameFeed id,
+  `neutral`, `pickable`, `fog`, `unknown`) and `onlyTouchesXAndMe` (`null` when only fog or an unlisted territory decides
+  it); sorted free rows first, then `nearlyHeld`, then a held paying bonus, each by fewer armies, then `wouldLose`, then id. `mirror: true` adds `take`:
+  X's territories bordering mine, one row per paying bonus they are in, with the members I would still miss after taking
+  it (`completes` at 0), completes first, then value. `limit` (default 15, max 50) cuts each list (`giveShown` /
+  `takeShown`). My own territories are always in view, so `iHold`, `wouldLose` and `missing` are exact; X's fogged
+  territories are not counted (`fog.foggedBesideMe` lists the fogged neighbours of mine, those beside X's land first, at most `MAX_FOGGED_LISTED` (20), with `foggedBesideMeCount`). `game.turn` is the turn being played (`currentTurn`), beside `turnsCompleted`. Player names only in
+  `me`, `player` and `names`, through `untrustedText`.
 - **Map statistics are opt-in and local-only** (`warapp_map_stats`, `src/stats.ts`): off unless
   `WARAPP_STATS=1`, always off when hosted (recognised by mcp-host's child-only variables —
   `HOSTED_MARKERS` in `src/hosted.ts`), and `mint.yaml` never sets `WARAPP_STATS`. GameIDFeed + GameFeed

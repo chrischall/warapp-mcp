@@ -56,6 +56,7 @@ import { registerVoteToEndTool } from './vote-to-end.js';
 import { registerBootPlayerTool } from './boot-player.js';
 import { registerTeamTool } from './team.js';
 import { registerTeamBriefTool } from './team-brief.js';
+import { registerTradeViewTool } from './trade-view.js';
 import { registerTurnTools } from './turn.js';
 import { registerMyOrdersTool } from './my-orders.js';
 import { registerUncommitTool } from './uncommit.js';
@@ -220,6 +221,8 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerTeamTool(server, live);
   // C4: the team brief, read-only — the facts for a team-chat message, never sent.
   registerTeamBriefTool(server, live);
+  // What I could trade to one player: my territories bordering theirs, cheapest first (read-only).
+  registerTradeViewTool(server, live);
   // The agreement ledger: one read-only tool, and one that writes only the local ledger (not confirm-gated).
   registerRelationsTools(server, live, deps.env ? { env: deps.env } : {});
   // #791 item 8: the per-game strategy note; writes only this server's own data (not confirm-gated).

@@ -481,6 +481,10 @@
       "description": "The facts for a team-chat message, never sent: pick-list overlap, picks lost, opponent incomes, my plan, asks, offers, cards and conflicts with my teammates' orders"
     },
     {
+      "name": "warapp_trade_view",
+      "description": "What I could trade to one player: my territories bordering theirs, cheapest first, with bonuses and other neighbours; mirrored, theirs that would complete a bonus of mine"
+    },
+    {
       "name": "warapp_send_chat",
       "description": "Post a game chat message, public or private (confirm-gated)"
     },
