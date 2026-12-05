@@ -275,5 +275,14 @@ describe('commitmentWarnings: the new kinds', () => {
       const third = board([mine(1, 3), mine(2, 3), mine(3, 3), mine(4, 9), mine(5, 4, OTHER), mine(6, 2, P), neutral(7, 2)]);
       expect(warn([link], { agreements: [ceded], moves: [{ from: 4, to: 5 }], board: third })).toEqual([]);
     });
+
+    it('on a pact, any party holding a ceded territory counts', () => {
+      const ceded = withExceptions(agreed(), [{ direction: 'theirs', territories: [5], fromTurn: 5, toTurn: 6, recordedTurn: 5 }]);
+      const second = board([mine(1, 3), mine(2, 3), mine(3, 3), mine(4, 9), mine(5, 4, OTHER), mine(6, 2, P), neutral(7, 2)]);
+      const pact: RecordedCommitment = { ...link, parties: [P, OTHER] };
+      expect(warn([pact], { agreements: [ceded], moves: [{ from: 4, to: 5 }], board: second })).toEqual([
+        expect.objectContaining({ moves: [{ index: 0, from: 4, to: 5 }], text: expect.stringMatching(/move 1 \(4 → 5\) attacks it/) }),
+      ]);
+    });
   });
 });
