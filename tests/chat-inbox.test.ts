@@ -209,13 +209,24 @@ describe('warapp_chat_inbox', () => {
     const feed = [feedGame(101, 'Playing'), { termsOfUse: 'x', error: 'ServerGameKeyNotFound' }, feedGame(103, 'WaitingForPlayers')];
     h = await liveHarness({ feed, pages: SIGNED_IN_ANN, warapp: fake.handler });
     const p = payload<Inbox>(await h.call('warapp_chat_inbox', { mark_seen: true }));
-    expect(p.failed.map((f) => f.id)).toEqual([102]);
-    expect(p.failed[0]!.error).toMatch(/ServerGameKeyNotFound/);
-    // GameRefresh failing for 101 falls back to GameFeed, as warapp_get_chat does (its copy has no chat: quiet).
-    expect(p.quiet).toEqual([101]);
+    expect(p.failed.map((f) => f.id)).toEqual([101, 102]);
+    expect(p.failed[1]!.error).toMatch(/ServerGameKeyNotFound/);
+    // GameRefresh failing for 101 falls back to GameFeed, which names no group or private message: never quiet.
+    expect(p.failed[0]!.error).toMatch(/web client's chat could not be read/);
+    expect(p.quiet).toEqual([]);
     expect(p.games.map((g) => g.id)).toEqual([103]);
     // 102 was never refreshed: GameFeed failed first.
     expect(fake.refreshed).toEqual([101, 103]);
+  });
+
+  it('when the web chat cannot be read for several games, the summary says so once and each row points to it', async () => {
+    const fake = warapp(GAMES, CHATS, [101, 102, 103]);
+    h = await liveHarness({ feed: [feedGame(101, 'Playing'), feedGame(102, 'DistributingTerritories'), feedGame(103, 'WaitingForPlayers')], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Inbox & { summary: { webChatUnread?: { games: number; ids: number[]; text: string } } }>(await h.call('warapp_chat_inbox'));
+    expect(p.quiet).toEqual([]);
+    expect(p.failed.map((f) => f.id)).toEqual([101, 102, 103]);
+    expect(p.summary.webChatUnread).toEqual({ games: 3, ids: [101, 102, 103], text: expect.stringMatching(/web client's chat could not be read for 3 games.*warapp_get_chat/) });
+    for (const f of p.failed) expect(f.error).toBe('web-chat-unreadable (see summary.webChatUnread)');
   });
 
   it('reads at most max_games per call and hands back a cursor for the rest', async () => {
@@ -470,5 +481,82 @@ describe('warapp_chat_inbox: a page that did not read every game never looks com
     const p = payload<Inbox>(await h.call('warapp_chat_inbox'));
     expect(p.summary).toEqual({ newMessages: 3, newPrivateToMe: 1, gamesWithNew: 2 });
     expect(p).not.toHaveProperty('next');
+  });
+});
+
+describe('warapp_chat_inbox: game-group messages, and a read that missed part of the chat', () => {
+  const GROUP = 77;
+  // A game-group message (#697): read as channel `unknown`, with its group id.
+  const groupLine: SyntheticMessage = { id: 9, date: at(5), from: BOB.inGame, group: GROUP, text: 'group hello', turn: 2 };
+  const group = { id: GROUP, gameId: 701, creator: BOB.inGame, name: 'g', members: [ANN.inGame, BOB.inGame, 987654] };
+  const listed = (unread: SyntheticGame['unread'] = {}): SyntheticGame => ({ ...myGame(701, PLAYING), unread });
+  const SUMMARY = { all: true, public_chat: 'summary', limit: 5 };
+  // A group needs two other human seats (#697: none is asked otherwise): Cat sits third.
+  const CAT = { feed: '5598765411', inGame: 987654 };
+  const threeSeats = () => {
+    const g = feedGame(701, 'Playing');
+    const players = (g.players as Array<Record<string, string>>).map((p, i) => (i === 2 ? { ...p, id: CAT.feed, name: 'Cat' } : p));
+    return { ...g, players };
+  };
+
+  /** GameRefresh answers `chat` (`null`: fails) with the groups list; the group's history answers `history` (`null`: fails). */
+  function fake(opts: { chat: SyntheticMessage[] | null; history: SyntheticMessage[] | null; unread?: SyntheticGame['unread'] }) {
+    return (req: DecodedRequest): Partial<ReplyFrame> => {
+      if (req.method === Method.GetMyGames) return { body: (w) => writeMyGamesReturn(w, [listed(opts.unread)]) };
+      if (req.method === Method.GameRefresh) {
+        const chat = opts.chat;
+        if (chat === null) return { error: { code: 17, message: 'not in game' } };
+        return { body: (w) => writeGameDetailsAndChat(w, chat, null, {}, { groups: [group] }) };
+      }
+      if (req.method === Method.RetrieveGameGroupMessageHistory) {
+        const history = opts.history;
+        return history === null ? { error: { code: 17, message: 'not in game' } } : { body: (w) => writeSendChatReply(w, history) };
+      }
+      if (req.method === Method.RetrieveChat || req.method === Method.RetrievePrivateMessageHistory) return { body: (w) => writeSendChatReply(w, []) };
+      throw new Error(`unexpected method ${req.method}`);
+    };
+  }
+
+  it('public_chat "summary": a game whose only new message is a game-group line lists it and counts it, never quiet', async () => {
+    h = await liveHarness({ feed: [threeSeats()], pages: SIGNED_IN_ANN, warapp: fake({ chat: [groupLine], history: [], unread: { group: true } }) });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox', SUMMARY));
+    expect(p.quiet).toEqual([]);
+    expect(p.summary).toMatchObject({ newMessages: 1, gamesWithNew: 1 });
+    expect(p.games[0]).toMatchObject({ id: 701, newCount: 1, unread: { unknown: 1 } });
+    expect(p.games[0]!.messages).toMatchObject([{ channel: 'unknown', group: GROUP, new: true }]);
+  });
+
+  it('a group line only its history read holds (war.app counts it seen) is found there, as warapp_get_chat finds it', async () => {
+    h = await liveHarness({ feed: [threeSeats()], pages: SIGNED_IN_ANN, warapp: fake({ chat: [], history: [groupLine] }) });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox', SUMMARY));
+    expect(p.quiet).toEqual([]);
+    expect(p.summary).toMatchObject({ newMessages: 1, gamesWithNew: 1 });
+    expect(p.games[0]!.messages).toMatchObject([{ channel: 'unknown', group: GROUP, new: true }]);
+    expect(h.exchanges.filter((e) => e.request.method === Method.RetrieveGameGroupMessageHistory)).toHaveLength(1);
+  });
+
+  it('a game whose group history could not be read is never quiet: it is reported as not wholly read', async () => {
+    h = await liveHarness({ feed: [threeSeats()], pages: SIGNED_IN_ANN, warapp: fake({ chat: [], history: null }) });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox', SUMMARY));
+    expect(p.quiet).toEqual([]);
+    expect(p.filtered ?? []).toEqual([]);
+    expect(p.failed).toEqual([{ id: 701, error: expect.stringMatching(/game groups.*warapp_get_chat/) }]);
+    const summary = p.summary as Record<string, unknown>;
+    expect(summary.partial).toMatchObject({ gamesFailed: 1 });
+    expect(String(summary.text)).toMatch(/could not be read/);
+  });
+
+  it('a game whose web read failed (GameFeed names no group or channel) is never quiet either', async () => {
+    h = await liveHarness({ feed: [threeSeats()], pages: SIGNED_IN_ANN, warapp: fake({ chat: null, history: [] }) });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox', SUMMARY));
+    expect(p.quiet).toEqual([]);
+    expect(p.failed).toEqual([{ id: 701, error: expect.stringMatching(/web client.*warapp_get_chat/) }]);
+  });
+
+  it('a whole read with nothing new is still quiet', async () => {
+    h = await liveHarness({ feed: [threeSeats()], pages: SIGNED_IN_ANN, warapp: fake({ chat: [], history: [] }) });
+    const p = payload<Inbox>(await h.call('warapp_chat_inbox', SUMMARY));
+    expect(p.quiet).toEqual([701]);
+    expect(p.failed).toEqual([]);
   });
 });
