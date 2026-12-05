@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.37.0](https://github.com/chrischall/warapp-mcp/compare/v0.36.1...v0.37.0) (2026-12-05)
+
+
+### Features
+
+* **cards:** show the capturing turns to each next card from the pieces held ([#901](https://github.com/chrischall/warapp-mcp/issues/901)) ([a14b3e7](https://github.com/chrischall/warapp-mcp/commit/a14b3e79624404275e09656550c214bd3f8600bc))
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#902](https://github.com/chrischall/warapp-mcp/issues/902)) ([dad3dbc](https://github.com/chrischall/warapp-mcp/commit/dad3dbcf499062ead66dcac4a0855090bc337625))
+
 ## [0.36.1](https://github.com/chrischall/warapp-mcp/compare/v0.36.0...v0.36.1) (2026-12-04)
 
 
