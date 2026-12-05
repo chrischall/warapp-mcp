@@ -201,7 +201,7 @@ import {
   unclaimedFirst,
   type TeamCardLimit,
 } from '../team-cards.js';
-import { teammatesOf } from '../teams.js';
+import { isTeamGame, teammatesOf } from '../teams.js';
 import { ledgerTruces, readLedger, recordCardPlaysFulfilled, recordTruceUsage } from '../relations-store.js';
 import { atPeaceWith, pactJointThreats, pactsBasis, pactsWithoutMe, pactThreatWarnings, type KnownPact } from '../analysis/pacts.js';
 import { coordinationDue, coordinationLine } from '../analysis/coordination.js';
