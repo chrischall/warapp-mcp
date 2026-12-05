@@ -240,9 +240,14 @@ export function awardView<T>(
 /** Who moves first, as warapp_plan_turn reports it: `null` when unknown. */
 interface FirstMoverView {
   who: 'you' | 'opponent';
-  /** `explicit`: `first_mover` given; `award`: the award of picks; `remembered`: alternated from the turn in `from`. */
-  source: FirstMoverSource | 'remembered';
+  /**
+   * `explicit`: `first_mover` given; `award`: the award of picks; `remembered`: alternated from the turn in `from`;
+   * `turn-order`: the seats' move order (#693), filled only when nothing else gave one.
+   */
+  source: FirstMoverSource | 'remembered' | 'turn-order';
   from?: { turn: number; source: FirstMoverSource };
+  /** Whether holds may be sized on it: a first mover the user gave, or the turn order under the owner's rule of 2026-12-05. */
+  verified: boolean;
   /** #299: the plan's one line on it, e.g. "You move first on turn 7 (…)". */
   line: string;
 }
@@ -279,14 +284,16 @@ export async function firstMoverFor(
   });
   if (dataDir && record && o.write !== false) await writeFirstMover(dataDir, game.id, me.id, record);
   if (!resolved) return { view: null, warnings };
+  // #215 review: only a first mover the user gave is verified; the award's is the wiki's rule.
+  const verified = verifiedFirstMover(resolved);
   return {
     firstMover: resolved.firstMover,
-    // #215 review: only a first mover the user gave is verified; the award's is the wiki's rule.
-    verified: verifiedFirstMover(resolved),
+    verified,
     view: {
       who: resolved.firstMover === 'me' ? 'you' : 'opponent',
       source: resolved.source,
       ...(resolved.from ? { from: resolved.from } : {}),
+      verified,
       line:
         `${resolved.firstMover === 'me' ? 'You move' : 'The opponent moves'} first` +
         `${turn === null ? ' this turn' : ` on turn ${turn}`} (` +

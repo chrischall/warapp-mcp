@@ -38,8 +38,8 @@ describe('turnOrderFor', () => {
     await recordSeenTurn(dir, 555, ME, { turn: 6, orders: [mv(B), mv(ME), mv(A)] });
     const r = (await turnOrderFor({ dataDir: dir, game: game(), me: ME }))!;
     expect(r.perOpponent).toEqual([
-      { player: A, thisTurn: 'after', basis: 'orders', fromTurn: 8 },
-      { player: B, thisTurn: 'after', basis: 'orders', fromTurn: 6 },
+      { player: A, thisTurn: 'after', basis: 'orders', fromTurn: 8, facts: 1 },
+      { player: B, thisTurn: 'after', basis: 'orders', fromTurn: 6, facts: 1 },
     ]);
     expect(r.firstMover).toEqual({ who: 'me', turn: 9, basis: 'orders' });
     expect(r.turns.filter((t) => t.status === 'projected').map((t) => t.turn)).toEqual([9, 10, 11, 12, 13, 14]);

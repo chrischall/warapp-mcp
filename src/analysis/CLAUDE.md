@@ -1529,7 +1529,9 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     had spent 12 on a conceded +0 border while a +3 border short 7 for its late withdrawal fell (incomes 22–25);
     now it holds at every income from 17 (below that the 11 it needs do not fit). Unknown, or the opponent known to
     move first: unchanged. Golden: 0 of 6253 plans changed (no corpus input revives with a known first move). Known means the user said so (`first_mover`,
-    now or on a remembered turn): a first move only the award of picks gives (the wiki's rule, not
+    now or on a remembered turn), or (owner decision 2026-12-05) the turn order (#693) gives it in a Cycle or No-luck
+    Cycle game with no Order Priority or Order Delay in play, every opponent agreeing, each on war.app's own MoveOrder
+    or two or more agreeing turns (`turnOrderVerified`, src/tools/CLAUDE.md); a turn-order first mover outside that rule, like a first move only the award of picks gives (the wiki's rule, not
     verified live) still orders the moves and decides card advice, but holds treat it as unknown
     (`movesFirstUnverified`) and the warning names the award; so do they when an opponent may hold
     an Order Priority card (`opponentsMayHoldOrderPriority`: played, its first order runs before mine). Idle armies rule 6 transfers into a

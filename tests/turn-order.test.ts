@@ -93,9 +93,9 @@ describe('readTurnOrder', () => {
     ]);
     expect(r.turns[1]).toMatchObject({ beforeMe: [C, B], afterMe: [A], unknown: [] });
     expect(r.perOpponent).toEqual([
-      { player: A, thisTurn: 'after', basis: 'move-order', fromTurn: 7 },
-      { player: B, thisTurn: 'before', basis: 'move-order', fromTurn: 7 },
-      { player: C, thisTurn: 'before', basis: 'move-order', fromTurn: 7 },
+      { player: A, thisTurn: 'after', basis: 'move-order', fromTurn: 7, facts: 1, fromMoveOrder: true },
+      { player: B, thisTurn: 'before', basis: 'move-order', fromTurn: 7, facts: 1, fromMoveOrder: true },
+      { player: C, thisTurn: 'before', basis: 'move-order', fromTurn: 7, facts: 1, fromMoveOrder: true },
     ]);
     expect(r.firstMover).toBeNull();
   });
@@ -113,9 +113,9 @@ describe('readTurnOrder', () => {
     const r = readTurnOrder({ moveOrder: 'NoLuckCycle', turn: 7, me: ME, playing, facts, horizon: 1 });
     // A before me on 5 → before on 7; B and C before me on 6 → after on 7.
     expect(r.perOpponent).toEqual([
-      { player: A, thisTurn: 'before', basis: 'orders', fromTurn: 5 },
-      { player: B, thisTurn: 'after', basis: 'orders', fromTurn: 6 },
-      { player: C, thisTurn: 'after', basis: 'orders', fromTurn: 6 },
+      { player: A, thisTurn: 'before', basis: 'orders', fromTurn: 5, facts: 1 },
+      { player: B, thisTurn: 'after', basis: 'orders', fromTurn: 6, facts: 1 },
+      { player: C, thisTurn: 'after', basis: 'orders', fromTurn: 6, facts: 1 },
     ]);
     expect(r.turns.find((t) => t.turn === 7)).toMatchObject({ status: 'projected', order: null, beforeMe: [A], afterMe: [B, C], unknown: [] });
     expect(r.turns.find((t) => t.turn === 8)).toMatchObject({ beforeMe: [B, C], afterMe: [A] });
@@ -126,7 +126,7 @@ describe('readTurnOrder', () => {
   it('takes an "after me" fact (an even round) and flips it with each turn like any other', () => {
     const facts: OrderFact[] = [{ turn: 6, source: 'orders', after: [C] }];
     const r = readTurnOrder({ moveOrder: 'Cycle', turn: 7, me: ME, playing, facts, horizon: 1 });
-    expect(r.perOpponent.find((p) => p.player === C)).toEqual({ player: C, thisTurn: 'before', basis: 'orders', fromTurn: 6 });
+    expect(r.perOpponent.find((p) => p.player === C)).toEqual({ player: C, thisTurn: 'before', basis: 'orders', fromTurn: 6, facts: 1 });
     expect(r.turns.find((t) => t.turn === 6)).toMatchObject({ status: 'known', beforeMe: [], afterMe: [C], unknown: [A, B] });
     expect(r.turns.find((t) => t.turn === 8)).toMatchObject({ beforeMe: [], afterMe: [C] });
   });
@@ -138,6 +138,21 @@ describe('readTurnOrder', () => {
     expect(allBefore.firstMover).toEqual({ who: 'opponent', turn: 6, basis: 'orders' });
     const partial = readTurnOrder({ moveOrder: 'Cycle', turn: 6, me: ME, playing, facts: [{ turn: 5, source: 'orders', before: [A] }], horizon: 0 });
     expect(partial.firstMover).toBeNull();
+  });
+
+  it('counts the turns read for each opponent and marks one read from war.app\'s MoveOrder', () => {
+    const facts: OrderFact[] = [
+      { turn: 3, source: 'move-order', full: [B, ME, A] },
+      { turn: 4, source: 'orders', before: [A] },
+      { turn: 6, source: 'orders', before: [A] },
+    ];
+    const r = readTurnOrder({ moveOrder: 'Cycle', turn: 7, me: ME, playing: [A, B, C], facts, horizon: 0 });
+    // A: after me on 3 (MoveOrder), before on 4 and 6, all agreeing through the cycle → after on 7. B: before on 3 → 7.
+    expect(r.perOpponent).toEqual([
+      { player: A, thisTurn: 'after', basis: 'orders', fromTurn: 6, facts: 3, fromMoveOrder: true },
+      { player: B, thisTurn: 'before', basis: 'move-order', fromTurn: 3, facts: 1, fromMoveOrder: true },
+      { player: C, thisTurn: null, basis: null },
+    ]);
   });
 
   it('reports a conflict rather than picking a side', () => {
