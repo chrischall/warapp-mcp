@@ -60,8 +60,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `inferFirstMover`: my first order last turn captured a territory it could not have taken from the armies there
   at the start of the turn, so the opponent's order ran first — 0% luck and straight rounding only, no card of mine
   touching it, no Order Priority the opponent may hold; never verified, so it orders moves but never sizes a hold);
-  a kept inferred turn; the award; a kept award turn. Disagreement is a warning; `firstMover` reports
-  `{ who, source, from?, line }` (`line`: "You move first on turn N (…)"). The game history is not
+  a kept inferred turn; the award; a kept award turn; last, the turn order (`turn-order`, below). Disagreement is a
+  warning; `firstMover` reports `{ who, source, from?, verified, line }` (`line`: "You move first on turn N (…)";
+  the lean view `{ who, source, verified }`). The game history is not
   read for it (UNVERIFIED whether an in-progress `GetHistory` carries the orders in the order they ran).
   `warapp_check_plan` writes no move order and still tries both orders unless `first_mover` is given.
   **Every seat's order (#693, `src/analysis/turn-order.ts` pure, `src/tools/turn-order.ts`).** From the client
@@ -89,7 +90,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   conflicts, `firstMover` and the note stay, and nothing long returns the same object (small games byte-identical). Each
   opponent's relation is in `perOpponent` and flips each turn, so a counted row loses nothing known. `warapp_get_game`'s
   full view keeps the read whole (exhaustive by design); `warapp_move_order` reads `turnOrderFor` uncounted. When no other source gives a first mover, the plan takes that `firstMover` as
-  `inferred`, never verified (it orders moves, never sizes a hold) and never written to the move-order store.
+  source `turn-order`, never written to the move-order store. **Owner decision 2026-12-05 (`turnOrderVerified` in
+  `src/tools/turn.ts`):** it is verified — `knownFirst`, so it sizes holds (#908/#912) — only when the MoveOrder is
+  `Cycle` or `NoLuckCycle`, neither Order Priority nor Order Delay is in play (either re-sorts a turn, for me or for
+  them), every opponent still playing agrees and no opponent's facts conflict; the line then says "from the turn order
+  (Cycle, no Order Priority/Delay in play): verified". Otherwise it stays inferred and unverified (it orders moves,
+  never sizes a hold). Every `livePlanSetup` caller reads it so (warapp_check_plan's and the submit preview's
+  `belowPlan` default plan, build_orders, team_brief, advise_diplomacy, a chat send's commitments); check_plan's own
+  stress test still takes only `first_mover`.
   **The diplomacy board (#817, `warapp_diplomacy_board`, read-only; `src/analysis/diplomacy-board.ts` pure, `src/tools/diplomacy-board.ts`).**
   Games: `game_ids` (#829 item 15: an entry that is not a game id is `skipped` with its reason, the rest are read), else (#829
   item 11) my games in play from one `fetchMyGames` and the ledger's games the list does not name (the ledger files of the

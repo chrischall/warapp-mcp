@@ -2090,9 +2090,10 @@ export async function livePlanSetup(
       : null;
   const keptMover = await firstMoverFor(ctx.dataDir, game, me, turn, first_mover, award, { write, ...(inferred ? { inferred } : {}) });
   // #693: the move order of every seat, from the turns kept and this board's last turn (no request). It fills the
-  // first mover only when nothing above gave one and every opponent still playing reads the same way; never verified.
+  // first mover only when nothing above gave one and every opponent still playing reads the same way; verified only
+  // under the owner's rule of 2026-12-05 (`turnOrderVerified`: Cycle / No-luck Cycle, no Order Priority/Delay in play).
   const turnOrder = await turnOrderFor({ dataDir: ctx.dataDir, game, me: me.id, info, ...(a.log ? { log: await a.log } : {}) }).catch(() => undefined);
-  const mover = keptMover.firstMover === undefined && turnOrder?.firstMover ? fromTurnOrder(turnOrder.firstMover, keptMover.warnings) : keptMover;
+  const mover = keptMover.firstMover === undefined && turnOrder?.firstMover ? fromTurnOrder(turnOrder, game.settings, keptMover.warnings) : keptMover;
   const settings = plannerSettings(game.settings);
   const rules = cardRules(game.settings);
   // A team shares one hand (#163): mine and my teammates' cards.
@@ -2365,16 +2366,47 @@ export async function livePlanSetup(
   };
 }
 
-/** #693: the plan's first mover from the turn order: inferred, never verified (it orders moves, never sizes a hold). */
-function fromTurnOrder(f: NonNullable<TurnOrderRead['firstMover']>, warnings: string[]): Awaited<ReturnType<typeof firstMoverFor>> {
+/** Move orders whose turn order follows the verified cycle rule (docs/WARAPP-API.md: 198 of 198 turn pairs). */
+const TURN_ORDER_CYCLES: Readonly<Record<string, string>> = { Cycle: 'Cycle', NoLuckCycle: 'No-luck Cycle' };
+
+/**
+ * Owner decision 2026-12-05: a first mover read from the turn order counts as known when the game's MoveOrder is
+ * Cycle or No-luck Cycle (never Random), neither Order Priority nor Order Delay is in play (either card re-sorts a
+ * turn, for me or for them), every opponent still playing agrees (`firstMover` set) and no opponent's facts conflict.
+ * Returns the move order's name when it holds, else `undefined`.
+ */
+export function turnOrderVerified(
+  read: Pick<TurnOrderRead, 'cyclic' | 'firstMover' | 'perOpponent'>,
+  settings: GameSettings | undefined,
+): string | undefined {
+  const cycle = settings?.moveOrder !== undefined ? TURN_ORDER_CYCLES[settings.moveOrder] : undefined;
+  if (cycle === undefined || !read.cyclic || !read.firstMover) return undefined;
+  if (read.perOpponent.some((p) => p.conflict)) return undefined;
+  const cards = cardRules(settings).inPlay;
+  if (cards.includes('Order Priority') || cards.includes('Order Delay')) return undefined;
+  return cycle;
+}
+
+/**
+ * #693: the plan's first mover from the turn order. Verified (it sizes holds) only under `turnOrderVerified`;
+ * otherwise inferred: it orders moves, never sizes a hold. Never written to the move-order store.
+ */
+function fromTurnOrder(read: TurnOrderRead, settings: GameSettings | undefined, warnings: string[]): Awaited<ReturnType<typeof firstMoverFor>> {
+  const f = read.firstMover!;
   const said = f.basis === 'move-order' ? "war.app's move order for an earlier turn" : 'the order earlier turns\' visible moves ran in';
+  const cycle = turnOrderVerified(read, settings);
+  const verified = cycle !== undefined;
   return {
     firstMover: f.who,
-    verified: false,
+    verified,
     view: {
       who: f.who === 'me' ? 'you' : 'opponent',
-      source: 'inferred',
-      line: `${f.who === 'me' ? 'You move' : 'Every opponent moves'} first on turn ${f.turn} (the move order alternates every turn; from ${said}, not verified).`,
+      source: 'turn-order',
+      verified,
+      line:
+        `${f.who === 'me' ? 'You move' : 'Every opponent moves'} first on turn ${f.turn} (the move order alternates every turn; ` +
+        `from ${said}; ` +
+        (verified ? `from the turn order (${cycle}, no Order Priority/Delay in play): verified).` : 'not verified).'),
     },
     warnings,
   };
@@ -3152,7 +3184,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '`needIfReinforced`, `sure`, `eliminates`); `bonusesAtRisk`, `conceded`; `commander` in a Commanders game ' +
           '(`safe`, `needs`); `outlook` (`state` winning/losing/even/stalemate, `lean`, your income against the strongest ' +
           '`strongest` estimate, and `surrenderLine`: advice only, never acted on); in a free-for-all past that line, ' +
-          '`coalition` (partners, and `propose` drafts that are never sent); `firstMover` (who moves first and its `source`); ' +
+          '`coalition` (partners, and `propose` drafts that are never sent); `firstMover` (who moves first, its `source`, `verified`); ' +
           '`committed` (whether your orders are already in this turn); `gameNote` (your strategy note); `chat.unread`; ' +
           '`relations` (each truce or pact partner that binds this turn: kind, state, scope, watch flags), `intel` (stored avoid ' +
           'promises applied) and `mods` (the game\'s mods, known ones named); ' +
@@ -3284,7 +3316,8 @@ function planTurnInput() {
               "first, your first order already runs before the opponent's, so Order Priority is not advised (unless the " +
               'opponent may hold one too and the order ends a player). In a ' +
               'two-player game under a cyclic order it is remembered and later turns default to it, alternated; ' +
-              'omitted, the default is that, else the award of picks, else unknown (`firstMover` says which).',
+              'omitted, the default is that, else the award of picks, else the turn order (verified only in a Cycle game ' +
+              'with no Order Priority/Delay in play), else unknown (`firstMover` says which).',
           ),
         keep_cards: z.coerce
           .number()
@@ -4073,7 +4106,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             goal: plan.goal,
             format: plan.profile.format,
             ...lists,
-            firstMover: mover.view ? { who: mover.view.who, source: mover.view.source } : null,
+            firstMover: mover.view ? { who: mover.view.who, source: mover.view.source, verified: mover.view.verified } : null,
             ...(coalition ? { coalition } : {}),
             ...(scope.large ? { scale: { opponents: scope.near.length + scope.far.length, near: scope.near.length } } : {}),
             ...(relationsLean ? { relations: relationsLean } : {}),

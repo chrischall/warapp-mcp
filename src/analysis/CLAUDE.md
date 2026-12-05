@@ -1520,7 +1520,9 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     strike, a kill or my commander's walk takes it; the zigzag runs the opponent's first two orders before my second),
     the others are left out the same way ("I move first, but the N withdrawn into it come after my first order"),
     and a border that holds only with them is warned "holds only if my first order is …". Known means the user said so (`first_mover`,
-    now or on a remembered turn): a first move only the award of picks gives (the wiki's rule, not
+    now or on a remembered turn), or (owner decision 2026-12-05) the turn order (#693) gives it in a Cycle or No-luck
+    Cycle game with no Order Priority or Order Delay in play, every opponent agreeing (`turnOrderVerified`,
+    src/tools/CLAUDE.md); a turn-order first mover outside that rule, like a first move only the award of picks gives (the wiki's rule, not
     verified live) still orders the moves and decides card advice, but holds treat it as unknown
     (`movesFirstUnverified`) and the warning names the award; so do they when an opponent may hold
     an Order Priority card (`opponentsMayHoldOrderPriority`: played, its first order runs before mine). Idle armies rule 6 transfers into a

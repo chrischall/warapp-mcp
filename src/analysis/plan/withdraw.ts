@@ -24,8 +24,9 @@ import { byNum } from './util.js';
 import type { floorTier, heldBonusUnits, holdBasics, holdOrConcede, twoStepHolds, HoldBook, Threatened, Unit } from './holds.js';
 
 /**
- * #215: I am known to move first (#127) — from a source the hold sizing trusts: one the user gave,
- * not the award of picks' unverified rule (`movesFirstUnverified`, #215 review) — and no opponent
+ * #215: I am known to move first (#127) — from a source the hold sizing trusts: one the user gave, or the
+ * turn order under the owner's rule of 2026-12-05 (Cycle, no Order Priority/Delay in play), not the award of
+ * picks' unverified rule (`movesFirstUnverified`, #215 review) — and no opponent
  * may hold an Order Priority card (`opponentsMayHoldOrderPriority`, #215 review): played, it puts
  * its first order (an all-in on a border) before my first.
  */
