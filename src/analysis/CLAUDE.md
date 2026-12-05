@@ -144,7 +144,12 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   and after a `committed` read-back compares every Airlift sent with `LatestGameInfo`'s active orders
   (`src/tools/airlift-readback.ts`): missing or altered throws (nothing resent), else `airliftReadBack`. My card
   state (`src/card-state.ts`: whole cards by type, and `PlayerCards.Pieces` read by shape — UNVERIFIED live) is
-  `cards` on `warapp_get_game` (one GetLatestGameInfo while played/picked with a card in play) and `begun`.
+  `cards` on `warapp_get_game` (one GetLatestGameInfo while played/picked with a card in play) and `begun`. Each
+  card's `turnsAway` (`turnsToCard`, `src/strategy/card-clock.ts`) counts capturing turns from the pieces held with
+  the clock's own rates (guaranteed: the minimum, plus every random piece when it is the only card drawn at random;
+  fastest: every random piece its own), assuming a capture every turn; `null` when the pieces per turn are not in the
+  settings, never a guess. `firstPlayableTurn` is the turn being played plus that. `cardsNextLine` is its one line, on
+  `warapp_plan_turn`'s `structured: true` answer and so `warapp_turn_queue`'s `cardsNext` (no extra request).
 - **The Airlift plan (owner request 2026-11-24, `src/analysis/airlift-plan.ts`, pure).** Only with an Airlift in my
   hand (beyond `keep_cards` and any the plain plan uses), `warapp_plan_turn` adds `airliftPlan`: candidates (an interior
   stack's spare onto a border the plain plan concedes, a held bonus's member first; a conceded border's spare onto the

@@ -4,6 +4,7 @@
 import { cardState, type CardState } from '../card-state.js';
 import type { Game } from '../normalize.js';
 import { handOwners } from './card-advice.js';
+import { currentTurn } from './common.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
 
 export interface CardStateRead {
@@ -25,7 +26,7 @@ export async function readCardState(ctx: LiveContext, game: Game, info?: unknown
     const me = token === undefined ? undefined : game.players.find((p) => p.id === token);
     if (!me) return { cardsUnread: 'the signed-in account holds no seat in this game, or could not be read' };
     const read = info ?? (await readLatestBoard(ctx, game.id)).info;
-    const cards = cardState(read, handOwners(game, me), game.settings);
+    const cards = cardState(read, handOwners(game, me), game.settings, currentTurn(game));
     return cards ? { cards } : {};
   } catch (e) {
     return { cardsUnread: e instanceof Error ? e.message : String(e) };

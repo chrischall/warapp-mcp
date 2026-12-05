@@ -189,7 +189,9 @@ export function registerGameTool(
           '(`backfilled`). To take a finished game off the app\'s My Games use warapp_close_finished_game. ' +
           'While the game is played or picked with a card in play, `cards` is my hand from the live board (one more ' +
           'request): `held` (each card type with `count`), `total`, `maxCardsHold`, and `pieces` (per card in play, the ' +
-          'pieces toward the next one and `of` how many make one; read by shape, UNVERIFIED live; `null` when unread), and ' +
+          'pieces toward the next one, `of` how many make one, `turnsAway` — capturing turns to the next, `guaranteed` and ' +
+          '`fastest`, assuming a capture every turn — and `firstPlayableTurn`; read by shape, UNVERIFIED live; `null` when ' +
+          'unread; `turnsAwayNote` says what the turns assume, or why they are null), and ' +
           '`settings` (each card in play with a `duration`, and Sanctions\' `percentage` — negative raises the target\'s income — ' +
           'with its `effect` and `targets`: opponents, or your side when negative) — a ' +
           'failed read is `cardsUnread`, never an error. ' +

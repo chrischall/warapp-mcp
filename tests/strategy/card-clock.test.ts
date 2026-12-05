@@ -2,7 +2,7 @@
 // (pieces per card, starting pieces, guaranteed pieces per turn, pieces handed out per turn).
 import { describe, expect, it } from 'vitest';
 import { normalizeSettings } from '../../src/normalize.js';
-import { capturePieceValue, cardArmiesBy, cardArmyCeiling, cardClock, reinforcementHand } from '../../src/strategy/card-clock.js';
+import { capturePieceValue, cardArmiesBy, cardArmyCeiling, cardClock, reinforcementHand, turnsToCard } from '../../src/strategy/card-clock.js';
 import { fixtureSettings } from '../analysis/helpers.js';
 
 const card = (o: Record<string, unknown>) => ({ NumPieces: 4, InitialPieces: 0, MinimumPiecesPerTurn: 0, Weight: 1, ...o });
@@ -210,5 +210,40 @@ describe('reinforcementHand (#275 review): the Reinforcement cards a player can 
     expect(reinforcementHand(r({}, { NumberOfCardsToReceiveEachTurn: undefined }), 9)).toEqual({ cards: null, armiesPerCard: 7 });
     expect(reinforcementHand(r({ Mode: 'ProgressiveByNumberOfTurns' }), 9)?.armiesPerCard).toBeNull();
     expect(reinforcementHand(settings({ NumberOfCardsToReceiveEachTurn: 1, SpyCard: card({}) }), 9)).toBeUndefined();
+  });
+});
+
+describe('turnsToCard: capturing turns to the next card, from the pieces held now (play-session request)', () => {
+  it('counts from the pieces held: the minimum alone is guaranteed, every random piece is the fastest', () => {
+    // The lobby fixture: 6 pieces a turn, 1 always Reinforcement, 5 random among the six cards.
+    const clock = cardClock(fixtureSettings())!;
+    // Reinforcement 2 of 5: 3 more, 1 a turn guaranteed, 6 a turn at best.
+    expect(turnsToCard(clock, 'Reinforcement', 2)).toEqual({ guaranteed: 3, fastest: 1 });
+    // Sanctions 6 of 8: no minimum, so nothing guarantees it; 5 random pieces a turn at best.
+    expect(turnsToCard(clock, 'Sanctions', 6)).toEqual({ guaranteed: null, fastest: 1 });
+    expect(turnsToCard(clock, 'Sanctions', 0)).toEqual({ guaranteed: null, fastest: 2 });
+    // A card not in play is unknown.
+    expect(turnsToCard(clock, 'Bomb', 0)).toBeUndefined();
+  });
+
+  it('a card that is the only one drawn at random gets every random piece for certain', () => {
+    const clock = cardClock(
+      settings({
+        NumberOfCardsToReceiveEachTurn: 3,
+        ReinforcementCard: card({ NumPieces: 6, MinimumPiecesPerTurn: 1, Weight: 0 }),
+        DiplomacyCard: card({ NumPieces: 6, Weight: 1 }),
+      }),
+    )!;
+    // Diplomacy 5 of 6: all 2 random pieces are Diplomacy's.
+    expect(turnsToCard(clock, 'Diplomacy', 5)).toEqual({ guaranteed: 1, fastest: 1 });
+    expect(turnsToCard(clock, 'Diplomacy', 1)).toEqual({ guaranteed: 3, fastest: 3 });
+    // Reinforcement weight 0: its minimum is the whole rate.
+    expect(turnsToCard(clock, 'Reinforcement', 4)).toEqual({ guaranteed: 2, fastest: 2 });
+  });
+
+  it('is null when the pieces per turn are not in the settings (never a guess)', () => {
+    const clock = cardClock(settings({ ReinforcementCard: card({ NumPieces: 5, MinimumPiecesPerTurn: 1 }) }))!;
+    expect(clock.piecesPerTurnKnown).toBe(false);
+    expect(turnsToCard(clock, 'Reinforcement', 2)).toBeNull();
   });
 });
