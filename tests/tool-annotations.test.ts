@@ -171,6 +171,7 @@ describe('tool annotations', () => {
       'warapp_team_brief',
       'warapp_team_surrender',
       'warapp_track_opponents',
+      'warapp_trade_view',
       'warapp_turn_history',
       'warapp_turn_queue',
       'warapp_uncommit_turn',
