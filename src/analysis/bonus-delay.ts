@@ -1,13 +1,17 @@
 // #505: on turns 1–4, or while #319's opening warning fires, orders that drop a capture the default plan
-// makes toward the nearest bonus (rule 4f's, `planCloseness`) are told what it costs: when that bonus now
-// finishes against when the default plan finishes it ("these orders finish bonus X on turn 4 instead of
-// turn 3"). Advice only: never a refusal.
+// makes toward the nearest bonus (rule 4f's, `planCloseness`) are told what it costs. Every bonus either set
+// of orders (the default plan's, the given ones) completes or advances is compared: when it finishes on the
+// given orders against when it finishes on the plan's, weighed by the bonus income each earns by a short
+// horizon (this turn + {@link BONUS_DELAY_HORIZON}). A delay alone warns as it always did ("these orders finish
+// bonus X on turn 4 instead of turn 3"); a delay the same orders make up for elsewhere (another bonus finished
+// sooner) warns only when the income lost by the horizon is the larger, and names both sides. Advice only:
+// never a refusal.
 //
-// Each finish turn is rule 4f's turns-to-finish read on the board after the turn: each set of orders
-// (the default plan's, the given ones) is resolved with the turn simulator, mine alone (the rest of the
-// board stands still, luck at its expectation), the next turn planned on the result at the income it
-// leaves, and its `turnsOf` for the bonus read (`planCloseness`). A bonus complete after the turn finishes
-// this turn. No I/O, ids ascending.
+// Each finish turn is rule 4f's turns-to-finish read on the board after the turn: each set of orders is
+// resolved once with the turn simulator, mine alone (the rest of the board stands still, luck at its
+// expectation), the next turn planned once on the result at the income it leaves, and its `turnsOf` read for
+// every positive bonus (`planCloseness`). A bonus complete after the turn finishes this turn. No I/O, ids
+// ascending.
 import type { BoardState } from '../board.js';
 import { planCloseness, planTurn, type PlanInput, type TurnPlan } from './planner.js';
 import { boardIncome } from './player.js';
@@ -16,22 +20,49 @@ import { simulateTurn, type SimSettings, type SimTerritory } from './turn-sim.js
 /** The last turn the check runs on without #319 firing. */
 export const BONUS_DELAY_LAST_TURN = 4;
 
+/** The turns past this one over which a finish turn's income is weighed (the horizon is the turn + 4). */
+export const BONUS_DELAY_HORIZON = 4;
+
 /** What a set of orders sent: the deploys and the attack and transfer orders. */
 export interface GivenOrders {
   deploys: readonly { territoryId: number; armies: number }[];
   moves: readonly { from: number; to: number; armies: number }[];
 }
 
-export interface BonusDelay {
+/** One bonus whose finish turn the given orders move. */
+export interface BonusShift {
   bonusId: number;
   /** The bonus's name on the map. */
   bonus: string;
-  /** The nearest bonus's missing members the default plan attacks and the given orders do not. */
-  dropped: number[];
-  /** The turn the default plan's orders finish the bonus on. */
+  /** Its value on the map the plan reads (the game's overrides applied). */
+  value: number;
+  /** The turn the default plan's orders finish it on. */
   plannedTurn: number;
   /** The turn the given orders finish it on. */
   givenTurn: number;
+}
+
+export interface BonusDelay {
+  /** The worst delay's bonus (the most income lost by the horizon); kept for compatibility. */
+  bonusId: number;
+  /** The worst delay's name on the map. */
+  bonus: string;
+  /** The nearest bonus's missing members the default plan attacks and the given orders do not. */
+  dropped: number[];
+  /** Rule 4f's nearest bonus's name, which `dropped` advance. */
+  nearest: string;
+  /** The turn the default plan's orders finish the worst delay's bonus on. */
+  plannedTurn: number;
+  /** The turn the given orders finish it on. */
+  givenTurn: number;
+  /** Every bonus the given orders finish later, worst first. */
+  delays: BonusShift[];
+  /** Every bonus the given orders finish sooner, best first. */
+  gains: BonusShift[];
+  /** The bonus income the given orders earn by `horizon` less what the plan's earn (negative: they earn less). */
+  net: number;
+  /** The last turn the income is counted to (this turn + {@link BONUS_DELAY_HORIZON}). */
+  horizon: number;
   /** Whether #319 fired (else the turn is in 1–4). */
   spread: boolean;
 }
@@ -52,11 +83,11 @@ const landOf = (b: BoardState, me: number) =>
   new Set(b.territories.flatMap((t) => (t.owner.kind === 'player' && t.owner.playerId === me ? [t.territoryId] : [])));
 
 /**
- * The turn `orders` finish `bonusId` on: this turn when it is held in full after them, else this turn
- * plus rule 4f's turns to finish on the board they leave (planned at the income they leave); `undefined`
- * when the next plan has no figure for it.
+ * The turn `orders` finish each positive bonus on: this turn when it is held in full after them, else this
+ * turn plus rule 4f's turns to finish on the board they leave (planned once, at the income they leave); a
+ * bonus the next plan has no figure for is absent. One simulation and at most one plan per order set.
  */
-function finishTurn(input: PlanInput, turn: number, bonusId: number, orders: GivenOrders, plan: (i: PlanInput) => TurnPlan): number | undefined {
+function finishTurns(input: PlanInput, turn: number, orders: GivenOrders, plan: (i: PlanInput) => TurnPlan): Map<number, number> {
   const r = simulateTurn({
     graph: input.graph,
     board: input.board,
@@ -73,9 +104,15 @@ function finishTurn(input: PlanInput, turn: number, bonusId: number, orders: Giv
       return s ? { ...t, owner: ownerOf(s.owner), armies: s.owner === 'unknown' ? t.armies : s.armies } : t;
     }),
   };
-  const members = input.graph.map.bonuses.find((b) => b.id === bonusId)?.territoryIds ?? [];
   const held = landOf(after, input.me);
-  if (members.length && members.every((t) => held.has(t))) return turn;
+  const out = new Map<number, number>();
+  const open: number[] = [];
+  for (const b of input.graph.map.bonuses) {
+    if (!(b.value > 0) || !b.territoryIds.length) continue;
+    if (b.territoryIds.every((t) => held.has(t))) out.set(b.id, turn);
+    else open.push(b.id);
+  }
+  if (!open.length) return out;
   const rules = { base: input.settings?.baseIncome ?? 0, per: 0 };
   const gain = boardIncome(input.graph, held, rules).total - boardIncome(input.graph, landOf(input.board, input.me), rules).total;
   const next = plan({
@@ -86,14 +123,30 @@ function finishTurn(input: PlanInput, turn: number, bonusId: number, orders: Giv
     turn: turn + 1,
     ...(input.game ? { game: { ...input.game, turn: turn + 1 } } : {}),
   });
-  const turns = planCloseness(next)?.turns.get(bonusId);
-  return turns === undefined ? undefined : turn + Math.max(1, turns);
+  const turns = planCloseness(next)?.turns;
+  for (const id of open) {
+    const n = turns?.get(id);
+    if (n !== undefined) out.set(id, turn + Math.max(1, n));
+  }
+  return out;
+}
+
+/** The turns a bonus finished on turn `finish` pays by `horizon` (held after that turn, paying from the next). */
+const paidBy = (finish: number, horizon: number) => Math.max(0, horizon - finish);
+
+/** The positive bonuses with a member, not mine at the start, that `moves` attack. */
+function advanced(input: PlanInput, moves: GivenOrders['moves']): number[] {
+  const mine = landOf(input.board, input.me);
+  const hit = new Set(moves.filter((m) => !mine.has(m.to)).map((m) => m.to));
+  return input.graph.map.bonuses.filter((b) => b.value > 0 && b.territoryIds.some((t) => hit.has(t))).map((b) => b.id);
 }
 
 /**
- * #505: whether `given` drops a capture `plan` (the default plan on `input`) makes toward rule 4f's
- * nearest bonus, on turns 1–{@link BONUS_DELAY_LAST_TURN} or while #319 fires, and finishes that bonus
- * later for it; `undefined` otherwise (no such capture dropped, no later finish, or no figure). Pure.
+ * #505: whether `given` drops a capture `plan` (the default plan on `input`) makes toward rule 4f's nearest
+ * bonus, on turns 1–{@link BONUS_DELAY_LAST_TURN} or while #319 fires, and so earns less bonus income by the
+ * horizon. Every bonus either set completes or advances (and the nearest) is compared; a delay is weighed
+ * against the bonuses the same orders finish sooner. `undefined` otherwise: no such capture dropped, no delay,
+ * gains that make up for the delays, or no figure. Pure.
  */
 export function bonusDelay(a: { input: PlanInput; plan: TurnPlan; given: GivenOrders; planner?: (i: PlanInput) => TurnPlan }): BonusDelay | undefined {
   const { input, plan, given } = a;
@@ -102,26 +155,67 @@ export function bonusDelay(a: { input: PlanInput; plan: TurnPlan; given: GivenOr
   if (turn === undefined || turn === null || !c || c.nearest === undefined) return undefined;
   if (!(turn >= 1 && turn <= BONUS_DELAY_LAST_TURN) && !c.spread) return undefined;
   const missing = new Set(c.remaining.get(c.nearest) ?? []);
-  const sent = new Set(given.moves.filter((m) => !landOf(input.board, input.me).has(m.to)).map((m) => m.to));
+  const mine = landOf(input.board, input.me);
+  const sent = new Set(given.moves.filter((m) => !mine.has(m.to)).map((m) => m.to));
   const toward = new Set(plan.expected.captures.filter((t) => missing.has(t)));
   const dropped = [...new Set(plan.moves.filter((m) => toward.has(m.to) && !sent.has(m.to)).map((m) => m.to))].sort((x, y) => x - y);
   if (!dropped.length) return undefined;
   const planner = a.planner ?? planTurn;
-  const planned = finishTurn(input, turn, c.nearest, { deploys: plan.deploys, moves: plan.moves }, planner);
-  const givenTurn = finishTurn(input, turn, c.nearest, given, planner);
-  if (planned === undefined || givenTurn === undefined || givenTurn <= planned) return undefined;
-  const bonus = input.graph.map.bonuses.find((b) => b.id === c.nearest)?.name ?? `#${c.nearest}`;
-  return { bonusId: c.nearest, bonus, dropped, plannedTurn: planned, givenTurn, spread: c.spread };
+  const planned = finishTurns(input, turn, { deploys: plan.deploys, moves: plan.moves }, planner);
+  const got = finishTurns(input, turn, given, planner);
+  const horizon = turn + BONUS_DELAY_HORIZON;
+  const ids = new Set<number>([c.nearest, ...advanced(input, plan.moves), ...advanced(input, given.moves)]);
+  for (const m of [planned, got]) for (const [id, f] of m) if (f === turn) ids.add(id);
+  const delays: BonusShift[] = [];
+  const gains: BonusShift[] = [];
+  let net = 0;
+  for (const id of [...ids].sort((x, y) => x - y)) {
+    const p = planned.get(id);
+    const g = got.get(id);
+    const b = input.graph.map.bonuses.find((x) => x.id === id);
+    if (p === undefined || g === undefined || p === g || !b) continue;
+    net += b.value * (paidBy(g, horizon) - paidBy(p, horizon));
+    (g > p ? delays : gains).push({ bonusId: id, bonus: b.name || `#${id}`, value: b.value, plannedTurn: p, givenTurn: g });
+  }
+  if (!delays.length) return undefined;
+  // A delay alone warns as it always did; one the same orders make up for warns only when it costs more by the horizon.
+  if (gains.length && net >= 0) return undefined;
+  const cost = (s: BonusShift) => s.value * Math.abs(paidBy(s.givenTurn, horizon) - paidBy(s.plannedTurn, horizon));
+  const rank = (x: BonusShift, y: BonusShift) =>
+    cost(y) - cost(x) || Math.abs(y.givenTurn - y.plannedTurn) - Math.abs(x.givenTurn - x.plannedTurn) || x.bonusId - y.bonusId;
+  delays.sort(rank);
+  gains.sort(rank);
+  const worst = delays[0]!;
+  const nearest = input.graph.map.bonuses.find((b) => b.id === c.nearest)?.name ?? `#${c.nearest}`;
+  return {
+    bonusId: worst.bonusId,
+    bonus: worst.bonus,
+    dropped,
+    nearest,
+    plannedTurn: worst.plannedTurn,
+    givenTurn: worst.givenTurn,
+    delays,
+    gains,
+    net,
+    horizon,
+    spread: c.spread,
+  };
 }
 
-/** #505: the warning for a {@link BonusDelay}; none without one. Advice only, no names but the bonus's. */
+const shiftText = (s: BonusShift) => `bonus ${s.bonus} on turn ${s.givenTurn} instead of turn ${s.plannedTurn}`;
+
+/** #505: the warning for a {@link BonusDelay}; none without one. Advice only, no names but the bonuses'. */
 export function bonusDelayWarning(d: BonusDelay | undefined): string | undefined {
   if (!d) return undefined;
   const ts = d.dropped.map((t) => `territory ${t}`).join(', ');
+  const caps = `capture${d.dropped.length === 1 ? '' : 's'} of ${ts}`;
+  const onlyNearest = d.delays.length === 1 && !d.gains.length && d.delays[0]!.bonus === d.nearest;
+  const toward = onlyNearest ? 'toward it' : `toward bonus ${d.nearest}`;
+  const finishes = d.delays.map(shiftText).join(', ') + (d.gains.length ? `, but ${d.gains.map(shiftText).join(', ')}` : '');
+  const net = d.gains.length ? `; net −${Math.abs(d.net)} armies of bonus income by turn ${d.horizon}` : '';
   return (
-    `These orders finish bonus ${d.bonus} on turn ${d.givenTurn} instead of turn ${d.plannedTurn} (#505): they drop the default plan's ` +
-    `capture${d.dropped.length === 1 ? '' : 's'} of ${ts} toward it, the nearest bonus to complete (rule 4f` +
-    `${d.spread ? "; #319's opening warning fires" : ''}). Each turn is rule 4f's turns to finish on the board each set of orders ` +
-    'leaves, the rest of the board standing still. Advice only: the orders are sent as given.'
+    `These orders finish ${finishes} (#505)${net}: they drop the default plan's ${caps} ${toward}, the nearest bonus to ` +
+    `complete (rule 4f${d.spread ? "; #319's opening warning fires" : ''}). Each turn is rule 4f's turns to finish on the ` +
+    'board each set of orders leaves, the rest of the board standing still. Advice only: the orders are sent as given.'
   );
 }

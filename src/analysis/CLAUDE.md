@@ -950,9 +950,15 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   first_mover) differ from the default plan by design. Report only: no plan reads it, so the golden corpus is
   unchanged.
   #505 (`src/analysis/bonus-delay.ts`): on turns 1–4 or while #319 fires, the same default plan also gives
-  `bonusDelay` when the given orders drop a capture it makes toward rule 4f's nearest bonus and so finish it later
-  (each finish turn is rule 4f's `turnsOf` on the next plan after each set of orders, read through `planCloseness`, a
-  side table off the plan's JSON); check_plan and the submit preview warn, never refuse. Golden unchanged.
+  `bonusDelay` when the given orders drop a capture it makes toward rule 4f's nearest bonus and so earn less bonus
+  income (each finish turn is rule 4f's `turnsOf` on the next plan after each set of orders — one simulation and one
+  plan per set — read through `planCloseness`, a side table off the plan's JSON; a bonus held after the turn finishes
+  this turn). Every positive bonus either set completes or advances (and the nearest) is compared: `delays` (finished
+  later), `gains` (sooner) and `net` = Σ value × (turns held by `horizon`, the turn + `BONUS_DELAY_HORIZON` (4), given −
+  planned). A delay alone warns as before; with gains it warns only when `net` < 0, naming both sides ("finishes South
+  America on turn 3 instead of 2, but Scandinavia on turn 2 instead of 3; net −N … by turn T") — before, the nearest
+  bonus alone was weighed and a swap that finished another bonus sooner warned anyway. `bonusId`/`givenTurn` are the
+  worst delay's. check_plan and the submit preview warn, never refuse. Golden unchanged.
 - **A hollow interior with the guard off (#275, pattern 2).** `src/analysis/breach.ts` (pure, `breachBehind`):
   a border's breach is my territories within two steps behind it (through my holdings) that face no enemy or
   fog, that no other front of mine reaches within two steps (so nothing is counted twice), and that are hollow
