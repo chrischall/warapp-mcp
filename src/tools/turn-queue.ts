@@ -143,6 +143,7 @@ export function compactPlan(s: Rec, includeOrders: boolean): Rec {
     bonusesAtRisk: arr(s.bonusesAtRisk).map((b) => b.id),
     conceded: Array.isArray(s.conceded) ? s.conceded.length : 0,
     ...(isRecord(s.commander) ? { commander: s.commander } : {}),
+    ...(typeof s.cardsNext === 'string' ? { cardsNext: s.cardsNext } : {}),
     warnings: s.warnings,
     orders: includeOrders ? orders : orders.length,
   };
@@ -318,7 +319,8 @@ export const QUEUE_NOTE =
   'there (private, team, group), newest first cut, "unread" by THIS MACHINE\'s chat cursor (warapp_get_chat mark_seen), not ' +
   'war.app\'s read marks, never marked seen; the chat read has its own timeout, so a slow one leaves the plan intact ' +
   '(diplomacy.unread: unreadable). strikes: the strike options (territory, need, needIfReinforced, valuePerArmy, ' +
-  `eliminates), at most ${QUEUE_STRIKES_MAX}. A plan past its timeout is stopped: it starts no further war.app request (one already sent ` +
+  `eliminates), at most ${QUEUE_STRIKES_MAX}. cardsNext: one line of the capturing turns to each next card from the pieces held (a ` +
+  'capture every turn assumed; pieces UNVERIFIED live; warapp_get_game `cards.pieces` has the figures). A plan past its timeout is stopped: it starts no further war.app request (one already sent ' +
   'finishes). A brief over ' +
   `${MAX_BRIEF_CHARS} characters is cut (\`cut\` names the parts, each list's \`…More\` counts the rest). more: waiting ` +
   'games left for another call (pass them as game_ids).';

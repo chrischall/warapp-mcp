@@ -239,7 +239,7 @@ import { incomeRules } from '../analysis/player.js';
 import { recordIncomeLow } from '../decision-log.js';
 import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
 import { scoutAtFirstContact } from './scout.js';
-import { cardsSeen } from '../card-state.js';
+import { cardState, cardsNextLine, cardsSeen } from '../card-state.js';
 import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
@@ -3329,7 +3329,7 @@ function planTurnInput() {
             'false: the older prose answer in `view`\'s rung (compact: deploys, moves, headroom, frontier, profile). true: the ' +
               'plan as data only (#791), what warapp_turn_queue reads, in place of `view`: the default\'s figures uncapped to ' +
               `${BRIEF_LIST_MAX} rows (\`borders\` with \`vsStacks\`/\`vsDeploy\`, \`freeCaptures\` and \`strikes\` with their sources), ` +
-              `the first ${STRIKES_MAX} strikes, a \`warnings\` count, \`weakest\` and \`elimination\`. Report only: the orders are the same in every view.`,
+              `the first ${STRIKES_MAX} strikes, a \`warnings\` count, \`weakest\`, \`elimination\` and \`cardsNext\` (one line of the capturing turns to each next card). Report only: the orders are the same in every view.`,
           ),
         eliminate: z.coerce
           .number()
@@ -4033,7 +4033,11 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           warnings: warnings.length,
           orders,
         });
-      if (structured && brief) return respond('compact', VIEWS, () => structuredAnswer(brief));
+      if (structured && brief) {
+        // Play-session request: warapp_turn_queue's one line of the capturing turns to each next card, from this read.
+        const cardsNext = cardsNextLine(cardState(info, handOwners(game, me), game.settings, currentTurn(game)));
+        return respond('compact', VIEWS, () => ({ ...structuredAnswer(brief), ...(cardsNext ? { cardsNext } : {}) }));
+      }
       // The lean default (owner, 2026-12-04): what the play loop reads, every list capped and counted.
       if (lean && brief)
         return respond('compact', VIEWS, () => {

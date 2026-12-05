@@ -15,7 +15,7 @@ import { cardState } from '../card-state.js';
 import type { Game, GameSettings } from '../normalize.js';
 import { handOwners } from './card-advice.js';
 import { Method, writeBeginFirstTurnParams } from '../protocol/methods.js';
-import { gameIdArg, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
+import { currentTurn, gameIdArg, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { readLatestBoard, requireApprovedAccount, SPEED_FIRST_TURN_MOVE_ORDER, writeAccount, type LiveContext } from './live-context.js';
 import { defineGatedWrite, mySeat, refuse, requireMe, requirePlaying, sendAndVerify } from './write-kit.js';
@@ -36,7 +36,7 @@ interface BeginState {
   /** The account the plan checked and the gate bound (its GameFeed id). */
   me: number;
   /** With a card in play: the in-game ids whose cards are my hand, and the settings (the pieces per card). */
-  hand?: { owners: number[]; settings: GameSettings };
+  hand?: { owners: number[]; settings: GameSettings; turn: number | null };
 }
 
 const gameLabel = (game: Game): string => game.name ?? `game ${game.id}`;
@@ -89,7 +89,7 @@ export function registerBeginTurnTool(server: McpServer, ctx: LiveContext): void
         'submit at once (warapp_plan_turn, then warapp_submit_turn; in manual distribution, the picks). ' +
         'Refuses games past their first turn, games without the speed first turn, games you are not ' +
         'playing, and games whose board is already visible; reads the board back to report `begun` (with a card in ' +
-        'play, `cards`: the hand by type with counts, the pieces toward the next card and the card settings — Sanctions\' ' +
+        'play, `cards`: the hand by type with counts, the pieces toward the next card with the capturing turns to it, and the card settings — Sanctions\' ' +
         'percentage and whom it goes on — as warapp_get_game shows it). ' +
         `The BeginFirstTurn encoding is read from the war.app client, not yet verified live. ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
@@ -140,7 +140,7 @@ export function registerBeginTurnTool(server: McpServer, ctx: LiveContext): void
             name,
             picking,
             me,
-            ...(game.settings?.cards.length ? { hand: { owners: handOwners(game, mySeat(game, me)), settings: game.settings } } : {}),
+            ...(game.settings?.cards.length ? { hand: { owners: handOwners(game, mySeat(game, me)), settings: game.settings, turn: currentTurn(game) } } : {}),
           } satisfies BeginState,
         };
       },
@@ -181,7 +181,7 @@ export function registerBeginTurnTool(server: McpServer, ctx: LiveContext): void
           classify: ({ territories: read, info }, ignored) => {
             const territories = read ?? undefined;
             // My hand once the board shows (owner request 2026-11-24): whole cards by type and pieces toward the next.
-            const cards = territories && hand ? cardState(info, hand.owners, hand.settings) : undefined;
+            const cards = territories && hand ? cardState(info, hand.owners, hand.settings, hand.turn) : undefined;
             if (!territories && ignored) {
               return {
                 status: 'not_begun' as const,

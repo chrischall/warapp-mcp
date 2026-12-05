@@ -38,7 +38,7 @@ interface CardClockEntry {
   pieceValue?: number;
 }
 
-interface CardClock {
+export interface CardClock {
   /** Pieces a capturing player receives each turn (at least the sum of the minimums). */
   piecesPerTurn: number;
   /** Of those, the pieces drawn at random by weight. */
@@ -119,6 +119,23 @@ export function cardClock(settings: GameSettings | undefined): CardClock | undef
     playsHidden: boolOrNull(raw.CardPlayingsFogged),
     cards,
   };
+}
+
+/**
+ * Capturing turns until the next `card` from `held` pieces (play-session request): `guaranteed` from what every capturing
+ * turn is sure to bring (its minimum, plus every random piece when it is the only card drawn at random), `fastest` when
+ * every random piece is its own; `null` in a field when it never comes that way. `null` when the game's pieces per turn
+ * are not in its settings (never a guess); `undefined` when the card is not in play. Assumes a capture every turn.
+ */
+export function turnsToCard(clock: CardClock, card: string, held: number): { guaranteed: number | null; fastest: number | null } | null | undefined {
+  const c = clock.cards.find((e) => e.card === card);
+  if (!c) return undefined;
+  if (!clock.piecesPerTurnKnown) return null;
+  const drawable = clock.cards.filter((e) => e.weight > 0).length;
+  const need = c.pieces - held;
+  const fastestRate = c.minimumPerTurn + (c.weight > 0 ? clock.randomPerTurn : 0);
+  const guaranteedRate = c.minimumPerTurn + (c.weight > 0 && drawable === 1 ? clock.randomPerTurn : 0);
+  return { guaranteed: perTurn(need, guaranteedRate), fastest: perTurn(need, fastestRate) };
 }
 
 /** What one turn with a capture earns in card pieces, in armies (#127). */

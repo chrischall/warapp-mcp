@@ -140,6 +140,11 @@ describe('compactPlan (#816)', () => {
     orders: [{ type: 'deploy' }, { type: 'attack' }],
   };
 
+  it('carries the one-line turns to each next card when the plan has one', () => {
+    expect(compactPlan({ ...structured, cardsNext: 'Capturing turns to the next card …' }, false).cardsNext).toBe('Capturing turns to the next card …');
+    expect(compactPlan(structured, false)).not.toHaveProperty('cardsNext');
+  });
+
   it('keeps figures and ids, only the borders that need a decision, and counts what it leaves out', () => {
     const c = compactPlan(structured, false);
     expect(c).toMatchObject({
