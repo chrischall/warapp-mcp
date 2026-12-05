@@ -146,7 +146,5 @@ export function payload<T = Record<string, unknown>>(result: unknown): T {
   return parseToolResult<T>(result as CallToolResult);
 }
 
-/** The text of a (usually failing) tool result. */
-export function textOf(result: unknown): string {
-  return ((result as CallToolResult).content as Array<{ text: string }>)[0]!.text;
-}
+/** The text of a (usually failing) tool result: mcp-utils' kit `textOf` (every text block, joined). */
+export { textOf } from '@chrischall/mcp-utils/test';

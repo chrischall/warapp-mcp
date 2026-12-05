@@ -1,6 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestHarness, type TestHarness } from '@chrischall/mcp-utils/test';
+import {
+  checkManifestRoster,
+  checkPackaging,
+  checkReleaseFiles,
+  createTestHarness,
+  type TestHarness,
+} from '@chrischall/mcp-utils/test';
 import { registerAllTools } from '../src/tools/index.js';
 import { PRESSURE_FACTOR } from '../src/analysis/planner.js';
 import { MAX_DECISION_GAMES } from '../src/decision-log.js';
@@ -14,6 +20,7 @@ import { claudeMd } from './helpers/claude-md.js';
  * registers, or an mcpb host never shows the missing tool; every version file
  * release-please bumps must be registered in extra-files.
  */
+const ROOT = new URL('..', import.meta.url).pathname;
 const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const pkg = read('../package.json') as {
   name: string;
@@ -61,13 +68,12 @@ describe('packaging', () => {
     expect(pkg.allowScripts).toEqual({ esbuild: false, fsevents: false });
   });
 
-  it('manifest.json lists exactly the registered tools, each with a description', () => {
-    const manifest = read('../manifest.json') as { tools: Array<{ name: string; description: string }> };
-    expect(manifest.tools.map((t) => t.name).sort()).toEqual(registered.map((t) => t.name).sort());
-    expect(manifest.tools.filter((t) => !t.description.trim())).toEqual([]);
+  it('manifest.json, server.json and the plugin files pass the fleet packaging checks (mcp-utils kit)', () => {
+    expect(checkPackaging({ root: ROOT })).toEqual([]);
   });
 
-  it('every registered tool has a description and the warapp_ prefix', () => {
+  it('manifest.json lists exactly the registered tools, each with a description and the warapp_ prefix', () => {
+    expect(checkManifestRoster({ root: ROOT, registered, prefix: 'warapp' })).toEqual([]);
     expect(registered.filter((t) => !t.description?.trim()).map((t) => t.name)).toEqual([]);
     expect(registered.filter((t) => !t.name.startsWith('warapp_')).map((t) => t.name)).toEqual([]);
   });
@@ -83,55 +89,10 @@ describe('packaging', () => {
     expect(server.packages.map((p) => p.identifier)).toEqual([pkg.name]);
   });
 
-  it('every version file agrees with package.json', () => {
-    const manifest = read('../manifest.json') as { version: string };
-    const server = read('../server.json') as { version: string; packages: Array<{ version: string }> };
-    const plugin = read('../.claude-plugin/plugin.json') as { version: string };
-    const market = read('../.claude-plugin/marketplace.json') as {
-      metadata: { version: string };
-      plugins: Array<{ version: string }>;
-    };
-    const rpManifest = read('../.release-please-manifest.json') as Record<string, string>;
-    const versions = [
-      manifest.version,
-      server.version,
-      ...server.packages.map((p) => p.version),
-      plugin.version,
-      market.metadata.version,
-      ...market.plugins.map((p) => p.version),
-      rpManifest['.'],
-    ];
-    expect(new Set(versions)).toEqual(new Set([pkg.version]));
-  });
-
-  it('release-please bumps every version file', () => {
-    const cfg = read('../release-please-config.json') as {
-      packages: Record<
-        string,
-        {
-          'package-name': string;
-          'initial-version': string;
-          'bump-minor-pre-major': boolean;
-          'extra-files': Array<string | { path: string; jsonpath: string }>;
-        }
-      >;
-    };
-    const root = cfg.packages['.']!;
-    expect(root['package-name']).toBe(pkg.name);
-    expect(root['initial-version']).toBe('0.1.0');
-    expect(root['bump-minor-pre-major']).toBe(true);
-    const keys = root['extra-files'].map((f) => (typeof f === 'string' ? f : `${f.path}#${f.jsonpath}`));
-    expect(keys).toEqual(
-      expect.arrayContaining([
-        'manifest.json#$.version',
-        'server.json#$.version',
-        'server.json#$.packages[*].version',
-        '.claude-plugin/plugin.json#$.version',
-        '.claude-plugin/marketplace.json#$.plugins[*].version',
-        '.claude-plugin/marketplace.json#$.metadata.version',
-        'src/version.ts',
-      ]),
-    );
+  it('every version file agrees with package.json and release-please bumps each one (mcp-utils kit)', () => {
+    expect(checkReleaseFiles({ root: ROOT })).toEqual([]);
+    const cfg = read('../release-please-config.json') as { packages: Record<string, { 'bump-minor-pre-major': boolean }> };
+    expect(cfg.packages['.']!['bump-minor-pre-major']).toBe(true);
   });
 
   it('.mcp.json launches the scoped package', () => {
@@ -429,7 +390,7 @@ describe('packaging for surrender (phase 11)', () => {
   it('the skill names warapp_surrender as a confirm-gated write in the change group', () => {
     const head = skill.slice(skill.indexOf('tools write'), skill.indexOf('\n\n', skill.indexOf('tools write')));
     expect(head).toContain('warapp_surrender');
-    expect(skill).toMatch(/warapp_surrender[^\n]*\*\*change\*\*|\*\*change\*\*[^.]*warapp_surrender/s);
+    expect(skill).toMatch(/warapp_surrender[^\n]*\*\*change\*\*|\*\*change\*\*[^.]*warapp_surrender|\*\*change:\*\*[^\n]*`warapp_surrender`/s);
   });
 
   it('WEB-PROTOCOL.md documents AcceptSurrender (68): where a pending surrender lives, when mine is owed, the params (#317)', () => {
@@ -514,7 +475,7 @@ describe('packaging for the speed first turn (#44)', () => {
   it('the skill names warapp_begin_turn in the change group and warns that Begin starts the timer', () => {
     const head = skill.slice(skill.indexOf('tools write'), skill.indexOf('\n\n', skill.indexOf('tools write')));
     expect(head).toContain('warapp_begin_turn');
-    expect(skill).toMatch(/warapp_begin_turn[^\n]*\*\*change\*\*|\*\*change\*\*[^.]*warapp_begin_turn/s);
+    expect(skill).toMatch(/warapp_begin_turn[^\n]*\*\*change\*\*|\*\*change\*\*[^.]*warapp_begin_turn|\*\*change:\*\*[^\n]*`warapp_begin_turn`/s);
     expect(skill).toMatch(/Begin[^\n]*timer/);
   });
 
@@ -555,7 +516,7 @@ describe('packaging for uncommit (#61)', () => {
   it('the skill names warapp_uncommit_turn as a confirm-gated write in the change group', () => {
     const head = skill.slice(skill.indexOf('tools write'), skill.indexOf('\n\n', skill.indexOf('tools write')));
     expect(head).toContain('warapp_uncommit_turn');
-    expect(skill).toMatch(/warapp_uncommit_turn[^\n]*\*\*change\*\*|\*\*change\*\*[^.]*warapp_uncommit_turn/s);
+    expect(skill).toMatch(/warapp_uncommit_turn[^\n]*\*\*change\*\*|\*\*change\*\*[^.]*warapp_uncommit_turn|\*\*change:\*\*[^\n]*`warapp_uncommit_turn`/s);
   });
 
   it('WEB-PROTOCOL.md documents UnCommit (80) as verified from the bundle, not live', () => {

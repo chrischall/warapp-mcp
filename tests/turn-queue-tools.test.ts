@@ -1,3 +1,4 @@
+import type { CallToolResult } from '@modelcontextprotocol/server';
 // #816: warapp_turn_queue — one read-only call returning a compact brief for every game waiting on me, boot-soonest
 // first: the list's facts, my strategy note, the structured plan (warapp_plan_turn's `structured: true`, compacted),
 // the stored outlook and the unread diplomacy. Synthetic board on the anonymized lobby fixture's map; no war.app
@@ -373,7 +374,7 @@ describe('warapp_turn_queue (#816)', () => {
     turnQueueTiming.secondMs = 10;
     turnQueueTiming.minReadMs = 50;
     h = await harness(tmp(), { delay: { [Method.GetMyGames]: 1_000 } });
-    const r = (await h.call('warapp_turn_queue', { time_budget_seconds: 20 })) as { isError?: boolean };
+    const r = (await h.call('warapp_turn_queue', { time_budget_seconds: 20 })) as CallToolResult;
     expect(r.isError).toBe(true);
     expect(textOf(r)).toMatch(/did not answer within 20 s/);
   });
@@ -382,7 +383,7 @@ describe('warapp_turn_queue (#816)', () => {
     turnQueueTiming.secondMs = 1;
     turnQueueTiming.minReadMs = 50;
     h = await harness(tmp(), { delay: { [Method.GetMyGames]: 1_000 } });
-    const r = (await h.call('warapp_turn_queue', { time_budget_seconds: 10 })) as { isError?: boolean };
+    const r = (await h.call('warapp_turn_queue', { time_budget_seconds: 10 })) as CallToolResult;
     expect(r.isError).toBe(true);
     expect(textOf(r)).toMatch(/game list did not answer/);
   });
