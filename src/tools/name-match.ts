@@ -55,10 +55,14 @@ export function suggestNames(map: Names, query: string, max = MAX_NAME_SUGGESTIO
   return all.slice(0, max).map(({ kind, id, name }) => ({ kind, id, name }));
 }
 
-/** The bonus whose name is exactly `query` (case-insensitive, trimmed), if any. */
+/** A name lower-cased, trimmed and without a leading "the " (map names often start with one; callers drop it). */
+const bare = (s: string): string => s.trim().toLowerCase().replace(/^the\s+/, '');
+
+/** The bonus whose name is exactly `query` (case-insensitive, trimmed, a leading "the" on either side ignored), if any. */
+
 export function bonusNamed(map: Pick<GameMap, 'bonuses'>, query: string): Bonus | undefined {
-  const q = query.trim().toLowerCase();
-  return q ? map.bonuses.find((b) => b.name.toLowerCase() === q) : undefined;
+  const q = bare(query);
+  return q ? map.bonuses.find((b) => bare(b.name) === q) : undefined;
 }
 
 /**

@@ -56,6 +56,12 @@ describe('bonusNamed', () => {
     expect(bonusNamed(MAP, '  sphynx enclave ')?.id).toBe(10);
     expect(bonusNamed(MAP, 'Sphynx')).toBeUndefined();
   });
+
+  it('ignores a leading "the" on either side (map names often start with one)', () => {
+    expect(bonusNamed(MAP, 'The Sphynx Enclave')?.id).toBe(10);
+    expect(bonusNamed({ bonuses: [{ ...MAP.bonuses.find((b) => b.id === 10)!, name: 'The Sphynx Enclave' }] }, 'sphynx enclave')?.id).toBe(10);
+    expect(bonusNamed(MAP, 'The')).toBeUndefined();
+  });
 });
 
 describe('territoryMissed', () => {
