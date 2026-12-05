@@ -170,12 +170,38 @@ describe('the planner, known to move first: a second withdrawal is not counted t
   });
 
   it('names a border whose hold rests on a withdrawal that is not my first order', () => {
-    // Income 23: reviving conceded T109 takes 12 first, and the 7 T103 needs for its late
-    // withdrawal no longer fit: the warning says it holds only if that withdrawal went first.
-    const p = planTurn(input(23));
-    expect(p.warnings).toContain(
-      "T103 (#103) holds only if my first order is the 7 from T101 (#101): 7 of its armies are withdrawn into it this turn, and I move first, so only my first order runs before player 20's first attack (~23). Its own 12 need 20 to take; 3 more deployed there would hold it with no transfer in.",
+    // Income 16: after the captures' 3 on T7 the 13 left cannot pay T103's 11 and T107's 3, so the
+    // 7 T103 needs for its late withdrawal are not deployed: the warning says it holds only if that
+    // withdrawal went first.
+    const p = planTurn(input(16));
+    expect(p.warnings.join('\n')).toMatch(
+      /T103 \(#103\) holds only if my first order is the 7 from T101 \(#101\): 7 of its armies are withdrawn into it this turn, and I move first, so only my first order runs before player 20's first attack \(~23\)\./,
     );
     expect(p.warnings.join('\n')).not.toMatch(/T3 \(#3\) holds only if/);
+  });
+
+  it('sizes the late withdrawal before reviving a conceded border', () => {
+    // Income 23: moving first, T103 falls whoever moves first without its 7, exactly as conceded
+    // T109 does, so the revival no longer goes ahead of it: T103 (protects +3) gets its 4 + 7 and
+    // T109 (protects +0), which would need 12 more, stays conceded.
+    const p = planTurn(input(23));
+    expect(deployedOn(p, 103)).toBe(11);
+    expect(deployedOn(p, 109)).toBe(0);
+    expect(lostIfIMoveFirst(p)).not.toContain(103);
+    expect(p.warnings.join('\n')).not.toMatch(/T103 \(#103\) holds only if/);
+    expect(p.rationale.join('\n')).not.toMatch(/Hold T109 \(#109\) after all/);
+  });
+
+  it('holds T103 at every income from 17 to 26 when I move first', () => {
+    // Below 17 the leftover cannot pay T103's 11 (plus T7's 3 and T107's 3 the captures take).
+    const falls = [];
+    for (let income = 17; income <= 26; income++)
+      if (lostIfIMoveFirst(planTurn(input(income))).includes(103)) falls.push(income);
+    expect(falls).toEqual([]);
+  });
+
+  it('unchanged when the first mover is not known: the revival still goes first', () => {
+    const p = planTurn({ ...input(23), options: { enemyDeploy: 3 } });
+    expect(p.rationale.join('\n')).toMatch(/Hold T109 \(#109\) after all/);
   });
 });

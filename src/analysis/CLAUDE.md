@@ -1512,14 +1512,20 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     goes into needs its worse-order hold either way, and it is kept back from the one my first
     order goes into; two such borders go most at stake first, neither reserving for the other) — after #121 has held a conceded border after all when the leftover would
     buy comfort margins (a conceded border falls whoever moves first; that one falls only if the
-    opponent does), and #121 may then take back a withdrawal the border it went to needs, paying the
+    opponent does; known to move first, before #121, below), and #121 may then take back a withdrawal the border it went to needs, paying the
     deploy that holds that border without it (spent either way) — what a border keeps from captures and
     top-ups (`keepFor`) leaves them out, and a border that still holds only with them is warned
     "holds only if I move first" (naming why no deploy was made only when that was the reason).
     Known to move first, only the withdrawal in my first slot counts (`firstSlotOf`, plan/withdraw.ts: none when a
     strike, a kill or my commander's walk takes it; the zigzag runs the opponent's first two orders before my second),
     the others are left out the same way ("I move first, but the N withdrawn into it come after my first order"),
-    and a border that holds only with them is warned "holds only if my first order is …". Known means the user said so (`first_mover`,
+    and a border that holds only with them is warned "holds only if my first order is …". Such a border then falls
+    whoever moves first, as a conceded one does, so known to move first the completed members' step and this one
+    run before #121's revival (`reviveLast`, plan/leftover.ts; whether the revival runs is still judged first), and
+    the revival gets what they leave: on the two-copy board of `tests/analysis/late-transfers.test.ts` the revival
+    had spent 12 on a conceded +0 border while a +3 border short 7 for its late withdrawal fell (incomes 22–25);
+    now it holds at every income from 17 (below that the 11 it needs do not fit). Unknown, or the opponent known to
+    move first: unchanged. Golden: 0 of 6253 plans changed (no corpus input revives with a known first move). Known means the user said so (`first_mover`,
     now or on a remembered turn): a first move only the award of picks gives (the wiki's rule, not
     verified live) still orders the moves and decides card advice, but holds treat it as unknown
     (`movesFirstUnverified`) and the warning names the award; so do they when an opponent may hold
@@ -1592,7 +1598,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     cap explains is not read as a border lost.
   - **Leftover** goes to the held border with the most at stake still short of a comfortable
     margin (with several, each is brought to its margin first, and a conceded border the leftover
-    can make hold is held after all before any margin, #121; #257: so is one an idle interior stack
+    can make hold is held after all before any margin, #121 — after #265's completed members and #215's worse-order
+    holds when I am known to move first, before them otherwise; #257: so is one an idle interior stack
     beside it makes hold by transferring in, rule 6's first step, the border the plan attacks from
     first; #260: when none does and the enemy front lies only past a conceded border the plan attacks
     an enemy from (#272: or strictly nearer past it than by any other way, a capture this turn included), rule 6 still steps the stack into that border rather than to a neutral edge no
