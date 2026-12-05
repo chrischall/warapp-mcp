@@ -201,13 +201,13 @@ describe('commitmentWarnings: the new kinds', () => {
   });
   const warn = (
     commitments: RecordedCommitment[],
-    o: { moves?: OrderMove[]; agreements?: Agreement[]; cardPlays?: { card: string; players: number[] }[]; held?: string[]; deploys?: { territory: number; armies: number }[]; turn?: number } = {},
+    o: { moves?: OrderMove[]; agreements?: Agreement[]; cardPlays?: { card: string; players: number[] }[]; held?: string[]; deploys?: { territory: number; armies: number }[]; turn?: number; board?: typeof b } = {},
   ) =>
     commitmentWarnings({
       commitments,
       agreements: o.agreements ?? [],
       graph,
-      board: b,
+      board: o.board ?? b,
       me: ME,
       turn: o.turn ?? TURN,
       moves: o.moves ?? [],
@@ -268,6 +268,12 @@ describe('commitmentWarnings: the new kinds', () => {
       const w = warn([link], { agreements: [ceded], moves: [{ from: 4, to: 5 }] });
       expect(w).toEqual([expect.objectContaining({ moves: [{ index: 0, from: 4, to: 5 }], text: expect.stringMatching(/move 1 \(4 → 5\) attacks it/) })]);
       expect(warn([link], { agreements: [ceded], moves: [{ from: 4, to: 5, transferOnly: true }] })).toEqual([]);
+    });
+
+    it('retaking a ceded territory from a third player is no broken promise', () => {
+      const ceded = withExceptions(agreed(), [{ direction: 'theirs', territories: [5], fromTurn: 5, toTurn: 6, recordedTurn: 5 }]);
+      const third = board([mine(1, 3), mine(2, 3), mine(3, 3), mine(4, 9), mine(5, 4, OTHER), mine(6, 2, P), neutral(7, 2)]);
+      expect(warn([link], { agreements: [ceded], moves: [{ from: 4, to: 5 }], board: third })).toEqual([]);
     });
   });
 });
