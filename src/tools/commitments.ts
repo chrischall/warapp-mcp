@@ -14,17 +14,23 @@ import {
   checkCommitments,
   MAX_MESSAGE_COMMITMENTS,
   MAX_NO_ATTACK_TURNS,
+  PROMISED_CARDS,
+  type CardsInPlay,
   type Commitment,
   type CommitmentCheck,
+  type CommitmentRecord,
   type MessageAudience,
   type OrderMove,
 } from '../analysis/commitments.js';
 import { planTurn } from '../analysis/index.js';
+import { sanctionsSettings } from '../analysis/cards-in-effect.js';
 import { MAX_NOTICE_TURNS, MAX_PARTIES, PACT_RESTS, type AgreementTerms } from '../analysis/relations.js';
+import { cardClock } from '../strategy/card-clock.js';
 import type { Game, GameMap, Player } from '../normalize.js';
 import { nextAgreementId, nextPactId, readLedger } from '../relations-store.js';
 import { readCachedOrders } from '../trend.js';
-import { currentTurn } from './common.js';
+import { boardStateFromLive } from '../live.js';
+import { currentTurn, graphOf } from './common.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
 import { mapOf } from './map.js';
 import { relationPlayers, scopeFrom } from './relations.js';
@@ -56,6 +62,51 @@ const termsArgs = {
   border_cap: z.coerce.number().int().min(0).optional().describe('The most armies either side keeps on a territory of the covered border.'),
   until_turn: z.coerce.number().int().min(1).optional().describe('The last turn the truce binds.'),
 };
+
+/** A card play promised for later (warapp_send_chat's, and warapp_record_agreement's backfill). */
+const cardPlayArg = z
+  .object({
+    kind: z.literal('card-play').describe('I will play this card on these players, once I can or by a turn.'),
+    card: z.enum(PROMISED_CARDS).describe("The card: Diplomacy (two players who may not attack each other) or Sanctions (one player's income)."),
+    player: ref.optional().describe('The player promised (name or GameFeed id); they must read the message. Optional.'),
+    players: z
+      .array(ref)
+      .min(1)
+      .max(2)
+      .optional()
+      .describe('The fixed targets (names or GameFeed ids): Diplomacy two (you may be one), Sanctions one — or fewer, with `among` for the last.'),
+    among: z
+      .array(ref)
+      .min(2)
+      .max(MAX_PARTIES)
+      .optional()
+      .describe("The partner's pick for the last target: one of these players (names or GameFeed ids), decided later."),
+    due: z
+      .union([z.literal('when-complete'), z.object({ by_turn: z.coerce.number().int().min(1).describe('The last turn to play it (this one or later).') })])
+      .describe('"when-complete": as soon as a whole card is in your hand; or { by_turn }: by that turn (inclusive).'),
+  })
+  .describe(
+    'A card play promised for later: refused when the card is not in the game, a target is out or on the wrong side for the ' +
+      "card (Sanctions on your side only when the game's percentage raises income; Diplomacy never between two of your side), or " +
+      'by_turn is past. warapp_submit_turn and warapp_plan_turn warn while you hold the card, it is due and the orders do not play ' +
+      'it; a confirmed submit that plays it marks it fulfilled; one whose by_turn passes unplayed shows as lapsed (never a break).',
+  );
+/** A territory handover on an agreed truce (warapp_send_chat's, and warapp_record_agreement's backfill). */
+const exceptionArg = z
+  .object({
+    kind: z.literal('exception').describe('My partner may take these territories of mine on these turns.'),
+    agreement: z.string().trim().min(1).max(20).describe('The agreed truce (e.g. "a1") or pact ("p1"), active or in notice.'),
+    territories: z.array(ref).min(1).max(MAX_SCOPE_ITEMS).describe('Your territories (names or ids) it covers that the partner may take.'),
+    turns: z
+      .union([z.coerce.number().int().min(1), z.array(z.coerce.number().int().min(1)).length(2)])
+      .describe('One turn, or [from, to] (inclusive), from this turn on.'),
+    leave: z.coerce.number().int().min(0).optional().describe('The most armies you keep on each while it runs ("at most N"; more is warned on, fewer never).'),
+  })
+  .describe(
+    "A territory handover: recorded as a `theirs` exception on the agreement (the partner's take is no break), linked from the " +
+      'ledger. Refused unless the truce is active or in notice, every territory is yours and covered, and the partner reads the ' +
+      'message. warapp_submit_turn warns when orders leave more than `leave` there, or attack one the partner holds.',
+  );
 
 /** One commitment a message declares (warapp_send_chat's `commitments`). */
 export const commitmentArg = z.discriminatedUnion('kind', [
@@ -114,8 +165,13 @@ export const commitmentArg = z.discriminatedUnion('kind', [
       'A truce accepted: a recorded proposal (any terms given must match it; those left out are not compared), or terms ' +
         'the player offered (left out: all territories, 1 turn of notice).',
     ),
+  cardPlayArg,
+  exceptionArg,
 ]);
 export type CommitmentArg = z.infer<typeof commitmentArg>;
+/** A promise already sent in chat, recorded after the fact (warapp_record_agreement's `commitments`): the kinds that run past this turn. */
+export const backfillCommitmentArg = z.discriminatedUnion('kind', [cardPlayArg, exceptionArg]);
+export type BackfillCommitmentArg = z.infer<typeof backfillCommitmentArg>;
 export const commitmentsArg = z
   .array(commitmentArg)
   .max(MAX_MESSAGE_COMMITMENTS)
@@ -123,7 +179,9 @@ export const commitmentsArg = z
   .describe(
     'Everything the message promises, declared here (the text is never read): each is checked against this turn\'s ' +
       'plan (or the orders already submitted) and the agreement ledger, and the send is refused when one is not ' +
-      'carried. Recorded in the ledger once sent; warapp_submit_turn warns when later orders break one.',
+      'carried. Recorded in the ledger once sent; warapp_submit_turn warns when later orders break one. Promises that run ' +
+      'past this turn: `card-play` (a Diplomacy or Sanctions card on players, when complete or by a turn) and `exception` (the ' +
+      'partner may take territories of yours on given turns, at most `leave` armies kept there).',
   );
 
 /**
@@ -203,8 +261,34 @@ export function resolveCommitments(game: Game, map: GameMap, args: readonly Comm
           ...(a.players !== undefined ? { players: a.players.map(pid) } : {}),
           ...(termsGiven(a) ? { terms: givenTermsOf(map, a) } : {}),
         };
+      case 'card-play':
+        return {
+          kind: 'card-play',
+          card: a.card,
+          ...(a.player !== undefined ? { with: pid(a.player) } : {}),
+          ...(a.players !== undefined ? { players: a.players.map(pid) } : {}),
+          ...(a.among !== undefined ? { among: a.among.map(pid) } : {}),
+          due: a.due === 'when-complete' ? 'when-complete' : { byTurn: a.due.by_turn },
+        };
+      case 'exception': {
+        const [fromTurn, toTurn] = typeof a.turns === 'number' ? [a.turns, a.turns] : [a.turns[0]!, a.turns[1]!];
+        return {
+          kind: 'exception',
+          agreement: a.agreement,
+          territories: a.territories.map((t) => resolveTerritory(map, t).id),
+          fromTurn,
+          toTurn,
+          ...(a.leave !== undefined ? { leave: a.leave } : {}),
+        };
+      }
     }
   });
+}
+
+/** The game's cards as a card promise is checked against: the cards in play and the Sanctions percentage (`undefined`: no settings read). */
+export function cardsInPlayOf(game: Game): CardsInPlay | undefined {
+  if (!game.settings) return undefined;
+  return { inPlay: cardClock(game.settings)?.cards.map((c) => c.card) ?? [], sanctionsPercentage: sanctionsSettings(game.settings)?.percentage ?? null };
 }
 
 /** What the send's plan step learnt about a message's commitments. */
@@ -278,6 +362,7 @@ export async function checkMessageCommitments(
     moves,
     source,
     audience,
+    cards: cardsInPlayOf(game),
   });
   const refused = checks.filter((c) => c.refused !== undefined);
   if (refused.length) {
@@ -288,8 +373,80 @@ export async function checkMessageCommitments(
         'promise is not allowed). To promise an attack the plan does not make, submit those orders first (warapp_submit_turn); ' +
         'to change a truce, record it with warapp_record_agreement. A proposal, an acceptance or a notice goes to the ' +
         'partner: privately to that player, or to the whole game; on an n-way truce (`players`, a pact "p<n>") to every party — ' +
-        'a game group holding all of them, or the whole game. A notice on a pact of three or more needs `rest`: ask the owner.',
+        'a game group holding all of them, or the whole game. A notice on a pact of three or more needs `rest`: ask the owner. ' +
+        'A card promise names a card in the game on players still playing, on the side the card allows; an exception names an ' +
+        'agreed truce and covered territories of yours.',
     });
   }
   return { turn, source, commitments, checks, players };
+}
+
+/** What warapp_record_agreement's backfill learnt: each promise checked, its record already carrying `sent_turn` and `backfilled`. */
+export interface BackfilledCommitments {
+  turn: number;
+  sentTurn: number;
+  commitments: Commitment[];
+  checks: CommitmentCheck[];
+  players: ReturnType<typeof relationPlayers>;
+}
+
+/**
+ * warapp_record_agreement's `commitments`: a card-play or exception promise already sent in chat (before
+ * warapp_send_chat could record one), checked by the same code and with the same refusals as a send's —
+ * the card rules and due turn, the truce and my covered territories on the live board — against this turn,
+ * save that an exception is dated from `sentTurn` (it may start then, and is refused only when wholly over),
+ * but with no audience check (no message is sent, so none has readers; the check runs as for a public one)
+ * and no plan (neither kind reads the orders). `sentTurn` may not be after this turn. Each check's record
+ * carries `sentTurn` and `backfilled: true`. Reads GameFeed's game (given) and the live board; writes and
+ * sends nothing.
+ */
+export async function checkBackfillCommitments(ctx: LiveContext, game: Game, me: Player, args: readonly BackfillCommitmentArg[], sentTurn: number): Promise<BackfilledCommitments> {
+  const refuse = (why: string, hint: string): never => {
+    throw new McpToolError(`${why}: nothing was recorded.`, { hint });
+  };
+  if (!ctx.dataDir) refuse('This server has no data directory, so there is no ledger to record into', 'Set MCP_DATA_DIR, or run with a writable home directory.');
+  requireTurnPhase(game);
+  requirePlayingSeat(game, me);
+  const turn = currentTurn(game);
+  if (turn === null) return refuse(`GameFeed did not say which turn game ${game.id} is on, so the commitments cannot be checked`, 'Retry in a moment.');
+  if (sentTurn > turn) refuse(`sent_turn ${sentTurn} is after this turn (${turn})`, 'Give the turn the message was sent on: this one or an earlier one.');
+  const map = mapOf(game);
+  const commitments = resolveCommitments(game, map, args);
+  const { territories } = await loadLiveGame(ctx, game);
+  const ledger = await readLedger(ctx.dataDir!, game.id, me.id);
+  const players = relationPlayers(game.players);
+  const { checks } = checkCommitments({
+    graph: graphOf(map),
+    board: boardStateFromLive(territories, me, game.players),
+    me: me.id,
+    turn,
+    players,
+    agreements: ledger?.agreements ?? [],
+    nextAgreementId: (agreements) => nextAgreementId({ agreements }),
+    pacts: ledger?.pacts ?? [],
+    nextPactId: (pacts) => nextPactId({ pacts }),
+    commitments,
+    moves: [],
+    source: 'plan',
+    audience: { kind: 'public' },
+    cards: cardsInPlayOf(game),
+    sentTurn,
+  });
+  const refused = checks.filter((c) => c.refused !== undefined);
+  if (refused.length) {
+    const lines = refused.map((c) => `commitment ${c.index + 1} (${c.kind}): ${c.refused}`);
+    refuse(
+      `The ledger and the board do not carry ${refused.length === 1 ? 'this commitment' : 'these commitments'} — ${lines.join('; ')}`,
+      'Record only a promise warapp_send_chat would have taken: a card promise names a card in the game on players still playing, on the ' +
+        'side the card allows, due this turn or later; an exception names an agreed truce and covered territories of yours, starting on ' +
+        'sent_turn or later and still running this turn.',
+    );
+  }
+  return {
+    turn,
+    sentTurn,
+    commitments,
+    checks: checks.map((c) => (c.record ? { ...c, record: { ...c.record, sentTurn, backfilled: true } as CommitmentRecord } : c)),
+    players,
+  };
 }
