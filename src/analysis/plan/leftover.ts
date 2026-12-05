@@ -2,8 +2,9 @@
 // income no capture or hold took goes, in order, to a conceded border it can make hold after all (its
 // withdrawal taken back; only without a strike stack, where the leftover would buy comfort), to
 // each member of a bonus this turn's captures complete that falls to the enemy beside it (#265), to
-// the borders that fall without the armies withdrawn into them unless I am known to move first
-// (#215), to the borders short of their hold before the strike stack, then to the strike
+// the borders that fall without the armies withdrawn into them (#215; known to move first, without
+// those that are not my first order: #908, and these two steps then come before the revival), to
+// the borders short of their hold before the strike stack, then to the strike
 // stack, the territory with the most income at stake as a deterrent guard (#440), the short borders'
 // comfortable margins (#218: the rest on the step's source when it
 // defends as well; #268: else spread over the borders facing one opponent for equal headroom
@@ -238,10 +239,15 @@ export function leftoverDeploy(
    * has its hold; best worth per army first. Its withdrawal is taken back, unless the
    * territory it went to needs those armies to hold; a border that attacks out, my
    * commander's, or one whose garrison already stays is not revived.
-   * #215 review: it runs before the worse-order step. A conceded border falls whoever moves
-   * first, a border the worse-order step sizes only if the opponent does: the worse-order step
-   * taking the budget first left the revival short and lost the conceded border under both
-   * orders (and, deployed first, made a border read as comfortable so the revival never ran).
+   * #215 review: unless I am known to move first, it runs before the worse-order step. A conceded
+   * border falls whoever moves first, a border the worse-order step sizes only if the opponent
+   * does: the worse-order step taking the budget first left the revival short and lost the
+   * conceded border under both orders (and, deployed first, made a border read as comfortable so
+   * the revival never ran). Whether it runs is still judged before either step (`reviving`).
+   * Known to move first, it runs after the completed members and the worse-order step
+   * (`reviveLast`): a border holding only through withdrawals that are not my first order falls
+   * whoever moves first too (#908), so the revival had no claim to go first — live on a test
+   * board, it spent 12 on a conceded +0 border while a +3 border short 7 for its late withdrawal fell.
    */
   const holdAfterAll = (): Map<number, number> => {
     /** The withdrawals taken back, by the territory they went to. */
@@ -484,8 +490,8 @@ export function leftoverDeploy(
   // border's hold is its whole share of the leftover).
   const comfortPool = [...borders.values()].filter((b) => open(b.id));
   // The revival runs only where the leftover would otherwise buy comfort margins (no strike
-  // stack, a border short of its margin), and then before the worse-order holds; otherwise the
-  // worse-order holds go first, as before.
+  // stack, a border short of its margin), and then before the worse-order holds unless I am known to
+  // move first (`reviveLast`, below); otherwise the worse-order holds go first, as before.
   // #240 review: judged as the plain plan judged it, so a repulsed attack's sure size revives nothing.
   // #420: an opponent's most valuable border keeps its full deploy. When it was conceded while the borders
   // its top-up sizes read comfortable (a 0 top-up leaves a guard-only stack no threat), no border is short
@@ -502,7 +508,16 @@ export function leftoverDeploy(
   const reviving = !stack && ps.budget > 0 && (shortNow || fullConceded.size > 0);
   /** The conceded borders the revival may hold: every one when a border is short, else the #420 full-deploy ones. */
   const revivableHere = (id: number) => shortNow || fullConceded.has(id);
-  if (!reviving) {
+  /**
+   * The revival goes ahead of the completed members and the worse-order holds only while the first
+   * mover is not known: then a conceded border falls whoever moves first and a worse-order border
+   * only if the opponent does. Known to move first, a border holding only through withdrawals that
+   * are not my first order falls whoever moves first too (#908), so the revival no longer outranks
+   * it: those steps run first, as when no revival runs, and the revival gets what they leave.
+   * Unknown, or the opponent known to move first: unchanged.
+   */
+  const reviveLast = reviving && knownFirst(pc);
+  if (!reviving || reviveLast) {
     holdCompletedMembers();
     worseOrderHolds();
   }
@@ -582,7 +597,7 @@ export function leftoverDeploy(
     const biggest = (ids: number[]) =>
       [...ids].sort((a, b) => armiesOf(b) + (deployed.get(b) ?? 0) - (armiesOf(a) + (deployed.get(a) ?? 0)) || a - b)[0];
     const takenBack = reviving ? holdAfterAll() : undefined;
-    if (reviving) {
+    if (reviving && !reviveLast) {
       holdCompletedMembers();
       worseOrderHolds();
     }

@@ -1279,7 +1279,8 @@
 //     finisher keep what holds a safe border too; in rule 4e a step
 //     that fails only because of a keep is reported as the hold it would leave short.
 //  5. Deploys cover only the shortfall of a chosen capture; leftover income never
-//     goes to a conceded border. #265: first (after #121's hold after all, when that runs), each
+//     goes to a conceded border. #265: first (after #121's hold after all, when that runs, unless I
+//     am known to move first), each
 //     weak member of a bonus this turn completes (rule 3a's #265) is brought to its hold — a
 //     source of an order too (its size is fixed), except under No-Split, where the deploy would
 //     leave with it — most protected value first, when the leftover covers it whole ("it is a
@@ -1296,7 +1297,9 @@
 //     worse-order hold either way, kept back from the one my first order goes into (two such
 //     borders go most at stake first, neither reserving for the other);
 //     after #121's hold after all below, when that runs: a conceded border falls whoever moves
-//     first, this one only if the opponent does),
+//     first, this one only if the opponent does — except when I am known to move first, where this
+//     step and the completed members' run first and the revival after them: a border another
+//     withdrawal goes into then falls whoever moves first too),
 //     and a border's keep (`keepFor`: what a capture, a top-up or rule 4e's fallback may not spend)
 //     leaves them out too; a border that still holds only with them gets a warning ("holds only
 //     if I move first", with the deploy that would hold it either way). #215 review: "known to move
@@ -1314,7 +1317,8 @@
 //     COMFORT_MARGIN × that opponent's deploy (plan/leftover.ts `deterrentGuard`). Then it goes to the held
 //     border with the highest protected value still short of COMFORT_MARGIN × its threat (counting
 //     armies withdrawn into it) — but first (#121), when it would go to such margins (no strike stack;
-//     #215 review: judged and run before the worse-order deploys above), a conceded border the leftover can make hold is held after all, from what is left once
+//     #215 review: judged before the worse-order deploys above, and run before them unless I am
+//     known to move first), a conceded border the leftover can make hold is held after all, from what is left once
 //     every held border that would fall as it stands has its hold (best worth per army; its
 //     withdrawal taken back unless the territory it went to needs it to hold — #215 review: unless
 //     I am known to move first, it may still be taken back when the leftover also pays what holds
