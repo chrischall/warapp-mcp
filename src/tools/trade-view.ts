@@ -11,7 +11,7 @@ import { parseGameId } from '../client.js';
 import { FOG_LEVEL_OWNER_ONLY, OWNER_NEUTRAL, OWNER_PICKABLE, inGameOf, playersByInGameId, type LiveTerritory } from '../live.js';
 import type { Player } from '../normalize.js';
 import { carriesTeam } from '../teams.js';
-import { gameIdArg, graphOf, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
+import { currentTurn, gameIdArg, graphOf, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveTerritories, type LiveContext } from './live-context.js';
 import { mapOf } from './map.js';
@@ -28,11 +28,14 @@ export type OtherOwner = number | 'neutral' | 'pickable' | 'fog' | 'unknown';
 export interface GiveRow {
   territory: { id: number; name: string };
   armies: number | null;
-  bonuses: Array<{ id: number; name: string; value: number; iHold: boolean; wouldLose: number }>;
+  /** `missing`: its members not mine now (0 when I hold it whole). */
+  bonuses: Array<{ id: number; name: string; value: number; iHold: boolean; missing: number; wouldLose: number }>;
   /** In any bonus worth more than 0. */
   paying: boolean;
   /** The income lost by giving it: the value of every bonus of it I hold whole now. */
   wouldLose: number;
+  /** In a paying bonus I am one capture from holding (one member not mine): giving it costs a bonus about to be mine. */
+  nearlyHeld: boolean;
   /** X's territories (in view) it borders. */
   borders: number[];
   otherNeighbours: Array<{ id: number; owner: OtherOwner }>;
@@ -48,6 +51,21 @@ export interface TakeRow {
   /** Members I would still miss after taking it (0: it completes the bonus). */
   missing: number;
   completes: boolean;
+}
+
+/** Free rows first, then rows that cost a bonus about to be mine, then rows that cost a bonus I hold. */
+const giveTier = (r: GiveRow): number => (r.wouldLose > 0 ? 2 : r.nearlyHeld ? 1 : 0);
+
+/** At most this many fogged ids are listed; the rest are counted. */
+export const MAX_FOGGED_LISTED = 20;
+
+/**
+ * The fogged territories beside mine, those bordering the player's visible land first (the likeliest to hide a give
+ * row), then by id, at most `MAX_FOGGED_LISTED`, with the whole count: a large map listed well over 100.
+ */
+export function capFogged(ids: readonly number[], nearX: (id: number) => boolean): { foggedBesideMe: number[]; foggedBesideMeCount: number } {
+  const sorted = [...ids].sort((a, b) => Number(nearX(b)) - Number(nearX(a)) || a - b);
+  return { foggedBesideMe: sorted.slice(0, MAX_FOGGED_LISTED), foggedBesideMeCount: ids.length };
 }
 
 /** Pure: the give rows (and, with `mirror`, the take rows) for me against `x`, both sorted, uncut. */
@@ -104,7 +122,8 @@ export function tradeView(
     const bonuses = (bonusesOf.get(id) ?? []).map((b) => {
       const held = iHold(b);
       const value = bonus(b).value;
-      return { id: b, name: bonus(b).name, value, iHold: held, wouldLose: held && value > 0 ? value : 0 };
+      const missing = (membersOf.get(b) ?? []).filter((m) => !mine(m)).length;
+      return { id: b, name: bonus(b).name, value, iHold: held, missing, wouldLose: held && value > 0 ? value : 0 };
     });
     const otherNeighbours = around.filter((n) => !mine(n) && !xs(n)).map((n) => ({ id: n, owner: ownerOf(n) }));
     const known = otherNeighbours.filter((o) => o.owner !== 'fog' && o.owner !== 'unknown');
@@ -114,6 +133,7 @@ export function tradeView(
       bonuses,
       paying: bonuses.some((b) => b.value > 0),
       wouldLose: bonuses.reduce((s, b) => s + b.wouldLose, 0),
+      nearlyHeld: bonuses.some((b) => b.value > 0 && !b.iHold && b.missing === 1),
       borders,
       otherNeighbours,
       onlyTouchesXAndMe: known.length ? false : otherNeighbours.length ? null : true,
@@ -121,7 +141,7 @@ export function tradeView(
   }
   give.sort(
     (a, b) =>
-      Number(a.wouldLose > 0) - Number(b.wouldLose > 0) ||
+      giveTier(a) - giveTier(b) ||
       (a.armies ?? Infinity) - (b.armies ?? Infinity) ||
       a.wouldLose - b.wouldLose ||
       a.territory.id - b.territory.id,
@@ -148,7 +168,8 @@ export function tradeView(
         a.bonus.id - b.bonus.id,
     );
   }
-  return { give, ...(take ? { take } : {}), foggedBesideMe: [...foggedBesideMe].sort((a, b) => a - b) };
+  const nearX = (id: number) => neighbours(id).some(xs);
+  return { give, ...(take ? { take } : {}), ...capFogged([...foggedBesideMe], nearX) };
 }
 
 const FOG_NOTE =
@@ -171,7 +192,7 @@ export function registerTradeViewTool(server: McpServer, ctx: LiveContext): void
       title: 'What could I trade to a war.app player',
       description: untrustedDescription(
         'What you could trade to one player in a war.app (Warzone) game, in one call: `give` lists your territories ' +
-          'bordering theirs, cheapest first (outside a bonus you hold, then fewest armies), each with its armies, its ' +
+          'bordering theirs, cheapest first (outside a bonus you hold or are one capture from completing, then fewest armies), each with its armies, its ' +
           'bonuses (value, whether you hold it, the income giving it would lose), and its other neighbours (owner as ' +
           'a GameFeed id, "neutral" or "fog"). `mirror: true` adds `take`: their territories bordering you that would ' +
           'complete a bonus of yours, completes first. Fog included: says what is unknown. One GameFeed read and one ' +
@@ -233,7 +254,7 @@ export function registerTradeViewTool(server: McpServer, ctx: LiveContext): void
       if (!known) warnings.push(`The teams in game ${game.id} could not be read: ${untrustedText(x.name)} may be your teammate.`);
       if (x.state !== undefined && x.state !== 'Playing') warnings.push(`${untrustedText(x.name)} is no longer playing (state: ${x.state}).`);
       return respond(undefined, ['compact'], () => ({
-        game: { id: game.id, turn: game.numberOfTurns ?? null },
+        game: { id: game.id, turn: currentTurn(game), turnsCompleted: game.numberOfTurns ?? null },
         me: { id: me.id, name: untrustedText(me.name) },
         player: { id: x.id, name: untrustedText(x.name) },
         give: view.give.slice(0, cap),
@@ -242,7 +263,7 @@ export function registerTradeViewTool(server: McpServer, ctx: LiveContext): void
           ? { take: view.take.slice(0, cap), takeShown: `${Math.min(cap, view.take.length)} of ${view.take.length}` }
           : {}),
         names,
-        fog: { foggedBesideMe: view.foggedBesideMe, note: FOG_NOTE },
+        fog: { foggedBesideMe: view.foggedBesideMe, foggedBesideMeCount: view.foggedBesideMeCount, note: FOG_NOTE },
         ...(warnings.length ? { warnings } : {}),
       }));
     },

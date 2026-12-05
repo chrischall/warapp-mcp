@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { untrustedText } from '../src/tools/common.js';
+import { capFogged, MAX_FOGGED_LISTED } from '../src/tools/trade-view.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -95,31 +96,35 @@ describe('warapp_trade_view', () => {
     expect(p.player).toEqual({ id: Number(BOB.feed), name: untrustedText('Bob') });
     expect(p.me).toEqual({ id: Number(ANN.feed), name: untrustedText('Ann') });
     const give = p.give as Row[];
-    expect(give.map((r) => (r.territory as { id: number }).id)).toEqual([5, 3, 12, 8, 1]);
+    // East-A (3) is in East, one capture from complete: it costs a bonus about to be mine, so it sorts after the free rows.
+    expect(give.map((r) => (r.territory as { id: number }).id)).toEqual([5, 12, 8, 3, 1]);
+    expect(p.game).toEqual({ id: GAME, turn: 4, turnsCompleted: 3 });
     expect(give[0]).toEqual({
       territory: T(5),
       armies: 1,
-      bonuses: [{ id: 12, name: 'Wastes', value: 0, iHold: true, wouldLose: 0 }],
+      bonuses: [{ id: 12, name: 'Wastes', value: 0, iHold: true, missing: 0, wouldLose: 0 }],
       paying: false,
       wouldLose: 0,
+      nearlyHeld: false,
       borders: [4, 6],
       otherNeighbours: [{ id: 7, owner: 'neutral' }],
       onlyTouchesXAndMe: false,
     });
-    expect(give[1]).toMatchObject({
+    expect(give[3]).toMatchObject({
       territory: T(3),
-      bonuses: [{ id: 11, name: 'East', value: 2, iHold: false, wouldLose: 0 }],
+      bonuses: [{ id: 11, name: 'East', value: 2, iHold: false, missing: 1, wouldLose: 0 }],
+      nearlyHeld: true,
       paying: true,
       otherNeighbours: [{ id: 9, owner: Number(CY.feed) }],
       onlyTouchesXAndMe: false,
     });
     // Only a fogged neighbour besides the player: unknown, never guessed.
-    expect(give[2]).toMatchObject({ territory: T(12), bonuses: [], paying: false, otherNeighbours: [{ id: 10, owner: 'fog' }], onlyTouchesXAndMe: null });
-    expect(give[3]).toMatchObject({ territory: T(8), otherNeighbours: [{ id: 7, owner: 'neutral' }, { id: 10, owner: 'fog' }], onlyTouchesXAndMe: false });
+    expect(give[1]).toMatchObject({ territory: T(12), bonuses: [], paying: false, otherNeighbours: [{ id: 10, owner: 'fog' }], onlyTouchesXAndMe: null });
+    expect(give[2]).toMatchObject({ territory: T(8), nearlyHeld: false, otherNeighbours: [{ id: 7, owner: 'neutral' }, { id: 10, owner: 'fog' }], onlyTouchesXAndMe: false });
     expect(give[4]).toMatchObject({
       territory: T(1),
       armies: 5,
-      bonuses: [{ id: 10, name: 'North', value: 3, iHold: true, wouldLose: 3 }],
+      bonuses: [{ id: 10, name: 'North', value: 3, iHold: true, missing: 0, wouldLose: 3 }],
       paying: true,
       wouldLose: 3,
       otherNeighbours: [],
@@ -129,7 +134,7 @@ describe('warapp_trade_view', () => {
     expect(p).not.toHaveProperty('take');
     expect(p.names).toEqual({ [CY.feed]: untrustedText('Cy') });
     // Fog: the fogged territories beside mine may be the player's too.
-    expect(p.fog).toMatchObject({ foggedBesideMe: [10] });
+    expect(p.fog).toMatchObject({ foggedBesideMe: [10], foggedBesideMeCount: 1 });
     expect(typeof (p.fog as Row).note).toBe('string');
   });
 
@@ -146,7 +151,7 @@ describe('warapp_trade_view', () => {
   it('limit caps the rows and says how many there were', async () => {
     h = await liveHarness({ feed: [game()], warapp: warapp([]), pages: ME_PAGE });
     const p = payload(await h.call('warapp_trade_view', { game_id: GAME, player: BOB.feed, limit: 2 }));
-    expect((p.give as Row[]).map((r) => (r.territory as { id: number }).id)).toEqual([5, 3]);
+    expect((p.give as Row[]).map((r) => (r.territory as { id: number }).id)).toEqual([5, 12]);
     expect(p.giveShown).toBe('2 of 5');
   });
 
@@ -192,5 +197,15 @@ describe('warapp_trade_view', () => {
     h = await liveHarness({ feed: [game()], warapp: warapp([]), pages: ME_PAGE });
     const p = payload(await h.call('warapp_trade_view', { game_id: GAME, player: BOB.feed }));
     expect((p.warnings as string[]).some((w) => /team/i.test(w))).toBe(true);
+  });
+});
+
+describe('capFogged', () => {
+  it('lists those bordering the player first, then by id, at most MAX_FOGGED_LISTED, with the whole count', () => {
+    const ids = Array.from({ length: 30 }, (_, i) => 100 - i);
+    const r = capFogged(ids, (id) => id === 90 || id === 75);
+    expect(r.foggedBesideMeCount).toBe(30);
+    expect(r.foggedBesideMe).toHaveLength(MAX_FOGGED_LISTED);
+    expect(r.foggedBesideMe.slice(0, 3)).toEqual([75, 90, 71]);
   });
 });
