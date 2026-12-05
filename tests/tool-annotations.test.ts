@@ -1,3 +1,4 @@
+import { annotationProblems, type ListedTool } from '@chrischall/mcp-utils/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { harnessFor, type Harness } from './helpers.js';
 
@@ -63,18 +64,22 @@ interface Ann {
 
 let h: Harness;
 let ann: Record<string, Ann | undefined>;
+let listed: ListedTool[];
 
 beforeAll(async () => {
   h = await harnessFor();
-  ann = Object.fromEntries(
-    (await h.harness.client.listTools()).tools.map((t) => [t.name, t.annotations as Ann | undefined]),
-  );
+  listed = (await h.harness.client.listTools()).tools as unknown as ListedTool[];
+  ann = Object.fromEntries(listed.map((t) => [t.name, t.annotations as Ann | undefined]));
 });
 afterAll(async () => {
   await h?.harness.close();
 });
 
 describe('tool annotations', () => {
+  it('meets the fleet annotation rules (mcp-utils kit: every hint set and boolean, no destructive read)', () => {
+    expect(annotationProblems(listed)).toEqual([]);
+  });
+
   it('covers the full surface (guards against a registrar being dropped)', () => {
     expect(Object.keys(ann).sort()).toEqual([
       'warapp_accept_invite',

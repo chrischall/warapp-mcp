@@ -74,7 +74,9 @@ describe('one definition of each scalar helper (#732)', () => {
 
   it('defines each shared one in src/scalars.ts', () => {
     const home = definitions(readFileSync(HOME, 'utf8'));
-    for (const name of ['isRecord', 'isInt', 'isSafeInt', 'isNum', 'isIntOrNull', 'isStrOrNull', 'isCount', 'isIntArray', 'intOrNull', 'finiteNum', 'finiteOrNull', 'boolOrNull']) {
+    // isRecord is mcp-utils' (json narrowing), re-exported from src/scalars.ts rather than defined there.
+    expect(readFileSync(HOME, 'utf8')).toContain("export { isRecord } from '@chrischall/mcp-utils';");
+    for (const name of ['isInt', 'isSafeInt', 'isNum', 'isIntOrNull', 'isStrOrNull', 'isCount', 'isIntArray', 'intOrNull', 'finiteNum', 'finiteOrNull', 'boolOrNull']) {
       expect(home.filter((n) => n === name)).toEqual([name]);
     }
   });

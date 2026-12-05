@@ -1419,7 +1419,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   its age (never the token). With a direct session either arm first checks it (`sessionCheck`, plus
   the router's `wall`): signed out fails as `session_expired` even when the API token is fine (a hosted
   healthcheck said ok while every live tool failed), and on the bridge arm a signed-in check lifts the wall
-  and probes over the direct leg. The bridge port is `WARAPP_WS_PORT` (default 37149); hosting needs
+  and probes over the direct leg. The bridge port is `WARAPP_WS_PORT` (unset, `@fetchproxy/server`'s own `FETCHPROXY_WS_PORT` else 37149 applies); hosting needs
   `bridge: true` and `bridgePortEnv: WARAPP_WS_PORT` on the registration.
 - **"My games" is `GetMyGames` (method 50)** through the bridge, decoded by the bundle's own
   readers by stable type name (`warlight.shared.MyGamesReturn` / `GameInfo` /

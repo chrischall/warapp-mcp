@@ -3,7 +3,6 @@ import {
   BRIDGE_DOMAINS,
   createBridgeTransport,
   createWarappBridge,
-  DEFAULT_WS_PORT,
   WS_PORT_ENV,
 } from '../src/transport-bridge.js';
 import { VERSION } from '../src/version.js';
@@ -12,7 +11,7 @@ import { mockBridgeServer } from './bridge-mock.js';
 const ok = () => ({ status: 200, body: 'hi', url: 'https://war.app/' });
 
 describe('createBridgeTransport', () => {
-  it('declares warapp-mcp on war.app at the default port', () => {
+  it('declares warapp-mcp on war.app, leaving the port to @fetchproxy/server when WARAPP_WS_PORT is unset', () => {
     const mock = mockBridgeServer(ok);
     createBridgeTransport({ env: {}, createServer: mock.createServer });
     expect(mock.ctorOpts).toHaveLength(1);
@@ -21,8 +20,9 @@ describe('createBridgeTransport', () => {
     expect(opts.version).toBe(VERSION);
     expect(opts.domains).toEqual(['war.app']);
     expect(BRIDGE_DOMAINS).toEqual(['war.app']);
-    expect(opts.port).toBe(37149);
-    expect(DEFAULT_WS_PORT).toBe(37149);
+    // Unset: no port is forwarded, so @fetchproxy/server applies its own FETCHPROXY_WS_PORT ?? 37149 default
+    // (a hard-coded 37149 here used to defeat FETCHPROXY_WS_PORT).
+    expect(opts).not.toHaveProperty('port');
     expect(WS_PORT_ENV).toBe('WARAPP_WS_PORT');
   });
 
@@ -33,8 +33,8 @@ describe('createBridgeTransport', () => {
       return mock.ctorOpts[0]!.port;
     };
     expect(port({ WARAPP_WS_PORT: '40001' })).toBe(40001);
-    expect(port({ WARAPP_WS_PORT: '${user_config.ws_port}' })).toBe(37149);
-    expect(port({ WARAPP_WS_PORT: '99999999' })).toBe(37149);
+    expect(port({ WARAPP_WS_PORT: '${user_config.ws_port}' })).toBeUndefined();
+    expect(port({ WARAPP_WS_PORT: '99999999' })).toBeUndefined();
   });
 
   it('passes requests through the wrapped server', async () => {

@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { isFinished, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
 import { readOutlookLog } from '../outlook-log.js';
 import { readGameNote } from '../game-note-store.js';
-import { McpToolError } from '@chrischall/mcp-utils';
+import { McpToolError, withTimeout } from '@chrischall/mcp-utils';
 import { isRecord } from '../scalars.js';
 import { playersByInGameId } from '../live.js';
 import type { Game } from '../normalize.js';
@@ -214,20 +214,10 @@ const reasonOf = (e: unknown): string => {
 class QueueTimeout extends Error {}
 
 /**
- * `work` raced against `ms`; past it `onTimeout` runs (it stops the work's further requests) and the race rejects with
- * {@link QueueTimeout}. The work's own later rejection is swallowed.
+ * mcp-utils' `withTimeout` options for a queue read: past the deadline `onTimeout` runs (it stops the work's further
+ * requests) and the race rejects with {@link QueueTimeout}. The work's own later rejection is swallowed.
  */
-function withTimeout<T>(work: Promise<T>, ms: number, onTimeout?: () => void): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      onTimeout?.();
-      reject(new QueueTimeout());
-    }, ms);
-  });
-  work.catch(() => undefined);
-  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
-}
+const queueDeadline = (onTimeout: () => void) => ({ onTimeout, error: () => new QueueTimeout() });
 
 /** What an abandoned plan's war.app reads throw. */
 class QueueAbandoned extends Error {
@@ -396,7 +386,7 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
       // #832: the wait is fixed before it starts, so the refusal names what was waited, not the floor left after it.
       const listWaitMs = remainingMs();
       try {
-        listed = await withTimeout(fetchMyGames(abandonableContext(ctx, listAbort.signal)), listWaitMs, () => listAbort.abort());
+        listed = await withTimeout(fetchMyGames(abandonableContext(ctx, listAbort.signal)), listWaitMs, queueDeadline(() => listAbort.abort()));
       } catch (e) {
         if (!(e instanceof QueueTimeout)) throw e;
         throw new McpToolError(`The game list did not answer within ${Math.round(listWaitMs / second)} s, the time budget: nothing was planned.`, {
@@ -415,7 +405,7 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
       // The account read (usually cached by the list read) is bounded too: without it notes and outlooks are not read.
       const tokenAbort = new AbortController();
       const token = ctx.dataDir
-        ? await withTimeout(abandonableContext(ctx, tokenAbort.signal).myInviteToken(), remainingMs(), () => tokenAbort.abort()).catch(() => undefined)
+        ? await withTimeout(abandonableContext(ctx, tokenAbort.signal).myInviteToken(), remainingMs(), queueDeadline(() => tokenAbort.abort())).catch(() => undefined)
         : undefined;
       const accountWarning = ctx.dataDir && token === undefined ? 'The signed-in account could not be read in time: notes and outlooks are left out.' : undefined;
       const limit = max_games ?? MAX_QUEUE_GAMES;
@@ -469,14 +459,14 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
         const feed = readsChat ? planCtx.client.getGame(g.id, { settings: true, chat: true }) : undefined;
         feed?.catch(() => {});
         const chat: Promise<Rec | undefined> = readsChat && feed
-          ? withTimeout(readDiplomacy(abandonableContext(ctx, chatAbort.signal), feed), chatMs, () => chatAbort.abort()).catch((e: unknown) => ({
+          ? withTimeout(readDiplomacy(abandonableContext(ctx, chatAbort.signal), feed), chatMs, queueDeadline(() => chatAbort.abort())).catch((e: unknown) => ({
               unread: 'unreadable',
               reason: e instanceof QueueTimeout ? `The chat read took longer than ${Math.round(chatMs / second)} s and was stopped.` : reasonOf(e),
             }))
           : Promise.resolve(undefined);
         let planResult: Awaited<ReturnType<typeof runPlanTurn>>;
         try {
-          planResult = await withTimeout(runPlanTurn(planCtx, opts, { game_id: g.id, structured: true }, { ...(feed ? { feed } : {}), myGames: raw }), timeoutMs, () => planAbort.abort());
+          planResult = await withTimeout(runPlanTurn(planCtx, opts, { game_id: g.id, structured: true }, { ...(feed ? { feed } : {}), myGames: raw }), timeoutMs, queueDeadline(() => planAbort.abort()));
         } catch (e) {
           const dipNow = await chat;
           const withDip = dipNow ? { diplomacy: dipNow } : {};

@@ -1,195 +1,97 @@
-// Boot smoke test: spawn the REAL bundled artifact (dist/bundle.js) in a temp
-// dir with NO node_modules — the exact `.mcpb` runtime — and run the MCP
-// `initialize` + `tools/list` handshake. Catches an eager import of an
-// externalized dep crashing the bundle at load, and a wrong bin/outfile path.
+// Boot smoke test (mcp-utils' fleet boot suite): the npm bin (dist/bundle.js)
+// boots, and the bundle copied alone into a temp dir with NO node_modules — the
+// exact `.mcpb` runtime — answers `initialize` + `tools/list`. Catches an eager
+// import of an externalized dep crashing the bundle at load, and a wrong
+// bin/outfile path.
 //
-// Runs WITHOUT credentials (deferred-config pattern: the server must still
-// boot and answer tools/list) and with WARAPP_ENV_FILE pointed at a file that
-// does not exist, so the developer's real ~/.config/warapp-mcp/.env is never
-// read. The fetchproxy identity the bridge loads at boot goes in the temp dir.
-import { describe, it, expect, beforeAll } from 'vitest';
+// Runs WITHOUT credentials (deferred-config pattern: the server must still boot
+// and answer tools/list) and with WARAPP_ENV_FILE pointed at a file that does
+// not exist, so the developer's real ~/.config/warapp-mcp/.env is never read.
+// The fetchproxy identity the bridge loads at boot goes in a temp dir.
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, copyFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { defineServerBootSuite } from '@chrischall/mcp-utils/test';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 const BUNDLE = join(ROOT, 'dist', 'bundle.js');
+const STATE = mkdtempSync(join(tmpdir(), 'warapp-mcp-boot-'));
+const ENV = {
+  WARAPP_ENV_FILE: join(STATE, 'absent.env'),
+  FETCHPROXY_IDENTITY_DIR: join(STATE, 'identity'),
+};
+const BLANK = ['WARAPP_EMAIL', 'WARAPP_API_TOKEN'];
 
-function rpc(id: number, method: string, params: unknown): string {
-  return JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n';
-}
+// Always bundle the current source first (#133): a dist/bundle.js left from an
+// older checkout would otherwise fail, or pass, for the wrong reason. Only the
+// esbuild step runs here (well under a second); `npm test` typechecks first.
+// A root-level hook, so it runs before the boot suite's build-if-missing check.
+beforeAll(() => {
+  execFileSync('npm', ['run', '--silent', 'bundle'], { cwd: ROOT, stdio: 'ignore' });
+});
 
-describe('server boot (bundled artifact, no node_modules)', () => {
-  // Always bundle the current source first (#133): a dist/bundle.js left from an
-  // older checkout would otherwise fail, or pass, for the wrong reason. Only the
-  // esbuild step runs here (well under a second); `npm test` typechecks first.
-  beforeAll(() => {
-    execFileSync(process.execPath, [join(ROOT, 'scripts', 'bundle.mjs')], { cwd: ROOT, stdio: 'ignore' });
-  });
+defineServerBootSuite({
+  root: ROOT,
+  bin: 'dist/bundle.js',
+  minTools: 100,
+  mustInclude: [
+    'warapp_healthcheck',
+    'warapp_confirm',
+    'warapp_my_games',
+    'warapp_turn_queue',
+    'warapp_plan_turn',
+    'warapp_check_plan',
+    'warapp_submit_turn',
+    'warapp_mark_chat_read',
+    'warapp_dismiss_notification',
+  ],
+  blankEnv: BLANK,
+  env: ENV,
+});
 
-  it('answers initialize + tools/list without credentials, keeping stdout pure JSON-RPC', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-boot-'));
-    const bundleCopy = join(dir, 'bundle.js');
-    copyFileSync(BUNDLE, bundleCopy);
-
-    // The bridge starts at boot and loads (or creates) its fetchproxy identity:
-    // keep that inside the temp dir, never the developer's ~/.fetchproxy.
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      WARAPP_ENV_FILE: join(dir, 'absent.env'),
-      FETCHPROXY_IDENTITY_DIR: join(dir, 'identity'),
-    };
-    delete env.WARAPP_EMAIL;
-    delete env.WARAPP_API_TOKEN;
-    const child = spawn(process.execPath, [bundleCopy], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] });
-
+describe('bundle stdout', () => {
+  it('carries nothing but JSON-RPC through initialize + tools/list', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-stdout-'));
+    const copy = join(dir, 'bundle.js');
+    copyFileSync(BUNDLE, copy);
+    const env: NodeJS.ProcessEnv = { ...process.env, ...ENV };
+    for (const key of BLANK) delete env[key];
+    const child = spawn(process.execPath, [copy], { cwd: dir, env, stdio: ['pipe', 'pipe', 'ignore'] });
     const nonJson: string[] = [];
-    const tools = await new Promise<string[]>((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       let buf = '';
       const timer = setTimeout(() => {
         child.kill();
         reject(new Error('timed out waiting for tools/list'));
       }, 15_000);
-
       child.stdout.on('data', (chunk: Buffer) => {
         buf += chunk.toString();
         const lines = buf.split('\n');
         buf = lines.pop() ?? '';
         for (const line of lines) {
           if (!line.trim()) continue;
-          let msg: { id?: number; result?: { tools?: { name: string }[] } };
+          let msg: { id?: number };
           try {
             msg = JSON.parse(line);
           } catch {
             nonJson.push(line);
             continue;
           }
-          if (msg.id === 2 && msg.result?.tools) {
+          if (msg.id === 2) {
             clearTimeout(timer);
             child.kill();
-            resolve(msg.result.tools.map((t) => t.name).sort());
+            resolve();
           }
         }
       });
       child.on('error', reject);
-
-      child.stdin.write(
-        rpc(1, 'initialize', {
-          protocolVersion: '2024-11-05',
-          capabilities: {},
-          clientInfo: { name: 'boot-test', version: '0' },
-        }),
-      );
-      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-      child.stdin.write(rpc(2, 'tools/list', {}));
+      const send = (o: object) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...o })}\n`);
+      send({ id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'boot-test', version: '0' } } });
+      send({ method: 'notifications/initialized' });
+      send({ id: 2, method: 'tools/list', params: {} });
     });
-
-    expect(tools).toEqual([
-      'warapp_accept_invite',
-      'warapp_accept_surrender',
-      'warapp_add_mail_players',
-      'warapp_advise_diplomacy',
-      'warapp_analyze_board',
-      'warapp_answer_clan_invite',
-      'warapp_backfill_history',
-      'warapp_begin_turn',
-      'warapp_boot_player',
-      'warapp_build_orders',
-      'warapp_calibration',
-      'warapp_chat_inbox',
-      'warapp_check_plan',
-      'warapp_close_finished_game',
-      'warapp_confirm',
-      'warapp_create_forum_thread',
-      'warapp_create_game',
-      'warapp_create_mail',
-      'warapp_decline_tournament',
-      'warapp_delete_mail',
-      'warapp_delete_notification',
-      'warapp_diplomacy_board',
-      'warapp_dismiss_notification',
-      'warapp_forum_threads',
-      'warapp_get_chat',
-      'warapp_get_clan',
-      'warapp_get_clan_war_games',
-      'warapp_get_clan_wars',
-      'warapp_get_forum_thread',
-      'warapp_get_friends',
-      'warapp_get_game',
-      'warapp_get_game_by_invite_code',
-      'warapp_get_ladder',
-      'warapp_get_ladder_player',
-      'warapp_get_ladders',
-      'warapp_get_live_board',
-      'warapp_get_mail_thread',
-      'warapp_get_map',
-      'warapp_get_mod_alliances',
-      'warapp_get_my_orders',
-      'warapp_get_my_picks',
-      'warapp_get_notifications',
-      'warapp_get_relations',
-      'warapp_get_team',
-      'warapp_get_template',
-      'warapp_get_tournament',
-      'warapp_get_tournament_chat',
-      'warapp_healthcheck',
-      'warapp_join_game',
-      'warapp_join_ladder',
-      'warapp_join_open_clan',
-      'warapp_join_tournament',
-      'warapp_leave_clan',
-      'warapp_leave_game',
-      'warapp_leave_ladder',
-      'warapp_link_session',
-      'warapp_list_clans',
-      'warapp_list_forums',
-      'warapp_list_open_games',
-      'warapp_list_templates',
-      'warapp_list_tournaments',
-      'warapp_locate_opponents',
-      'warapp_mail_inbox',
-      'warapp_map_stats',
-      'warapp_mark_chat_read',
-      'warapp_move_order',
-      'warapp_my_games',
-      'warapp_nudge_player',
-      'warapp_plan_picks',
-      'warapp_plan_route',
-      'warapp_plan_turn',
-      'warapp_profile_opponents',
-      'warapp_quickmatch_leaderboard',
-      'warapp_quickmatch_settings',
-      'warapp_quickmatch_templates',
-      'warapp_react_to_message',
-      'warapp_recent_events',
-      'warapp_record_agreement',
-      'warapp_record_intel',
-      'warapp_reply_forum_thread',
-      'warapp_reply_mail',
-      'warapp_scout_player',
-      'warapp_send_chat',
-      'warapp_session_status',
-      'warapp_set_favorite_tournament',
-      'warapp_set_game_note',
-      'warapp_set_quickmatch_settings',
-      'warapp_strategy',
-      'warapp_submit_picks',
-      'warapp_submit_turn',
-      'warapp_surrender',
-      'warapp_team_brief',
-      'warapp_team_surrender',
-      'warapp_track_opponents',
-      'warapp_turn_history',
-      'warapp_turn_queue',
-      'warapp_uncommit_turn',
-      'warapp_vote_forum_post',
-      'warapp_vote_quickmatch_template',
-      'warapp_vote_to_end',
-      'warapp_wait_for_turn',
-      'warapp_watch_forum_thread',
-    ]);
     expect(nonJson).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { expectMintHintContract, type ListedTool, mintHintReport } from '@chrischall/mcp-utils/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { harnessFor, type Harness } from './helpers.js';
 
@@ -8,10 +9,6 @@ import { harnessFor, type Harness } from './helpers.js';
  * One tool is canonical: `warapp_my_games` answers what's new (which games need
  * me), and like every canonical read it accepts `view: 'brief'`.
  */
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food'];
-const INTENTS = ['whats-new', 'whats-due', 'whats-on', 'lookup', 'turn-on-off', 'send', 'change', 'other'];
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
-
 const EXPECTED_INTENT: Record<string, string> = {
   warapp_my_games: 'whats-new',
   warapp_get_game: 'lookup',
@@ -146,23 +143,16 @@ describe('_meta.mint on tools/list', () => {
     expect(mint?.intent).toBe(intent);
   });
 
-  it('every hint is shaped per the host contract', () => {
-    for (const t of tools) {
-      const mint = mintOf(t);
-      if (!mint) continue;
-      expect(Object.keys(mint).filter((k) => !KEYS.includes(k)), t.name).toEqual([]);
-      expect(DOMAINS, t.name).toContain(mint.domain);
-      expect(INTENTS, t.name).toContain(mint.intent);
-      if ('canonical' in mint) expect(mint.canonical, t.name).toBe(true);
-      if ('aliases' in mint) {
-        const aliases = mint.aliases as string[];
-        expect(aliases.length, t.name).toBeLessThanOrEqual(8);
-        for (const a of aliases) {
-          expect(a.length, t.name).toBeLessThanOrEqual(40);
-          expect(a, t.name).toBe(a.toLowerCase());
-        }
-      }
-    }
+  it('every hint meets the host contract (mcp-utils kit: shape, domain, prefix, canonical reads)', () => {
+    expectMintHintContract(tools as unknown as ListedTool[], { prefix: 'warapp', domain: 'work' });
+  });
+
+  it('groups the tools by intent exactly as the table above', () => {
+    const expected: Record<string, string[]> = {};
+    for (const [name, intent] of Object.entries(EXPECTED_INTENT)) (expected[intent] ??= []).push(name);
+    const { byIntent } = mintHintReport(tools as unknown as ListedTool[], { prefix: 'warapp' });
+    const sorted = (r: Record<string, string[]>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [...v].sort()]));
+    expect(sorted(byIntent)).toEqual(sorted(expected));
   });
 
   it('marks warapp_my_games as THE canonical whats-new tool', () => {

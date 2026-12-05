@@ -1,12 +1,10 @@
-import { configDefaults, defineConfig } from 'vitest/config';
+import { defineFleetConfig } from '@chrischall/mcp-utils/test/vitest';
 
-export default defineConfig({
+// The fleet preset excludes `.claude/**` (agent worktrees), node_modules and dist.
+export default defineFleetConfig({
+  // Refuses every outbound connection but loopback (see the file's header).
+  setupFiles: ['./tests/setup/no-network.ts'],
   test: {
-    // Claude Code puts agent worktrees, each a full copy of the repo, under .claude/worktrees/: without this a
-    // root `vitest run` runs every copy's tests too.
-    exclude: [...configDefaults.exclude, '**/.claude/**'],
-    // Refuses every outbound connection but loopback (see the file's header).
-    setupFiles: ['./tests/setup/no-network.ts'],
     // One temporary folder per run, removed at the end (tests leaked ~1M folders into the system temp).
     globalSetup: ['./tests/setup/temp-dir.ts'],
     coverage: {

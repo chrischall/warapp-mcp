@@ -16,10 +16,12 @@ import {
 import { VERSION } from './version.js';
 
 export const SERVER_NAME = 'warapp-mcp';
-/** Env var overriding the fetchproxy concentrator port. */
+/**
+ * Env var overriding the fetchproxy concentrator port. Unset, no port is passed on, so
+ * `@fetchproxy/server` applies its own default (`FETCHPROXY_WS_PORT`, else mcp-utils'
+ * `FETCHPROXY_DEFAULT_PORT`, 37149).
+ */
 export const WS_PORT_ENV = 'WARAPP_WS_PORT';
-/** The fleet's shared fetchproxy concentrator port. */
-export const DEFAULT_WS_PORT = 37149;
 /** The extension's trust boundary: requests may only target war.app. */
 export const BRIDGE_DOMAINS: readonly string[] = ['war.app'];
 
@@ -36,7 +38,7 @@ export function createBridgeTransport(opts: BridgeTransportOptions = {}): Fetchp
     serverName: SERVER_NAME,
     version: VERSION,
     domains: [...BRIDGE_DOMAINS],
-    port: readPortEnv(WS_PORT_ENV, DEFAULT_WS_PORT, { env }),
+    port: readPortEnv(WS_PORT_ENV, undefined, { env }),
     debugEnvVar: 'WARAPP_DEBUG',
     env,
     ...(opts.createServer ? { createServer: opts.createServer } : {}),

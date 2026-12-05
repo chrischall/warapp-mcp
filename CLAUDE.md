@@ -274,8 +274,9 @@ it ran), the local harness, and what has been verified so far.
 
 ## Commands
 
-`npm run build` (tsc, which emits `dist/**` — what `scripts/calibrate.mjs` imports — then the esbuild bundle) · `npm test` (typecheck + lint + vitest) ·
+`npm run build` (tsc, which emits `dist/**` — what `scripts/calibrate.mjs` imports — then the esbuild bundle via mcp-utils' `mcp-utils-bundle --no-external-dotenv`: dotenv stays inlined so the `.mcpb` still reads `WARAPP_ENV_FILE`) · `npm test` (typecheck of src + tests + lint + vitest) ·
 `npm run test:coverage` (what CI runs: `npm test` plus the coverage thresholds in `vitest.config.ts`; a release-please PR runs `npm test` alone, by chrischall/workflows' `release-test-command`) · `npm run typecheck` ·
+`npm run skills:check` (the generated `<!-- fleet:… -->` sections of `skills/warapp-mcp/SKILL.md` are current; `npx mcp-utils-skill-sections --write` after a build regenerates them) ·
 `npm run lint` (Biome, lint only — no formatter; `biome.json` turns off the house-style rules such as
 `noNonNullAssertion`, which `noUncheckedIndexedAccess` makes the idiom). `exactOptionalPropertyTypes`
 is off until `src/analysis/planner.ts` is clean under it.
