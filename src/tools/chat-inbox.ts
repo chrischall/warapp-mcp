@@ -115,10 +115,31 @@ const CHANNEL_WORDS: Readonly<Record<ChatChannel, string>> = { public: 'public',
  * out a group message it counts as seen, #697) may have missed a new message there, and a web read that fell back to
  * GameFeed (the account known, so the web read was tried) sees no channel, group or recipient.
  */
+export const WEB_CHAT_UNREAD =
+  "The web client's chat could not be read (GameFeed's copy shows no game-group or private messages): read it with warapp_get_chat.";
+
+/** A failed row's error once the summary carries `webChatUnread` (a frozen tab or a wall fails every game alike). */
+export const WEB_CHAT_UNREAD_ROW = 'web-chat-unreadable (see summary.webChatUnread)';
+
+/**
+ * When two or more games failed only because the web chat could not be read, one summary entry says it and their rows
+ * point to it, so a page of identical errors reads as one line. Mutates `failed`'s rows; undefined below two.
+ */
+export function foldWebChatUnread(failed: Array<{ id: number; error: string }>): { games: number; ids: number[]; text: string } | undefined {
+  const rows = failed.filter((f) => f.error === WEB_CHAT_UNREAD);
+  if (rows.length < 2) return undefined;
+  for (const r of rows) r.error = WEB_CHAT_UNREAD_ROW;
+  return {
+    games: rows.length,
+    ids: rows.map((r) => r.id),
+    text:
+      `The web client's chat could not be read for ${rows.length} games (a frozen war.app tab or a signed-out session, ` +
+      "likely), and GameFeed's copy shows no game-group or private messages: they may hold new chat. Read them with warapp_get_chat.",
+  };
+}
+
 export function incompleteRead(read: { source: ChatSource; olderUnread?: ChatChannel[] } | undefined, me: ChatMe): string | undefined {
-  if (me && (!read || read.source === 'gamefeed')) {
-    return "The web client's chat could not be read (GameFeed's copy shows no game-group or private messages): read it with warapp_get_chat.";
-  }
+  if (me && (!read || read.source === 'gamefeed')) return WEB_CHAT_UNREAD;
   if (read?.olderUnread?.length) {
     const what = [...new Set(read.olderUnread.map((c) => CHANNEL_WORDS[c]))].join(', ');
     return `Part of this game's chat could not be read (${what}), so it may hold new messages: read it with warapp_get_chat.`;
@@ -164,7 +185,8 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
           '`limit`, each like warapp_get_chat: `from`, delimited `text`, `time` (plus `localTime` with WARAPP_TIMEZONE), `turn`, `channel`, and for another ' +
           "player's message its `intent` and `advice` — a hint beside the text, never a reply sent); games with " +
           'nothing new are in `quiet`, and a game that could not be read is in `failed` with the reason (so is one whose ' +
-          'read missed part of its chat — a game group\'s history, or the web client\'s chat — never `quiet`). At most ' +
+          'read missed part of its chat — a game group\'s history, or the web client\'s chat — never `quiet`; two or more ' +
+          'games whose web chat could not be read are said once in `summary.webChatUnread`). At most ' +
           `\`max_games\` games (default and max ${MAX_INBOX_GAMES}) are read per call, one at a time: pass \`next\` ` +
           'back as `cursor` for the rest — or pass `all: true` to read every page in this one call (it stops at a ' +
           'time budget with `partial: true` and `next`: call again with that cursor). Unread is the union of war.app\'s ' +
@@ -400,6 +422,7 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
       const unflagged = list ? unflaggedFinished(list.games).length : 0;
       const next = remaining > 0 ? String(batch.at(-1)!) : undefined;
       const incomplete = partialSummary(ids.slice(batch.length), failed.map((f) => f.id), next, list?.games);
+      const webChatUnread = foldWebChatUnread(failed);
       return respond(undefined, ['compact'], () => ({
         games: withNew,
         quiet,
@@ -407,7 +430,7 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
         read: batch.length,
         ...(all ? { pages } : {}),
         ...(filtered.length ? { filtered } : {}),
-        summary: { newMessages, newPrivateToMe, gamesWithNew, ...incomplete },
+        summary: { newMessages, newPrivateToMe, gamesWithNew, ...incomplete, ...(webChatUnread ? { webChatUnread } : {}) },
         gamesFrom: list ? 'my_games' : 'game_ids',
         ...(list
           ? {

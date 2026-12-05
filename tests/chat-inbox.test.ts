@@ -219,6 +219,16 @@ describe('warapp_chat_inbox', () => {
     expect(fake.refreshed).toEqual([101, 103]);
   });
 
+  it('when the web chat cannot be read for several games, the summary says so once and each row points to it', async () => {
+    const fake = warapp(GAMES, CHATS, [101, 102, 103]);
+    h = await liveHarness({ feed: [feedGame(101, 'Playing'), feedGame(102, 'DistributingTerritories'), feedGame(103, 'WaitingForPlayers')], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Inbox & { summary: { webChatUnread?: { games: number; ids: number[]; text: string } } }>(await h.call('warapp_chat_inbox'));
+    expect(p.quiet).toEqual([]);
+    expect(p.failed.map((f) => f.id)).toEqual([101, 102, 103]);
+    expect(p.summary.webChatUnread).toEqual({ games: 3, ids: [101, 102, 103], text: expect.stringMatching(/web client's chat could not be read for 3 games.*warapp_get_chat/) });
+    for (const f of p.failed) expect(f.error).toBe('web-chat-unreadable (see summary.webChatUnread)');
+  });
+
   it('reads at most max_games per call and hands back a cursor for the rest', async () => {
     const fake = warapp(GAMES, CHATS);
     h = await liveHarness({ feed: [feedGame(101, 'Playing'), feedGame(102, 'DistributingTerritories'), feedGame(103, 'WaitingForPlayers')], pages: SIGNED_IN_ANN, warapp: fake.handler });
