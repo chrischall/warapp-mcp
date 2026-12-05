@@ -32,14 +32,47 @@ import type { floorTier, heldBonusUnits, holdBasics, holdOrConcede, twoStepHolds
 export const knownFirst = (pc: PlanCtx) =>
   pc.opts.movesFirst === true && pc.opts.movesFirstUnverified !== true && pc.opts.opponentsMayHoldOrderPriority !== true;
 
+const WITHDRAWS = 'withdraws from a conceded border';
+
 /**
- * #215: the armies withdrawn into my `id` this turn (rule 1b) that a hold may count only if I move
- * first. A transfer in is my own order: when the opponent moves first, its first order — an all-in
- * on `id` — runs before any of mine. So unless I am known to move first (#127, {@link knownFirst})
- * they are late, and a hold sized for the worse order leaves them out. 0 when I am known to move first.
+ * The order the schedule (plan/move-order.ts) is expected to put in my first slot, as the moves
+ * stand: a strike that finishes a player off (not a combined capture) or strikes a commander, else
+ * my commander's walk when it must go first (#274), else the largest move out of a conceded border
+ * (ties: lower source, then lower target). Before the strikes are planned (`ps.firstSlot` unset)
+ * the withdrawals stand in for the moves out of conceded borders.
+ */
+export function firstSlotOf(pc: PlanCtx, ps: PlanState): PlannedMove | undefined {
+  const f = ps.firstSlot;
+  if (f)
+    for (const m of ps.moves) {
+      if (m.kind !== 'attack') continue;
+      const st = pc.territories.get(m.to);
+      if (st?.owner.kind !== 'player') continue;
+      const p = st.owner.playerId;
+      if ((f.finishedOff.has(p) && !ps.combined.has(m.to)) || (f.strikes.has(m.to) && f.struck.has(p))) return m;
+    }
+  if (ps.commanderCaught || ps.commanderWalkFirst) {
+    const walk = ps.moves.find((m) => m.commander === true);
+    if (walk) return walk;
+  }
+  return ps.moves
+    .filter((m) => (f ? f.conceded.has(m.from) : m.reason === WITHDRAWS))
+    .sort((a, b) => b.armies - a.armies || a.from - b.from || a.to - b.to)[0];
+}
+
+/**
+ * #215: the armies withdrawn into my `id` this turn (rule 1b) that a hold may not count. A transfer
+ * in is my own order: when the opponent moves first, its first order — an all-in on `id` — runs
+ * before any of mine. So unless I am known to move first (#127, {@link knownFirst}) they are late,
+ * and a hold sized for the worse order leaves them out. Known to move first, only my first order
+ * runs before the opponent's first (and its second runs before my second): only the withdrawal in my
+ * first slot ({@link firstSlotOf}) is on time, none when a strike, kill or commander walk takes it.
  */
 export function lateArrivals(pc: PlanCtx, ps: PlanState, id: number): number {
-  return knownFirst(pc) ? 0 : withdrawnInto(ps, id);
+  const all = withdrawnInto(ps, id);
+  if (all <= 0 || !knownFirst(pc)) return all;
+  const first = firstSlotOf(pc, ps);
+  return first?.kind === 'transfer' && first.to === id && first.reason === WITHDRAWS ? Math.max(0, all - first.armies) : all;
 }
 
 /**
@@ -48,7 +81,7 @@ export function lateArrivals(pc: PlanCtx, ps: PlanState, id: number): number {
  * the armies `id` sends out by its own orders are still there. After my orders have run, the
  * withdrawal is in and those armies are gone (the hold #127 sized). A move out of a territory is
  * scheduled after the moves into it (schedule.ts), so the worse of the two is the withdrawal less
- * what leaves: `max(0, late − sent out)`. 0 when I am known to move first.
+ * what leaves: `max(0, late − sent out)`.
  */
 export function lateNet(pc: PlanCtx, ps: PlanState, id: number): number {
   const late = lateArrivals(pc, ps, id);
@@ -67,7 +100,7 @@ export function sentOut(ps: PlanState, id: number): number {
  */
 export function withdrawnInto(ps: PlanState, id: number): number {
   const sent = ps.moves.reduce(
-    (n, m) => (m.kind === 'transfer' && m.to === id && m.reason === 'withdraws from a conceded border' ? n + m.armies : n),
+    (n, m) => (m.kind === 'transfer' && m.to === id && m.reason === WITHDRAWS ? n + m.armies : n),
     0,
   );
   return Math.max(0, Math.min(ps.incoming.get(id) ?? 0, sent));

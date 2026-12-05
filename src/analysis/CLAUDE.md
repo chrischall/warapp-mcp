@@ -1511,7 +1511,10 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     deploy that holds that border without it (spent either way) — what a border keeps from captures and
     top-ups (`keepFor`) leaves them out, and a border that still holds only with them is warned
     "holds only if I move first" (naming why no deploy was made only when that was the reason).
-    Known to move first, they count as before (#127). Known means the user said so (`first_mover`,
+    Known to move first, only the withdrawal in my first slot counts (`firstSlotOf`, plan/withdraw.ts: none when a
+    strike, a kill or my commander's walk takes it; the zigzag runs the opponent's first two orders before my second),
+    the others are left out the same way ("I move first, but the N withdrawn into it come after my first order"),
+    and a border that holds only with them is warned "holds only if my first order is …". Known means the user said so (`first_mover`,
     now or on a remembered turn): a first move only the award of picks gives (the wiki's rule, not
     verified live) still orders the moves and decides card advice, but holds treat it as unknown
     (`movesFirstUnverified`) and the warning names the award; so do they when an opponent may hold

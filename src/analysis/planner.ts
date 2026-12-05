@@ -1285,7 +1285,8 @@
 //     leave with it — most protected value first, when the leftover covers it whole ("it is a
 //     member of bonus …, completed this turn, and faces the ~N threat"), before the worse-order
 //     holds, the strike stack and any comfort margin. #215: armies withdrawn into a border (rule 1b) land by my own
-//     order, after the opponent's first attack when it moves first, so unless `movesFirst` the
+//     order, after the opponent's first attack when it moves first (and, when I am known to move
+//     first, every one but the withdrawal in my first slot: `firstSlotOf`), so the
 //     leftover makes each open border that falls without them hold on its own ("so it holds
 //     whoever moves first", most protected value first, only when it can afford the whole hold —
 //     #215 review: then its own orders have not run either, so the armies it sends out still
@@ -1341,7 +1342,8 @@
 //     the closest bonus's cheapest missing member in reach when this turn made no capture into
 //     that bonus, and only when its armies free plus what may still be deployed there fall short
 //     of it, or (#218 comment, any goal) of it and what holds that source's border once it is
-//     taken (armies withdrawn into it counted only when I am known to move first: "which this turn
+//     taken (armies withdrawn into it counted only when I am known to move first and they are my
+//     first order: "which this turn
 //     cannot afford and still hold S against the ~T threat") — a step refused for another reason
 //     — R3, rule 4c or 4d — is no reason to save; it
 //     goes to my territory beside that member with the most armies free (open, not a softener, no
@@ -1380,7 +1382,7 @@
 //     sized as any capture (the target's cost, R3 and rule 4d through pass 3's capture, which
 //     deploys nothing: the leftover is spent). What it keeps: the hold against the threat beside
 //     it as if this turn's attacks on players there failed, without armies withdrawn into it
-//     unless I am known to move first (#215, as `keepFor`); what holds it against two opponents
+//     unless I am known to move first and they are my first order (#215, as `keepFor`); what holds it against two opponents
 //     attacking together when it holds that now (#128); and at least its two-step keep (#172), an
 //     exit's cover (#179), the leftover kept central (#218) and a Local Deployment pool's armies
 //     (#103). The attack's line gives the arithmetic ("the leftover pays for (#218): of the N on
@@ -2248,6 +2250,7 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
 
   // ---- 1e. finish off an opponent, 1s. strike an enemy commander, #165 guard-off breaks (plan/strike.ts) ----
   const { struck } = strikesPhase(pc, ps, book, threats, hd, tgt, caps);
+  ps.firstSlot = { conceded, finishedOff: caps.finishedOff, strikes, struck };
   // ---- #276: guard off — free retakes and raids one step deeper (plan/guard-off.ts) ----
   guardOffRaids(pc, ps, book, hd, tgt, threats, worstCase, input.previousBoard);
 

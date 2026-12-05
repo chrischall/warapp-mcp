@@ -353,7 +353,7 @@ export function reportOffence(
   const sentAt = (t: number) => moves.reduce((n, m) => (m.kind === 'attack' && m.to === t ? n + m.armies : n), 0);
   /**
    * #215: a border of mine that holds only with the armies withdrawn into it, which land after the
-   * opponent's first attack when it moves first (unless I am known to move first, {@link lateArrivals}):
+   * opponent's first attack when it moves first (known to move first, all but my first order, {@link lateArrivals}):
    * the extra deploy that would hold it whoever moves first, the threat and the player; `null` when
    * it holds either way, falls either way, or is conceded. `atStart` is the threat warned of before
    * the deploys (its worst case, #201), judged once this turn's captures are done (#212).
@@ -375,27 +375,30 @@ export function reportOffence(
     // Withdrawn into it (rule 1b, counted in what stays there) and, #215 review, idle armies
     // transferred in by rule 6 (never counted in a hold): both my own orders, late in the worse order.
     const known = knownFirst(pc);
-    // Known to move first, a withdrawal keeps #127's reading (it is scheduled as my first order).
-    if (known && withdrawnInto(ps, id) > 0) return null;
+    const withdrawn = withdrawnInto(ps, id);
+    // Known to move first, only the withdrawal in my first slot lands before the opponent's first.
     const late = lateArrivals(pc, ps, id);
     const into = moves.filter((m) => m.kind === 'transfer' && m.to === id);
-    const idle = Math.max(0, into.reduce((n, m) => n + m.armies, 0) - withdrawnInto(ps, id));
+    const idle = Math.max(0, into.reduce((n, m) => n + m.armies, 0) - withdrawn);
     const after = borderAt(id, (x) => captured.has(x));
     if (late + idle <= 0 || !after) return null;
     const threat = Math.min(atStart, after.worst ?? after.threat);
-    const base = stayAt(id) - late + unitsAt(id);
-    // #215 review: when the opponent moves first, its own orders have not run either (lateNet).
-    const own = stayAt(id) - lateNet(pc, ps, id) + unitsAt(id);
+    // Known to move first: what lands in time (its own and the withdrawal in my first slot) holds it.
+    if (known && (toTake(stayAt(id) - late + unitsAt(id)) ?? Infinity) > threat) return null;
+    // Known to move first, its own with no transfer in; else, when the opponent moves first, its own
+    // orders have not run either (#215 review, lateNet).
+    const base = stayAt(id) - (known ? withdrawn : late) + unitsAt(id);
+    const own = known ? base : stayAt(id) - lateNet(pc, ps, id) + unitsAt(id);
     // #215 review: moving first, only my first order runs before the opponent's first (the zigzag),
-    // so with idle transfers in, only one move into it can land in time: the largest. (Withdrawals
-    // alone keep #127's reading — the withdrawal is scheduled as my first order.)
-    const first = idle > 0 ? [...into].sort((a, b) => b.armies - a.armies || a.from - b.from)[0]! : null;
+    // so only one move into it can land in time: the largest. (Not known, withdrawals alone keep
+    // #127's reading.)
+    const first = idle > 0 || known ? [...into].sort((a, b) => b.armies - a.armies || a.from - b.from)[0]! : null;
     const inTime = first ? first.armies : late;
     if ((toTake(base + inTime) ?? Infinity) <= threat || (toTake(own) ?? Infinity) > threat) return null;
     let d = 0;
     while ((toTake(own + d) ?? Infinity) <= threat) d++;
     // Known to move first, the one transfer that can land in time is named even when it is alone.
-    return { late, idle, first: into.length > 1 || known ? first : null, known, own: own - unitsAt(id), d, threat, player: after.player };
+    return { late: known ? withdrawn : late, idle, first: into.length > 1 || known ? first : null, known, own: own - unitsAt(id), d, threat, player: after.player };
   };
   // A border warned about before the deploys may have been deployed to since: say what the
   // plan leaves there, so the warning does not contradict the hold, floor or spread lines.
@@ -435,10 +438,16 @@ export function reportOffence(
     const f = firstOnlyAt(id, b.worst ?? b.threat);
     if (!f) continue;
     const ownTake = toTake(f.own + unitsAt(id));
+    const moved =
+      f.idle <= 0
+        ? `${f.late} of its armies are withdrawn into it`
+        : f.late <= 0
+          ? `${f.idle} of its armies are idle armies transferred into it`
+          : `${f.late + f.idle} of its armies are withdrawn or transferred into it`;
     if (f.known && f.first) {
       // #215 review: known to move first, only my first order lands before the opponent's first.
       warnings.push(
-        `${label(id)} holds only if my first order is the ${f.first.armies} from ${label(f.first.from)}: ${f.idle} of its armies are idle armies transferred into it this turn, and I move first, so only my first order runs before player ${f.player}'s first attack (~${f.threat}). Its own ${f.own} need ${ownTake} to take; ${f.d} more deployed there would hold it with no transfer in.`,
+        `${label(id)} holds only if my first order is the ${f.first.armies} from ${label(f.first.from)}: ${moved} this turn, and I move first, so only my first order runs before player ${f.player}'s first attack (~${f.threat}). Its own ${f.own} need ${ownTake} to take; ${f.d} more deployed there would hold it with no transfer in.`,
       );
       continue;
     }
@@ -457,12 +466,6 @@ export function reportOffence(
                 ? ', more than Local Deployment lets the plan deploy there'
                 : ''
           }`;
-    const moved =
-      f.idle <= 0
-        ? `${f.late} of its armies are withdrawn into it`
-        : f.late <= 0
-          ? `${f.idle} of its armies are idle armies transferred into it`
-          : `${f.late + f.idle} of its armies are withdrawn or transferred into it`;
     // #215 review: a first move only the award of picks says I have is the wiki's rule, unverified.
     // An opponent's Order Priority would put its first order before my first (#215 review).
     const award =
