@@ -241,7 +241,7 @@ import { incomeRules } from '../analysis/player.js';
 import { recordIncomeLow } from '../decision-log.js';
 import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
 import { scoutAtFirstContact } from './scout.js';
-import { cardState, cardsNextLine, cardsSeen } from '../card-state.js';
+import { cardState, cardsNextLine, cardsSeen, handEmptyByRule } from '../card-state.js';
 import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
@@ -2115,8 +2115,12 @@ export async function livePlanSetup(
   // A team shares one hand (#163): mine and my teammates' cards.
   const owners = handOwners(game, me);
   const hand = readHand(info, owners);
-  const handUnknown = rules.inPlay.length > 0 && !handReadable(info, owners);
   const inGame = cardGame(game, me);
+  // A missing entry is an empty hand when the game's card rules say no whole card can exist yet (turn 1: war.app
+  // appears to write a player's entry only once it has pieces); otherwise it is unknown (#130).
+  const handMissing = rules.inPlay.length > 0 && !handReadable(info, owners);
+  const handEmpty = handMissing && handEmptyByRule(info, owners, game.settings, turn, { team: inGame.team });
+  const handUnknown = handMissing && !handEmpty;
   // PLAN-TEAMS C3.7: a card my teammate has entered a play or discard of is theirs this turn, so my plan
   // chooses from the rest (their orders: V5, unverified live; the team hand's keying: V8, verified #310).
   const { left: myHand, claimed: teamClaimed } = teamHandLeft(
@@ -2370,7 +2374,7 @@ export async function livePlanSetup(
     },
   };
   return {
-    graph, seen, award, board, opening, mover, settings, rules, owners, hand, myHand, myCards, teamClaimed, handUnknown, inGame, cards,
+    graph, seen, award, board, opening, mover, settings, rules, owners, hand, myHand, myCards, teamClaimed, handUnknown, handEmpty, inGame, cards,
     boardIncome, submitIncome, income, trend, previousOrders, tracks, outlookInput, outlook, picking, opponents, gameContext, truces, input,
     effect, sanction, incomeCap, capUnknown: incomeOnBoard.capUnknown === true, estimates, trip, teams, commerce, statedShifts: shifts,
     // #427: the last turn's Reinforcement plays, for warapp_plan_turn to keep (only when plays show).
@@ -3491,7 +3495,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             : {}),
         },
       });
-      const { graph, seen, award, board, mover, rules, hand, myHand, myCards, teamClaimed, handUnknown, inGame, cards, income, trend, tracks } = setup;
+      const { graph, seen, award, board, mover, rules, hand, myHand, myCards, teamClaimed, handUnknown, handEmpty, inGame, cards, income, trend, tracks } = setup;
       const { settings, outlookInput, truces, effect, sanction, estimates } = setup;
       let { outlook } = setup;
       const plan = planTurn(setup.input);
@@ -4413,6 +4417,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         cards: {
           hand: hand.map(cardView),
           ...(handUnknown ? { handReadable: false } : {}),
+          // No entry for me, read as empty by the game's card rules (no whole card can exist yet): full view only.
+          ...(rung === 'full' && handEmpty ? { handBasis: 'none-earned-yet' } : {}),
           maxCardsHold: rules.maxCardsHold ?? null,
           playRequired: cards.required,
           plays: plays.map(cardView),
@@ -4933,7 +4939,12 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const owners = handOwners(game, me);
         const myHand = readHand(info, playerId);
         const hand = owners.length > 1 ? readHand(info, owners) : myHand;
-        const handUnknown = rules.inPlay.length > 0 && !handReadable(info, playerId);
+        // The plan's rule (#130): a missing entry is an empty hand only when the card rules say no whole card can exist
+        // yet, and never in a team game, whose hand this submit reads under my id alone.
+        const handUnknown =
+          rules.inPlay.length > 0 &&
+          !handReadable(info, playerId) &&
+          !handEmptyByRule(info, playerId, game.settings, currentTurn(game), { team: owners.length > 1 || isTeamGame(game.players) });
         // G3: the cards my teammates' entered orders already play or discard (V5, unverified live). A card named
         // by its type resolves to one nobody entered when there is one; one named by id that they entered is warned of.
         const { claimed } = teamHandLeft(hand, teamCardClaims(board.teammateOrders, new Set(teammatesOf(game.players, me).map((p) => p.id))));

@@ -862,6 +862,23 @@ describe('the seat and the hand (#130)', () => {
     expect(JSON.stringify(preview)).toMatch(/hand could not be read/);
   });
 
+  it('on turn 1 a missing entry is an empty hand when no card can be whole yet', async () => {
+    // Live turn-1 games carry no player entry for me: war.app appears to write one only once a player has pieces.
+    // The fixture's cards all start short of a whole card and the game runs no mods, so the hand is empty by rule.
+    const noEntry = () => ({ body: (w: Writer) => writeLatestGameInfo(w, BOARD, [BOB.inGame]) }) satisfies Partial<ReplyFrame>;
+    h = await liveHarness({ feed: [game('Playing', { numberOfTurns: '0' })], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: noEntry }) });
+    const lean = payload<{ warnings?: string[]; cards?: { handReadable?: boolean } }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    expect(lean.cards ?? {}).not.toHaveProperty('handReadable');
+    expect((lean.warnings ?? []).join('\n')).not.toMatch(/hand could not be read/);
+    const p = payload<PlanPayload & { cards: { handReadable?: boolean } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
+    expect(p.cards).not.toHaveProperty('handReadable');
+    expect(p.warnings.join('\n')).not.toMatch(/hand could not be read/);
+    const full = payload<{ cards: { handBasis?: string } }>(await h.call('warapp_plan_turn', { view: 'full', game_id: GAME }));
+    expect(full.cards.handBasis).toBe('none-earned-yet');
+    const preview = payload(await h.call('warapp_submit_turn', { game_id: GAME, orders: [{ kind: 'deploy', territory: 159, armies: 5 }] }));
+    expect(JSON.stringify(preview)).not.toMatch(/hand could not be read/);
+  });
+
   it('a readable empty hand says nothing about it', async () => {
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     const p = payload<PlanPayload & { cards: { handReadable?: boolean } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
