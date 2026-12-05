@@ -943,7 +943,7 @@ function cardPromiseWarning(c: Extract<RecordedCommitment, { kind: 'card-play' }
 }
 
 /**
- * A territory exception I promised, while it runs: my own attack on a territory it cedes that is no longer mine, and
+ * A territory exception I promised, while it runs: my own attack on a territory it cedes that a partner holds now, and
  * (with `deploys`) more than `leave` armies left on one still mine — its armies, plus my deploys there, less my moves out
  * (a move out whose armies are unknown leaves it unchecked; a move in is named, not counted: `unchecked` when the count
  * is within `leave` only without it). Fewer never warns (owner decision: "at most N").
@@ -962,9 +962,11 @@ function exceptionWarnings(
   const lead = `${said} let ${c.parties ? `players ${listIds(c.parties)}` : `player ${c.with}`} take ${e.territories.length === 1 ? 'territory' : 'territories'} ${listIds(e.territories)} on turns ${e.fromTurn}–${e.toTurn} (exception ${e.id} of ${a.id})`;
   const out: CommitmentWarning[] = [];
   const owner = (t: number) => ownerOf(board, t);
+  // Only a partner's hold is the exception at work: retaking it from a third player breaks no promise.
+  const partners = new Set(c.parties ?? [c.with]);
   const ceded = new Set(e.territories.filter((t) => {
     const o = owner(t);
-    return o !== null && o !== me;
+    return o !== null && o !== me && partners.has(o);
   }));
   const hit = attacksOn(moves, ceded);
   if (hit.length) out.push({ ...base, moves: hit, text: `${lead}: ${list(hit)} attacks it` });
