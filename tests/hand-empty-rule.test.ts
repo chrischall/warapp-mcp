@@ -102,9 +102,18 @@ describe('handEmptyByRule', () => {
     expect(handEmptyByRule(withPieces, ME, settings(), 1)).toBe(false);
   });
 
-  it('skips team games', () => {
-    expect(handEmptyByRule(info(), [ME, 222222], settings(), 1)).toBe(false);
-    expect(handEmptyByRule(info(), ME, settings(), 1, { team: true })).toBe(false);
+  it('reads a team on turn 1 as empty only while the summed starting pieces stay short of every card', () => {
+    const MATE = 222222;
+    const none = settings({ AirliftCard: { NumPieces: 4, InitialPieces: 0, MinimumPiecesPerTurn: 0, Weight: 1 } });
+    // A 2v2 with no starting pieces: empty.
+    expect(handEmptyByRule(info(), [ME, MATE], none, 1)).toBe(true);
+    expect(handEmptyByRule(info(), [ME, MATE], none, 1, { team: true })).toBe(true);
+    // Airlift starts at 2 of 4 each: two owners together could hold a whole one. Unknown.
+    expect(handEmptyByRule(info(), [ME, MATE], settings(), 1)).toBe(false);
+    // A team on a later turn stays unknown, however short the pieces.
+    expect(handEmptyByRule(info(), [ME, MATE], settings({ NumberOfCardsToReceiveEachTurn: 2, AirliftCard: { NumPieces: 4, InitialPieces: 0 } }), 2, { team: true })).toBe(false);
+    // The no-contradiction check holds for teams too.
+    expect(handEmptyByRule(info([OTHER], { [OTHER]: [{ id: G1, type: 6 }] }), [ME, MATE], none, 1)).toBe(false);
   });
 
   it('gives the card state an empty hand with the starting pieces on turn 1', () => {
@@ -115,9 +124,13 @@ describe('handEmptyByRule', () => {
       ['Reinforcement', 0],
       ['Airlift', 2],
     ]);
+    // The starting pieces are inferred from the settings, never read from war.app.
+    expect(s.piecesInferred).toBe(true);
+    expect(s.note).toMatch(/INFERRED/);
     // Without the rule (a card starts whole) the pieces stay unread and no basis is given.
     const u = cardState(info(), ME, settings({ AirliftCard: { NumPieces: 4, InitialPieces: 4 } }), 1)!;
     expect(u.pieces).toBeNull();
     expect(u).not.toHaveProperty('handBasis');
+    expect(u).not.toHaveProperty('piecesInferred');
   });
 });

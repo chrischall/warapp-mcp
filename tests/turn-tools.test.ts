@@ -879,6 +879,26 @@ describe('the seat and the hand (#130)', () => {
     expect(JSON.stringify(preview)).not.toMatch(/hand could not be read/);
   });
 
+  it('on turn 1 a team hand with no entry reads as empty when the summed starting pieces stay short', async () => {
+    // A 2v2 (Ann and Bob on team 0): every card in play starts with no pieces, so neither could hold a whole one.
+    const teams = (game('Playing').players as Array<Record<string, string>>).map((p, i) => ({ ...p, team: i < 2 ? '0' : '1' }));
+    const base = lobbyFixture().settings as Record<string, Record<string, unknown> | unknown>;
+    const settings = Object.fromEntries(
+      Object.entries(base).map(([k, v]) => [k, k.endsWith('Card') && v && typeof v === 'object' ? { ...(v as object), InitialPieces: 0 } : v]),
+    );
+    const noEntry = () => ({ body: (w: Writer) => writeLatestGameInfo(w, BOARD, [222222]) }) satisfies Partial<ReplyFrame>;
+    h = await liveHarness({
+      feed: [game('Playing', { numberOfTurns: '0', players: teams, settings })],
+      pages: ME_PAGE,
+      warapp: routes({ [Method.GetLatestGameInfo]: noEntry }),
+    });
+    const p = payload<PlanPayload & { cards: { handReadable?: boolean } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
+    expect(p.cards).not.toHaveProperty('handReadable');
+    expect(p.warnings.join('\n')).not.toMatch(/hand could not be read/);
+    const preview = payload(await h.call('warapp_submit_turn', { game_id: GAME, orders: [{ kind: 'deploy', territory: 159, armies: 5 }] }));
+    expect(JSON.stringify(preview)).not.toMatch(/hand could not be read/);
+  });
+
   it('a readable empty hand says nothing about it', async () => {
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     const p = payload<PlanPayload & { cards: { handReadable?: boolean } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));

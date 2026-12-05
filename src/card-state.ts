@@ -72,6 +72,11 @@ export interface CardState {
    * ({@link handEmptyByRule}), so the hand is read as empty (on turn 1 the pieces as the starting pieces).
    */
   handBasis?: 'none-earned-yet';
+  /**
+   * The pieces shown are INFERRED from the settings (each owner's `InitialPieces`, with no entry to read on turn 1),
+   * not read from war.app. Present only then.
+   */
+  piecesInferred?: true;
 }
 
 /** One card's settings, as the game's settings give them. */
@@ -156,10 +161,11 @@ export function readPieces(info: unknown, ids: number | readonly number[]): Map<
  * entry only once it has pieces (seen live on turn 1; docs/WEB-PROTOCOL.md "An unreadable hand"), so a missing entry
  * reads as "no cards" only when no whole card can exist yet. True only when ALL hold: the standing decoded with its
  * territories; the game runs no mods (`modIds` read and empty); every card in play has its `<X>Card` record with
- * `NumPieces`; on turn 1 every card starts short of a whole one (`InitialPieces < NumPieces`), on a later turn the
- * pieces per turn are in the settings and the turn is before every card's fastest first playable turn; not a team
- * game (several owners, or `team`: a team's pieces may pool, so it stays unknown); and no player's entry in the
- * standing shows a whole card, or more pieces of a card than the clock allows by this turn. Pure; never throws.
+ * `NumPieces`; on turn 1 every card starts short of a whole one (`InitialPieces < NumPieces`; a team — several
+ * owners, or `team` — the owners' starting pieces SUMMED, since a team's pieces may pool), on a later turn (never a
+ * team's: it stays unknown) the pieces per turn are in the settings and the turn is before every card's fastest first
+ * playable turn; and no player's entry in the standing shows a whole card, or more pieces of a card than the clock
+ * allows by this turn. Pure; never throws.
  */
 export function handEmptyByRule(
   info: unknown,
@@ -169,7 +175,9 @@ export function handEmptyByRule(
   opts: { team?: boolean } = {},
 ): boolean {
   try {
-    if (opts.team || (typeof owners !== 'number' && new Set(owners).size !== 1)) return false;
+    const ownerCount = typeof owners === 'number' ? 1 : new Set(owners).size;
+    if (ownerCount < 1) return false;
+    const team = opts.team === true || ownerCount > 1;
     if (!settings?.cards.length || typeof turn !== 'number' || !Number.isInteger(turn) || turn < 1) return false;
     if (!settings.modIds || settings.modIds.length > 0) return false;
     const standing = currentStanding(info);
@@ -181,8 +189,9 @@ export function handEmptyByRule(
     }
     const clock = cardClock(settings);
     if (!clock || clock.cards.length !== settings.cards.length) return false;
-    if (!clock.cards.every((c) => c.initialPieces < c.pieces)) return false;
+    if (!clock.cards.every((c) => ownerCount * c.initialPieces < c.pieces)) return false;
     if (turn > 1) {
+      if (team) return false;
       if (!clock.piecesPerTurnKnown) return false;
       if (!clock.cards.every((c) => c.firstPlayableTurn.fastest === null || turn < c.firstPlayableTurn.fastest)) return false;
     }
@@ -248,7 +257,10 @@ export function cardState(info: unknown, ids: number | readonly number[], settin
   const held = heldCards(hand);
   const emptyByRule = hand.length === 0 && !handReadable(info, ids) && handEmptyByRule(info, ids, settings, turn);
   // On turn 1 an empty hand by rule holds every card's starting pieces (no capturing turn has passed).
-  const read = readPieces(info, ids) ?? (emptyByRule && turn === 1 ? startingPieces(clock) : undefined);
+  const readOnBoard = readPieces(info, ids);
+  const owners = typeof ids === 'number' ? 1 : new Set(ids).size;
+  const inferred = readOnBoard === undefined && emptyByRule && turn === 1;
+  const read = readOnBoard ?? (inferred ? startingPieces(clock, owners) : undefined);
   const pieces = read
     ? clock.cards.flatMap((c) => {
         const type = cardTypeByName(c.card);
@@ -270,20 +282,23 @@ export function cardState(info: unknown, ids: number | readonly number[], settin
     ...(settingsOf.length ? { settings: settingsOf } : {}),
     note:
       'Whole cards are read from the live board (verified). ' +
-      (pieces
+      (inferred
+        ? 'No card entry is on the board yet: the pieces shown are INFERRED from the starting pieces in the settings, not read.'
+        : pieces
         ? 'Pieces are read from it too, by their shape: UNVERIFIED live — check one against the web client before relying on it.'
         : 'Pieces could not be read from the live board (their encoding is unverified), so none are shown.'),
     ...(pieces ? { turnsAwayNote: turnsAwayNote(clock.piecesPerTurnKnown), oddsNote: oddsNote(clock.piecesPerTurnKnown) } : {}),
     ...(emptyByRule ? { handBasis: 'none-earned-yet' as const } : {}),
+    ...(inferred ? { piecesInferred: true as const } : {}),
   };
 }
 
-/** Every card's starting pieces, by type. */
-function startingPieces(clock: CardClock): Map<number, number> {
+/** Every card's starting pieces, by type, summed over `owners` hand owners (a team's pieces pool). */
+function startingPieces(clock: CardClock, owners: number): Map<number, number> {
   const out = new Map<number, number>();
   for (const c of clock.cards) {
     const type = cardTypeByName(c.card);
-    if (type !== undefined) out.set(type, c.initialPieces);
+    if (type !== undefined) out.set(type, owners * c.initialPieces);
   }
   return out;
 }
