@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.37.0](https://github.com/chrischall/warapp-mcp/compare/v0.36.1...v0.37.0) (2026-12-05)
+
+
+### Features
+
+* **cards:** play Order Delay only when a move needs to land last ([#907](https://github.com/chrischall/warapp-mcp/issues/907)) ([08f6105](https://github.com/chrischall/warapp-mcp/commit/08f6105b3f680998d92f40b883b5b20a55a9b798))
+* **cards:** show the capturing turns to each next card from the pieces held ([#901](https://github.com/chrischall/warapp-mcp/issues/901)) ([a14b3e7](https://github.com/chrischall/warapp-mcp/commit/a14b3e79624404275e09656550c214bd3f8600bc))
+* **cards:** show the chance each next card completes within 1, 2 and 3 capturing turns ([#911](https://github.com/chrischall/warapp-mcp/issues/911)) ([6faa48c](https://github.com/chrischall/warapp-mcp/commit/6faa48c194359c5ea4841ea478771234604c91ca))
+* **diplomacy:** record card-play and territory-exception promises that run past this turn ([#909](https://github.com/chrischall/warapp-mcp/issues/909)) ([d4f0900](https://github.com/chrischall/warapp-mcp/commit/d4f090061c895fdf12b9b8cafe66f2fbe7808fdc))
+* **diplomacy:** warapp_trade_view shows what you could trade to a player in one call ([#905](https://github.com/chrischall/warapp-mcp/issues/905)) ([10aa334](https://github.com/chrischall/warapp-mcp/commit/10aa334bd5dcbad4f58dac5d7e4b656134f0fc73))
+* **map:** neighbours_of takes a list of up to 20 territories and suggests close names on a miss ([#903](https://github.com/chrischall/warapp-mcp/issues/903)) ([562c77b](https://github.com/chrischall/warapp-mcp/commit/562c77b6524ee3cb29ac69793cf887c56cfd80ca))
+* **planner:** a first mover read from the turn order counts as known in Cycle games with no Order Priority or Order Delay ([#913](https://github.com/chrischall/warapp-mcp/issues/913)) ([744dc3b](https://github.com/chrischall/warapp-mcp/commit/744dc3b39a3b3d771e770278338e8578642cc17e))
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#902](https://github.com/chrischall/warapp-mcp/issues/902)) ([dad3dbc](https://github.com/chrischall/warapp-mcp/commit/dad3dbcf499062ead66dcac4a0855090bc337625))
+* **chat:** the chat inbox no longer calls a game quiet when it could not read all of its chat ([#904](https://github.com/chrischall/warapp-mcp/issues/904)) ([2c1b9c9](https://github.com/chrischall/warapp-mcp/commit/2c1b9c93f3a453d40cc7e1fb40212e92c6fde337))
+* **diplomacy:** retaking a ceded territory from a third player no longer warns as a broken promise ([#916](https://github.com/chrischall/warapp-mcp/issues/916)) ([159221c](https://github.com/chrischall/warapp-mcp/commit/159221c1ea5c880b1305422e37781db8980ffb29))
+* **planner:** a border held by withdrawals counts only those that land before the opponent's first attack ([#908](https://github.com/chrischall/warapp-mcp/issues/908)) ([f62e90d](https://github.com/chrischall/warapp-mcp/commit/f62e90d7c7efb89c65b56f74ecf9574c5c76ba79))
+* **planner:** under a known first move, size a border that holds only through late transfers before reviving a conceded one ([#912](https://github.com/chrischall/warapp-mcp/issues/912)) ([3d1d3f2](https://github.com/chrischall/warapp-mcp/commit/3d1d3f2db210979279ebf65a167241e70c772b68))
+
 ## [0.36.1](https://github.com/chrischall/warapp-mcp/compare/v0.36.0...v0.36.1) (2026-12-04)
 
 
