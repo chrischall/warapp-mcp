@@ -7,15 +7,31 @@ import { gameBaseIncome } from '../analysis/player.js';
 import type { WarappClient } from '../client.js';
 import { OWNER_NEUTRAL, OWNER_PICKABLE, playersByInGameId, type LiveTerritory } from '../live.js';
 import type { Game, GameMap, GameSettings } from '../normalize.js';
-import { gameIdArg, graphOf, mapSummary, readAnnotations, respond, round2, untrustedDescription, untrustedText, viewArg } from './common.js';
+import {
+  gameIdArg,
+  graphOf,
+  mapSummary,
+  readAnnotations,
+  respond,
+  round2,
+  untrustedDescription,
+  untrustedList,
+  untrustedText,
+  viewArg,
+} from './common.js';
 import { lookupMeta } from './hints.js';
 import { failureText, loadLiveTerritories, type LiveContext } from './live-context.js';
 import { modeRow, withModeTerritories } from './map-details.js';
+import { bonusNamed, suggestNames, territoryMissed, type NameSuggestion } from './name-match.js';
 import { resolveTerritory } from './resolve.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const DEFAULT_LIMIT = 25;
 const COMPACT_CHOKEPOINTS = 20;
+/** The most territories one `neighbours_of` list may name. */
+export const MAX_NEIGHBOURS_OF = 20;
+/** The most member territories a bonus-name miss lists in its error text (its entry in a list lists all). */
+const MISS_MEMBERS_SHOWN = 30;
 
 type Sort = 'easiest' | 'value' | 'name';
 
@@ -134,6 +150,46 @@ export function neighboursOf(g: MapGraph, game: Pick<Game, 'players'>, territory
   return { territory: row(territoryId), neighbours: (g.neighbors.get(territoryId) ?? []).map(row) };
 }
 
+type Wanted = string | number;
+
+/** A `neighbours_of` input that names no territory: the closest names and, when it names a bonus, that bonus's members. */
+interface Miss {
+  error: string;
+  hint: string;
+  bonus?: { id: number; name: string; territories: Array<{ id: number; name: string }> };
+  suggestions: NameSuggestion[];
+}
+
+function missOf(g: MapGraph, input: Wanted): Miss {
+  const raw = String(input).trim();
+  const b = bonusNamed(g.map, raw);
+  const bonus = b ? { id: b.id, name: b.name, territories: named(g, bonusTerritories(g, b.id)) } : undefined;
+  const suggestions = suggestNames(g.map, raw).filter((s) => !(b && s.kind === 'bonus' && s.id === b.id));
+  // Map names are map-maker text: delimited, since an error sits outside the untrusted envelope.
+  const parts = [`No territory matches ${JSON.stringify(raw)}.`];
+  if (bonus) {
+    parts.push(
+      `${untrustedText(bonus.name)} is a bonus (id ${bonus.id}), not a territory; its territories: ` +
+        `${untrustedList(bonus.territories, MISS_MEMBERS_SHOWN, (t) => `${untrustedText(t.name)} (${t.id})`)}.`,
+    );
+  }
+  if (suggestions.length) {
+    parts.push(`Closest names: ${suggestions.map((s) => `${untrustedText(s.name)} (${s.kind} ${s.id})`).join(', ')}.`);
+  }
+  const hint = bonus ? 'Pass one of its territories (id or name).' : "Use the territory's id, or part of its name as spelled in the game.";
+  return { error: parts.join(' '), hint, ...(bonus ? { bonus } : {}), suggestions };
+}
+
+/** One `neighbours_of` input: its territory id, or why it names none (a miss, or a part of several names). */
+function resolveWanted(g: MapGraph, input: Wanted): { id: number } | { miss: Miss } | { error: string } {
+  if (territoryMissed(g.map, input)) return { miss: missOf(g, input) };
+  try {
+    return { id: resolveTerritory(g.map, input).id };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 function chokepoints(g: MapGraph, limit?: number) {
   const all = findChokepoints(g);
   const bonusName = (id: number | null) => (id === null ? null : (g.bonusById.get(id)?.name ?? String(id)));
@@ -163,7 +219,8 @@ export function registerMapTool(server: McpServer, client: WarappClient, live: L
           'overridden bonus values; a bonus overridden to 0 pays nothing but can still be crossed), each with its value, size and member ' +
           'territories, highest value first, and the base income (MinimumArmyBonus) every player gets on top. ' +
           'Every view uses the game\'s overridden bonus values, not the map\'s defaults. ' +
-          '`neighbours_of` (a territory id or name) answers only that territory and its neighbours, each with its id, name and the ' +
+          `\`neighbours_of\` (a territory id or name, or a list of up to ${MAX_NEIGHBOURS_OF} answered as \`results\`, one entry each) ` +
+          'answers only that territory and its neighbours, each with its id, name and the ' +
           'ids of the bonuses it is a direct member of, and — in a game being played or picked, unless `board: false` — its owner ' +
           '(a player name, "neutral", "pickable" or "fogged"; null when the board does not list it), the owner\'s GameFeed id and ' +
           'its armies from the live board as you see it, fog included (one live-board read through the web-client channel). ' +
@@ -184,9 +241,13 @@ export function registerMapTool(server: McpServer, client: WarappClient, live: L
           .describe("Only the income map: the bonuses that pay at this game's values, with members and size, and the base income (default false)."),
         limit: z.coerce.number().int().min(1).max(1000).optional().describe(`Max bonus rows (default ${DEFAULT_LIMIT} on compact; all on full).`),
         neighbours_of: z
-          .union([z.string(), z.number()])
+          .union([z.string(), z.number(), z.array(z.union([z.string(), z.number()]))])
           .optional()
-          .describe('Only this territory (id or name) and its neighbours, with bonus ids, and owners and armies from the live board in a game in play.'),
+          .describe(
+            `Only this territory (id or name), or a list of up to ${MAX_NEIGHBOURS_OF} (one entry each, one board read), and its neighbours, ` +
+              'with bonus ids, and owners and armies from the live board in a game in play. A name that misses suggests the closest ' +
+              'territory and bonus names; a bonus name lists its territories.',
+          ),
         board: z
           .boolean()
           .optional()
@@ -204,22 +265,51 @@ export function registerMapTool(server: McpServer, client: WarappClient, live: L
       const game = await client.getGame(game_id, { settings: true });
       const map = mapOf(game);
       const g = graphOf(map);
-      if (neighbours_of !== undefined && String(neighbours_of).trim() !== '') {
-        const id = resolveTerritory(map, neighbours_of).id;
+      const wanted = Array.isArray(neighbours_of) ? neighbours_of : undefined;
+      if (wanted) {
+        if (!wanted.length) throw new McpToolError('`neighbours_of` is an empty list.', { hint: 'Name at least one territory (id or name).' });
+        if (wanted.length > MAX_NEIGHBOURS_OF) {
+          throw new McpToolError(`\`neighbours_of\` names ${wanted.length} territories; at most ${MAX_NEIGHBOURS_OF} per call.`, {
+            hint: `Split the list into calls of ${MAX_NEIGHBOURS_OF} or fewer.`,
+          });
+        }
+      }
+      const single = !wanted && neighbours_of !== undefined && String(neighbours_of).trim() !== '' ? (neighbours_of as Wanted) : undefined;
+      if (wanted || single !== undefined) {
+        const resolved = (wanted ?? [single as Wanted]).map((input) => ({ input, r: resolveWanted(g, input) }));
+        if (single !== undefined) {
+          const r = resolved[0]!.r;
+          if ('miss' in r) throw new McpToolError(r.miss.error, { hint: r.miss.hint });
+          if ('error' in r) resolveTerritory(map, single); // throws the resolver's own refusal (a part of several names)
+        }
+        // #791: one live-board read for the whole batch, and none when nothing resolved.
         let territories: LiveTerritory[] | undefined;
         let boardUnread: string | undefined;
-        if (board !== false && BOARD_STATES.has(game.state)) {
+        if (board !== false && BOARD_STATES.has(game.state) && resolved.some(({ r }) => 'id' in r)) {
           try {
             territories = await loadLiveTerritories(live, game);
           } catch (e) {
             boardUnread = failureText(e);
           }
         }
-        return respond(undefined, ['compact'], () => ({
-          map: mapSummary(map),
-          ...neighboursOf(g, game, id, territories),
+        const boardFields = {
           board: territories ? 'live' : boardUnread !== undefined ? 'unread' : 'none',
           ...(boardUnread !== undefined ? { boardUnread } : {}),
+        };
+        if (single !== undefined) {
+          const id = (resolved[0]!.r as { id: number }).id;
+          return respond(undefined, ['compact'], () => ({ map: mapSummary(map), ...neighboursOf(g, game, id, territories), ...boardFields }));
+        }
+        return respond(undefined, ['compact'], () => ({
+          map: mapSummary(map),
+          ...boardFields,
+          results: resolved.map(({ input, r }) =>
+            'id' in r
+              ? { input, found: true, ...neighboursOf(g, game, r.id, territories) }
+              : 'miss' in r
+                ? { input, found: false, error: r.miss.error, ...(r.miss.bonus ? { bonus: r.miss.bonus } : {}), suggestions: r.miss.suggestions }
+                : { input, found: false, error: r.error },
+          ),
         }));
       }
       if (income_map) {
