@@ -20,6 +20,19 @@
 //   whose last turn (`untilTurn`) is before this one is refused; an accept compares only the terms it
 //   restates.
 //
+// - `card-play` (promises that run past this turn): I will play a Diplomacy or Sanctions card on these players
+//   (`players`, fixed) and one the partner picks (`among`), once a whole card is complete (`when-complete`) or by a turn
+//   (`byTurn`). Refused when the card is not in the game, a target is not a player still playing or is on the wrong side
+//   for the card (Sanctions on my side only when the game's percentage raises income; Diplomacy never between two of my
+//   side), or `byTurn` is past. No order can carry it now, so it is checked against later orders only, by warnings:
+//   held and due, not played. One whose `byTurn` passed unplayed is `lapsed` (owner decision: shown, never counted as a
+//   break). A confirmed submit that plays it records `fulfilledTurn`.
+// - `exception`: my partner on agreement A may take these covered territories of mine on these turns — written to the
+//   agreement as a `theirs` exception (with `leave`, the most armies I keep there: "at most N", owner decision) and linked
+//   from the commitment. Refused unless A is active or in notice, every territory mine and covered by A, the turns not
+//   past, and the partner reads the message. Later orders are warned on (never refused) when they leave more than
+//   `leave` there, or attack one the partner holds in the window.
+//
 // Audience (`MessageAudience`): a propose, accept or notice binds the ledger to the truce's partner,
 // so the partner must read the message — the private recipient, any player on the public channel, a
 // teammate on the team channel. Otherwise it is refused: recorded, it would put a truce in notice (or
@@ -43,6 +56,7 @@ import type { BoardState } from '../board.js';
 import type { MapGraph } from './graph.js';
 import { ownerShown } from './plan/shared.js';
 import { bonusTerritories } from './bonuses.js';
+import { carriesTeam } from '../teams.js';
 import { isPact, noticeEnds, pactState, partiesOf } from './pacts.js';
 import {
   agreementState,
@@ -58,10 +72,25 @@ import {
   type AgreementTerms,
   type PactRest,
   type RelationPlayer,
+  withExceptions,
 } from './relations.js';
 
 /** Every commitment kind a message may declare. */
-export const COMMITMENT_KINDS = ['no-attack', 'will-attack', 'notice', 'propose', 'accept'] as const;
+export const COMMITMENT_KINDS = ['no-attack', 'will-attack', 'notice', 'propose', 'accept', 'card-play', 'exception'] as const;
+/** The cards a `card-play` promise may name: those played on players. */
+export const PROMISED_CARDS = ['Diplomacy', 'Sanctions'] as const;
+export type PromisedCard = (typeof PROMISED_CARDS)[number];
+/** When a `card-play` promise is due: once a whole card is complete, or by a turn (inclusive). */
+export type CardPlayDue = 'when-complete' | { byTurn: number };
+/** The players a promised card goes on (Diplomacy two, Sanctions one). */
+const CARD_SLOTS: Record<PromisedCard, number> = { Diplomacy: 2, Sanctions: 1 };
+/** The game's cards as a `card-play` check reads them (`undefined`: the settings were not read). */
+export interface CardsInPlay {
+  /** The card names in play (`Diplomacy`, `Sanctions`, …). */
+  inPlay: readonly string[];
+  /** The Sanctions card's percentage (positive cuts income, negative raises it); `null` when unread. */
+  sanctionsPercentage: number | null;
+}
 export type CommitmentKind = (typeof COMMITMENT_KINDS)[number];
 
 /** The most turns a `no-attack` promise may run. */
@@ -79,7 +108,11 @@ export type Commitment =
   /** #685: a pact with me and `players` (two or more others). */
   | { kind: 'propose'; players: number[]; with?: undefined; terms: AgreementTerms }
   /** `terms`: what the message restates; a field not given is not compared (new terms take the defaults). `players`: a pact's other parties (#685). */
-  | { kind: 'accept'; agreement?: string; with?: number; players?: number[]; terms?: Partial<AgreementTerms> };
+  | { kind: 'accept'; agreement?: string; with?: number; players?: number[]; terms?: Partial<AgreementTerms> }
+  /** `with`: the player promised (optional); `players` fixed targets, `among` the partner's pick of one. */
+  | { kind: 'card-play'; card: PromisedCard; with?: number; players?: number[]; among?: number[]; due: CardPlayDue }
+  /** The partner on `agreement` may take `territories` (mine) on turns `fromTurn`–`toTurn`; `leave`: at most N armies kept there. */
+  | { kind: 'exception'; agreement: string; territories: number[]; fromTurn: number; toTurn: number; leave?: number };
 
 /** A commitment as the ledger keeps it: name-free, with the turn it was sent and the turns it binds. */
 export type RecordedCommitment = { id: string; sentTurn: number } & (
@@ -87,6 +120,10 @@ export type RecordedCommitment = { id: string; sentTurn: number } & (
   | { kind: 'will-attack'; with?: number; territory?: number; turn: number }
   | { kind: 'notice'; agreement: string; with: number; endsTurn: number; parties?: number[] }
   | { kind: 'propose' | 'accept'; agreement: string; with: number; parties?: number[] }
+  /** `fulfilledTurn`: the turn a confirmed submit played it. `backfilled`: recorded after the fact by warapp_record_agreement (no message sent then). */
+  | { kind: 'card-play'; card: PromisedCard; with?: number; players?: number[]; among?: number[]; due: CardPlayDue; fulfilledTurn?: number; backfilled?: true }
+  /** The link to the `theirs` exception (`exception`, its id on the agreement) the message wrote; `backfilled` as above. */
+  | { kind: 'exception'; agreement: string; with: number; exception: string; parties?: number[]; backfilled?: true }
 );
 // #685: `parties` (a pact's other parties, ascending) is set only on a pact's commitment; `with` is then its lowest.
 
@@ -100,6 +137,8 @@ export interface OrderMove {
   to: number;
   /** A transfer-only order attacks nothing. */
   transferOnly?: boolean;
+  /** The armies it sends, when known (an exception's leave count reads them). */
+  armies?: number;
 }
 
 /** What an agreement change does to the ledger: the agreement after it, and as it stood. */
@@ -157,6 +196,13 @@ export interface CommitmentContext {
   pacts?: readonly Agreement[] | undefined;
   /** #685: the next pact id for a ledger holding `pacts` (default: one above the highest). */
   nextPactId?: ((pacts: readonly Agreement[]) => string) | undefined;
+  /** The game's cards, for a `card-play` (absent: not read, and a card promise is refused). */
+  cards?: CardsInPlay | undefined;
+  /**
+   * warapp_record_agreement's backfill: the turn the promise was sent. An exception may then start on that turn or later
+   * (not only this one) and is refused only when wholly over before this turn.
+   */
+  sentTurn?: number | undefined;
 }
 
 /** #685: `p<n>` one above the highest pact id. */
@@ -233,6 +279,8 @@ export interface AgreementChangeOptions {
   /** #685: the ledger's pacts. */
   pacts?: readonly Agreement[] | undefined;
   nextPactId?: ((pacts: readonly Agreement[]) => string) | undefined;
+  /** A backfill's sent turn (`CommitmentContext.sentTurn`): an exception is dated from it. */
+  sentTurn?: number | undefined;
 }
 
 /** #685: a pact not ended that binds me and `p` (mine while my own notice has not run). */
@@ -280,7 +328,8 @@ const samePartiesPact = (o: AgreementChangeOptions, parties: readonly number[]) 
  * apply the same rule to the ledger as it then stands. `players` is checked for a new commitment
  * (`partyRefusal`) only when given. The change's agreement is a pact (`parties`) when the commitment is a pact's.
  */
-export function agreementChange(c: Extract<Commitment, { kind: 'propose' | 'accept' | 'notice' }>, o: AgreementChangeOptions): AgreementChange | { refused: string } {
+export function agreementChange(c: Extract<Commitment, { kind: 'propose' | 'accept' | 'notice' | 'exception' }>, o: AgreementChangeOptions): AgreementChange | { refused: string } {
+  if (c.kind === 'exception') return exceptionChange(c, o);
   const { agreements, turn, me } = o;
   const pacts = o.pacts ?? [];
   const party = (p: number) => (o.players ? partyRefusal(o.players, me, p) : undefined);
@@ -390,6 +439,42 @@ export function agreementChange(c: Extract<Commitment, { kind: 'propose' | 'acce
   const pact = pactBinding(o, c.with!);
   if (pact) return { refused: `pact ${pact.id} already binds you and player ${c.with}: end it first` };
   return { agreement: newAgreement(o.nextAgreementId(agreements), c.with!, 'agreed', turn, terms), before: undefined, created: true };
+}
+
+/**
+ * A chat `exception`: agreement (or pact) `c.agreement`, active or in notice on `turn`, with a `theirs` exception added
+ * (my covered territories its partner may take on `fromTurn`–`toTurn`; `leave` the most armies I keep there). Whether
+ * the territories are mine and covered is the check's (it holds the board); this is the ledger's half, re-applied
+ * after the send as the ledger then stands.
+ */
+function exceptionChange(c: Extract<Commitment, { kind: 'exception' }>, o: AgreementChangeOptions): AgreementChange | { refused: string } {
+  const { turn, me } = o;
+  const pact = (o.pacts ?? []).find((x) => x.id === c.agreement);
+  const a = pact ?? o.agreements.find((x) => x.id === c.agreement);
+  if (!a) return { refused: `there is no agreement ${c.agreement} in the ledger` };
+  if (pact) {
+    if (!pact.parties?.includes(me)) return { refused: `pact ${pact.id} does not include you: there is no truce of yours to make an exception to` };
+    const st = o.players ? pactState(pact, turn, o.players, me) : undefined;
+    if (st && (st.phase === 'over' || !st.includesMe)) return { refused: `pact ${pact.id} no longer binds you${st.reason ? ` (${st.reason})` : ''}: there is nothing to make an exception to` };
+    if (st?.phase === 'proposed' || pact.status === 'proposed-by-me' || pact.status === 'proposed-by-them')
+      return { refused: `pact ${pact.id} is ${pact.status}: an exception is made to an agreed truce` };
+  } else {
+    if (a.status === 'proposed-by-me' || a.status === 'proposed-by-them') return { refused: `agreement ${a.id} is ${a.status}: an exception is made to an agreed truce` };
+    const st = o.players ? agreementState(a, turn, o.players) : undefined;
+    if (TERMINAL_STATUSES.has(a.status) || st?.phase === 'over')
+      return { refused: `agreement ${a.id} is over (${st?.reason ?? a.status}): there is nothing to make an exception to` };
+  }
+  if (c.fromTurn > c.toTurn) return { refused: `the exception's turns [${c.fromTurn}, ${c.toTurn}] run backwards` };
+  if (o.sentTurn !== undefined) {
+    // A backfill: dated from the turn the promise was sent; refused only when nothing of it is left to track.
+    if (c.fromTurn < o.sentTurn) return { refused: `the exception would start on turn ${c.fromTurn}, before the turn it was sent (${o.sentTurn})` };
+    if (c.toTurn < turn) return { refused: `the exception ended on turn ${c.toTurn}, before this turn (${turn}): there is nothing left to track` };
+  } else if (c.fromTurn < turn) return { refused: `the exception would start on turn ${c.fromTurn}, before this turn (${turn})` };
+  if (c.leave !== undefined && (!Number.isInteger(c.leave) || c.leave < 0)) return { refused: '`leave` is a count of armies, 0 or more' };
+  const territories = [...new Set(c.territories)].sort((x, y) => x - y);
+  if (!territories.length) return { refused: 'an exception names one or more territories' };
+  const agreement = withExceptions(a, [{ direction: 'theirs', territories, fromTurn: c.fromTurn, toTurn: c.toTurn, recordedTurn: turn, ...(c.leave !== undefined ? { leave: c.leave } : {}) }]);
+  return { agreement, before: a, created: false };
 }
 
 /** #685: an accept of a pact: a recorded pact proposal (by id or by its other parties), or offered terms as a new agreed pact. */
@@ -511,6 +596,64 @@ export function checkCommitments(
         },
       });
     }
+    if (c.kind === 'card-play') {
+      const why = cardPlayRefusal(c, { me, turn, players, cards: input.cards });
+      if (why) return out({ refused: why });
+      if (c.with !== undefined) {
+        const unread = audienceRefusal(audience, c.with, players, 'the player promised');
+        if (unread) return out({ refused: unread });
+      }
+      return out({
+        carried: `${c.with !== undefined ? `a promise to player ${c.with}` : 'a promise'} to play ${c.card} on ${targetsText(c)} ${dueText(c.due)}; no order now can carry it, so later orders are warned on while a whole card is held and not played`,
+        record: {
+          sentTurn: turn,
+          kind: 'card-play',
+          card: c.card,
+          ...(c.with !== undefined ? { with: c.with } : {}),
+          ...(c.players?.length ? { players: [...c.players] } : {}),
+          ...(c.among?.length ? { among: [...c.among].sort((x, y) => x - y) } : {}),
+          due: c.due === 'when-complete' ? 'when-complete' : { byTurn: c.due.byTurn },
+        },
+      });
+    }
+    if (c.kind === 'exception') {
+      const change = agreementChange(c, {
+        agreements,
+        pacts,
+        turn,
+        me,
+        players,
+        graph,
+        nextAgreementId: input.nextAgreementId,
+        nextPactId: input.nextPactId,
+        sentTurn: input.sentTurn,
+      });
+      if ('refused' in change) return out({ refused: change.refused });
+      const a = change.agreement;
+      const pactOne = isPact(a);
+      const partners = partnersOf(a, me);
+      const mineNow = heldBy(board, me);
+      const covered = new Set(coveredTerritories(graph, a.terms.scope, mineNow));
+      const e = a.exceptions!.at(-1)!;
+      const notMine = e.territories.find((t) => !mineNow.has(t));
+      if (notMine !== undefined) return out({ refused: `territory ${notMine} is not yours on your board: an exception gives the partner only territory of yours` });
+      const outside = e.territories.find((t) => !covered.has(t));
+      if (outside !== undefined) return out({ refused: `${agreementName(a, me)} does not cover territory ${outside}: there is nothing to except` });
+      for (const p of partners) {
+        const unread = audienceRefusal(audience, p, players, pactOne ? 'a party to the truce' : undefined);
+        if (unread) return out({ refused: unread });
+      }
+      if (pactOne) pacts = [...pacts.filter((x) => x.id !== a.id), a];
+      else agreements = [...agreements.filter((x) => x.id !== a.id), a];
+      const who = pactOne ? `players ${listIds(partners)}` : `player ${a.with}`;
+      return out({
+        carried:
+          `${agreementName(a, me)}: ${who} may take ${e.territories.length === 1 ? 'territory' : 'territories'} ${listIds(e.territories)} on turns ${e.fromTurn}–${e.toTurn} ` +
+          `(a \`theirs\` exception ${e.id}, no break)${e.leave !== undefined ? `, with at most ${e.leave} ${e.leave === 1 ? 'army' : 'armies'} left on each` : ''}; later orders are warned on when they leave more or attack one`,
+        record: { sentTurn: turn, kind: 'exception', agreement: a.id, with: a.with, exception: e.id, ...(pactOne ? { parties: partners } : {}) },
+        change,
+      });
+    }
     // notice, propose, accept: the ledger first, then the orders against what the agreement covers.
     const change = agreementChange(c, { agreements, pacts, turn, me, players, graph, nextAgreementId: input.nextAgreementId, nextPactId: input.nextPactId });
     if ('refused' in change) return out({ refused: change.refused });
@@ -594,6 +737,82 @@ export function checkCommitments(
   return { checks, agreements, pacts };
 }
 
+/** The targets a card promise names, as a sentence says them. */
+function targetsText(c: { players?: readonly number[] | undefined; among?: readonly number[] | undefined }): string {
+  const fixed = c.players?.length ? `${c.players.length === 1 ? 'player' : 'players'} ${listIds(c.players)}` : '';
+  const pick = c.among?.length ? `one of players ${listIds([...c.among].sort((x, y) => x - y))}` : '';
+  return fixed && pick ? `${fixed} and ${pick}` : fixed || pick;
+}
+const dueText = (d: CardPlayDue) => (d === 'when-complete' ? 'once a whole card is complete' : `by turn ${d.byTurn}`);
+
+/** Why a `card-play` promise cannot be made (the card rules warapp_submit_turn enforces, src/tools/card-plays.ts), or `undefined`. */
+function cardPlayRefusal(
+  c: Extract<Commitment, { kind: 'card-play' }>,
+  o: { me: number; turn: number; players: readonly RelationPlayer[]; cards: CardsInPlay | undefined },
+): string | undefined {
+  if (!(PROMISED_CARDS as readonly string[]).includes(c.card)) return `only Diplomacy and Sanctions, the cards played on players, can be promised (not ${c.card})`;
+  if (!o.cards) return "the game's cards in play could not be read, so a card promise cannot be checked";
+  if (!o.cards.inPlay.includes(c.card)) return `${c.card} is not in this game's cards`;
+  if (c.with !== undefined) {
+    if (c.with === o.me) return 'a promise to yourself carries nothing: `player` is the player promised';
+    if (!o.players.some((p) => p.id === c.with)) return `player ${c.with} is not in this game`;
+  }
+  if (c.due !== 'when-complete' && c.due.byTurn < o.turn) return `turn ${c.due.byTurn} is before this turn (${o.turn}): a promise is for this turn or a later one`;
+  const fixed = c.players ?? [];
+  const among = c.among ?? [];
+  const slots = CARD_SLOTS[c.card];
+  if (among.length === 1) return '`among` names two or more players, the partner picking one: name a single target in `players`';
+  if (fixed.length + (among.length ? 1 : 0) !== slots)
+    return `${c.card} names ${slots === 1 ? 'one player' : 'two players'}: give ${slots === 1 ? 'it in `players`, or the choices in `among`' : 'both in `players`, or one there and the choices for the other in `among`'}`;
+  const all = [...fixed, ...among];
+  const twice = all.find((id, i) => all.indexOf(id) !== i);
+  if (twice !== undefined) return `player ${twice} is named twice`;
+  for (const id of all) {
+    const p = o.players.find((x) => x.id === id);
+    if (!p) return `player ${id} is not in this game`;
+    if (p.state !== undefined && p.state !== 'Playing') return `player ${id} is no longer playing: the card cannot go on it`;
+  }
+  const myTeam = o.players.find((p) => p.id === o.me)?.team;
+  const friendly = (id: number) => id === o.me || (carriesTeam(myTeam) && o.players.find((p) => p.id === id)?.team === myTeam);
+  if (c.card === 'Diplomacy') {
+    // Two of my side make a Diplomacy card that does nothing (war.app refuses it: error 214); an `among` pick may not make one.
+    const side = fixed.filter(friendly).length;
+    if (side === 2 || (side === 1 && among.some(friendly)) || (side === 0 && among.filter(friendly).length > 1))
+      return 'a Diplomacy card between two players of one side (you and a teammate) does nothing (war.app refuses it: error 214)';
+    return undefined;
+  }
+  // Sanctions: the side follows the game's percentage, as warapp_submit_turn refuses it.
+  const pct = o.cards.sanctionsPercentage;
+  for (const id of all) {
+    const mineSide = friendly(id);
+    const whom = id === o.me ? 'you' : `player ${id}, of your side`;
+    if (pct === null && mineSide) return `this game's Sanctions percentage could not be read, so whether it cuts or raises income is not known: it is not promised on ${whom}`;
+    if (pct !== null && pct > 0 && mineSide) return `this game's Sanctions cuts the target's income, so it is not on ${whom}`;
+    if (pct !== null && pct < 0 && !mineSide) return `this game's Sanctions raises the target's income, so it does not go on an opponent (player ${id})`;
+  }
+  return undefined;
+}
+
+/** Whether `play` (a card play: its card name and players, GameFeed ids) keeps card promise `c`: its card, the fixed targets and one of `among`. */
+export function cardPlayHonours(
+  c: { card: string; players?: readonly number[] | undefined; among?: readonly number[] | undefined },
+  play: { card: string; players: readonly number[] },
+): boolean {
+  if (play.card !== c.card) return false;
+  const rest = [...play.players];
+  for (const p of c.players ?? []) {
+    const i = rest.indexOf(p);
+    if (i < 0) return false;
+    rest.splice(i, 1);
+  }
+  const among = c.among ?? [];
+  return among.length ? rest.length === 1 && among.includes(rest[0]!) : rest.length === 0;
+}
+
+/** A card promise whose `byTurn` has passed unplayed (owner decision: shown as lapsed, never counted as a break). */
+export const cardPlayLapsed = (c: { due: CardPlayDue; fulfilledTurn?: number | undefined }, turn: number): boolean =>
+  c.fulfilledTurn === undefined && c.due !== 'when-complete' && c.due.byTurn < turn;
+
 /** One recorded commitment a list of orders breaks (`commitmentWarnings`). */
 export interface CommitmentWarning {
   commitment: string;
@@ -624,6 +843,14 @@ export function commitmentWarnings(input: {
   me: number;
   turn: number;
   moves: readonly OrderMove[];
+  /** My deploys this turn: given, an exception's leave count is checked (armies on the board + deploys − moves out). */
+  deploys?: readonly { territory: number; armies: number }[] | undefined;
+  /** My card plays this turn (card name, players by GameFeed id): given with `held`, card promises are checked. */
+  cardPlays?: readonly { card: string; players: readonly number[] }[] | undefined;
+  /** The whole cards I hold this turn, by name (`Sanctions`, …). */
+  held?: readonly string[] | undefined;
+  /** The armies on a territory at the start of the turn (default: `board`'s). */
+  armiesAt?: ((territory: number) => number | null | undefined) | undefined;
 }): CommitmentWarning[] {
   const { graph, board, me, turn, moves } = input;
   const out: CommitmentWarning[] = [];
@@ -680,7 +907,82 @@ export function commitmentWarnings(input: {
         out.push({ commitment: c.id, kind: c.kind, with: a.with, moves: hit, text: `${said(c)} proposed truce ${a.id} to player ${a.with}, still open: ${list(hit)} attacks a territory it covers${note}` });
       else if (fog.length)
         out.push({ commitment: c.id, kind: c.kind, with: a.with, moves: fog, unchecked: true, text: `${said(c)} proposed truce ${a.id} to player ${a.with}, still open: ${fogText}` });
+    } else if (c.kind === 'card-play') {
+      const w = cardPromiseWarning(c, input, said(c));
+      if (w) out.push(w);
+    } else if (c.kind === 'exception') {
+      out.push(...exceptionWarnings(c, input, said(c), list));
     }
+  }
+  return out;
+}
+
+type WarningInput = Parameters<typeof commitmentWarnings>[0];
+
+/**
+ * A card promise due this turn and not kept: due when it waits on a whole card (`when-complete`) or this is its last turn
+ * (`byTurn`); only while I hold one (`held`) and no play here goes on a promised target. Nothing without `cardPlays` and
+ * `held` (today's output), nor once fulfilled or lapsed.
+ */
+function cardPromiseWarning(c: Extract<RecordedCommitment, { kind: 'card-play' }>, input: WarningInput, said: string): CommitmentWarning | undefined {
+  const { cardPlays, held, turn } = input;
+  if (!cardPlays || !held || c.fulfilledTurn !== undefined || cardPlayLapsed(c, turn)) return undefined;
+  if (c.due !== 'when-complete' && c.due.byTurn !== turn) return undefined;
+  if (!held.includes(c.card) || cardPlays.some((p) => cardPlayHonours(c, p))) return undefined;
+  const wrong = cardPlays.find((p) => p.card === c.card);
+  const to = c.with !== undefined ? `promised player ${c.with}` : 'promised';
+  return {
+    commitment: c.id,
+    kind: c.kind,
+    ...(c.with !== undefined ? { with: c.with } : {}),
+    moves: [],
+    text:
+      `${said} ${to} to play ${c.card} on ${targetsText(c)} ${dueText(c.due)}: you hold one and no order here plays it` +
+      (wrong ? ` (the ${c.card} played goes on ${wrong.players.length === 1 ? 'player' : 'players'} ${listIds(wrong.players)}, not a target promised)` : ''),
+  };
+}
+
+/**
+ * A territory exception I promised, while it runs: my own attack on a territory it cedes that is no longer mine, and
+ * (with `deploys`) more than `leave` armies left on one still mine — its armies, plus my deploys there, less my moves out
+ * (a move out whose armies are unknown leaves it unchecked; a move in is named, not counted: `unchecked` when the count
+ * is within `leave` only without it). Fewer never warns (owner decision: "at most N").
+ */
+function exceptionWarnings(
+  c: Extract<RecordedCommitment, { kind: 'exception' }>,
+  input: WarningInput,
+  said: string,
+  list: (hit: { index: number; from: number; to: number }[]) => string,
+): CommitmentWarning[] {
+  const { board, me, turn, moves, deploys } = input;
+  const a = [...input.agreements, ...(input.pacts ?? [])].find((x) => x.id === c.agreement);
+  const e = a?.exceptions?.find((x) => x.id === c.exception);
+  if (!a || !e || turn < e.fromTurn || turn > e.toTurn) return [];
+  const base = { commitment: c.id, kind: c.kind, with: c.with } as const;
+  const lead = `${said} let ${c.parties ? `players ${listIds(c.parties)}` : `player ${c.with}`} take ${e.territories.length === 1 ? 'territory' : 'territories'} ${listIds(e.territories)} on turns ${e.fromTurn}–${e.toTurn} (exception ${e.id} of ${a.id})`;
+  const out: CommitmentWarning[] = [];
+  const owner = (t: number) => ownerOf(board, t);
+  const ceded = new Set(e.territories.filter((t) => {
+    const o = owner(t);
+    return o !== null && o !== me;
+  }));
+  const hit = attacksOn(moves, ceded);
+  if (hit.length) out.push({ ...base, moves: hit, text: `${lead}: ${list(hit)} attacks it` });
+  if (e.leave === undefined || !deploys) return out;
+  const armiesAt = input.armiesAt ?? ((t: number) => board.territories.find((x) => x.territoryId === t)?.armies);
+  for (const t of e.territories) {
+    if (owner(t) !== me) continue;
+    const start = armiesAt(t);
+    if (start === null || start === undefined) continue;
+    const outs = moves.map((m, index) => ({ ...m, index })).filter((m) => m.from === t && m.to !== t);
+    if (outs.some((m) => m.armies === undefined)) continue;
+    const ins = moves.map((m, index) => ({ ...m, index })).filter((m) => m.to === t && m.from !== t);
+    const left = start + deploys.filter((d) => d.territory === t).reduce((n, d) => n + d.armies, 0) - outs.reduce((n, m) => n + m.armies!, 0);
+    const inText = ins.length ? `; ${list(ins)} ${ins.length === 1 ? 'brings' : 'bring'} armies in, not counted` : '';
+    const promise = `${lead}, with at most ${e.leave} ${e.leave === 1 ? 'army' : 'armies'} on territory ${t}`;
+    if (left > e.leave) out.push({ ...base, moves: outs.map(({ index, from, to }) => ({ index, from, to })), text: `${promise}: these orders leave ${left} there${inText}` });
+    else if (ins.length)
+      out.push({ ...base, moves: ins.map(({ index, from, to }) => ({ index, from, to })), unchecked: true, text: `${promise}: these orders leave ${left} there before the moves in${inText}, so it may be more` });
   }
   return out;
 }

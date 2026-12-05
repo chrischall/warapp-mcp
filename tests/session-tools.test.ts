@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createTestHarness, parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
+import { createTestHarness, parseToolResult, type TestHarness, textOf } from '@chrischall/mcp-utils/test';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { SESSION_HOST, type Session } from '../src/direct/session.js';
 import { NoAuthTokenError } from '../src/direct/link.js';
@@ -28,7 +28,6 @@ async function harnessWith(deps: Partial<SessionToolsDeps> = {}): Promise<TestHa
 }
 
 const payload = <T = Record<string, unknown>>(r: CallToolResult) => parseToolResult<T>(r);
-const textOf = (r: CallToolResult) => (r.content as Array<{ text: string }>)[0]!.text;
 const call = (name: string, args: Record<string, unknown> = {}) =>
   h!.client.callTool({ name, arguments: args }) as Promise<CallToolResult>;
 

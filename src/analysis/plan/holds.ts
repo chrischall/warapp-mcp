@@ -210,7 +210,7 @@ export function holdBasics(pc: PlanCtx, ps: PlanState, book: DeployBook, threats
    * hold on what it has: everything on my commander's territory (rule 1k: nothing leaves it),
    * else everything only if `room` deploys would make it hold, and nothing otherwise (triage
    * would concede it, so keeping its armies home saves nothing). Armies withdrawn into it count
-   * only when I am known to move first (#215, {@link lateArrivals}).
+   * only when I am known to move first and they are my first order (#215, {@link lateArrivals}).
    */
   const keepFor = (x: number, gone: (n: number) => boolean, room = Infinity) => {
     const a = avail.get(x)!;
@@ -218,7 +218,7 @@ export function holdBasics(pc: PlanCtx, ps: PlanState, book: DeployBook, threats
     const b = borderAt(x, (n) => captured.has(n) || gone(n));
     if (!b) return covering;
     const need = Math.max(0, holdArmies(b.threat) - unitsAt(x));
-    // #215: armies withdrawn into it hold it only if I move first: sized for the worse order.
+    // #215: armies withdrawn into it hold it only if they land in time: sized for the worse order.
     const short = need - (stayAt(x) - lateArrivals(pc, ps, x));
     if (short > room && !myCommanders.has(x)) return covering;
     return Math.max(covering, a - Math.max(0, Math.min(a, -short)));

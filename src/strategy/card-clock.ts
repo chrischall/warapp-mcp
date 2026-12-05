@@ -38,7 +38,7 @@ interface CardClockEntry {
   pieceValue?: number;
 }
 
-interface CardClock {
+export interface CardClock {
   /** Pieces a capturing player receives each turn (at least the sum of the minimums). */
   piecesPerTurn: number;
   /** Of those, the pieces drawn at random by weight. */
@@ -119,6 +119,69 @@ export function cardClock(settings: GameSettings | undefined): CardClock | undef
     playsHidden: boolOrNull(raw.CardPlayingsFogged),
     cards,
   };
+}
+
+/**
+ * Capturing turns until the next `card` from `held` pieces (play-session request): `guaranteed` from what every capturing
+ * turn is sure to bring (its minimum, plus every random piece when it is the only card drawn at random), `fastest` when
+ * every random piece is its own; `null` in a field when it never comes that way. `null` when the game's pieces per turn
+ * are not in its settings (never a guess); `undefined` when the card is not in play. Assumes a capture every turn.
+ */
+export function turnsToCard(clock: CardClock, card: string, held: number): { guaranteed: number | null; fastest: number | null } | null | undefined {
+  const c = clock.cards.find((e) => e.card === card);
+  if (!c) return undefined;
+  if (!clock.piecesPerTurnKnown) return null;
+  const drawable = clock.cards.filter((e) => e.weight > 0).length;
+  const need = c.pieces - held;
+  const fastestRate = c.minimumPerTurn + (c.weight > 0 ? clock.randomPerTurn : 0);
+  const guaranteedRate = c.minimumPerTurn + (c.weight > 0 && drawable === 1 ? clock.randomPerTurn : 0);
+  return { guaranteed: perTurn(need, guaranteedRate), fastest: perTurn(need, fastestRate) };
+}
+
+/** P(X ≥ k) for X ~ Binomial(n, p), summed exactly. */
+function binomialAtLeast(n: number, p: number, k: number): number {
+  if (k <= 0) return 1;
+  if (k > n || p <= 0) return 0;
+  if (p >= 1) return 1;
+  // 1 − P(X < k), the pmf by its recurrence from P(X = 0) = (1 − p)^n.
+  let pmf = (1 - p) ** n;
+  let below = 0;
+  for (let i = 0; i < k; i++) {
+    below += pmf;
+    pmf *= ((n - i) / (i + 1)) * (p / (1 - p));
+  }
+  return Math.min(1, Math.max(0, 1 - below));
+}
+
+/**
+ * The chance the next `card` completes within `turns` capturing turns from `held` pieces. A GUESS at the draw, UNVERIFIED
+ * live: each capturing turn brings the card's minimum for certain, and each random piece is drawn on its own, by weight,
+ * with replacement (this card's share: its weight over the weights of the cards with one above 0; a completed or
+ * held-limit card is still drawn). So P(minimum·n + Binomial(random·n, share) ≥ need). `null` when the game's pieces per
+ * turn are not in its settings; `undefined` when the card is not in play. Assumes a capture every turn.
+ */
+export function cardOdds(clock: CardClock, card: string, held: number, turns: number): number | null | undefined {
+  const c = clock.cards.find((e) => e.card === card);
+  if (!c) return undefined;
+  if (!clock.piecesPerTurnKnown) return null;
+  const drawWeight = clock.cards.reduce((n, e) => n + e.weight, 0);
+  const share = c.weight > 0 && drawWeight > 0 ? c.weight / drawWeight : 0;
+  const n = Math.max(0, turns);
+  return binomialAtLeast(clock.randomPerTurn * n, share, c.pieces - held - c.minimumPerTurn * n);
+}
+
+/**
+ * A chance rounded to 2 places that never reads as certain or impossible unless it is: 1 and 0 stay exact, anything
+ * between stays within 0.01..0.99 (#911 review: a "100%" that is not certain may be promised to another player).
+ */
+const roundOdds = (p: number): number => (p >= 1 ? 1 : p <= 0 ? 0 : Math.min(0.99, Math.max(0.01, round2(p))));
+
+/** {@link cardOdds} within 1, 2 and 3 capturing turns, rounded to 2 places (`roundOdds`: 1 and 0 only when exact). */
+export function cardOddsWithin(clock: CardClock, card: string, held: number): { within1: number; within2: number; within3: number } | null | undefined {
+  const at = (n: number) => cardOdds(clock, card, held, n);
+  const one = at(1);
+  if (one === null || one === undefined) return one;
+  return { within1: roundOdds(one), within2: roundOdds(at(2)!), within3: roundOdds(at(3)!) };
 }
 
 /** What one turn with a capture earns in card pieces, in armies (#127). */

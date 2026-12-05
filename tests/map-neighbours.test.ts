@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
+import { MAX_NEIGHBOURS_OF } from '../src/tools/map.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -98,4 +99,78 @@ describe('warapp_get_map neighbours_of (#791)', () => {
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/Nowhere at all/);
   });
+
+  it('a misspelt name: the closest territory and bonus names, each with its kind and id', async () => {
+    h = await liveHarness({ feed: [game('WaitingForPlayers')] });
+    const res = await h.call('warapp_get_map', { game_id: GAME, neighbours_of: 'Boltan Moors' });
+    expect(res.isError).toBe(true);
+    const text = textOf(res);
+    expect(text).toMatch(/Boltan Moors/);
+    expect(text).toMatch(/Bolton Moors.{0,4} \(territory 158\)/);
+  });
+
+  it('a bonus name: says it is a bonus and lists its member territories', async () => {
+    h = await liveHarness({ feed: [game('WaitingForPlayers')] });
+    const res = await h.call('warapp_get_map', { game_id: GAME, neighbours_of: 'the flayed man' });
+    expect(res.isError).toBe(true);
+    const text = textOf(res);
+    expect(text).toMatch(/is a bonus \(id 116\)/);
+    expect(text).toMatch(/Bolton Moors.{0,4} \(158\)/);
+  });
 });
+
+describe('warapp_get_map neighbours_of as a list', () => {
+  it('one entry per item in order, one board read for the whole batch, a miss reported in its entry', async () => {
+    const asked: number[] = [];
+    h = await liveHarness({ feed: [game('Playing')], warapp: warapp(asked) });
+    const p = payload(
+      await h.call('warapp_get_map', { game_id: GAME, neighbours_of: [158, 'Hornwod', 'The Flayed Man', 'Hornwood'] }),
+    );
+    expect(asked).toEqual([Method.GetLatestGameInfo]);
+    expect(h.calls.length).toBe(1);
+    expect(p.board).toBe('live');
+    const results = p.results as Row[];
+    expect(results.map((r) => r.input)).toEqual([158, 'Hornwod', 'The Flayed Man', 'Hornwood']);
+    expect(results[0]!.territory).toMatchObject({ id: 158, name: 'Bolton Moors', owner: 'Bob', armies: 7 });
+    expect((results[0]!.neighbours as Row[]).map((r) => r.id)).toEqual([134, 135, 157, 159, 161]);
+    expect(results[1]).toMatchObject({ found: false });
+    expect(results[1]!.error).toMatch(/No territory matches/);
+    expect((results[1]!.suggestions as Row[])[0]).toEqual({ kind: 'territory', id: 159, name: 'Hornwood' });
+    expect(results[2]).toMatchObject({ found: false, bonus: { id: 116, name: 'The Flayed Man' } });
+    expect(((results[2]!.bonus as Row).territories as Row[]).map((t) => t.id).sort((a, b) => Number(a) - Number(b))).toEqual([133, 134, 135, 158]);
+    expect(results[3]!.territory).toMatchObject({ id: 159, owner: 'Ann', armies: 6 });
+    expect(p).not.toHaveProperty('territory');
+  });
+
+  it('a lobby list reads no board', async () => {
+    const asked: number[] = [];
+    h = await liveHarness({ feed: [game('WaitingForPlayers')], warapp: warapp(asked) });
+    const p = payload(await h.call('warapp_get_map', { game_id: GAME, neighbours_of: ['Bolton Moors'] }));
+    expect(asked).toEqual([]);
+    expect(p.board).toBe('none');
+    expect((p.results as Row[])[0]!.territory).toEqual({ id: 158, name: 'Bolton Moors', bonusIds: [116, 212] });
+  });
+
+  it(`refuses more than ${MAX_NEIGHBOURS_OF} entries, and an empty list`, async () => {
+    h = await liveHarness({ feed: [game('WaitingForPlayers')] });
+    const over = await h.call('warapp_get_map', { game_id: GAME, neighbours_of: Array.from({ length: MAX_NEIGHBOURS_OF + 1 }, () => 158) });
+    expect(over.isError).toBe(true);
+    expect(textOf(over)).toMatch(new RegExp(`at most ${MAX_NEIGHBOURS_OF}`));
+    const empty = await h.call('warapp_get_map', { game_id: GAME, neighbours_of: [] });
+    expect(empty.isError).toBe(true);
+  });
+
+  it('a part of several names: refused alone as before; in a list its entry says so and the rest answer', async () => {
+    h = await liveHarness({ feed: [game('WaitingForPlayers')] });
+    const one = await h.call('warapp_get_map', { game_id: GAME, neighbours_of: 'the' });
+    expect(one.isError).toBe(true);
+    expect(textOf(one)).toMatch(/matches \d+ territories/);
+    const p = payload(await h.call('warapp_get_map', { game_id: GAME, neighbours_of: ['the', 158] }));
+    const results = p.results as Row[];
+    expect(results[0]).toMatchObject({ input: 'the', found: false });
+    expect(results[0]!.error).toMatch(/matches \d+ territories/);
+    expect(results[0]).not.toHaveProperty('suggestions');
+    expect(results[1]).toMatchObject({ found: true, territory: { id: 158 } });
+  });
+});
+

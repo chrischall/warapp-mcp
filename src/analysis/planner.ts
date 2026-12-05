@@ -1279,13 +1279,15 @@
 //     finisher keep what holds a safe border too; in rule 4e a step
 //     that fails only because of a keep is reported as the hold it would leave short.
 //  5. Deploys cover only the shortfall of a chosen capture; leftover income never
-//     goes to a conceded border. #265: first (after #121's hold after all, when that runs), each
+//     goes to a conceded border. #265: first (after #121's hold after all, when that runs, unless I
+//     am known to move first), each
 //     weak member of a bonus this turn completes (rule 3a's #265) is brought to its hold — a
 //     source of an order too (its size is fixed), except under No-Split, where the deploy would
 //     leave with it — most protected value first, when the leftover covers it whole ("it is a
 //     member of bonus …, completed this turn, and faces the ~N threat"), before the worse-order
 //     holds, the strike stack and any comfort margin. #215: armies withdrawn into a border (rule 1b) land by my own
-//     order, after the opponent's first attack when it moves first, so unless `movesFirst` the
+//     order, after the opponent's first attack when it moves first (and, when I am known to move
+//     first, every one but the withdrawal in my first slot: `firstSlotOf`), so the
 //     leftover makes each open border that falls without them hold on its own ("so it holds
 //     whoever moves first", most protected value first, only when it can afford the whole hold —
 //     #215 review: then its own orders have not run either, so the armies it sends out still
@@ -1295,7 +1297,9 @@
 //     worse-order hold either way, kept back from the one my first order goes into (two such
 //     borders go most at stake first, neither reserving for the other);
 //     after #121's hold after all below, when that runs: a conceded border falls whoever moves
-//     first, this one only if the opponent does),
+//     first, this one only if the opponent does — except when I am known to move first, where this
+//     step and the completed members' run first and the revival after them: a border another
+//     withdrawal goes into then falls whoever moves first too),
 //     and a border's keep (`keepFor`: what a capture, a top-up or rule 4e's fallback may not spend)
 //     leaves them out too; a border that still holds only with them gets a warning ("holds only
 //     if I move first", with the deploy that would hold it either way). #215 review: "known to move
@@ -1313,7 +1317,8 @@
 //     COMFORT_MARGIN × that opponent's deploy (plan/leftover.ts `deterrentGuard`). Then it goes to the held
 //     border with the highest protected value still short of COMFORT_MARGIN × its threat (counting
 //     armies withdrawn into it) — but first (#121), when it would go to such margins (no strike stack;
-//     #215 review: judged and run before the worse-order deploys above), a conceded border the leftover can make hold is held after all, from what is left once
+//     #215 review: judged before the worse-order deploys above, and run before them unless I am
+//     known to move first), a conceded border the leftover can make hold is held after all, from what is left once
 //     every held border that would fall as it stands has its hold (best worth per army; its
 //     withdrawal taken back unless the territory it went to needs it to hold — #215 review: unless
 //     I am known to move first, it may still be taken back when the leftover also pays what holds
@@ -1341,7 +1346,8 @@
 //     the closest bonus's cheapest missing member in reach when this turn made no capture into
 //     that bonus, and only when its armies free plus what may still be deployed there fall short
 //     of it, or (#218 comment, any goal) of it and what holds that source's border once it is
-//     taken (armies withdrawn into it counted only when I am known to move first: "which this turn
+//     taken (armies withdrawn into it counted only when I am known to move first and they are my
+//     first order: "which this turn
 //     cannot afford and still hold S against the ~T threat") — a step refused for another reason
 //     — R3, rule 4c or 4d — is no reason to save; it
 //     goes to my territory beside that member with the most armies free (open, not a softener, no
@@ -1380,7 +1386,7 @@
 //     sized as any capture (the target's cost, R3 and rule 4d through pass 3's capture, which
 //     deploys nothing: the leftover is spent). What it keeps: the hold against the threat beside
 //     it as if this turn's attacks on players there failed, without armies withdrawn into it
-//     unless I am known to move first (#215, as `keepFor`); what holds it against two opponents
+//     unless I am known to move first and they are my first order (#215, as `keepFor`); what holds it against two opponents
 //     attacking together when it holds that now (#128); and at least its two-step keep (#172), an
 //     exit's cover (#179), the leftover kept central (#218) and a Local Deployment pool's armies
 //     (#103). The attack's line gives the arithmetic ("the leftover pays for (#218): of the N on
@@ -2248,6 +2254,7 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
 
   // ---- 1e. finish off an opponent, 1s. strike an enemy commander, #165 guard-off breaks (plan/strike.ts) ----
   const { struck } = strikesPhase(pc, ps, book, threats, hd, tgt, caps);
+  ps.firstSlot = { conceded, finishedOff: caps.finishedOff, strikes, struck };
   // ---- #276: guard off — free retakes and raids one step deeper (plan/guard-off.ts) ----
   guardOffRaids(pc, ps, book, hd, tgt, threats, worstCase, input.previousBoard);
 

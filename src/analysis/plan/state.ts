@@ -224,6 +224,18 @@ export interface PlanState {
    * Order Priority advised for it (plan/commander.ts `commanderTransit`).
    */
   commanderWalkFirst?: true;
+  /**
+   * What decides my first order (plan/move-order.ts), for the holds that count only the withdrawal
+   * in that slot when I am known to move first (`firstSlotOf`, plan/withdraw.ts): the conceded
+   * borders, the players this plan finishes off, the commander strikes and whose. Set once the
+   * strikes are planned; before that the largest withdrawal is taken to go first.
+   */
+  firstSlot?: {
+    conceded: ReadonlySet<number>;
+    finishedOff: ReadonlySet<number>;
+    strikes: ReadonlySet<number>;
+    struck: ReadonlySet<number>;
+  };
   warnings: string[];
   rationale: string[];
   /** Armies deployed on each territory of mine. */

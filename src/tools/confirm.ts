@@ -101,7 +101,7 @@ type Handler = (args: Record<string, unknown>, ctx: unknown) => Promise<CallTool
 export function registerWarappConfirmTool(server: McpServer): void {
   const store = pendingCalls();
   const target = server as unknown as { registerTool: (...args: unknown[]) => unknown };
-  withToolConfig(server, { title: 'Confirm a previewed war.app write', _meta: mintMeta('change', ['confirm', 'confirm token', 'approve the preview']) }, () => {
+  withToolConfig(server, { title: 'Confirm a previewed war.app write' }, () => {
     // registerConfirmTool registers its own `{ confirmToken }` tool; it is registered here with `expect_tool` added and
     // its handler wrapped (the check runs first, the replay is mcp-utils' own).
     const hadOwn = Object.hasOwn(target, 'registerTool');
@@ -146,7 +146,12 @@ export function registerWarappConfirmTool(server: McpServer): void {
       return original.call(server, name, { ...(config as Record<string, unknown>), inputSchema }, wrapped);
     };
     try {
-      registerConfirmTool(server, { name: CONFIRM_TOOL, description: CONFIRM_DESCRIPTION, store });
+      registerConfirmTool(server, {
+        name: CONFIRM_TOOL,
+        description: CONFIRM_DESCRIPTION,
+        store,
+        _meta: mintMeta('change', ['confirm', 'confirm token', 'approve the preview']),
+      });
     } finally {
       if (hadOwn) target.registerTool = original;
       else delete (target as { registerTool?: unknown }).registerTool;

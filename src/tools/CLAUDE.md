@@ -181,7 +181,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `flaggedUnreadNotRead` + `flaggedUnreadIds` (≤ `MAX_FLAGGED_NOT_READ_IDS`, 10) } and a `summary.text` line, so its
   totals never read as "0 new"; a page that read every game keeps the plain totals), each exactly as `warapp_get_chat` reads it; a game with new messages shows only
   those (`limit` newest, `markedUnshown`), the others are `quiet`, and a failed read is in `failed`, never
-  thrown. Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
+  thrown; a read that missed part of the chat (`incompleteRead`: a failed older-message read, `olderUnread` — a game
+  group's history above all, since GameRefresh leaves out a group message war.app counts as seen — or a web read that
+  fell back to GameFeed with the account known) is in `failed` too, never `quiet` or `filtered`, and is not marked seen; two or more games failed only because the web chat could not be read are said once in `summary.webChatUnread` (`games`, `ids`, `text`) and their rows carry `WEB_CHAT_UNREAD_ROW` (`foldWebChatUnread`). Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
   **Read marks on war.app (#311, VERIFIED live 2026-11-16 on nine games, direct transport) are `warapp_mark_chat_read`, NOT confirm-gated** (`src/tools/chat-read-mark.ts`, `defineUngatedWrite`; owner
   decision 2026-12-03, #791 item 10: it changes only my own read marks and reaches no other player, and the play loop
   calls it every tick, so one call plans and sends, with no preview; one game, every channel or one): it sends `RegisterChatView` (44; `writeRegisterChatViewParams`, golden-pinned): per
@@ -486,7 +488,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **The agreement ledger (part A2 of `docs/PLAN-TEAMS.md`).** An agreement (a truce) exists only when
   recorded with `warapp_record_agreement` (structured terms; chat is never parsed into one), at
   `<dataDir>/relations/<gameId>-<playerId>.json` (`src/relations-store.ts`: one file per account, ids,
-  turns and statuses only, 0600, atomic; registered hosted too, on the per-user data dir). The model is pure in
+  turns and statuses only, 0600, atomic; registered hosted too, on the per-user data dir). Its `commitments` +
+  `sent_turn` (alone in the call) record a `card-play` or `exception` promise already sent in chat, without sending
+  anything (below, B4). The model is pure in
   `src/analysis/relations.ts`: the status table (terminal: ended, broken-by-them / -by-me), the state on a
   turn (over when the partner is out or turned AI, two players remain, or its turn / player / notice end
   came), `breachWatch` over consecutive cached boards from the turn agreed (visibility as `observeDeploy`:
@@ -605,6 +609,34 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   may attack a territory any party's truce covers. Recorded entries carry `parties` (the other parties); the change goes
   to the ledger's `pacts`, the player record per partner (`updatePactRecord`); `commitmentWarnings` reads `pacts` for an
   open pact proposal of mine. Every send stays confirmed by token (the gate's elicitation off).
+  **Promises that run past this turn.** `card-play` (Diplomacy or Sanctions only, `PROMISED_CARDS`; `player` the promisee,
+  `players` fixed targets and/or `among` the partner's later pick, `due` `when-complete` or `{ by_turn }`) is refused when
+  the card is not in the game's settings (`cardsInPlayOf`), a target is out or on the side the card forbids (card-plays.ts'
+  rules: Sanctions by the percentage's sign, Diplomacy never between two of my side) or `by_turn` is past; recorded as
+  is. `exception` (`agreement`, `territories`, `turns`, `leave?`) goes through `agreementChange` like propose/accept/notice:
+  a `theirs` exception on an active or in-notice truce or pact (`AgreementException.leave`, "at most N"; every territory
+  mine and covered, every partner reads the message), linked by a `{kind: 'exception', agreement, with, exception}`
+  commitment. Warnings only, never refusals: `commitmentWarnings` with `cardPlays` + `held` (a card promise due — once
+  complete, or on its `byTurn` — held and not played on a promised target), `deploys` + move `armies` (more than `leave`
+  left on a ceded territory; moves in named, uncounted; a percentage move leaves it unchecked) and an attack on a ceded
+  territory the partner now holds; omitting the new inputs gives the old output. A card promise past its `byTurn`
+  unplayed is `lapsed` (shown by warapp_get_relations' `cardPromises` and the diplomacy board for `LAPSED_SHOWN_TURNS`,
+  never a break or a player-record entry). A confirmed or resolved submit whose Diplomacy/Sanctions play keeps one sets
+  its `fulfilledTurn` (`recordCardPlaysFulfilled`, the result's `cardPromisesFulfilled`). The diplomacy board's
+  `card-play` due item and `pending` / `lapsed` verdicts, and an exception item's `leave` and `commitment`, follow.
+  `commitmentsOf` keeps entries of a kind it does not know (`foreignCommitments`) and writes them back unchanged.
+  **A promise sent before this was built** is recorded with `warapp_record_agreement`'s `commitments` (card-play and
+  exception only, `backfillCommitmentArg`: the same zod shapes) and `sent_turn` (required with them, not after this turn,
+  nothing else changed in the call): `checkBackfillCommitments` (`src/tools/commitments.ts`) runs `checkCommitments` with
+  the same refusals against this turn and the live board (one GetLatestGameInfo; no plan, neither kind reads the orders),
+  save that the dates run from `sent_turn` (`CommitmentContext.sentTurn` → `agreementChange`): an exception may start on
+  `sent_turn` or later, not before, and is refused only when its last turn is before this one; a card promise's `by_turn`
+  must still not be past (send_chat's own checks keep the current turn),
+  but with a `public` audience, since no message is sent and the partner-reads check has nothing to judge; then
+  `recordCommitments` with `backfill` writes each as mine with `sentTurn` = `sent_turn` and `backfilled: true` (an
+  exception through the same `theirs`-exception path and link). Nothing reaches war.app or a player, so the tool stays
+  not confirm-gated. warapp_get_relations' `cardPromises` and agreement exceptions (now with `leave` and the linking
+  `commitment`) and the diplomacy board's card-play and exception items carry `backfilled`.
 - **A pending surrender is read from the game details (#317, `src/surrender-pending.ts`, UNVERIFIED live).**
   GameFeed keeps a player who asked to surrender `Playing`, and GetMyGames / LatestGameInfo carry nothing:
   only GameRefresh (40) asked with `nonChat` does — `GameDetailsAndChat` → `GameWL` (14 fields, players at 7) →
@@ -1045,7 +1077,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   Emergency Blockade, Bomb, Airlift — last). An Order Priority that must go is played, not discarded, one
   at most (#127); an Order Delay that must go is played where the schedule advises it
   (`cards.advice.orderDelay`, `insteadOfDiscard`) rather than discarded, and is discarded only when the
-  plan has no attack for it to delay. `chooseCardPlays` itself never plays
+  plan has no attack for it to delay. **Order Delay is played only when a move needs to land last (owner
+  decision 2026-12-05, `adviseOrderDelay` in `src/cards.ts`, pure):** a `last` attack on a neutral (the schedule
+  puts one last only when another player's reach would take my survivors), a `last` attack on a player's
+  territory whose `winChance` is below `DELAY_WIN_BELOW` (0.9; none given counts as below, under its own reason `win-chance-unknown`), or a move the owner
+  names in `land_last` (warapp_plan_turn and warapp_check_plan: `{from, to}` pairs, each one of the turn's moves,
+  else refused by `checkLandLast`; never filled from chat). The card goes above the FIRST such move
+  (`orderDelay.needs` lists each and why; the decision log's reason `land-last` when one was named, else `win-chance-unknown` when the move that placed the card had no win chance). None: a hand
+  that must shed it plays it as before (above the calm orders when an attack is `last`, else discards it); else
+  the card is kept, no order, with a one-line `cards.advice.orderDelayKept` when an attack was put last.
+  warapp_check_plan's `land_last` warns (`landLastWarning`) when the orders' Order Delay is missing or below the
+  first named move. Ownership is read from the board, so the planner and the golden corpus are untouched.
+  `chooseCardPlays` itself never plays
   Blockade (it gives a territory away) or Order Delay (where it goes is the schedule's call). A discard (`GameOrderDiscard`) is tag 9, the GUID, the
   base — from the bundle's writer, not yet live-verified. Card plays must come in war.app's
   turn-phase order or the server answers **error 10 `OrdersInIncorrectOrder`**, so
@@ -1123,7 +1166,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (the in-game id read under, mine when under me at all; V8 verified, #310): the planner plays, discards and
   advises only my own, says how many must go from the teammates', and `warapp_submit_turn` warns on a
   teammate's card. An Order Delay that must leave the hand is played where the schedule advises it, not
-  discarded.
+  discarded (otherwise only when a move needs to land last, above).
   **The cards in effect (D3, UNVERIFIED live: `readActiveCards` is not yet checked on a live board).**
   `src/analysis/cards-in-effect.ts` (pure) keeps a decoded ActiveCard only when sure: turn known, the card
   in play with a `Duration`, its `untilTurn` after this turn and at most Duration turns ahead (the
@@ -1419,7 +1462,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   its age (never the token). With a direct session either arm first checks it (`sessionCheck`, plus
   the router's `wall`): signed out fails as `session_expired` even when the API token is fine (a hosted
   healthcheck said ok while every live tool failed), and on the bridge arm a signed-in check lifts the wall
-  and probes over the direct leg. The bridge port is `WARAPP_WS_PORT` (default 37149); hosting needs
+  and probes over the direct leg. The bridge port is `WARAPP_WS_PORT` (unset, `@fetchproxy/server`'s own `FETCHPROXY_WS_PORT` else 37149 applies); hosting needs
   `bridge: true` and `bridgePortEnv: WARAPP_WS_PORT` on the registration.
 - **"My games" is `GetMyGames` (method 50)** through the bridge, decoded by the bundle's own
   readers by stable type name (`warlight.shared.MyGamesReturn` / `GameInfo` /

@@ -13,7 +13,7 @@ import { sanctionsSettings, type SanctionsSettings } from './analysis/cards-in-e
 import { currentStanding } from './live.js';
 import type { GameSettings } from './normalize.js';
 import { fields, isObj } from './protocol/decoded.js';
-import { cardClock } from './strategy/card-clock.js';
+import { cardClock, cardOddsWithin, turnsToCard } from './strategy/card-clock.js';
 import { isInt } from './scalars.js';
 
 /** One card type I hold. */
@@ -32,6 +32,19 @@ export interface CardPieces {
   pieces: number;
   /** Pieces one whole card needs (the game's settings); `null` when they do not say. */
   of: number | null;
+  /**
+   * Capturing turns until the next card of this type, from the pieces held now (see `turnsAwayNote`): `guaranteed` from
+   * what every capturing turn is sure to bring, `fastest` when every random piece is its own; `null` in a field when it
+   * never comes that way. `null` when the game's pieces per turn are not in its settings.
+   */
+  turnsAway: { guaranteed: number | null; fastest: number | null } | null;
+  /** The first turn it can be played (the turn after its last piece arrives); `null` when unknown. */
+  firstPlayableTurn: { guaranteed: number | null; fastest: number | null } | null;
+  /**
+   * The chance (0–1, 2 places) the next card of this type completes within 1, 2 and 3 capturing turns, from a GUESSED draw
+   * model (see `oddsNote`); `null` when the game's pieces per turn are not in its settings.
+   */
+  odds: { within1: number; within2: number; within3: number } | null;
 }
 
 export interface CardState {
@@ -50,6 +63,10 @@ export interface CardState {
    */
   settings?: CardSetting[];
   note: string;
+  /** What `turnsAway` assumes, and why it is `null` when it is. Present with `pieces`. */
+  turnsAwayNote?: string;
+  /** What `odds` assumes (a capture every turn, an UNVERIFIED draw model), and why it is `null` when it is. Present with `pieces`. */
+  oddsNote?: string;
 }
 
 /** One card's settings, as the game's settings give them. */
@@ -149,7 +166,7 @@ export const countOf = (state: Pick<CardState, 'held'>, name: string): number =>
  * several) and the pieces toward the next card of each type in play (`settings`), `undefined` when no card is
  * in play.
  */
-export function cardState(info: unknown, ids: number | readonly number[], settings: GameSettings | undefined): CardState | undefined {
+export function cardState(info: unknown, ids: number | readonly number[], settings: GameSettings | undefined, turn?: number | null): CardState | undefined {
   const clock = cardClock(settings);
   if (!clock) return undefined;
   const hand = readHand(info, ids);
@@ -158,7 +175,13 @@ export function cardState(info: unknown, ids: number | readonly number[], settin
   const pieces = read
     ? clock.cards.flatMap((c) => {
         const type = cardTypeByName(c.card);
-        return type === undefined ? [] : [{ type, name: cardTypeName(type), pieces: read.get(type) ?? 0, of: c.pieces }];
+        if (type === undefined) return [];
+        const held = read.get(type) ?? 0;
+        const away = turnsToCard(clock, c.card, held) ?? null;
+        const at = (n: number | null): number | null => (n === null || turn === undefined || turn === null ? null : turn + n);
+        const firstPlayableTurn = away && turn !== undefined && turn !== null ? { guaranteed: at(away.guaranteed), fastest: at(away.fastest) } : null;
+        const odds = cardOddsWithin(clock, c.card, held) ?? null;
+        return [{ type, name: cardTypeName(type), pieces: held, of: c.pieces, turnsAway: away, firstPlayableTurn, odds }];
       })
     : null;
   const settingsOf = cardSettings(settings, clock.cards.map((c) => c.card));
@@ -173,7 +196,42 @@ export function cardState(info: unknown, ids: number | readonly number[], settin
       (pieces
         ? 'Pieces are read from it too, by their shape: UNVERIFIED live — check one against the web client before relying on it.'
         : 'Pieces could not be read from the live board (their encoding is unverified), so none are shown.'),
+    ...(pieces ? { turnsAwayNote: turnsAwayNote(clock.piecesPerTurnKnown), oddsNote: oddsNote(clock.piecesPerTurnKnown) } : {}),
   };
+}
+
+const turnsAwayNote = (known: boolean): string =>
+  known
+    ? '`turnsAway` counts capturing turns from the pieces held now and assumes a capture every turn (a turn without one ' +
+      'brings no piece); a card completed by this turn\'s capture is playable next turn (`firstPlayableTurn`). It ' +
+      'inherits the pieces\' UNVERIFIED read. Per player: a team\'s cards can come sooner.'
+    : '`turnsAway` is null: the game\'s pieces per turn are not in its settings, so the turns cannot be counted.';
+
+const oddsNote = (known: boolean): string =>
+  known
+    ? '`odds` is the chance the next card completes within 1, 2 and 3 capturing turns, assuming a capture every turn. ' +
+      'The draw model is an UNVERIFIED guess: each turn brings the card\'s minimum for certain, and each random piece is ' +
+      'drawn on its own, by card weight, with replacement (a completed card, or one at the held limit, still drawn). ' +
+      'The live piece counts it starts from are UNVERIFIED too. Per player: a team\'s cards can come sooner.'
+    : '`odds` is null: the game\'s pieces per turn are not in its settings, so the chances cannot be worked out.';
+
+/**
+ * One line of the capturing turns to each next card, for warapp_turn_queue's brief; `undefined` without a pieces read.
+ * `in N` when guaranteed and fastest agree, `in F–G` when they differ, `in F at best, not guaranteed` with no minimum;
+ * then the chance within 1 and 2 capturing turns (`(60%/84%)`), when known.
+ */
+export function cardsNextLine(state: CardState | undefined): string | undefined {
+  if (!state?.pieces?.length) return undefined;
+  if (state.pieces.every((p) => p.turnsAway === null)) return "Turns to the next card unknown: the game's pieces per turn are not in its settings.";
+  const when = (p: CardPieces): string => {
+    const a = p.turnsAway;
+    if (!a || a.fastest === null) return a ? 'never' : 'unknown';
+    if (a.guaranteed === null) return `in ${a.fastest} at best, not guaranteed`;
+    return a.guaranteed === a.fastest ? `in ${a.fastest}` : `in ${a.fastest}–${a.guaranteed}`;
+  };
+  const pct = (n: number): string => `${Math.round(n * 100)}%`;
+  const odds = (p: CardPieces): string => (p.odds ? ` (${pct(p.odds.within1)}/${pct(p.odds.within2)})` : '');
+  return `Capturing turns to the next card, with the chance within 1/2 of them (a capture every turn; pieces and draw model UNVERIFIED): ${state.pieces.map((p) => `${p.name} ${p.pieces}/${p.of ?? '?'} ${when(p)}${odds(p)}`).join('; ')}.`;
 }
 
 /** The settings of the cards in play (`names`, as the clock lists them) that carry a duration, and Sanctions always. */

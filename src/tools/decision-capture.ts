@@ -254,7 +254,11 @@ export function cardAdviceLog(view: object): LoggedCardAdvice[] {
   const add = (kind: string, targets: number[], reason: string | null, player?: number, extra: Partial<LoggedCardAdvice> = {}) =>
     out.push({ kind, targets, ...(player !== undefined ? { player } : {}), reason, ...extra });
   const d = rec(v.orderDelay);
-  if (d) add('orderDelay', [], d.insteadOfDiscard ? 'instead-of-discard' : 'delay-attacks', undefined, finiteNum(d.before) !== undefined ? { before: finiteNum(d.before)! } : {});
+  // Owner decision 2026-12-05: `land-last` when the owner named a move it must delay.
+  // #907 review: `win-chance-unknown` when the move that placed the card had no win chance (played cautiously).
+  const landLast = Array.isArray(d?.needs) && d.needs.some((n) => rec(n)?.why === 'land-last');
+  const unknownFirst = Array.isArray(d?.needs) && rec(d.needs[0])?.why === 'win-chance-unknown';
+  if (d) add('orderDelay', [], d.insteadOfDiscard ? 'instead-of-discard' : landLast ? 'land-last' : unknownFirst ? 'win-chance-unknown' : 'delay-attacks', undefined, finiteNum(d.before) !== undefined ? { before: finiteNum(d.before)! } : {});
   const b = rec(v.bomb);
   if (b) add('bomb', finiteNum(b.target) !== undefined ? [finiteNum(b.target)!] : [], typeof b.kind === 'string' ? b.kind : 'none');
   const e = rec(v.emergencyBlockade);

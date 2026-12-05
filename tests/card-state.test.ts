@@ -1,7 +1,8 @@
 // My card state (owner request 2026-11-24, Airlift part 1): whole cards by type and the pieces toward the next.
 // Synthetic shapes only (made-up GUIDs and ids), in the decoded GameStanding's shape `readHand` reads.
 import { describe, expect, it } from 'vitest';
-import { cardState, countOf, heldCards, readPieces } from '../src/card-state.js';
+import { cardState, cardsNextLine, countOf, heldCards, readPieces } from '../src/card-state.js';
+import { fixtureSettings } from './analysis/helpers.js';
 import { normalizeSettings } from '../src/normalize.js';
 
 const ME = 123456;
@@ -66,8 +67,9 @@ describe('card state', () => {
     expect(s.total).toBe(3);
     expect(s.maxCardsHold).toBe(3);
     expect(s.pieces).toEqual([
-      { type: 1, name: 'Reinforcement', pieces: 0, of: 5 },
-      { type: 6, name: 'Airlift', pieces: 3, of: 4 },
+      // No pieces per turn in these settings: the turns cannot be counted.
+      { type: 1, name: 'Reinforcement', pieces: 0, of: 5, turnsAway: null, firstPlayableTurn: null, odds: null },
+      { type: 6, name: 'Airlift', pieces: 3, of: 4, turnsAway: null, firstPlayableTurn: null, odds: null },
     ]);
     expect(s.note).toMatch(/UNVERIFIED/);
     expect(countOf(s, 'Airlift')).toBe(2);
@@ -108,5 +110,69 @@ describe('cardsSeen (data audit 2026-12-01): each seat the standing sends cards 
       { player: 9002, whole: 0, pieces: { '1': 2 } },
     ]);
     expect(cardsSeen(null, [{ id: 9001, inGameId: ME }])).toEqual([]);
+  });
+});
+
+describe('turns to each next card (play-session request): from the pieces held, assuming a capture every turn', () => {
+  const CLOCKED = normalizeSettings({
+    NumberOfCardsToReceiveEachTurn: 3,
+    ReinforcementCard: { NumPieces: 6, MinimumPiecesPerTurn: 1, Weight: 0 },
+    DiplomacyCard: { NumPieces: 6, Weight: 1 },
+    SanctionsCard: { NumPieces: 8, Weight: 1 },
+  });
+
+  it('gives turnsAway and the first playable turn per card, and says what the figure assumes', () => {
+    const s = cardState(info({ [ME]: { cards: [], pieces: [[8, 5], [9, 6]] } }), ME, CLOCKED, 7)!;
+    expect(s.pieces).toEqual([
+      // 6 more at 1 a turn (Reinforcement is never drawn): 6 capturing turns, turns 7–12, playable on 13.
+      { type: 1, name: 'Reinforcement', pieces: 0, of: 6, turnsAway: { guaranteed: 6, fastest: 6 }, firstPlayableTurn: { guaranteed: 13, fastest: 13 }, odds: { within1: 0, within2: 0, within3: 0 } },
+      // 1 more, up to 2 random a turn, no minimum: a capture this turn can complete it, playable next turn.
+      // Odds: 2 random pieces a turn, each Diplomacy's or Sanctions' at 1/2 (the draw model is a guess).
+      { type: 8, name: 'Diplomacy', pieces: 5, of: 6, turnsAway: { guaranteed: null, fastest: 1 }, firstPlayableTurn: { guaranteed: null, fastest: 8 }, odds: { within1: 0.75, within2: 0.94, within3: 0.98 } },
+      { type: 9, name: 'Sanctions', pieces: 6, of: 8, turnsAway: { guaranteed: null, fastest: 1 }, firstPlayableTurn: { guaranteed: null, fastest: 8 }, odds: { within1: 0.25, within2: 0.69, within3: 0.89 } },
+    ]);
+    expect(s.turnsAwayNote).toMatch(/capture every turn/);
+    expect(s.turnsAwayNote).toMatch(/UNVERIFIED/);
+    expect(s.oddsNote).toMatch(/capture every turn/);
+    expect(s.oddsNote).toMatch(/with replacement/);
+    expect(s.oddsNote).toMatch(/UNVERIFIED guess/);
+  });
+
+  it('leaves the first playable turn out when the current turn is not known', () => {
+    const s = cardState(info({ [ME]: { cards: [], pieces: [[8, 5]] } }), ME, CLOCKED)!;
+    expect(s.pieces![1]).toEqual({ type: 8, name: 'Diplomacy', pieces: 5, of: 6, turnsAway: { guaranteed: null, fastest: 1 }, firstPlayableTurn: null, odds: { within1: 0.75, within2: 0.94, within3: 0.98 } });
+  });
+
+  it('is null, with the reason, when the pieces per turn are not in the settings', () => {
+    const s = cardState(info({ [ME]: { cards: [], pieces: [[6, 3]] } }), ME, SETTINGS, 4)!;
+    expect(s.pieces![1]).toMatchObject({ name: 'Airlift', turnsAway: null, firstPlayableTurn: null, odds: null });
+    expect(s.oddsNote).toMatch(/pieces per turn/);
+    expect(s.turnsAwayNote).toMatch(/pieces per turn/);
+  });
+});
+
+describe('cardsNextLine: the one-line turns to each next card, for warapp_turn_queue', () => {
+  const CLOCKED = normalizeSettings({
+    NumberOfCardsToReceiveEachTurn: 3,
+    ReinforcementCard: { NumPieces: 6, MinimumPiecesPerTurn: 1, Weight: 0 },
+    DiplomacyCard: { NumPieces: 6, Weight: 1 },
+    SanctionsCard: { NumPieces: 8, Weight: 1 },
+  });
+  it('names each card with its pieces and capturing turns, saying what it assumes', () => {
+    const s = cardState(info({ [ME]: { cards: [], pieces: [[1, 4], [8, 5]] } }), ME, CLOCKED, 7)!;
+    expect(cardsNextLine(s)).toBe(
+      'Capturing turns to the next card, with the chance within 1/2 of them (a capture every turn; pieces and draw model UNVERIFIED): Reinforcement 4/6 in 2 (0%/100%); Diplomacy 5/6 in 1 at best, not guaranteed (75%/94%); Sanctions 0/8 in 4 at best, not guaranteed (0%/0%).',
+    );
+  });
+  it('says the turns are unknown without pieces per turn, and is absent without a pieces read', () => {
+    expect(cardsNextLine(cardState(info({ [ME]: { cards: [], pieces: [[6, 3]] } }), ME, SETTINGS)!)).toBe(
+      "Turns to the next card unknown: the game's pieces per turn are not in its settings.",
+    );
+    expect(cardsNextLine(cardState(info({ [MATE]: { cards: [] } }), ME, SETTINGS)!)).toBeUndefined();
+    expect(cardsNextLine(undefined)).toBeUndefined();
+  });
+  it('gives a range when the guaranteed figure is slower than the fastest', () => {
+    const s = cardState(info({ [ME]: { cards: [], pieces: [[1, 2]] } }), ME, fixtureSettings(), 3)!;
+    expect(cardsNextLine(s)).toMatch(/Reinforcement 2\/5 in 1–3 \(20%\/84%\);/);
   });
 });

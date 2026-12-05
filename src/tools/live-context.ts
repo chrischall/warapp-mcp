@@ -1,7 +1,7 @@
 // What the live-game tools share: the GameFeed client (players, map, settings,
 // chat), the web-client RPC channel through the bridge (board, picks, sends),
 // and the client bundle whose readers decode the board.
-import { McpToolError, type EnvSource } from '@chrischall/mcp-utils';
+import { McpToolError, type EnvSource, withTimeout } from '@chrischall/mcp-utils';
 import { chatAutomationMode, chatBlocksTurnMode, type ChatAutomation, type ChatBlocksTurn } from '../chat-automation.js';
 import type { WarappClient } from '../client.js';
 import { dataDir } from '../config.js';
@@ -191,27 +191,16 @@ export function bundleFetcher(bridge: ReadyFetchBridge, fetchImpl: typeof fetch 
       return res.body;
     }
     const ac = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
     // Raced as well as signalled, so a fetch that ignores the signal still cannot hang the load; the
     // body reader is cancelled on the same signal, so nothing keeps pulling after the timeout.
-    const timedOut = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        const e = new Error(`${u.hostname} timed out after ${timeoutMs} ms fetching the client bundle`);
-        ac.abort(e);
-        reject(e);
-      }, timeoutMs);
-    });
+    const timedOut = new Error(`${u.hostname} timed out after ${timeoutMs} ms fetching the client bundle`);
     const download = (async () => {
       const res = await fetchImpl(u.href, { redirect: 'error', signal: ac.signal });
       if (!res.ok) throw new Error(`${u.hostname} answered HTTP ${res.status} for the client bundle`);
       return readCapped(res, maxBytes, `the client bundle from ${u.hostname}`, ac.signal);
     })();
-    try {
-      return await Promise.race([download, timedOut]);
-    } finally {
-      clearTimeout(timer);
-      download.catch(() => {}); // a download still settling after a timeout is not unhandled
-    }
+    // mcp-utils' withTimeout clears its timer either way and absorbs a download still settling after the deadline.
+    return await withTimeout(download, timeoutMs, { onTimeout: () => ac.abort(timedOut), error: () => timedOut });
   };
 }
 

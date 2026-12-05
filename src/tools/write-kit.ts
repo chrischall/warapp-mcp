@@ -226,7 +226,7 @@ export function worded(wordings: Readonly<Record<number, string>>): (e: WarappSe
 
 /**
  * Register a confirm-gated write (mcp-utils' `defineWrite` / `registerWrite`)
- * with its `title` and `_meta`, answered compact inside the untrusted envelope
+ * with its `title` and `_meta` (passed to `registerWrite` as its `_meta` option), answered compact inside the untrusted envelope
  * and never batched, unless the definition says otherwise.
  */
 export function defineGatedWrite<Schema extends z.ZodObject, State, Result>(
@@ -235,13 +235,14 @@ export function defineGatedWrite<Schema extends z.ZodObject, State, Result>(
   def: WriteDefinition<Schema, State, Result>,
 ): void {
   const render = def.render ?? ((r: Result) => respond(undefined, ['compact'], () => r));
-  withToolConfig(server, config, () =>
+  withToolConfig(server, { title: config.title }, () =>
     registerWrite(
       settlingServer(server),
       defineWrite<Schema, State, Result>({
         render,
         batchable: false,
         ...def,
+        _meta: config._meta,
       }),
     ),
   );
@@ -293,26 +294,23 @@ function settlingServer(server: McpServer): McpServer {
  * The definition is the gated shape, so the safety the gate did not provide stays: `plan` still reads
  * the signed-in account fresh and refuses when it cannot (requireMe / accountUnknown), `execute` still
  * checks that account again (requireApprovedAccount) and reports `outcome` and `status` as before. The
- * plan's `gate` (the preview) is not shown.
+ * plan's `gate` (the preview) is not shown. It is mcp-utils' `defineWrite({ gate: false })`, kept out of batches.
  */
 export function defineUngatedWrite<Schema extends z.ZodObject, State, Result>(
   server: McpServer,
   config: { title: string; _meta: Record<string, unknown> },
   def: Pick<WriteDefinition<Schema, State, Result>, 'name' | 'description' | 'inputSchema' | 'annotations' | 'plan' | 'execute'>,
 ): void {
-  withToolConfig(server, config, () =>
-    server.registerTool(
-      def.name,
-      {
-        description: def.description,
-        ...(def.annotations ? { annotations: def.annotations } : {}),
-        inputSchema: def.inputSchema,
-      },
-      (async (args: z.infer<Schema>, ctx: Parameters<WriteDefinition<Schema, State, Result>['plan']>[1]) => {
-        const { state } = await def.plan(args, ctx);
-        const result = await def.execute(state, ctx);
-        return respond(undefined, ['compact'], () => result);
-      }) as never,
+  withToolConfig(server, { title: config.title }, () =>
+    registerWrite(
+      server,
+      defineWrite<Schema, State, Result>({
+        ...def,
+        _meta: config._meta,
+        gate: false,
+        batchable: false,
+        render: (result) => respond(undefined, ['compact'], () => result),
+      }),
     ),
   );
 }
