@@ -470,6 +470,29 @@ describe('adviseCards: Diplomacy, Sanctions, Airlift and Gift (PLAN-TEAMS D2)', 
     expect(view.orderDelay).toMatchObject({ card: od.id, before: 1, insteadOfDiscard: true });
     expect(warnings.join('\n')).toMatch(/played \(below\) instead of discarded/);
   });
+
+  it('keeps an Order Delay no move needs, saying why, and plays it above a move named in land_last (owner decision 2026-12-05)', () => {
+    const od = card(5, 'Order Delay');
+    const plan = {
+      deploys: [],
+      moves: [
+        { from: 4, to: 3, armies: 5, kind: 'attack' as const, reason: '', winChance: 1 },
+        { from: 4, to: 5, armies: 14, kind: 'attack' as const, reason: '', winChance: 0.95 },
+      ],
+      moveSlots: ['filler' as const, 'last' as const],
+      enemyDeploy: 5,
+      conceded: [],
+    };
+    const territories = [neutral(3, 2), me(4, 20), foe(5, 4)];
+    const kept = adviseCards(input({ territories, plan, hand: [od] }));
+    expect(kept.view.orderDelay).toBeUndefined();
+    expect(kept.view.orderDelayKept).toMatch(/^Order Delay kept: .*move 2/);
+    expect(kept.warnings.join('\n')).not.toMatch(/Play Order Delay/);
+    const named = adviseCards(input({ territories, plan, hand: [od], landLast: [{ from: 4, to: 3 }] }));
+    expect(named.view.orderDelay).toMatchObject({ before: 1, needs: [{ move: 1, why: 'land-last' }], order: { kind: 'card', card: od.id, before: 1 } });
+    expect(named.view.orderDelayKept).toBeUndefined();
+    expect(named.warnings.join('\n')).toMatch(/Play Order Delay above move 1 \(T4 → T3\): T4 → T3 is named in land_last/);
+  });
 });
 
 describe('the game around the hand (#163)', () => {

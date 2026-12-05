@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as analysis from '../src/analysis/index.js';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
-import { CHECK_PLAN_NOT_COVERED, compareRow, truceAttacks } from '../src/tools/check-plan.js';
+import { CHECK_PLAN_NOT_COVERED, compareRow, landLastWarning, truceAttacks } from '../src/tools/check-plan.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -918,5 +918,26 @@ describe('truceAttacks (#808 item 2)', () => {
       truceAttacks(relations, [{ to: 11 }, { to: 10, mode: 'transfer-only' }, { to: 12 }, { to: 11 }], [10]),
     ).toEqual([{ player: 7, agreement: 'a1', territories: [10, 11] }]);
     expect(truceAttacks(relations, [{ to: 10, mode: 'transfer-only' }])).toEqual([]);
+  });
+});
+
+describe('landLastWarning (owner decision 2026-12-05)', () => {
+  const moves = [
+    { from: 1, to: 2 },
+    { from: 2, to: 3 },
+    { from: 1, to: 4 },
+  ];
+  it('is silent when an Order Delay sits above the first named move', () => {
+    expect(landLastWarning([{ from: 1, to: 4 }, { from: 2, to: 3 }], moves, [2], true)).toBeUndefined();
+    expect(landLastWarning([{ from: 1, to: 4 }], moves, [9, 1], true)).toBeUndefined();
+    expect(landLastWarning([{ from: 9, to: 9 }], moves, [], true)).toBeUndefined();
+  });
+  it('says to add the card, move it up, or that none is held', () => {
+    expect(landLastWarning([{ from: 2, to: 3 }], moves, [], true)).toMatch(
+      /move 2 \(2 → 3\), but the orders play no Order Delay: add \{ "kind": "card", "card": "Order Delay", "before": 2 \}/,
+    );
+    expect(landLastWarning([{ from: 2, to: 3 }], moves, [3], true)).toMatch(/written above move 3: set its `before` to 2/);
+    expect(landLastWarning([{ from: 2, to: 3 }], moves, [Number.POSITIVE_INFINITY], true)).toMatch(/written after every move: set its `before` to 2/);
+    expect(landLastWarning([{ from: 2, to: 3 }], moves, [], false)).toMatch(/you hold no Order Delay/);
   });
 });

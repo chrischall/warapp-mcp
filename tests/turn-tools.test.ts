@@ -2264,23 +2264,38 @@ describe('cards in the turn tools', () => {
     ]);
     expect(p.cardAdvice).toBe('order-delay');
     // #186: the advice carries the card order ready to pass to warapp_submit_turn (`before` counts the
-    // moves of `orders` in their order, which is the plan's move order).
+    // moves of `orders` in their order, which is the plan's move order). Owner decision 2026-12-05: above the
+    // first move that needs to land last (the contested neutral, move 2), so move 1 is not delayed.
     expect(p.cards.advice?.orderDelay).toEqual({
       card: OD,
-      before: 1,
+      before: 2,
       attacks: [2, 3],
-      order: { kind: 'card', card: OD, before: 1 },
+      needs: [
+        { move: 2, why: 'neutral' },
+        { move: 3, why: 'neutral' },
+      ],
+      order: { kind: 'card', card: OD, before: 2 },
     });
     expect(
       p.orders.flatMap((o) => (o.kind === 'move' ? [[o.from, o.to]] : [])),
     ).toEqual(p.moves.map((m) => [m.from.id, m.to.id]));
     expect(turnOrdersArg.safeParse([p.cards.advice!.orderDelay!.order, ...p.orders]).success).toBe(true);
-    expect(p.warnings.join('\n')).toMatch(/Play Order Delay above move 1 \(Hornwood \(#159\) → Bolton Moors \(#158\)\)/);
+    expect(p.warnings.join('\n')).toMatch(/Play Order Delay above move 2 \([^)]*\(#161\) → [^)]*\(#157\)\): .*is a neutral another player could take/);
     expect(p.warnings.join('\n')).toMatch(/accepts a card placed among the moves \(verified live\)/);
     // #186: war.app accepted a placed card live, so the orders carry it, above its move; nothing is discarded.
-    expect(p.orders.filter((o) => o.kind === 'card')).toEqual([{ kind: 'card', card: OD, before: 1 }]);
+    expect(p.orders.filter((o) => o.kind === 'card')).toEqual([{ kind: 'card', card: OD, before: 2 }]);
     expect(p.orders.some((o) => o.kind === 'discard')).toBe(false);
     expect(turnOrdersArg.safeParse(p.orders).success).toBe(true);
+    // land_last (owner decision 2026-12-05): a move the owner names goes after the opponents' too, so the card moves up.
+    const named = payload<CardsPayload & { cards: { advice?: { orderDelay?: { before: number; needs: unknown[] } } } }>(
+      await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', view: 'full', land_last: [{ from: 159, to: 158 }] }),
+    );
+    expect(named.cards.advice?.orderDelay).toMatchObject({ before: 1, needs: [{ move: 1, why: 'land-last' }, { move: 2, why: 'neutral' }, { move: 3, why: 'neutral' }] });
+    expect(named.orders.filter((o) => o.kind === 'card')).toEqual([{ kind: 'card', card: OD, before: 1 }]);
+    // A pair that is not one of the plan's moves is refused, naming the moves that are.
+    const bad = await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann', land_last: [{ from: 161, to: 158 }] });
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad.content)).toMatch(/land_last names 161 → 158, which is not among the plan's moves.*159 → 158, 161 → 157, 159 → 135/);
   });
 
   it("plan_turn in a team game reads the team's hand and holds Reinforcement for the team (#163)", async () => {
@@ -3265,6 +3280,20 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
       }),
     );
     expect(check.warnings.join('\n')).toMatch(/which you asked to avoid/);
+  });
+
+  it('land_last on warapp_check_plan: refuses a pair not among the orders, and says where the Order Delay must go (owner decision 2026-12-05)', async () => {
+    h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([]) }) });
+    const orders = [
+      { kind: 'deploy', territory: 159, armies: 5 },
+      { kind: 'move', from: 159, to: 157, armies: 8 },
+      { kind: 'move', from: 159, to: 135, armies: 4 },
+    ];
+    const check = payload<{ warnings: string[] }>(await h.call('warapp_check_plan', { game_id: GAME, orders, land_last: [{ from: 159, to: 135 }] }));
+    expect(check.warnings.join('\n')).toMatch(/land_last names move 2 \(159 → 135\), but you hold no Order Delay/);
+    const bad = await h.call('warapp_check_plan', { game_id: GAME, orders, land_last: [{ from: 157, to: 135 }] });
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad.content)).toMatch(/land_last names 157 → 135, which is not among the orders' moves/);
   });
 
   it('#386: intel recorded with warapp_record_intel is applied by default; explicit arguments win; a stale income is dropped', async () => {

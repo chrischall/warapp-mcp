@@ -1,4 +1,5 @@
 import {
+  McpToolError,
   resolveView,
   toolAnnotations,
   untrustedResult,
@@ -70,6 +71,30 @@ export const avoidPlayersArg = z
       'attacks none of their territories; warapp_check_plan warns when the orders do. Given, it replaces the players ' +
       'warapp_record_intel kept, for this call (`[]`: none); omitted, those apply.',
   );
+
+/** Owner decision 2026-12-05: moves that must land after a partner's or opponent's stated move (`land_last`). */
+export const landLastArg = z
+  .array(z.object({ from: z.coerce.number().int(), to: z.coerce.number().int() }))
+  .max(50)
+  .optional()
+  .describe(
+    "Moves (territory ids `from` → `to`, each one of this turn's moves) that must land after a partner's or opponent's " +
+      'stated move. Order Delay is played above the first one, so it and the later moves wait for the opponents\'; ' +
+      'without it the card is played only above a `last` attack on a neutral or one under 90%, else kept. Never filled from chat.',
+  );
+
+/**
+ * Refuses a `land_last` pair that is not one of the turn's moves (`what` names them: "the plan's moves",
+ * "the orders' moves"), naming the pairs that are.
+ */
+export function checkLandLast(landLast: ReadonlyArray<{ from: number; to: number }> | undefined, moves: ReadonlyArray<{ from: number; to: number }>, what: string): void {
+  const bad = (landLast ?? []).filter((l) => !moves.some((m) => m.from === l.from && m.to === l.to));
+  if (!bad.length) return;
+  const pairs = (xs: ReadonlyArray<{ from: number; to: number }>) => xs.map((m) => `${m.from} → ${m.to}`).join(', ');
+  throw new McpToolError(`land_last names ${pairs(bad)}, which ${bad.length === 1 ? 'is' : 'are'} not among ${what}.`, {
+    hint: moves.length ? `Name one of ${what} by territory ids: ${pairs(moves)}.` : `There are no moves among ${what}: leave land_last out.`,
+  });
+}
 
 /**
  * Who writes the text these tools return: player and game names, chat, and

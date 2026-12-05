@@ -18,7 +18,7 @@ import { profileFormatOf } from '../analysis/opponent-profile.js';
 import { handOwners } from './card-advice.js';
 import { fogPaceFor, mapMatchOf, trackCalibrationFor } from './past-games.js';
 import { sanctionMyIncome } from './card-effects.js';
-import { CARD_REINFORCEMENT, cardRules, cardTypeByName, cardTypeName, normalizeGuid, readHand, reinforcementArmies, type Card } from '../cards.js';
+import { CARD_ORDER_DELAY, CARD_REINFORCEMENT, cardRules, cardTypeByName, cardTypeName, normalizeGuid, readHand, reinforcementArmies, type Card } from '../cards.js';
 import { claimedCardUses, claimedCardWarning, teamCardClaims, teamHandLeft, unclaimedFirst } from '../team-cards.js';
 import { boardStateFromLive } from '../live.js';
 import { withTeammateOrders } from '../team-orders.js';
@@ -26,7 +26,7 @@ import { assumedWarning, awardView, loadAward, openingThreat } from './award.js'
 import { readLedger } from '../relations-store.js';
 import { resolveIntel } from '../analysis/intel.js';
 import { allyAttackLine, attacksOnAllies, modAllianceWarnings } from './mod-alliances.js';
-import { avoidPlayersArg, avoidTerritoriesArg, gameIdArg, graphOf, knownIncomeArg, namer, playerNamer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
+import { avoidPlayersArg, avoidTerritoriesArg, checkLandLast, landLastArg, gameIdArg, graphOf, knownIncomeArg, namer, playerNamer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { HEADROOM_COMPACT, headroomView, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { FROZEN_TAB_LINE, loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
@@ -94,6 +94,30 @@ const COMPACT_OTHERS = 2;
 /** The most territories or bonuses any one list names; the rest are a count. */
 const LIST_MAX = 10;
 const ORDER_PRIORITY = cardTypeByName('Order Priority');
+
+/**
+ * Owner decision 2026-12-05: whether the orders' Order Delay sits above the first move `land_last` names (moves
+ * 1-based among `moves`; `delayAt` each Order Delay play's `before`, Infinity when written after every move). A line
+ * saying what to change, `undefined` when it is placed above it. Every pair is one of `moves` (checked first).
+ */
+export function landLastWarning(
+  landLast: ReadonlyArray<{ from: number; to: number }>,
+  moves: ReadonlyArray<{ from: number; to: number }>,
+  delayAt: readonly number[],
+  holdsDelay: boolean,
+): string | undefined {
+  const first = moves.findIndex((m) => landLast.some((l) => l.from === m.from && l.to === m.to)) + 1;
+  if (first < 1) return undefined;
+  const m = moves[first - 1]!;
+  const placed = delayAt.length ? Math.min(...delayAt) : undefined;
+  if (placed !== undefined && placed <= first) return undefined;
+  const fix = `{ "kind": "card", "card": "Order Delay", "before": ${first} }`;
+  if (!holdsDelay && placed === undefined)
+    return `land_last names move ${first} (${m.from} → ${m.to}), but you hold no Order Delay: nothing makes it land after the opponents' moves.`;
+  return placed === undefined
+    ? `land_last names move ${first} (${m.from} → ${m.to}), but the orders play no Order Delay: add ${fix} so it and the later moves land after the opponents'.`
+    : `land_last names move ${first} (${m.from} → ${m.to}), but the Order Delay is written ${Number.isFinite(placed) ? `above move ${placed}` : 'after every move'}: set its \`before\` to ${first} (${fix}).`;
+}
 const BOMB = cardTypeByName('Bomb');
 const EMERGENCY_BLOCKADE = cardTypeByName('Emergency Blockade');
 const BLOCKADE = cardTypeByName('Blockade');
@@ -271,6 +295,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ),
         avoid_territories: avoidTerritoriesArg,
         avoid_players: avoidPlayersArg,
+        land_last: landLastArg,
         first_mover: z
           .enum(['me', 'opponent'])
           .optional()
@@ -317,7 +342,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
         ),
       }),
     },
-    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, first_mover, assume_enemy_cards, staging: stagingArg, prepare_submit, game_note, view }, toolCtx: ServerContext) => {
+    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, land_last, first_mover, assume_enemy_cards, staging: stagingArg, prepare_submit, game_note, view }, toolCtx: ServerContext) => {
       if (game_note !== undefined && prepare_submit !== true) {
         throw new McpToolError('game_note is saved only with the orders, so it needs prepare_submit: true (a check saves nothing): nothing was checked.', {
           hint: 'Pass prepare_submit: true with it, or keep the note with warapp_set_game_note or warapp_submit_turn\'s game_note.',
@@ -473,6 +498,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           if (card) uses.push({ card, kind });
         };
         let orderPriority = false;
+        /** Owner decision 2026-12-05: where each Order Delay play is written (its `before`; none: after every move). */
+        const delayAt: number[] = [];
         const sanctionsTargets: number[] = [];
         const airlifts: CommanderAirlift[] = [];
         /** My Bombs' targets: carried out at their phase (30) by the stress test. */
@@ -560,6 +587,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
             } catch {
               // A territory not on the map: warapp_submit_turn refuses it; the check goes without it.
             }
+            if (type === CARD_ORDER_DELAY) delayAt.push(o.before ?? Number.POSITIVE_INFINITY);
             if (type !== undefined && type === ORDER_PRIORITY) orderPriority = true;
             else if (type === BOMB) {
               try {
@@ -583,6 +611,12 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
               // Owner request 2026-11-24: the stress test carries the Airlift out at its phase (below).
             } else if (type === undefined || cardTypeName(type) !== 'Reinforcement') ignored.push('a card play other than Order Priority, Reinforcement, Airlift, Bomb or a Blockade');
           }
+        }
+        // Owner decision 2026-12-05: `land_last` names moves of `orders` (refused otherwise); the Order Delay must sit above the first.
+        let landLastLine: string | undefined;
+        if (log && land_last?.length) {
+          checkLandLast(land_last, moves, "the orders' moves");
+          landLastLine = landLastWarning(land_last, moves, delayAt, hand.some((c) => c.type === CARD_ORDER_DELAY));
         }
 
         // #842: Local Deployment, by the check warapp_submit_turn refuses on (poolOverspend, as validateTurn reads it): the
@@ -982,6 +1016,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           // The owner, 2026-11-17: while an older build stands in for a client this server cannot read, say so first.
           ...[standInLine(standInOf(ctx))].filter((w): w is string => w !== undefined),
           ...intel.warnings,
+          ...(landLastLine ? [landLastLine] : []),
           ...capOver.map(
             (c) =>
               `These orders leave ${c.armies} on ${name(c.territory).name} (#${c.territory}), above the cap of ${c.max} you agreed with player ${c.player}${c.agreement ? ` (agreement ${c.agreement})` : ''}: deploy or move less there, or record the cap lifted (caps_remove) once the partner agrees.`,
