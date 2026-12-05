@@ -16,7 +16,7 @@ const NOT_PERMISSION =
   "(advice-only games), get the owner's yes to this preview before confirming.";
 export const NOT_APPROVAL =
   `${NOT_PERMISSION} Confirm with warapp_confirm ` +
-  '(confirmToken and expect_tool: "warapp_submit_turn") or warapp_submit_turn (the same game_id and orders, and player/income/game_note if given here, plus confirmToken).';
+  '(confirmToken and expect_tool: "warapp_submit_turn") or warapp_submit_turn (the same game_id and orders, and player/income/game_note/override_reason/override_by if given here, plus confirmToken).';
 
 /** When the pending store could not keep the submit's arguments: the one way left to confirm. */
 export const FULL_CONFIRM_ONLY =
@@ -34,6 +34,10 @@ export interface PrepareArgs {
   income?: number | undefined;
   /** The strategy note to keep once the orders are sent (warapp_submit_turn's `game_note`). */
   game_note?: string | undefined;
+  /** Why the orders differ from the plan, logged once they are sent (warapp_submit_turn's `override_reason`). */
+  override_reason?: string | undefined;
+  /** Who chose orders that differ from the plan (warapp_submit_turn's `override_by`). */
+  override_by?: 'hand' | 'agent' | undefined;
 }
 
 type Prepared = Record<string, unknown>;
@@ -51,6 +55,8 @@ export async function prepareSubmit(def: WriteDefinition, toolCtx: ServerContext
     ...(args.player !== undefined ? { player: args.player } : {}),
     ...(args.income !== undefined ? { income: args.income } : {}),
     ...(args.game_note !== undefined ? { game_note: args.game_note } : {}),
+    ...(args.override_reason !== undefined ? { override_reason: args.override_reason } : {}),
+    ...(args.override_by !== undefined ? { override_by: args.override_by } : {}),
   });
   if (!submitArgs.success) return { refused: `These orders are not ones warapp_submit_turn takes: ${submitArgs.error.issues[0]?.message ?? 'invalid'}.` };
   // A write reads fresh: its plan runs outside the check's call scope (no shared game details).

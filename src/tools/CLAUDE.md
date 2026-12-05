@@ -750,7 +750,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (`processPendingCalls`, keyed by the token, until it expires; generic — every `defineGatedWrite`, send_chat's and the
   state import's gates alike) and names `confirmTool: 'warapp_confirm'`; `warapp_confirm({ confirmToken })` takes the
   entry and replays the ORIGINAL handler with it plus the token, so the gate checks everything a full confirm does (a
-  fresh plan's account, payload and preview; single use; expiry) and `execute` still runs `requireApprovedAccount`. No
+  fresh plan's account, payload and preview; single use; expiry) and `execute` still runs `requireApprovedAccount` (an
+  account read that comes back empty is read once more after `ACCOUNT_READ_RETRY.delayMs`, 500 ms, `sleep` replaceable
+  in tests; a read of another account refuses at once, no retry; empty twice refuses with a hint that the token is used
+  up, so preview again — warapp_check_plan `prepare_submit` or warapp_submit_turn — not retry warapp_confirm). No
   entry (used, expired, a restart or hosted cold start) is `PENDING_NOT_FOUND`, nothing sent, telling the caller to
   repeat the original call with its arguments plus the token, or preview again; that full-argument confirm keeps
   working. An elicitation-capable client is still prompted on the replay. Annotated as the writes (destructive,
@@ -774,7 +777,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   nothing, so the tool keeps its read-only annotation (two more reads: the submit plan's GameFeed and board). An
   elicitation-capable client is still prompted when it confirms. tests/check-plan-prepare-submit.test.ts. `game_note`
   (gameplay review of #886) rides into the kept submit arguments (its preview shows it; saved, as submit_turn saves it, once
-  the orders are sent through either confirm); without `prepare_submit` it is refused before any read. When the pending
+  the orders are sent through either confirm); without `prepare_submit` it is refused before any read. So are
+  `override_reason` (≤ `MAX_OVERRIDE_REASON`, 500) and `override_by` (`hand` | `agent`): kept in the prepared submit and
+  logged in the decision log (names scrubbed) once the orders are sent, as submit_turn logs them; `NOT_APPROVAL` names
+  them among the arguments a full-argument confirm must repeat (the token binds them). When the pending
   store will not keep the submit (`put` false), `submit` still carries the token, no `confirmTool`, and `confirmWith`
   (`FULL_CONFIRM_ONLY`: the full-argument warapp_submit_turn confirm only); tests/check-plan-hardening.test.ts.
 - **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found

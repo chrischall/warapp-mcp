@@ -98,6 +98,8 @@ import { alternativeOrders, cardsLeftAfter, playsCardType } from './alternative-
 
 /** The territory-targeted card plays read back after a commit (owner request 2026-11-24, part B). */
 const READ_BACK_TARGETED: ReadonlySet<string> = new Set(['Bomb', 'Blockade', 'EmergencyBlockade']);
+/** The longest `override_reason` warapp_submit_turn keeps (#412); warapp_check_plan's prepare_submit takes the same. */
+export const MAX_OVERRIDE_REASON = 500;
 import { compareScores, planAirlift, STAGING_DISCOUNT } from '../analysis/airlift-plan.js';
 import { planBomb } from '../analysis/bomb-plan.js';
 import { planBlockade, planWall } from '../analysis/blockade-plan.js';
@@ -4664,8 +4666,6 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
       return notRecorded(`re-reading the game failed (${failureText(e)}): ${byHand}`);
     }
   };
-  /** The longest `override_reason` warapp_submit_turn keeps (#412). */
-  const MAX_OVERRIDE_REASON = 500;
   const submitSchema = z.object({
     game_id: gameIdArg,
     player: playerArg,

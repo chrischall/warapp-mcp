@@ -1,11 +1,22 @@
 import { McpToolError } from '@chrischall/mcp-utils';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MapCache, WarappClient } from '../src/client.js';
 import { BUNDLE_FETCH_TIMEOUT_MS, BUNDLE_MAX_BYTES, BundleError, WarappBundle } from '../src/protocol/bundle.js';
 import { MINI_BUNDLE } from './protocol/mini-bundle.js';
-import { bundleFetcher, createLiveContext, parseInviteToken, parseInviteTokenText } from '../src/tools/live-context.js';
+import {
+  ACCOUNT_READ_RETRY,
+  bundleFetcher,
+  createLiveContext,
+  parseInviteToken,
+  parseInviteTokenText,
+  requireApprovedAccount,
+} from '../src/tools/live-context.js';
 import { withToolConfig } from '../src/tools/hints.js';
 import { mockWarappBridge } from './bridge-mock.js';
+import { payload } from './helpers.js';
+import { GAME, GOOD, harness as turnHarness } from './turn-calls-fixture.js';
+
+const INVITE = 'https://war.app/InviteToken';
 
 const html = '<html><script src="https://warappcdn.com/js/Release/ujs.js?v=7"></script></html>';
 
@@ -281,5 +292,108 @@ describe('invite token (the signed-in account)', () => {
     expect(await ctx.myInviteToken()).toBe(3312345644);
     expect(await ctx.myInviteToken()).toBe(3312345644);
     expect(n).toBe(2);
+  });
+});
+
+describe("requireApprovedAccount (a write's execute step)", () => {
+  const original = { ...ACCOUNT_READ_RETRY };
+  let waits: number[] = [];
+  beforeEach(() => {
+    waits = [];
+    ACCOUNT_READ_RETRY.sleep = async (ms) => {
+      waits.push(ms);
+    };
+  });
+  afterEach(() => {
+    Object.assign(ACCOUNT_READ_RETRY, original);
+  });
+
+  /** A context whose fresh account reads answer `answers` in turn. */
+  const reading = (answers: Array<number | undefined>) => {
+    const calls: Array<{ fresh?: boolean } | undefined> = [];
+    return {
+      calls,
+      ctx: {
+        myInviteToken: async (o?: { fresh?: boolean }) => {
+          calls.push(o);
+          return answers[calls.length - 1];
+        },
+      },
+    };
+  };
+
+  it('an unreadable account read is read once more after a short wait, and the right account then passes', async () => {
+    const r = reading([undefined, 3312345644]);
+    await expect(requireApprovedAccount(r.ctx, '3312345644')).resolves.toBeUndefined();
+    expect(r.calls).toEqual([{ fresh: true }, { fresh: true }]);
+    expect(waits).toEqual([500]);
+  });
+
+  it('unreadable twice: refused after two reads, the hint saying to preview again rather than retry warapp_confirm', async () => {
+    const r = reading([undefined, undefined]);
+    const e = await requireApprovedAccount(r.ctx, '3312345644').catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(McpToolError);
+    expect((e as McpToolError).message).toMatch(/Could not confirm which war.app account is signed in.*nothing was sent/);
+    expect((e as McpToolError).hint).toMatch(/used up/);
+    expect((e as McpToolError).hint).toMatch(/do not retry warapp_confirm/);
+    expect((e as McpToolError).hint).toMatch(/warapp_check_plan with prepare_submit/);
+    expect(r.calls).toHaveLength(2);
+  });
+
+  it('a read of a different account is refused at once, with no second read', async () => {
+    const r = reading([5598765499, 3312345644]);
+    await expect(requireApprovedAccount(r.ctx, '3312345644')).rejects.toThrow(/changed/);
+    expect(r.calls).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+
+  it('the default wait is 500 ms and resolves (run here at 0 ms: no real sleeping)', async () => {
+    expect(original.delayMs).toBe(500);
+    await expect(original.sleep(0)).resolves.toBeUndefined();
+  });
+
+  it('no account bound: nothing is read', async () => {
+    const r = reading([]);
+    await expect(requireApprovedAccount(r.ctx, undefined)).resolves.toBeUndefined();
+    expect(r.calls).toEqual([]);
+  });
+
+  it("end to end: an account read that fails once in warapp_confirm's execute step still commits, sent once", async () => {
+    // Each InviteToken read during the confirm notes how many SendOrders had gone out; `failAt` (1-based) answers
+    // nothing once.
+    const run = async (failAt?: number) => {
+      const s = await turnHarness();
+      const page = s.pages[INVITE];
+      const reads: number[] = [];
+      let counting = false;
+      Object.defineProperty(s.pages, INVITE, {
+        enumerable: true,
+        get: () => {
+          if (!counting) return page;
+          reads.push(s.sent.length);
+          return reads.length === failAt ? undefined : page;
+        },
+      });
+      try {
+        const p = payload<{ submit: { confirmToken: string } }>(
+          await s.h.call('warapp_check_plan', { game_id: GAME, orders: GOOD, prepare_submit: true }),
+        );
+        counting = true;
+        const done = await s.h.call('warapp_confirm', { confirmToken: p.submit.confirmToken, expect_tool: 'warapp_submit_turn' });
+        return { done, reads, sent: s.sent.length };
+      } finally {
+        await s.h.harness.close();
+      }
+    };
+    const baseline = await run();
+    expect(baseline.sent).toBe(1);
+    // The execute step's read is the last one before SendOrders went out.
+    const executeRead = baseline.reads.lastIndexOf(0) + 1;
+    expect(executeRead).toBeGreaterThan(0);
+    const r = await run(executeRead);
+    expect(payload(r.done)).toMatchObject({ status: 'committed' });
+    expect(r.sent).toBe(1);
+    expect(r.reads.filter((sent) => sent === 0)).toHaveLength(executeRead + 1);
+    expect(waits).toEqual([500]);
   });
 });
