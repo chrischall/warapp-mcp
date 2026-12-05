@@ -202,7 +202,7 @@ import {
   type TeamCardLimit,
 } from '../team-cards.js';
 import { isTeamGame, teammatesOf } from '../teams.js';
-import { ledgerTruces, readLedger, recordTruceUsage } from '../relations-store.js';
+import { ledgerTruces, readLedger, recordCardPlaysFulfilled, recordTruceUsage } from '../relations-store.js';
 import { atPeaceWith, pactJointThreats, pactsBasis, pactsWithoutMe, pactThreatWarnings, type KnownPact } from '../analysis/pacts.js';
 import { coordinationDue, coordinationLine } from '../analysis/coordination.js';
 import { resolveIntel } from '../analysis/intel.js';
@@ -498,6 +498,8 @@ interface TurnState {
   breaks?: string[];
   /** `partner_approved: true`: the one-turn exceptions to record once committed (territories hit, the note scrubbed). */
   exceptions?: { agreement: string; territories: number[]; note?: string }[];
+  /** The Diplomacy and Sanctions plays sent (card, players by GameFeed id): once committed they mark the card promises they keep fulfilled. */
+  cardPlays?: { card: string; players: number[] }[];
   /** #274: the commander risk accepted with `accept_commander_risk`, recorded in the result. */
   commanderRisk?: CommanderRisk;
   /** #412: who chose orders that differ from the plan, and why (names already scrubbed), for the decision log. */
@@ -1840,7 +1842,18 @@ export function breaksText(
  */
 async function promiseWarnings(
   ctx: LiveContext,
-  a: { game: Game; me: Player; turn: number; graph: MapGraph; board: BoardState; moves: readonly { from: number; to: number; kind?: string }[] },
+  a: {
+    game: Game;
+    me: Player;
+    turn: number;
+    graph: MapGraph;
+    board: BoardState;
+    moves: readonly { from: number; to: number; kind?: string; armies?: number }[];
+    /** The plan's deploys: an exception's leave count is checked against them. */
+    deploys?: readonly { territoryId: number; armies: number }[];
+    /** The whole cards I hold (names), when the hand was read: a card promise due is warned on (the plan plays no Diplomacy or Sanctions). */
+    held?: readonly string[];
+  },
 ): Promise<string[]> {
   if (!ctx.dataDir) return [];
   const ledger = await readLedger(ctx.dataDir, a.game.id, a.me.id);
@@ -1853,7 +1866,10 @@ async function promiseWarnings(
     board: a.board,
     me: a.me.id,
     turn: a.turn,
-    moves: a.moves.map((m) => ({ from: m.from, to: m.to, ...(m.kind === 'transfer' ? { transferOnly: true } : {}) })),
+    moves: a.moves.map((m) => ({ from: m.from, to: m.to, ...(m.kind === 'transfer' ? { transferOnly: true } : {}), ...(m.armies !== undefined ? { armies: m.armies } : {}) })),
+    ...(a.deploys ? { deploys: a.deploys.map((d) => ({ territory: d.territoryId, armies: d.armies })) } : {}),
+    // The planner never plays a Diplomacy or Sanctions card (the card advice may): its card plays are none of them.
+    ...(a.held ? { held: a.held, cardPlays: [] } : {}),
   }).map(
     (w) =>
       `The plan does not read your chat promises: ${w.text}. Change those moves before warapp_submit_turn, or ask the ` +
@@ -3587,7 +3603,19 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       }
       // B4: the planner does not read what my chat messages promised (words change no estimate), so a
       // plan that breaks a commitment still in force says so here; warapp_submit_turn warns again.
-      const promised = turn !== null ? await promiseWarnings(ctx, { game, me, turn, graph, board: seen, moves: plan.moves }) : [];
+      const promised =
+        turn !== null
+          ? await promiseWarnings(ctx, {
+              game,
+              me,
+              turn,
+              graph,
+              board: seen,
+              moves: plan.moves,
+              deploys: plan.deploys,
+              ...(handUnknown ? {} : { held: [...new Set(myCards.map((c) => c.name))] }),
+            })
+          : [];
       // #860: every mod's settings and public data, shown beside its note (no request in a game without mods). Report
       // only: the planner reads none of it.
       const modsBlock = structured || lean ? {} : await readModsView(ctx, game);
@@ -4978,6 +5006,12 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         );
         const bombPlays = bombs.map((x) => x.play);
         const ledger = ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me.id) : undefined;
+        // A Diplomacy or Sanctions play keeps a card promise (warapp_send_chat `card-play`): its card and players.
+        const promisedPlays = plays.flatMap((p) => {
+          if (p.kind !== 'Diplomacy' && p.kind !== 'Sanctions') return [];
+          const players = p.targets?.players?.map((x) => x.id) ?? (p.targets?.player ? [p.targets.player.id] : []);
+          return players.length ? [{ card: p.kind, players }] : [];
+        });
         // #415 task 4b: unread chat that may change this turn, from GameFeed's chat of the read above and the cursor
         // (no request of its own; the surrenders are not read here, so a surrender ask never blocks the submit).
         const chatRead = await chatSummary(ctx, game);
@@ -5153,11 +5187,22 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           board,
           me: me.id,
           turn: turnNumber,
-          moves: moves.map((m) => ({ from: m.from.id, to: m.to.id, ...(m.mode === 'transfer-only' ? { transferOnly: true } : {}) })),
+          moves: moves.map((m) => ({
+            from: m.from.id,
+            to: m.to.id,
+            ...(m.mode === 'transfer-only' ? { transferOnly: true } : {}),
+            // A percentage order's count is not armies: the leave count is left unchecked there.
+            ...(m.percent ? {} : { armies: m.armies }),
+          })),
+          deploys: deploys.map((d) => ({ territory: d.territory.id, armies: d.armies })),
+          ...(handUnknown ? {} : { cardPlays: promisedPlays, held: [...new Set(myHand.map((c) => c.name))] }),
         });
         for (const p of promises)
           warnings.push(
-            p.unchecked
+            p.unchecked && p.kind === 'exception'
+              ? `Your chat ${p.text}. Check what the moves in leave there before committing these orders: keep the promise, ` +
+                  'or ask the owner and tell the player before breaking it — never silently.'
+              : p.unchecked
               ? `Your chat ${p.text}. Find out whose it is before committing these orders: if it is that player's, keep the ` +
                   'promise (change them), or ask the owner and tell the player before breaking it — never silently.'
               : `Your chat ${p.text}. Keep the promise (change these orders), or ask the owner and tell the player before ` +
@@ -5448,6 +5493,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
             ...(unverifiedPlays.length ? { cardPlayCheck: cardPlayCheck(unverifiedPlays) } : {}),
             ...(breaks.length && !approved.length ? { breaks: breaks.map((b) => b.agreement) } : {}),
             ...(approved.length ? { exceptions: approved.map(({ with: _with, ...x }) => x) } : {}),
+            ...(promisedPlays.length && ledger?.commitments?.some((c) => c.kind === 'card-play') ? { cardPlays: promisedPlays } : {}),
             ...(commanderRisk ? { commanderRisk: commanderRisk.risk } : {}),
             checks,
             ...(chat_reviewed === true ? { chatReviewed: { blocks: blocks.map((b) => ({ case: b.case, intent: b.intent, from: b.from, messageIds: b.messageIds })) } } : {}),
@@ -5541,7 +5587,13 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const withChat = st.chatReviewed ? { ...noted, chatReviewed: st.chatReviewed } : noted;
         const withRisk = st.commanderRisk ? { ...withChat, commanderRiskAccepted: st.commanderRisk } : withChat;
         const withExceptions = st.exceptions?.length ? { ...withRisk, exceptionsRecorded: await recordApproved(st, result.outcome === 'confirmed') } : withRisk;
-        const final = st.breaks?.length ? { ...withExceptions, agreementsBroken: await recordBreaks(st, result.outcome === 'confirmed') } : withExceptions;
+        const withBreaks = st.breaks?.length ? { ...withExceptions, agreementsBroken: await recordBreaks(st, result.outcome === 'confirmed') } : withExceptions;
+        // A card promise kept by a confirmed play: marked fulfilled in the ledger (said only when one was).
+        const fulfilled =
+          st.cardPlays?.length && result.outcome === 'confirmed' && ctx.dataDir
+            ? await recordCardPlaysFulfilled(ctx.dataDir, st.gameId, st.feedPlayerId, st.turnNumber, st.cardPlays)
+            : [];
+        const final = fulfilled?.length ? { ...withBreaks, cardPromisesFulfilled: fulfilled } : withBreaks;
         // Owner request 2026-11-24: the Airlifts sent are read back from war.app's copy of my committed orders
         // (the warapp_get_my_orders read) and any missing or altered one fails loudly. Nothing is resent. The
         // player-targeted plays (Sanctions, owner request 2026-11-24) are read back the same way (`cardReadBack`).

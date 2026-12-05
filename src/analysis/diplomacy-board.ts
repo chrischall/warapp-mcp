@@ -5,7 +5,7 @@
 import type { BoardState } from '../board.js';
 import type { ChatLine } from '../chat.js';
 import { classifyMessage, type ChatIntentPlayer } from './chat-intent.js';
-import type { CommitmentWarning, RecordedCommitment } from './commitments.js';
+import { cardPlayHonours, cardPlayLapsed, type CommitmentWarning, type RecordedCommitment } from './commitments.js';
 import { coordinationDue, type Coordination } from './coordination.js';
 import { partiesOf, pactState } from './pacts.js';
 import { ownerShown } from './plan/observe.js';
@@ -15,6 +15,8 @@ import { agreementState, type Agreement, type AgreementScope, type RelationPlaye
 export const STATEMENT_TURNS = 2;
 /** Statements kept per game (the newest). */
 export const MAX_STATEMENTS = 5;
+/** A card promise whose `byTurn` passed unplayed is shown (as `lapsed`) for this many turns after it. */
+export const LAPSED_SHOWN_TURNS = 2;
 
 /** A proposal still open, mine or theirs. */
 export interface OpenProposal {
@@ -61,7 +63,13 @@ export function openProposals(
 /** One thing that binds me (or a partner) this turn. Ids only. */
 export type DueItem =
   | { kind: 'truce'; agreement: string; with: number; state: 'active' | 'notice'; endsTurn?: number; untilTurn?: number; scope: AgreementScope; borderCap?: number; knownTo?: 'public' | number[] }
-  | { kind: 'exception'; agreement: string; id: string; with: number; direction: 'mine' | 'theirs'; territories: number[]; toTurn: number }
+  /** `leave`: the most armies I promised to keep there; `commitment`: the chat commitment that promised it (it is then checked). */
+  | { kind: 'exception'; agreement: string; id: string; with: number; direction: 'mine' | 'theirs'; territories: number[]; toTurn: number; leave?: number; commitment?: string }
+  /**
+   * A card I promised to play (warapp_send_chat `card-play`), not yet played: `held` whether I hold a whole one now
+   * (`null`: the hand was not read), `byTurn` its last turn (absent: once complete), `lapsed` once that turn passed.
+   */
+  | { kind: 'card-play'; commitment: string; card: string; with?: number; players?: number[]; among?: number[]; held: boolean | null; byTurn?: number; lapsed?: true }
   | { kind: 'cap'; agreement: string; with: number; territory: number; max: number }
   | { kind: 'no-attack'; commitment: string; with: number; scope: AgreementScope; toTurn: number }
   | { kind: 'will-attack'; commitment: string; with?: number; territory?: number }
@@ -78,6 +86,8 @@ export function dueThisTurn(input: {
   coordination: readonly Coordination[] | undefined;
   turn: number;
   players: readonly RelationPlayer[];
+  /** The whole cards I hold (names), when the hand was read: a card promise's `held`. */
+  held?: readonly string[] | undefined;
 }): DueItem[] {
   const { turn } = input;
   const out: DueItem[] = [];
@@ -96,8 +106,20 @@ export function dueThisTurn(input: {
       ...knownToOf(a),
     });
     for (const e of a.exceptions ?? [])
-      if (e.fromTurn <= turn && turn <= e.toTurn)
-        out.push({ kind: 'exception', agreement: a.id, id: e.id, with: a.with, direction: e.direction, territories: [...e.territories], toTurn: e.toTurn });
+      if (e.fromTurn <= turn && turn <= e.toTurn) {
+        const link = input.commitments?.find((c) => c.kind === 'exception' && c.agreement === a.id && c.exception === e.id);
+        out.push({
+          kind: 'exception',
+          agreement: a.id,
+          id: e.id,
+          with: a.with,
+          direction: e.direction,
+          territories: [...e.territories],
+          toTurn: e.toTurn,
+          ...(e.leave !== undefined ? { leave: e.leave } : {}),
+          ...(link ? { commitment: link.id } : {}),
+        });
+      }
     for (const c of a.caps ?? []) out.push({ kind: 'cap', agreement: a.id, with: a.with, territory: c.territory, max: c.max });
   }
   for (const c of input.commitments ?? []) {
@@ -105,6 +127,18 @@ export function dueThisTurn(input: {
       out.push({ kind: 'will-attack', commitment: c.id, ...(c.with !== undefined ? { with: c.with } : {}), ...(c.territory !== undefined ? { territory: c.territory } : {}) });
     else if (c.kind === 'no-attack' && c.fromTurn <= turn && turn <= c.toTurn)
       out.push({ kind: 'no-attack', commitment: c.id, with: c.with, scope: c.scope, toTurn: c.toTurn });
+    else if (c.kind === 'card-play' && c.fulfilledTurn === undefined && (c.due === 'when-complete' || turn <= c.due.byTurn + LAPSED_SHOWN_TURNS))
+      out.push({
+        kind: 'card-play',
+        commitment: c.id,
+        card: c.card,
+        ...(c.with !== undefined ? { with: c.with } : {}),
+        ...(c.players ? { players: [...c.players] } : {}),
+        ...(c.among ? { among: [...c.among] } : {}),
+        held: input.held ? input.held.includes(c.card) : null,
+        ...(c.due !== 'when-complete' ? { byTurn: c.due.byTurn } : {}),
+        ...(cardPlayLapsed(c, turn) ? { lapsed: true as const } : {}),
+      });
   }
   for (const k of input.coordination ?? [])
     if (coordinationDue(k, turn))
@@ -311,7 +345,8 @@ export function alliesLastTurn(input: {
 export interface OrderCheck {
   /** The agreement, commitment or coordination id; `line <n>` for a statement. */
   item: string;
-  verdict: 'honours' | 'breaks' | 'missing' | 'unchecked' | 'timing';
+  /** `pending`: a card promise not yet due or not yet held; `lapsed`: one whose last turn passed unplayed (never a break). */
+  verdict: 'honours' | 'breaks' | 'missing' | 'unchecked' | 'timing' | 'pending' | 'lapsed';
   /** My move orders involved, by position among my moves (1-based, as the move sequence counts them). */
   orders?: number[];
   /** A coordination: the territories of mine no order attacks. */
@@ -338,6 +373,8 @@ export function orderChecks(input: {
   breaks: readonly TruceBreak[];
   warnings: readonly CommitmentWarning[];
   statements: readonly (Omit<Statement, 'partner'> & { partner?: boolean })[];
+  /** My card plays this turn (card name, players by GameFeed id): a card promise is checked only with them. */
+  cardPlays?: readonly { card: string; players: readonly number[] }[] | undefined;
 }): OrderCheck[] {
   const attacks = (targets: ReadonlySet<number>) =>
     input.moves.flatMap((m, i) => (m.mode !== 'transfer-only' && targets.has(m.to) ? [i + 1] : []));
@@ -353,6 +390,29 @@ export function orderChecks(input: {
         out.push({ item: d.commitment, verdict: 'honours', ...(hit.length ? { orders: hit } : {}) });
       } else if (d.kind === 'will-attack') out.push({ item: d.commitment, verdict: 'missing' });
       else out.push({ item: d.commitment, verdict: w.unchecked ? 'unchecked' : 'breaks', orders: w.moves.map((m) => m.index + 1) });
+    } else if (d.kind === 'card-play') {
+      // Kept (a play on a promised target), lapsed, or not: missing when held and due now, pending otherwise.
+      const played = input.cardPlays?.some((p) => cardPlayHonours(d, p));
+      const verdict: OrderCheck['verdict'] = d.lapsed
+        ? 'lapsed'
+        : input.cardPlays === undefined
+          ? 'unchecked'
+          : played
+            ? 'honours'
+            : d.held === null
+              ? 'unchecked'
+              : !d.held
+                ? 'pending'
+                : d.byTurn === undefined || d.byTurn === input.turn
+                  ? 'missing'
+                  : 'pending';
+      out.push({ item: d.commitment, verdict });
+    } else if (d.kind === 'exception' && d.commitment !== undefined) {
+      // A handover I promised in chat: my orders leave more than `leave` there, or attack one the partner holds.
+      const ws = input.warnings.filter((w) => w.commitment === d.commitment);
+      const hard = ws.filter((w) => !w.unchecked);
+      const orders = [...new Set((hard.length ? hard : ws).flatMap((w) => w.moves.map((m) => m.index + 1)))].sort((x, y) => x - y);
+      out.push(ws.length ? { item: d.commitment, verdict: hard.length ? 'breaks' : 'unchecked', ...(orders.length ? { orders } : {}) } : { item: d.commitment, verdict: 'honours' });
     } else if (d.kind === 'coordination' && d.mine.length) {
       const hit = attacks(new Set(d.mine));
       const missing = d.mine.filter((t) => !attacks(new Set([t])).length);

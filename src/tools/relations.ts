@@ -11,7 +11,7 @@ import { McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-u
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { boardIncome, incomeRules, trackGame, trackOpponents, type MapGraph, type TurnBoard } from '../analysis/index.js';
-import { agreementChange, type Commitment, type CommitmentRecord, type RecordedCommitment } from '../analysis/commitments.js';
+import { agreementChange, cardPlayLapsed, type Commitment, type CommitmentRecord, type RecordedCommitment } from '../analysis/commitments.js';
 import { playerRecord, recordDelta, recordEntryFor, type BreakContext, type RecordEntry, type RecordLeader } from '../analysis/player-record.js';
 import {
   AGREEMENT_STATUSES,
@@ -649,7 +649,7 @@ export async function recordCommitments(o: {
       const changes: { agreement: Agreement; before: Agreement | undefined; created: boolean; at: number }[] = [];
       for (const [index, { commitment: c, record }] of o.commitments.entries()) {
         let entry: CommitmentRecord = record;
-        if (c.kind === 'propose' || c.kind === 'accept' || c.kind === 'notice') {
+        if (c.kind === 'propose' || c.kind === 'accept' || c.kind === 'notice' || c.kind === 'exception') {
           const change = agreementChange(c, {
             agreements: ledger.agreements,
             pacts: ledger.pacts,
@@ -672,7 +672,10 @@ export async function recordCommitments(o: {
           entry =
             c.kind === 'notice'
               ? { sentTurn: turn, kind: 'notice', agreement: a.id, with: a.with, ...parties, endsTurn: record.kind === 'notice' ? record.endsTurn : turn + a.terms.noticeTurns }
-              : { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with, ...parties };
+              : c.kind === 'exception'
+                ? // The exception's id as the ledger now numbers it (a `theirs` exception, linked from the commitment).
+                  { sentTurn: turn, kind: 'exception', agreement: a.id, with: a.with, exception: a.exceptions!.at(-1)!.id, ...parties }
+                : { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with, ...parties };
           out.push({ index, kind: c.kind, agreement: { id: a.id, status: a.status } });
         } else {
           out.push({ index, kind: c.kind });
@@ -726,6 +729,8 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
           `estimated income above ${TRUCE_OUTGROW_RATIO}× yours) and \`kept\` (quiet turns) — and \`trust\`: \`clear\`, or \`watch\` ` +
           'on any flag but kept, on their notice, and in the endgame (no other opponent still a match for either of you). ' +
           'Also `coordination`: the joint attacks recorded with warapp_record_agreement (open, due this turn, or done). ' +
+          'Also `cardPromises`: the card plays you promised in chat (warapp_send_chat `card-play`), each `fulfilled` (with ' +
+          'its turn), `pending` or `lapsed` (its last turn passed unplayed: shown, never counted as a break). ' +
           'Also `tacit`: neighbours with no agreement whose shared border stayed quiet three turns or more — reported, never ' +
           'relied on. In a game that turns private messages off, `privateMessaging: false` and `messagingNote` say so: a ' +
           'proposal can go only to public chat, which every player reads. ' +
@@ -931,6 +936,9 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
           : {}),
         tacit: tacit.map((t) => ({ player: playerName(t.player), quietTurns: t.quietTurns, border: t.border.map(name) })),
         ...(ledger.coordination?.length ? { coordination: ledger.coordination.map((c) => coordinationView(c, game, map, turn)) } : {}),
+        ...((cp) => (cp.length ? { cardPromises: cp } : {}))(
+          (ledger.commitments ?? []).flatMap((c) => (c.kind === 'card-play' ? [cardPromiseView(c, turn, playerName)] : [])),
+        ),
         ...(modView ? { modAlliances: modView } : {}),
         boards: { turns: boards.map((b) => b.turn).sort((a, b) => a - b), live },
         incomes: { mine: incomes.mine, opponents: Object.fromEntries(incomes.opponents) },
@@ -1630,4 +1638,19 @@ function registerRecordIntelTool(server: McpServer, ctx: LiveContext): void {
       }));
     },
   );
+}
+
+/** A card promise as warapp_get_relations shows it: its card, targets, due turn and status (fulfilled, pending, lapsed). */
+function cardPromiseView(c: Extract<RecordedCommitment, { kind: 'card-play' }>, turn: number, playerName: (id: number) => unknown) {
+  return {
+    id: c.id,
+    sentTurn: c.sentTurn,
+    card: c.card,
+    ...(c.with !== undefined ? { with: playerName(c.with) } : {}),
+    ...(c.players ? { players: c.players.map(playerName) } : {}),
+    ...(c.among ? { among: c.among.map(playerName) } : {}),
+    due: c.due === 'when-complete' ? 'when-complete' : { byTurn: c.due.byTurn },
+    status: c.fulfilledTurn !== undefined ? 'fulfilled' : cardPlayLapsed(c, turn) ? 'lapsed' : 'pending',
+    ...(c.fulfilledTurn !== undefined ? { fulfilledTurn: c.fulfilledTurn } : {}),
+  };
 }

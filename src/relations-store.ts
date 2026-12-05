@@ -13,6 +13,8 @@
 //
 // `commitments` (part B4): what my chat messages promised (warapp_send_chat's declared commitments,
 // never the text), recorded once a message is sent; warapp_submit_turn warns when orders break one.
+// Forward-compatible: a commitment of a kind this build does not know is kept as written (`foreignCommitments`, put
+// back in id order on write), and so is an exception field it does not know, so no build drops another's entries.
 //
 // `coordination`: joint attacks agreed with a partner (warapp_record_agreement `coordination`; ids,
 // turns and a scrubbed note), reported by warapp_get_relations and warapp_plan_turn, never an order.
@@ -49,7 +51,7 @@ import {
   type PartyNotice,
 } from './analysis/relations.js';
 import { trucesWithMe } from './analysis/pacts.js';
-import { COMMITMENT_KINDS, type RecordedCommitment } from './analysis/commitments.js';
+import { cardPlayHonours, cardPlayLapsed, COMMITMENT_KINDS, PROMISED_CARDS, type CardPlayDue, type PromisedCard, type RecordedCommitment } from './analysis/commitments.js';
 import { coordinationOf, MAX_COORDINATION, type Coordination } from './analysis/coordination.js';
 import { AVOID_REASONS, intelIsEmpty, type AvoidReason, type StoredIntel } from './analysis/intel.js';
 import { finiteOrNull, isInt, isRecord } from './scalars.js';
@@ -89,6 +91,8 @@ export interface RelationsLedger {
   usage: Record<string, TruceUsage[]>;
   /** B4: what my sent messages committed me to, oldest first (absent when none). */
   commitments?: RecordedCommitment[];
+  /** Commitments of a kind this build does not know, kept as written and written back in id order (absent when none). */
+  foreignCommitments?: Record<string, unknown>[];
   /** #386: avoid targets and stated incomes `warapp_record_intel` kept (ids, turns and a reason code only; absent when none). */
   intel?: StoredIntel;
   /** Joint attacks agreed with a partner (`warapp_record_agreement` `coordination`; report only), oldest first; absent when none. */
@@ -188,13 +192,18 @@ function capOf(v: unknown): AgreementCap | undefined {
   return c;
 }
 
-/** A partner-approved exception read back, or `undefined` when it is unusable (files before it have none). */
+/**
+ * A partner-approved exception read back, or `undefined` when it is unusable (files before it have none). Fields this
+ * build does not know are kept as written (forward compatibility); an unusable `leave` is dropped.
+ */
 function exceptionOf(v: unknown): AgreementException | undefined {
   if (!isRecord(v) || typeof v.id !== 'string' || !/^e\d{1,9}$/.test(v.id)) return undefined;
   if (typeof v.direction !== 'string' || !(EXCEPTION_DIRECTIONS as readonly string[]).includes(v.direction)) return undefined;
   const territories = ints(v.territories);
   if (!territories?.length || !isInt(v.fromTurn) || !isInt(v.toTurn) || v.fromTurn > v.toTurn || !isInt(v.recordedTurn)) return undefined;
+  const { id: _i, direction: _d, territories: _t, fromTurn: _f, toTurn: _o, recordedTurn: _r, note: _n, leave: _l, ...extras } = v;
   const e: AgreementException = {
+    ...extras,
     id: v.id,
     direction: v.direction as AgreementException['direction'],
     territories,
@@ -203,6 +212,7 @@ function exceptionOf(v: unknown): AgreementException | undefined {
     recordedTurn: v.recordedTurn,
   };
   if (typeof v.note === 'string' && v.note.length) e.note = v.note.slice(0, MAX_EXCEPTION_NOTE);
+  if (v.direction === 'theirs' && isInt(v.leave) && v.leave >= 0) e.leave = v.leave;
   return e;
 }
 
@@ -228,6 +238,26 @@ export function commitmentOf(v: unknown): RecordedCommitment | undefined {
     case 'will-attack':
       if (!isInt(v.turn) || (!isInt(v.with) && !isInt(v.territory))) return undefined;
       return { ...base, kind: 'will-attack', turn: v.turn, ...(isInt(v.with) ? { with: v.with } : {}), ...(isInt(v.territory) ? { territory: v.territory } : {}) };
+    case 'card-play': {
+      if (typeof v.card !== 'string' || !(PROMISED_CARDS as readonly string[]).includes(v.card)) return undefined;
+      const due: CardPlayDue | undefined = v.due === 'when-complete' ? 'when-complete' : isRecord(v.due) && isInt(v.due.byTurn) ? { byTurn: v.due.byTurn } : undefined;
+      if (!due) return undefined;
+      const players = ints(v.players);
+      const among = ints(v.among);
+      return {
+        ...base,
+        kind: 'card-play',
+        card: v.card as PromisedCard,
+        ...(isInt(v.with) ? { with: v.with } : {}),
+        ...(players?.length ? { players } : {}),
+        ...(among?.length ? { among } : {}),
+        due,
+        ...(isInt(v.fulfilledTurn) ? { fulfilledTurn: v.fulfilledTurn } : {}),
+      };
+    }
+    case 'exception':
+      if (typeof v.agreement !== 'string' || !isInt(v.with) || typeof v.exception !== 'string' || !/^e\d{1,9}$/.test(v.exception)) return undefined;
+      return { ...base, kind: 'exception', agreement: v.agreement, with: v.with, exception: v.exception, ...partiesOf(v.parties) };
     case 'notice':
       if (typeof v.agreement !== 'string' || !isInt(v.with) || !isInt(v.endsTurn)) return undefined;
       return { ...base, kind: 'notice', agreement: v.agreement, with: v.with, ...partiesOf(v.parties), endsTurn: v.endsTurn };
@@ -237,11 +267,16 @@ export function commitmentOf(v: unknown): RecordedCommitment | undefined {
   }
 }
 
-/** The commitments of a ledger file, the unusable dropped; absent when none. */
-function commitmentsOf(v: unknown): { commitments?: RecordedCommitment[] } {
+/** A commitment of a kind this build does not know, with a usable id and turn: kept as written. */
+const foreignCommitment = (v: unknown): v is Record<string, unknown> =>
+  isRecord(v) && typeof v.id === 'string' && COMMITMENT_ID.test(v.id) && isInt(v.sentTurn) && typeof v.kind === 'string' && !(COMMITMENT_KINDS as readonly string[]).includes(v.kind);
+
+/** The commitments of a ledger file, the unusable dropped, those of a kind unknown here kept apart; absent when none. */
+function commitmentsOf(v: unknown): { commitments?: RecordedCommitment[]; foreignCommitments?: Record<string, unknown>[] } {
   if (!Array.isArray(v)) return {};
   const list = v.map(commitmentOf).filter((c): c is RecordedCommitment => c !== undefined);
-  return list.length ? { commitments: list } : {};
+  const foreign = v.filter(foreignCommitment);
+  return { ...(list.length ? { commitments: list } : {}), ...(foreign.length ? { foreignCommitments: foreign } : {}) };
 }
 
 /** #680: the pacts of a ledger file, the unusable dropped; absent when none. */
@@ -252,8 +287,9 @@ function pactsOf(v: unknown): { pacts?: Agreement[] } {
 }
 
 /** The next commitment id in `ledger`: `c1`, `c2`, … */
-export function nextCommitmentId(ledger: Pick<RelationsLedger, 'commitments'>): string {
-  const n = (ledger.commitments ?? []).reduce((m, c) => Math.max(m, Number(COMMITMENT_ID.exec(c.id)?.[1] ?? 0)), 0);
+export function nextCommitmentId(ledger: Pick<RelationsLedger, 'commitments' | 'foreignCommitments'>): string {
+  const ids = [...(ledger.commitments ?? []), ...(ledger.foreignCommitments ?? [])].map((c) => String(c.id));
+  const n = ids.reduce((m, id) => Math.max(m, Number(COMMITMENT_ID.exec(id)?.[1] ?? 0)), 0);
   return `c${n + 1}`;
 }
 
@@ -364,8 +400,12 @@ export function boundLedger(ledger: RelationsLedger): RelationsLedger {
     .sort((a, b) => b - a)
     .slice(0, MAX_USAGE_TURNS)
     .sort((a, b) => a - b);
-  const commitments = ledger.commitments?.length ? { commitments: ledger.commitments.slice(-MAX_COMMITMENTS) } : {};
-  const { commitments: _all, intel: _intel, coordination: _coord, pacts: _pacts, ...rest } = ledger;
+  // A commitment of a kind unknown here goes back in id order beside the others, so no build drops another's.
+  const allCommitments = [...(ledger.commitments ?? []), ...((ledger.foreignCommitments ?? []) as unknown as RecordedCommitment[])].sort(
+    (a, b) => Number(COMMITMENT_ID.exec(a.id)?.[1] ?? 0) - Number(COMMITMENT_ID.exec(b.id)?.[1] ?? 0),
+  );
+  const commitments = allCommitments.length ? { commitments: allCommitments.slice(-MAX_COMMITMENTS) } : {};
+  const { commitments: _all, foreignCommitments: _foreign, intel: _intel, coordination: _coord, pacts: _pacts, ...rest } = ledger;
   const coordination = ledger.coordination?.length ? { coordination: ledger.coordination.slice(-MAX_COORDINATION) } : {};
   const intel = intelIsEmpty(ledger.intel)
     ? {}
@@ -428,3 +468,39 @@ export async function recordTruceUsage(dir: string, gameId: number, playerId: nu
  */
 export const withLedgerLock = <T>(dir: string, gameId: number, playerId: number, fn: () => Promise<T>): Promise<T> =>
   withPathLock(relationsPath(dir, gameId, playerId), fn);
+
+/**
+ * A confirmed submit's card plays (card name, players by GameFeed id) against my card promises: each unfulfilled,
+ * not lapsed, that a play keeps gets `fulfilledTurn` = `turn` (one play keeps one promise, oldest first). The ids
+ * fulfilled; `[]` when none or no ledger, `null` when the ledger could not be read or written. Never throws.
+ */
+export async function recordCardPlaysFulfilled(
+  dir: string,
+  gameId: number,
+  playerId: number,
+  turn: number,
+  plays: readonly { card: string; players: readonly number[] }[],
+): Promise<string[] | null> {
+  if (!plays.length) return [];
+  try {
+    return await withLedgerLock(dir, gameId, playerId, async () => {
+      const read = await readLedgerForWrite(dir, gameId, playerId);
+      if (read === null) return [];
+      if (read === 'unreadable') return null;
+      const left = [...plays];
+      const done: string[] = [];
+      const commitments = (read.commitments ?? []).map((c) => {
+        if (c.kind !== 'card-play' || c.fulfilledTurn !== undefined || cardPlayLapsed(c, turn)) return c;
+        const i = left.findIndex((p) => cardPlayHonours(c, p));
+        if (i < 0) return c;
+        left.splice(i, 1);
+        done.push(c.id);
+        return { ...c, fulfilledTurn: turn };
+      });
+      if (!done.length) return [];
+      return (await writeLedger(dir, { ...read, commitments })) ? done : null;
+    });
+  } catch {
+    return null;
+  }
+}

@@ -605,6 +605,22 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   may attack a territory any party's truce covers. Recorded entries carry `parties` (the other parties); the change goes
   to the ledger's `pacts`, the player record per partner (`updatePactRecord`); `commitmentWarnings` reads `pacts` for an
   open pact proposal of mine. Every send stays confirmed by token (the gate's elicitation off).
+  **Promises that run past this turn.** `card-play` (Diplomacy or Sanctions only, `PROMISED_CARDS`; `player` the promisee,
+  `players` fixed targets and/or `among` the partner's later pick, `due` `when-complete` or `{ by_turn }`) is refused when
+  the card is not in the game's settings (`cardsInPlayOf`), a target is out or on the side the card forbids (card-plays.ts'
+  rules: Sanctions by the percentage's sign, Diplomacy never between two of my side) or `by_turn` is past; recorded as
+  is. `exception` (`agreement`, `territories`, `turns`, `leave?`) goes through `agreementChange` like propose/accept/notice:
+  a `theirs` exception on an active or in-notice truce or pact (`AgreementException.leave`, "at most N"; every territory
+  mine and covered, every partner reads the message), linked by a `{kind: 'exception', agreement, with, exception}`
+  commitment. Warnings only, never refusals: `commitmentWarnings` with `cardPlays` + `held` (a card promise due — once
+  complete, or on its `byTurn` — held and not played on a promised target), `deploys` + move `armies` (more than `leave`
+  left on a ceded territory; moves in named, uncounted; a percentage move leaves it unchecked) and an attack on a ceded
+  territory the partner now holds; omitting the new inputs gives the old output. A card promise past its `byTurn`
+  unplayed is `lapsed` (shown by warapp_get_relations' `cardPromises` and the diplomacy board for `LAPSED_SHOWN_TURNS`,
+  never a break or a player-record entry). A confirmed or resolved submit whose Diplomacy/Sanctions play keeps one sets
+  its `fulfilledTurn` (`recordCardPlaysFulfilled`, the result's `cardPromisesFulfilled`). The diplomacy board's
+  `card-play` due item and `pending` / `lapsed` verdicts, and an exception item's `leave` and `commitment`, follow.
+  `commitmentsOf` keeps entries of a kind it does not know (`foreignCommitments`) and writes them back unchanged.
 - **A pending surrender is read from the game details (#317, `src/surrender-pending.ts`, UNVERIFIED live).**
   GameFeed keeps a player who asked to surrender `Playing`, and GetMyGames / LatestGameInfo carry nothing:
   only GameRefresh (40) asked with `nonChat` does — `GameDetailsAndChat` → `GameWL` (14 fields, players at 7) →
