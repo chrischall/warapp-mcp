@@ -29,7 +29,8 @@
 //               mine from a territory it took first does nothing (turn-sim.ts). A dodge into my
 //               territory is the `attack` reply moving first and is not run twice. `dodges`
 //               lists every one tried: what it took, the armies that got away, and what my
-//               strike then hit. A player my orders finish off unanswered (its commander killed,
+//               strike then hit. A stack with nothing to move of its own (its armies less the
+//               guard 0, no commander) is not tried: it has nothing to get away. A player my orders finish off unanswered (its commander killed,
 //               or, on a board with no fog, nothing left) that a reply keeps in the game is
 //               `eliminationsFailed`: the reply the end of a game turns on.
 //   joint       (#180) two opponents strike one territory of mine (now, or after my orders)
@@ -72,7 +73,8 @@
 // alone too.
 //
 // What this does NOT cover, so "safe" is only ever "safe against these": stacks hidden by fog,
-// armies included (`blindBorders` lists my territories next to them), a deploy split over
+// armies included (`blindBorders` lists my territories at the start of the turn next to them, and
+// `blindCaptures` the territories my orders take beside them), a deploy split over
 // several stacks, two opponents together other than on one territory of mine (and two
 // free-for-all opponents at all unless I lead), more than one chain per stack, cards, and an
 // opponent that deploys more than the estimate. When no reply could be tried at all, `safe` is
@@ -228,6 +230,9 @@ export interface StressDodge {
   stack: number;
   exit: number;
   exitOwner: 'own' | 'neutral' | 'mine';
+  /** Its own armies on the stack at the start of the turn (before its deploy). */
+  armies: number;
+  /** Its deploy estimate there, at most. */
   deploy: number;
   /** Armies that left the stack. */
   sent: number;
@@ -287,8 +292,12 @@ interface StressReport {
   assumptions: string[];
   /** The plan with nobody answering: what it takes, what it holds, and each order's result. */
   baseline: {
+    /** Territories my orders take and hold, nobody answering. */
     captured: number[];
+    /** Targets of a failed attack of mine that no later order of mine took. */
     failed: number[];
+    /** Targets of a failed attack of mine that a later order of mine took (the softener before a finisher). */
+    softened: number[];
     heldBonuses: number[];
     log: SimEvent[];
     /** #791 item 9: every territory after the orders, nobody answering (what warapp_check_plan's `staging` reads). */
@@ -317,8 +326,10 @@ interface StressReport {
   dodges: StressDodge[];
   /** Territories two opponents take together (#180), costliest first, one per territory. */
   jointFalls: StressJoint[];
-  /** Territories I hold, or take this turn, next to one whose owner or armies are hidden: nothing there was tested. */
+  /** Territories I hold at the start of the turn next to one whose owner or armies are hidden: nothing there was tested. */
   blindBorders: number[];
+  /** Territories my orders take next to one whose owner or armies are hidden (not in `blindBorders`). */
+  blindCaptures: number[];
   /**
    * One turn ahead: territories no enemy stack touches now that one could take next turn by
    * first taking the territory in between, if I add nothing. Costliest first. This turn's
@@ -419,7 +430,9 @@ export function stressPlan(input: StressInput): StressReport {
     [...r.territories.values()].reduce((n, t) => n + (test(t.owner) ? t.armies : 0), 0);
   const holdsAny = (r: SimResult, player: number): boolean => [...r.territories.values()].some((t) => t.owner === player);
 
-  const blindBorders = [...mineEither].filter((id) => neighborsOf(graph, id).some((n) => start.get(n)?.owner === 'unknown')).sort(byNum);
+  const besideFog = (id: number): boolean => neighborsOf(graph, id).some((n) => start.get(n)?.owner === 'unknown');
+  const blindBorders = [...mineAtStart].filter(besideFog).sort(byNum);
+  const blindCaptures = planned.filter(besideFog);
 
   // Local Deployment (#180, #293): each opponent's bonuses it could hold pay only into their own territories.
   const onBoard = new Map(board.territories.map((t) => [t.territoryId, t]));
@@ -595,6 +608,8 @@ export function stressPlan(input: StressInput): StressReport {
       for (const s of stacks.filter((x) => myTargets.has(x))) {
         const dep = deployOn(opp, s);
         const withCommander = start.get(s)?.commander === opp.id;
+        // Nothing of its own to move (the guard aside) and no commander: nothing gets away.
+        if (!withCommander && (start.get(s)?.armies ?? 0) - guard <= 0) continue;
         for (const exit of [...neighborsOf(graph, s)].sort(byNum)) {
           const t = afterMyDeploys.get(exit);
           if (!t || t.owner === 'unknown') continue;
@@ -788,6 +803,7 @@ export function stressPlan(input: StressInput): StressReport {
         stack,
         exit,
         exitOwner,
+        armies: start.get(stack)?.armies ?? 0,
         deploy: c.deploy,
         sent: out?.sent ?? 0,
         took,
@@ -896,15 +912,16 @@ export function stressPlan(input: StressInput): StressReport {
       Number(a.breaksTruce === true) - Number(b.breaksTruce === true) ||
       Math.max(0, b.incomeLost) - Math.max(0, a.incomeLost) || b.needs - b.armies - (a.needs - a.armies) || a.territory - b.territory,
   );
+  // A failed attack on a territory a later order of mine took softened it: it did not fail.
+  const captured = [...baseCaptured].filter((id) => baseMine.has(id)).sort(byNum);
+  const failedTargets = [...new Set(baseline.log.filter((e) => e.player === me && e.kind === 'attack' && e.result === 'failed').map((e) => e.to))].sort(byNum);
   return {
     exact: baseline.exact,
     assumptions: [...assumptions],
     baseline: {
-      captured: [...baseCaptured].filter((id) => baseMine.has(id)).sort(byNum),
-      failed: baseline.log
-        .filter((e) => e.player === me && e.kind === 'attack' && e.result === 'failed')
-        .map((e) => e.to)
-        .sort(byNum),
+      captured,
+      failed: failedTargets.filter((id) => !captured.includes(id)),
+      softened: failedTargets.filter((id) => captured.includes(id)),
       heldBonuses: baseBonuses,
       log: baseline.log.filter((e) => e.player === me),
       after: baseline.territories,
@@ -923,6 +940,7 @@ export function stressPlan(input: StressInput): StressReport {
     dodges,
     jointFalls,
     blindBorders,
+    blindCaptures,
     exposedNextTurn,
     safe: candidates.length === 0 ? null : harmful.length === 0,
     ...(input.truces?.length ? { safeIfTruceHolds: keptCandidates === 0 ? null : harmfulKept === 0 } : {}),

@@ -125,7 +125,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   — and under Multi-Attack each stack's best chain; Local Deployment bounds each deploy as the planner does, #293), under both move
   orders unless `first_mover` is given, with the same per-opponent deploy estimates as the
   planner; the opponents are whoever holds a stack on the board, not only players GameFeed calls
-  `Playing`. "Safe" means safe against those replies only: fog-hidden stacks (`blindBorders`,
+  `Playing`. "Safe" means safe against those replies only: fog-hidden stacks (`blindBorders`, my territories at the start
+  beside the fog, and `blindCaptures`, the territories my orders take beside it,
   `unseenOpponents`), a deploy above the estimate, split deploys, other joint attacks, more than
   one chain per stack and cards are not tried, and `safe` is `null` when nothing could be tried. It also looks one turn ahead
   (`exposedNextTurn`, #156): a territory of mine that a stack two steps away could take next turn by

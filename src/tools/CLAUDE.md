@@ -1575,9 +1575,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   written for 60 days deleted, like the boards. `loadReplay(dataDir, gameId)` rebuilds the planner's
   inputs from the data directory alone: `{ game, settings, map, playerId, boards, orders }`
   (`undefined` without a settings record; `map` absent when the store evicted it).
+- **What the orders do unanswered (`warapp_check_plan`'s `plan`, `stressPlan`'s `baseline`).** `captures` are the
+  territories my orders take and hold; `failedAttacks` the targets of a failed attack of mine that no later order took;
+  `softened` the targets of a failed attack that a later order of mine took (the planner's softener-then-finisher: 2
+  against 2 fails, then 2 against 1 takes it) — never in `failedAttacks`. An order that sends nothing (an army moved in
+  this turn, without Multi-Attack) is a `shortOrder`, never a failed attack. `blindBorders` are my territories at the
+  start of the turn beside the fog; `blindCaptures` the territories my orders take beside it, listed apart (the summary
+  counts both). A `dodges` entry carries the stack's own standing `armies` beside its `deploy` (the estimate, at most),
+  and its text says "its N armies on territory X, plus a deploy of up to D (its estimate)"; a stack with nothing of its
+  own to move (armies less the guard 0, no commander) is not tried as a dodge.
 - **Several plans compared (#791 item 5; report only).** `warapp_check_plan` `alternatives` (1–2 more order sets) runs the
   order-dependent part once per set (`runOrders`) on the same reads, estimates and replies and answers only `compare`
-  (`compareRow`: safe, captures, failed attacks, short orders, deployed, worst, harmful, atRisk counts and bonuses,
+  (`compareRow`: safe, captures, failed attacks, softened, short orders, deployed, worst, harmful, atRisk counts and bonuses,
   exposedNextTurn, `nextIncome` by `nextIncomeAfter` — base, per-territory and every bonus held after the orders, nobody
   answering, card armies and Sanctions out — and `nextIncomeIfWorst`, belowPlan count, commander), with `compareNote`; only
   `orders` goes into the decision log. Without it the answer is the single check, unchanged. #808 item 2: each row carries
