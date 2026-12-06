@@ -32,6 +32,7 @@ import { lookupMeta } from './hints.js';
 import { HEADROOM_COMPACT, headroomView, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { FROZEN_TAB_LINE, loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
 import { playerArg, resolveMe } from './live.js';
+import { bonusCosts, bonusCostWarnings } from './bonus-cost.js';
 import { mapOf } from './map.js';
 import { resolvePlayer, resolveTerritory } from './resolve.js';
 import {
@@ -550,7 +551,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         const unsimulatedCards: string[] = [];
         const friends = friendsOf(game.players, me);
         const mine = new Set(board.territories.flatMap((t) => (t.owner.kind === 'player' && t.owner.playerId === me.id ? [t.territoryId] : [])));
-        for (const o of orders) {
+        /** #952: each move's place in the given list (1-based), for the warnings that name an order. */
+        const moveOrderNo: number[] = [];
+        for (const [oi, o] of orders.entries()) {
           if (o.kind === 'deploy') {
             const t = resolveTerritory(map, o.territory);
             if (!mine.has(t.id)) {
@@ -568,6 +571,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
                 { hint: 'Leave attack_teammates out: outside a team game every territory not yours is attacked anyway.' },
               );
             }
+            moveOrderNo.push(oi + 1);
             moves.push({
               from: resolveTerritory(map, o.from).id,
               to: resolveTerritory(map, o.to).id,
@@ -1127,6 +1131,10 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           ...effect.unsure,
           ...[claimedCardWarning(claimedUses)].filter((w): w is string => w !== undefined),
           ...unsimulatedCards,
+          // #952: a bonus worth 0 or less these orders complete (report only; the game's values, overrides applied).
+          ...bonusCostWarnings(
+            bonusCosts({ graph, board, me: me.id, after: report.baseline.after, log: report.baseline.log, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),
+          ),
           // #332: in a commerce game a smaller deploy saves gold, so only a larger one is worth a line.
           ...(deployMismatch
             ? [
