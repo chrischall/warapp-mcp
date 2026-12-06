@@ -6,6 +6,7 @@ import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, 
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { paidCompletions } from '../analysis/bonuses.js';
+import { bonusCostWarnings, bonusCosts, bonusRiskWarnings, bonusRisks, simulateMyOrders } from './bonus-cost.js';
 import {
   CARD_BLOCKADE,
   CARD_ORDER_DELAY,
@@ -4986,7 +4987,9 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         }> = [];
         const cardInputs: CardInput[] = [];
         const discardInputs: Array<{ card: string }> = [];
-        for (const o of orders) {
+        /** #952: each move's place in the given list (1-based), for the warnings that name an order. */
+        const moveOrderNo: number[] = [];
+        for (const [oi, o] of orders.entries()) {
           if (o.kind === 'card') {
             const { kind: _kind, ...card } = o;
             cardInputs.push(card);
@@ -4998,6 +5001,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           } else {
             const f = resolveTerritory(map, o.from);
             const t = resolveTerritory(map, o.to);
+            moveOrderNo.push(oi + 1);
             moves.push({
               from: { id: f.id, name: f.name },
               to: { id: t.id, name: t.name },
@@ -5521,6 +5525,17 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           rowsWithout: () => safeHeadroom({ ...headroomInput, staticSeats: new Map([...headroomInput.staticSeats, ...[...partnerIds].map((id) => [id, 'partner'] as const)]) }),
         });
         warnings.push(...headroom.warnings);
+        // #952: a bonus worth 0 or less these orders complete, my orders alone on the board (report only).
+        const mineOnly = simulateMyOrders(headroomInput);
+        warnings.push(
+          ...bonusCostWarnings(
+            bonusCosts({ graph: headroomInput.graph, board, me: me.id, after: mineOnly.territories, log: mineOnly.log, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),
+          ),
+          // An attack that run scores as failing, which would complete one if it landed.
+          ...bonusRiskWarnings(
+            bonusRisks({ graph: headroomInput.graph, board, me: me.id, after: mineOnly.territories, moves: givenMoves, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),
+          ),
+        );
         // #275 pattern 3: a border these orders leave below what the default plan leaves there (one plan, a warning).
         const belowRows = await bordersBelowPlan(ctx, {
           game, map, me, turn: turnNumber, territories, info, teamsKnown,

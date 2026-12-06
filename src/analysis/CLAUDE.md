@@ -27,7 +27,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `expected.bonusesCompleted`, the brief's `completing`, the bonus-attempt memory, the Airlift and Bomb plans, check_plan's
   alternatives, the team brief and the truce price. The brief's free captures say `completes` only for a positive bonus
   (`freeCapturesView`), so the lean view no longer keeps a −4 completion as one. Known, left in the planner: report.ts's
-  "Bonus N (+V) completes with a P% chance" line can still name a bonus worth 0 or less under luck (golden).
+  "Bonus N (+V) completes with a P% chance" line can still name a bonus worth 0 or less under luck (golden). Given
+  orders that complete one are warned of by check_plan and submit_turn's preview (#952, src/tools/CLAUDE.md).
 - **The elimination route (#818, `src/analysis/elimination-route.ts`, pure, report only: golden unchanged).**
   `eliminationRoute`: for one opponent, up to `ELIMINATION_HORIZON` (4) turns, it deploys its whole estimate each turn
   on its biggest stack beside my land (before my attacks); I take its territories beside my land cheapest first, each
@@ -624,6 +625,56 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   take. Not done (owner): "the leftover rides the widest capture". Follow-up: rule 6 has no step when the only enemy
   front lies past a conceded border and the last neutral is taken (golden s246: its interior transfers vanish).
   Golden: 16 of 6253 plans changed — 6 in their orders, 2 in a move's reason only, 8 by the warning only.
+- **The leftover goes to sure captures before it idles (#953, owner request 2026-12-06, `src/analysis/plan/sure-leftover.ts`,
+  called from rule 5 in `plan/leftover.ts`).** Turn agents overrode the planner three times in a day: 18 spare armies
+  on a dead FFA corner, a 1v1's whole income on a border that could not hold either way, 9 idle beside a stack about to
+  fall. Once rule 5's holds are paid (the revival, #265, #215, the borders short before the strike stack), and with the
+  comfortable margins of my commander's territory, my held bonuses' borders and rule 1c's kept members held back, the
+  leftover first pays for neutral captures that win with chance 1 at the planner's sizing: bonus progress first (a
+  member of a bonus worth more than 0 by the game's values that I do not hold in full), then the cheapest, then id;
+  never a member of a bonus worth less than 0 nor a capture lowering income; pass 3's eligibility and economy, or a
+  cheap step into a positive bonus (at most `PLAIN_EXPANSION_LOSS` lost). Each goes through `tryExpand` (R3, rule 4d,
+  #593, T1, #319's bind) and is undone unless every attack on it is sure. A conceded border that no spend makes hold
+  (what stays, the whole leftover and the idle armies beside it still fall) attacks out to them, the deploy leaving
+  with the attack (`ps.sureTarget`, `sureConceded` in `plan/captures.ts`; a "… is conceded, but the deploy there leaves
+  with the attack …" line). Never a source: my commander's territory or the one it walks from (#282), a held bonus's
+  border (rule 1h), one facing an untrusted opponent (#275), a kept member (rule 1c), the strike stack; the 1v1 opening
+  guard (#506) is outside `avail`. Line: "a sure capture the leftover pays for before it idles (#953)". Off under
+  No-Split and the `complete-bonus` goal; `PlanOptions.sureLeftover: false` (tests of other rules,
+  `noSureLeftover` in tests/analysis/helpers.ts) and `experiments: ['legacy-leftover']` (byte-identical to before: all
+  6253 legacy plans match main). Golden: 37 of 6253 plans changed (27 synthetic, 10 suite), all 37 in their orders:
+  captures +39/−0 (37 plans up, none down), next income up on 1 and down on none, concessions unchanged; no commander
+  or truce territory left facing a larger enemy stack, one held-bonus territory (s540: a stack's source, no new
+  warning), no new "could be taken / holds by a handful" warning on a protected territory; 7 plans fund a capture on a
+  conceded border. Arena (paired against `legacy-leftover`, 20 seeds × both seats, 1v1): no fog 20–20, eliminations
+  19/19, territories lost 814 vs 805; fog 19–21, eliminations 14/14, lost 773 vs 757 — even within noise. 3-player FFA
+  under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome 1 game better for this rule, 0 worse;
+  standing 3 better, 0 worse, the rest the same.
+- **Cheap completions through an opponent's territory (#954, live 2026-12-06, `cheapMembers` in
+  `src/analysis/plan/targets.ts`).** Two 1v1s left a +5 bonus one capture short: its last member was the opponent's (on 1
+  army with 5 attackers beside it; on 3), and the deploys went to lone captures in bonuses worth 0. The cause: under
+  `balanced` an opponent's territory is a target only to break a bonus, counter-attack, as a fogged or pile member, a
+  #430 retake or a #203 lead step, so the member was "no target" and no completion candidate existed (no hold, rule 4d,
+  rule 1h or the greedy's ranking held it back). Now, beside #430's retakes and with the same tests (every missing member
+  in view, beside mine, a foe's or a neutral, no special unit, not #298-dropped, not truce-covered), a positive bonus I
+  did not hold last turn whose completion costs at most `CHEAP_COMPLETION_VALUE_TURNS` (1) × its value (it repays within
+  a turn) makes its opponents' members bonus targets, sized as plain targets (a #203 lead step keeps its own sizing); it
+  then competes as a completion and R3 still judges it (#422's payback exemption lets a cheap one through). Never through
+  a territory my attacks failed on while its owner reinforced it (#240, `input.repulsed`) nor a stockpile all-in member
+  (#421). Line: "Take X: it completes bonus B (+V) this turn for C armies (at most 1 × its value: it repays within a
+  turn), so it is a bonus target (#954)." Bonus progress from a bonus worth 0 or less: audited, none is credited anywhere
+  (bonus scoring, `protectedValue`/hubs, #953's progress, the conceded-out step, dead-advance, stand-still, vacated); the
+  live captures worth 0 were plain expansion, funded only because the completion was no candidate. Off with
+  `PlanOptions.cheapCompletions: false` (`noCheapCompletions` in tests/analysis/helpers.ts; the #272, B2 T4, rule 0p.2,
+  break-weight, #421 and #430 tests use it) or `experiments: ['legacy-completions']` (byte-identical to before: all 6253
+  legacy plans match main). The #240 sweep exempts a plain plan's #954 capture, as it does #281's cheap expansion.
+  Golden: 52 of 6253 plans changed (21 synthetic, 31 suite), 17 in their orders: captures +8/−3 (4 plans up, none down),
+  next income up on 7 and down on none, concessions more in 1 and fewer in 3; no commander or truce territory left
+  weaker. The one more concession (s1269) completes a +1 for 1 and concedes two borders that protect +0. Arena (paired
+  against `legacy-completions`, 20 seeds × both seats, 1v1): no fog wins 22–18, eliminations 22/18, territories lost 719
+  vs 897, income at turn 15 1348 vs 1203; fog wins 22–18, eliminations 19/12, lost 646 vs 861, income 1176 vs 1022.
+  3-player FFA under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome 1 game better for this rule, 0
+  worse; standing 19 better, 5 worse (sign test p 0.007), the rest the same.
 - **The bait note (#593 item 5c, `baitNote` in `src/analysis/plan/report.ts`).** A "Not attacking" reason that says a
   neighbour of mine could spare enough for an enemy territory (the cheap-looking ones) adds what that territory's owner's
   stacks beside it can move in before an attack lands (each less its guard, in view only) and what taking it costs
@@ -1993,7 +2044,9 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   byte-identical without them): `legacy-topup` (the #420 top-up on every non-primary border), `legacy-alone` (#773:
   an FFA's non-primary borders at the stacks alone, without the deploy share), `legacy-frontier`
   (rule 4d's total sums every border's full need) and `legacy-contact-holds` (#789: a 1v1 in contact spreads what is
-  left over floored borders even when that saves nothing) and `legacy-no-sure-strikes` (#813: no sure strikes). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
+  left over floored borders even when that saves nothing), `legacy-no-sure-strikes` (#813: no sure strikes) and
+  `legacy-leftover` (#953: no sure captures from the leftover) and `legacy-completions` (#954: no cheap completions
+  through an opponent's territory). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
   **The FFA arena (#870, `playArenaFfa`, `scripts/arena-ffa.mjs`):** 3 to 6 seats on a map of ~50 territories a seat,
   the move order rotating; an elimination is credited to the seat that took the most of the loser's last land. One seat
   plays a variant, the others today's planner, paired against the same seed with today's planner on every seat.

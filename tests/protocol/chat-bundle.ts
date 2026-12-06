@@ -77,7 +77,8 @@ export interface SyntheticMessage {
   from?: number;
   /** A game-group message. */
   group?: number;
-  text: string;
+  /** `null`: the string is absent (#957: a message with no text, an image only). */
+  text: string | null;
   /** -1 = public (default), else the team. */
   channel?: number;
   /** A private message's counterpart (in-game id). */

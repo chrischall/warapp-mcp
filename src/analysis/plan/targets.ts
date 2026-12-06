@@ -119,6 +119,19 @@ export const RETAKE_VALUE_TURNS = 5;
  */
 export const RETAKE_BEHIND_VALUE_TURNS = 1;
 
+/**
+ * #954: a completion through an opponent's territory (a bonus I did not hold last turn) costs at most this many times
+ * the bonus's value: it repays within a turn; R3 still refuses one it cannot hold.
+ */
+export const CHEAP_COMPLETION_VALUE_TURNS = 1;
+
+/** #954: the arena's switch back to before (no cheap completions through an opponent's territory). */
+export const LEGACY_COMPLETIONS = 'legacy-completions';
+
+/** #954: whether cheap completions through an opponent's territory are on (`PlanOptions.cheapCompletions`, the legacy experiment). */
+export const cheapCompletionsOn = (pc: Pick<PlanCtx, 'opts'>): boolean =>
+  pc.opts.cheapCompletions !== false && pc.opts.experiments?.includes(LEGACY_COMPLETIONS) !== true;
+
 /** The enemy bonuses I could break and the counter-attacks (under `balanced`, #72). */
 export function breakTargets(pc: PlanCtx, input: PlanInput) {
   const { g, me, foe, balanced, territories: state, mineSet, unitsAt, costAt } = pc;
@@ -241,19 +254,36 @@ export function captureTargets(
    * refuses a retake that cannot be held.
    */
   const retakeMembers = new Set<number>();
-  if (balanced && input.previousBoard) {
+  /**
+   * #954: the opponents' territories that complete a positive bonus (the game's values) this turn, every missing
+   * member in view, beside mine, a foe's or a neutral (#430's tests), for capture costs together at most
+   * CHEAP_COMPLETION_VALUE_TURNS (1) × its value — a completion that repays within a turn, whether or not I held the
+   * bonus last turn. Live, a +5 whose last member was an opponent's 1 beside 5 attackers was never a candidate (it
+   * breaks no bonus), and the deploys went to lone captures in bonuses worth 0. Like a retake, it then competes as a
+   * completion, and R3 still refuses one that cannot be held. Off with `PlanOptions.cheapCompletions: false` or
+   * `experiments: ['legacy-completions']`.
+   */
+  const cheapMembers = new Set<number>();
+  const cheapOn = cheapCompletionsOn(pc);
+  const failedOn = new Set((input.repulsed ?? []).map((r) => r.territoryId));
+  if (balanced && (input.previousBoard || cheapOn)) {
     // #661: behind, only a retake that repays within a turn (RETAKE_BEHIND_VALUE_TURNS); else RETAKE_VALUE_TURNS.
     const behind = profile.standing === 'behind';
-    const capTurns = behind ? RETAKE_BEHIND_VALUE_TURNS : RETAKE_VALUE_TURNS;
-    const before = new Map(input.previousBoard.territories.map((t) => [t.territoryId, t]));
+    const retakeTurns = behind ? RETAKE_BEHIND_VALUE_TURNS : RETAKE_VALUE_TURNS;
+    const before = new Map((input.previousBoard?.territories ?? []).map((t) => [t.territoryId, t]));
     for (const b of [...g.map.bonuses].sort((x, y) => x.id - y.id)) {
       const ts = bonusTs.get(b.id) ?? [];
       if (b.value <= 0 || !ts.length || ts.every((t) => mineSet.has(t)) || bonusDropped.has(b.id)) continue;
-      const heldBefore = ts.every((t) => {
-        const was = visibleState(before.get(t));
-        return was?.owner.kind === 'player' && was.owner.playerId === pc.me;
-      });
-      if (!heldBefore) continue;
+      const heldBefore =
+        input.previousBoard !== undefined &&
+        ts.every((t) => {
+          const was = visibleState(before.get(t));
+          return was?.owner.kind === 'player' && was.owner.playerId === pc.me;
+        });
+      if (!heldBefore && !cheapOn) continue;
+      // #954: a member my attacks failed on while its owner reinforced it (#240) is sized for that deploy: no cheap completion.
+      if (!heldBefore && ts.some((t) => failedOn.has(t))) continue;
+      const capTurns = heldBefore ? retakeTurns : CHEAP_COMPLETION_VALUE_TURNS;
       const missing = ts.filter((t) => !mineSet.has(t));
       let cost = 0;
       const ok = missing.every((t) => {
@@ -269,6 +299,15 @@ export function captureTargets(
       if (!ok || cost > capTurns * b.value) continue;
       const theirs = missing.filter((t) => state.get(t)!.owner.kind === 'player');
       if (!theirs.length) continue;
+      if (!heldBefore) {
+        // A stockpile's all-in push (#421) sizes these members its own way.
+        if (theirs.some((t) => pileMembers.has(t))) continue;
+        for (const t of theirs) cheapMembers.add(t);
+        rationale.push(
+          `Take ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) this turn for ${cost} armies (at most ${CHEAP_COMPLETION_VALUE_TURNS} × its value: it repays within a turn), so ${theirs.length > 1 ? 'they are' : 'it is'} a bonus target (#954).`,
+        );
+        continue;
+      }
       for (const t of theirs) retakeMembers.add(t);
       rationale.push(
         `Retake ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) again, which I held in full last turn, for ${cost} armies (at most ${capTurns} × its value${
@@ -447,7 +486,14 @@ export function captureTargets(
     }
     const enemy = st.owner.kind === 'player';
     if (enemy && goal !== 'complete-bonus' && !(balanced && (breakMember.has(t) || counterAt.has(t) || foggedMember.has(t))) && !pileMembers.has(t) && !retakeMembers.has(t)) {
-      if (!leadStepsOn || unitsAt(t) > 0 || droppedMembers.has(t) || !g.map.bonuses.some((b) => b.value > 0 && bonusTs.get(b.id)!.includes(t))) continue;
+      const lead = leadStepsOn && unitsAt(t) === 0 && !droppedMembers.has(t) && g.map.bonuses.some((b) => b.value > 0 && bonusTs.get(b.id)!.includes(t));
+      // #954: a cheap completion's member is a plain target (its ordinary sizing), unless #203 makes it a lead step.
+      if (!lead && cheapMembers.has(t)) {
+        const cost = costAt(t);
+        if (cost !== null) targets.set(t, { id: t, cost, enemy, sources });
+        continue;
+      }
+      if (!lead) continue;
       const defenders = defenceAt(t);
       // #774: its owner deploys once, so a lead step is sized for its share over the territories beside mine
       // — not a territory my attacks failed on (#240) or an all-in member (#298): those keep their sure size.
@@ -467,9 +513,9 @@ export function captureTargets(
   // Bonus passes work toward my own bonuses; under `balanced` enemy targets are only break candidates.
   // #203: a lead step is a bonus target too.
   // #421: a member of a contested bonus a stockpile pushes all-in is a bonus target too.
-  // #430: a member that retakes a bonus I held last turn is a bonus target too.
+  // #430: a member that retakes a bonus I held last turn is a bonus target too; #954: so is a cheap completion's.
   const bonusTarget = (t: number) =>
-    targets.has(t) && !(balanced && targets.get(t)!.enemy && !leadSteps.has(t) && !pileMembers.has(t) && !retakeMembers.has(t));
+    targets.has(t) && !(balanced && targets.get(t)!.enemy && !leadSteps.has(t) && !pileMembers.has(t) && !retakeMembers.has(t) && !cheapMembers.has(t));
   return { targets, leadSteps, leadStepsOn, leadTry, leadNote, bonusTarget, repulsed, costFor, sizeOf, allInTries, bonusDropped, droppedMembers };
 }
 

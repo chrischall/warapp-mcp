@@ -152,3 +152,7 @@ export function phaseWarnings(warnings: readonly string[]): string[] {
 
 /** #813: `input` with the sure strikes off (tests of the phases' order compare one pass's lines with planTurn's). */
 export const noSureStrikes = <T extends { options?: object }>(input: T): T => ({ ...input, options: { ...input.options, sureStrikes: false } });
+/** #953: the same input with the leftover's sure captures off (tests of other rules the extra captures would blur). */
+export const noSureLeftover = <T extends { options?: object }>(input: T): T => ({ ...input, options: { ...input.options, sureLeftover: false } });
+/** #954: the same input with cheap completions through an opponent's territory off (tests of other rules). */
+export const noCheapCompletions = <T extends { options?: object }>(input: T): T => ({ ...input, options: { ...input.options, cheapCompletions: false } });

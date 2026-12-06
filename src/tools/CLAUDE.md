@@ -201,7 +201,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   those (`limit` newest, `markedUnshown`), the others are `quiet`, and a failed read is in `failed`, never
   thrown; a read that missed part of the chat (`incompleteRead`: a failed older-message read, `olderUnread` — a game
   group's history above all, since GameRefresh leaves out a group message war.app counts as seen — or a web read that
-  fell back to GameFeed with the account known) is in `failed` too, never `quiet` or `filtered`, and is not marked seen; two or more games failed only because the web chat could not be read are said once in `summary.webChatUnread` (`games`, `ids`, `text`) and their rows carry `WEB_CHAT_UNREAD_ROW` (`foldWebChatUnread`). Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
+  fell back to GameFeed with the account known) is in `failed` too, never `quiet` or `filtered`, and is not marked seen; two or more games failed only because the web chat could not be read are said once in `summary.webChatUnread` (`games`, `ids`, `text`) and their rows carry `WEB_CHAT_UNREAD_ROW` (`foldWebChatUnread`). #957: `readChatWithReason` says why a web read fell back (`WebChatUnread`): `unavailable` (the request failed, AuthFailed 3, client out of date, the bundle) and `decode` (war.app answered, the reply did not read: `WEB_CHAT_UNDECODED`) stay in `failed`; `refused` (any other server error, with its `code`), `no-result` and `no-chat` are war.app's own answer about the game (`webChatNotGiven`), so GameFeed's copy is read as the chat, quietly — the game is quiet or listed as usual, named in `gamefeedOnly` (+ `gamefeedOnlyNote`), never partial, but kept in sight: `summary.gamefeedOnly` says a private or game-group message there may be missing (`gamefeedOnlyLine`; `warapp_get_chat` reads the same way, so there is no other path to try). Which of these the one game of #957 hit is UNVERIFIED live. A message with an absent text (an image only, a guess at #957's cause) reads as empty text instead of making the whole web chat unreadable. Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
   **Read marks on war.app (#311, VERIFIED live 2026-11-16 on nine games, direct transport) are `warapp_mark_chat_read`, NOT confirm-gated** (`src/tools/chat-read-mark.ts`, `defineUngatedWrite`; owner
   decision 2026-12-03, #791 item 10: it changes only my own read marks and reaches no other player, and the play loop
   calls it every tick, so one call plans and sends, with no preview; one game, every channel or one): it sends `RegisterChatView` (44; `writeRegisterChatViewParams`, golden-pinned): per
@@ -493,6 +493,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   picks my kept list lost, `readAward` computed without writing), each turn (incomes and basis, deploys and
   attacks, asks, offers = `team.support`, cards, conflicts; `conflicts.read: null` = no teammate orders read; a
   `bonus` conflict is their attack into a bonus my plan completes, or captures into a direct member of: `completes`).
+  #956: every turn brief carries `teammateOrders`, one row per teammate (`teammateOrdersStatus`, `src/team-orders.ts`;
+  `src/tools/teammate-orders-view.ts`): its entered orders by name (`read`), else `unavailable` with a `reason` —
+  `ai`, `out`, `no-order-list`, `none-entered` (not committed, nothing sent: verified V5 shape) or `committed-not-sent`
+  (committed and nothing sent: whether war.app shares a teammate's orders after it commits is UNVERIFIED live) — and
+  `why`; `conflicts.unknownWhy` names them when none was read. `warapp_check_plan` in a team game reports the same
+  `teammateOrders` and `teammateConflicts` (`briefConflicts` on the checked orders' attacks; bonuses completed from the
+  stress test's unanswered baseline; `null` when none was read) with one warning line, and a second whenever a teammate's
+  row is unavailable (`teammateUncheckedWarning`: its conflicts are unchecked, never read as none); outside a team game neither key.
   `warapp_join_game` takes `team`: refused outside a team game, with random teams, or when full or not offered;
   it is the int32 AcceptOpenSeat already sends (the client's team picker passes the chosen team: bundle, UNVERIFIED
   live). The preview lists that team's seats by in-game id, human or AI (`GameInfoPlayer` field 4 is IsAI), and
@@ -802,6 +810,20 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   them among the arguments a full-argument confirm must repeat (the token binds them). When the pending
   store will not keep the submit (`put` false), `submit` still carries the token, no `confirmTool`, and `confirmWith`
   (`FULL_CONFIRM_ONLY`: the full-argument warapp_submit_turn confirm only); tests/check-plan-hardening.test.ts.
+- **Orders that complete a bonus worth 0 or less are warned of (#952, after #950's `paidCompletions`; report only, never
+  a refusal).** `src/tools/bonus-cost.ts`, pure and shared: `bonusCosts` reads my orders run alone (check_plan: the
+  stress test's `baseline`; submit_turn's preview: `simulateMyOrders` on the headroom input, Airlifts before the moves)
+  and lists each bonus worth ≤ 0 at the game's values (`mapOf`'s overrides) that I hold in full after and did not at the
+  start, named by the move that took its last member (its 1-based place in the given `orders`). `bonusCostWarnings`:
+  "Order N completes bonus B ⟦name⟧ worth −4 (territory T): it costs 4 income a turn.", for 0 "…: it pays nothing in this
+  game." `bonusRisks` adds the attacks that run scores as failing (a move not `transfer-only` on a territory not mine at
+  the start, its target not taken): one whose target, if taken, leaves me holding in full a bonus worth ≤ 0 I did not hold
+  at the start, the other members counted held after the run or as targets of my other attacks (a chain). An attack the
+  run took is `bonusCosts`' alone. `bonusRiskWarnings`: "Order N attacks territory T: if it lands it completes bonus B
+  ⟦name⟧ worth −4: it would cost 4 income a turn." (0: "…worth 0: it would pay nothing in this game.").
+  Both tools' `warnings`; no lean family matches either line, so the lean check and the folded preview keep them whole. The
+  brief's free captures say `costs: <abs value>` (or `paysNothing: true` for 0) beside `completes: false`
+  (`freeCapturesView`; the brief itself drops 0 bonuses). tests/bonus-cost.test.ts, tests/bonus-cost-tools.test.ts.
 - **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found
   "nothing committed").** Every view, `structured: true` included, carries `committed: { committed, orderCount? }`
   (`committedView`, src/tools/turn.ts): GameFeed's `hasCommittedOrders` for my seat and, when true, the orders

@@ -22,7 +22,11 @@ import { sanctionMyIncome } from './card-effects.js';
 import { CARD_ORDER_DELAY, CARD_REINFORCEMENT, cardRules, cardTypeByName, cardTypeName, normalizeGuid, readHand, reinforcementArmies, type Card } from '../cards.js';
 import { claimedCardUses, claimedCardWarning, teamCardClaims, teamHandLeft, unclaimedFirst } from '../team-cards.js';
 import { boardStateFromLive } from '../live.js';
-import { withTeammateOrders } from '../team-orders.js';
+import { teammateOrdersStatus, withTeammateOrders } from '../team-orders.js';
+import { teammatesOf } from '../teams.js';
+import { bonusTerritories, paidCompletions } from '../analysis/bonuses.js';
+import { briefConflicts } from '../analysis/team-brief.js';
+import { anyTeammateRead, conflictsView, teammateConflictWarning, teammateOrdersView, teammateUncheckedWarning } from './teammate-orders-view.js';
 import { assumedWarning, awardView, loadAward, openingThreat } from './award.js';
 import { readLedger } from '../relations-store.js';
 import { resolveIntel } from '../analysis/intel.js';
@@ -32,6 +36,7 @@ import { lookupMeta } from './hints.js';
 import { HEADROOM_COMPACT, headroomView, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { FROZEN_TAB_LINE, loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
 import { playerArg, resolveMe } from './live.js';
+import { bonusCosts, bonusCostWarnings, bonusRisks, bonusRiskWarnings } from './bonus-cost.js';
 import { mapOf } from './map.js';
 import { resolvePlayer, resolveTerritory } from './resolve.js';
 import {
@@ -425,6 +430,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
       // G3: the cards my teammates' entered orders already play or discard (V5, unverified live), warned of as
       // warapp_submit_turn does; a card named by its type is taken as one nobody entered when there is one.
       const { claimed } = teamHandLeft(hand, teamCardClaims(seen.teammateOrders, friendsOf(game.players, me)));
+      // #956: in a team game, each teammate's entered orders (or why they are unavailable), checked against the orders below.
+      const mates = teammatesOf(game.players, me);
+      const mateOrders = mates.length ? teammateOrdersStatus(seen.teammateOrders, mates) : undefined;
       // The same per-opponent estimates warapp_plan_turn works from (stress-opponents.ts); an opponent's
       // Reinforcement card the clock adds is on top unless `assume_enemy_cards` is "none".
       const assumeCards = assume_enemy_cards ?? 'clock';
@@ -550,7 +558,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         const unsimulatedCards: string[] = [];
         const friends = friendsOf(game.players, me);
         const mine = new Set(board.territories.flatMap((t) => (t.owner.kind === 'player' && t.owner.playerId === me.id ? [t.territoryId] : [])));
-        for (const o of orders) {
+        /** #952: each move's place in the given list (1-based), for the warnings that name an order. */
+        const moveOrderNo: number[] = [];
+        for (const [oi, o] of orders.entries()) {
           if (o.kind === 'deploy') {
             const t = resolveTerritory(map, o.territory);
             if (!mine.has(t.id)) {
@@ -568,6 +578,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
                 { hint: 'Leave attack_teammates out: outside a team game every territory not yours is attacked anyway.' },
               );
             }
+            moveOrderNo.push(oi + 1);
             moves.push({
               from: resolveTerritory(map, o.from).id,
               to: resolveTerritory(map, o.to).id,
@@ -1021,6 +1032,29 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // game's to enforce (the ally line below).
         const truceHits = truceAttacks(binding, moves, bombs);
         const claimedUses = claimedCardUses(uses, claimed);
+        // #956: these orders against my teammates' entered orders — `null` when none were read (unknown, never "none").
+        const mateConflicts =
+          mateOrders && anyTeammateRead(mateOrders)
+            ? briefConflicts({
+                g: graph,
+                board: seen,
+                me: me.id,
+                allies: friends,
+                moves: moves.flatMap((m, i) => {
+                  const o = seen.territories.find((t) => t.territoryId === m.to)?.owner;
+                  if (m.mode === 'transfer-only' || mine.has(m.to) || (o?.kind === 'player' && friends.has(o.playerId))) return [];
+                  const armies = m.byPercent ? (report.baseline.log.find((e) => e.index === i)?.sent ?? 0) : m.armies;
+                  return [{ kind: 'attack' as const, to: m.to, armies }];
+                }),
+                bonusesCompleted: paidCompletions(
+                  graph,
+                  report.baseline.heldBonuses.filter((b) => !bonusTerritories(graph, b).every((t) => mine.has(t))),
+                ),
+              })
+            : null;
+        const mateConflictLine = mateConflicts ? teammateConflictWarning(mateConflicts) : undefined;
+        // An unread teammate's conflicts are unknown, never "none" (play-session review of #956).
+        const mateUncheckedLine = mateOrders ? teammateUncheckedWarning(mateOrders) : undefined;
         // #849 item 2: against the submit's own figure (card armies in; a given `income` for the model).
         const deployMismatch = deployed !== submitIncome && !(so.commerce && deployed < submitIncome);
         // #593 5c: a capture its owner can fail by moving its stacks beside it in first (the stress test's `gather`).
@@ -1082,6 +1116,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
               ]
             : []),
           ...(modRead ? modAllianceWarnings(modRead) : []),
+          ...(mateConflictLine ? [mateConflictLine] : []),
+          ...(mateUncheckedLine ? [mateUncheckedLine] : []),
           // #275 (b): an untrusted estimate is the first thing said (not under an explicit enemy_deploy).
           ...(enemy_deploy === undefined ? tripwireWarnings(trip.tripwires, (w) => untrustedOf.get(w.player) ?? untrustedDeploy(w, income), (p) => estimates.find((x) => x.playerId === p)?.estimate) : []),
           // #567: a known income that moved another opponent's estimate through #444's scale, by how much.
@@ -1127,6 +1163,14 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           ...effect.unsure,
           ...[claimedCardWarning(claimedUses)].filter((w): w is string => w !== undefined),
           ...unsimulatedCards,
+          // #952: a bonus worth 0 or less these orders complete (report only; the game's values, overrides applied).
+          ...bonusCostWarnings(
+            bonusCosts({ graph, board, me: me.id, after: report.baseline.after, log: report.baseline.log, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),
+          ),
+          // An attack that run scores as failing, which would complete one if it landed.
+          ...bonusRiskWarnings(
+            bonusRisks({ graph, board, me: me.id, after: report.baseline.after, moves, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),
+          ),
           // #332: in a commerce game a smaller deploy saves gold, so only a larger one is worth a line.
           ...(deployMismatch
             ? [
@@ -1184,6 +1228,16 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           exact: report.exact,
           // Where the teams came from (GameFeed, else the game list), in a team game only.
           ...(teamSource !== 'none' ? { teamSource } : {}),
+          // #956: each teammate's entered orders (or `unavailable` with the reason) and these orders' conflicts with
+          // them (`null`: none read, so unknown). Team games only.
+          ...(mateOrders
+            ? {
+                teammateOrders: teammateOrdersView(mateOrders, name, (id) => ({ id, name: untrustedText(playerName.get(id) ?? String(id)) })),
+                teammateConflicts: mateConflicts
+                  ? conflictsView(mateConflicts, name, (id) => ({ ...bonusOf(id) }), (id) => ({ id, name: untrustedText(playerName.get(id) ?? String(id)) }))
+                  : null,
+              }
+            : {}),
           ...firstMoverView,
           // #166: what the award of picks showed, the move order it implies included (absent with no pick list kept).
           ...(award ? { award: awardView(award, game, turn, name) } : {}),

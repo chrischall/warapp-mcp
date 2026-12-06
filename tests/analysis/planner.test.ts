@@ -21,7 +21,7 @@ import {
   type TurnPlan,
 } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
-import { board, fogged, mine, neutral, tinyMap, ruleAttacks } from './helpers.js';
+import { board, fogged, mine, neutral, noSureLeftover, tinyMap, ruleAttacks } from './helpers.js';
 
 const ME = 10;
 const ENEMY = 20;
@@ -265,7 +265,8 @@ describe('planTurn — targets', () => {
     // #125: the test charges the armies a capture loses, so a 10-army neutral (7 lost + 1 left
     // on it) is no wasteland for +2; a 20-army one (14 + 1, over 5 × 2) is.
     const waste = board([mine(1, 5), neutral(2, 20), neutral(3, 2), neutral(4, 2)]);
-    const p = planTurn({ graph: g, board: waste, me: ME, income: 20, settings: STD });
+    // #953 would step into T3 (a sure 2-neutral) with the leftover: off here, to keep testing #125's economy test.
+    const p = planTurn(noSureLeftover<PlanInput>({ graph: g, board: waste, me: ME, income: 20, settings: STD }));
     expect(attacks(p).map((m) => m.to)).toEqual([4]);
     expect(p.rationale.join(' ')).toMatch(/uneconomic/i);
     expect(PAYBACK_TURNS).toBeGreaterThan(0);
@@ -935,12 +936,13 @@ describe('planTurn — balanced', () => {
       ),
     );
     const s = board([mine(1, 6), neutral(2, 2), enemy(5, 2)]);
-    const one = planTurn({ graph: g, board: s, me: ME, income: 0, settings: STD, options: { enemyDeploy: 2 } });
+    // #954 would take T5 as a cheap completion of B822 (+4 for 3): off here, to keep testing the break's weight.
+    const one = planTurn({ graph: g, board: s, me: ME, income: 0, settings: STD, options: { enemyDeploy: 2, cheapCompletions: false } });
     expect(attacks(one).map((m) => m.to)).toEqual([5]);
-    const two = planTurn({ graph: g, board: s, me: ME, income: 0, settings: STD, options: { opponents: 2, enemyDeploy: 2 } });
+    const two = planTurn({ graph: g, board: s, me: ME, income: 0, settings: STD, options: { opponents: 2, enemyDeploy: 2, cheapCompletions: false } });
     expect(attacks(two).map((m) => m.to)).toEqual([2]);
     // By default the opponents are the enemy players in sight.
-    const seen = planTurn({ graph: g, board: board([...s.territories, enemy(9, 1, 30)]), me: ME, income: 0, settings: STD, options: { enemyDeploy: 2 } });
+    const seen = planTurn({ graph: g, board: board([...s.territories, enemy(9, 1, 30)]), me: ME, income: 0, settings: STD, options: { enemyDeploy: 2, cheapCompletions: false } });
     expect(attacks(seen).map((m) => m.to)).toEqual([2]);
   });
 

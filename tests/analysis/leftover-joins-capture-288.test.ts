@@ -6,7 +6,7 @@ import { buildGraph } from '../../src/analysis/graph.js';
 import { planTurn, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
 import { syntheticInput } from './golden/corpus.js';
-import { board, mine, neutral } from './helpers.js';
+import { board, mine, neutral, noSureLeftover } from './helpers.js';
 
 const ME = 10;
 const STD: PlannerSettings = { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true };
@@ -129,7 +129,8 @@ describe('#288 (second half): the extra goes with a capture only as far as its n
     // step needs, and T112, beside no enemy, takes the 5-neutral T115 with the rest of the leftover.
     // #425: board 21484, pinned here before, lost its example: its offer went to T2020, the only way into
     // a bonus player 40 holds part of, which since #425 protects +0 and is conceded.
-    const p = planTurn(syntheticInput(23539));
+    // #953 takes T115 out of the leftover first (a sure capture): off here, to keep testing #288's offer.
+    const p = planTurn(noSureLeftover(syntheticInput(23539)));
     expect(why(p)).toMatch(/Deploy 14 of the leftover to T112 \(#112\) for another capture this turn \(#288\)/);
     expect(attacks(p).some((m) => m.from === 112 && m.to === 115)).toBe(true);
     expect(p.expected.captures).toContain(115);

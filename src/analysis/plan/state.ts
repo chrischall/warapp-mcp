@@ -300,6 +300,12 @@ export interface PlanState {
    * (`concededSource`), as a lead step's may (#214). Unset otherwise.
    */
   breakTarget: number | undefined;
+  /**
+   * #953: the sure neutral capture the leftover is paying for right now (plan/sure-leftover.ts). A conceded border
+   * beside it may be its source, funded from the leftover (`concededSource`): the deploy leaves with the attack —
+   * never one of `not` (the borders the step leaves alone).
+   */
+  sureTarget?: { t: number; not: ReadonlySet<number> } | undefined;
   /** Why the last tryCapture refused (R3, No-Split on a source that could take it); else size. */
   refusal: Refusal;
   /**

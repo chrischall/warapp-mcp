@@ -45,7 +45,8 @@ const input = (o: { history?: boolean; t11?: number } = {}): PlanInput => ({
   game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
   turn: 8,
   ...(o.history === false ? {} : { incomeHistory: flat }),
-  options: { adapt: true, sureStrikes: false },
+  // #954 off: T11 completes B907 for 3 (a cheap completion), and these test #421's all-in sizing and its trigger.
+  options: { adapt: true, sureStrikes: false, cheapCompletions: false },
 });
 const why = (p: ReturnType<typeof planTurn>) => p.rationale.join('\n');
 
