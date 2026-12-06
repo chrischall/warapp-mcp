@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { gameOutlook } from '../../src/analysis/outlook.js';
-import { LOW_COVERAGE } from '../../src/analysis/plan/shared.js';
+import { gameOutlook, SURRENDER_EVIDENCE_COVERAGE } from '../../src/analysis/outlook.js';
 import type { TurnBoard } from '../../src/analysis/opponents.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board, fogged, mine, neutral } from './helpers.js';
@@ -53,17 +52,17 @@ describe('outlook evidence (#304)', () => {
     expect(o.basis).not.toMatch(/thin evidence/i);
   });
 
-  it('flags a state read from under LOW_COVERAGE of an opponent\'s frontier as thin, so "even" does not read as safe', () => {
+  it('flags a state read from under SURRENDER_EVIDENCE_COVERAGE (#972) of an opponent\'s frontier as thin, so "even" does not read as safe', () => {
     const o = gameOutlook({ graph: g, me: ME, boards: turns(4, [thin(10, 10), thin(10, 12), thin(10, 14)]), game: { ...game, start } });
     const last = o.turns.at(-1)!;
     const ev = last.evidence!;
     const row = ev.opponents.find((r) => r.playerId === FOE)!;
     expect(row.coverage).not.toBeNull();
-    expect(row.coverage!).toBeLessThan(LOW_COVERAGE);
+    expect(row.coverage!).toBeLessThan(SURRENDER_EVIDENCE_COVERAGE);
     expect(ev.thin).toBe(true);
     expect(ev.incomes!.playerId).toBe(FOE);
     expect(o.basis).toMatch(/frontier territories \(33%\)/);
-    expect(o.basis).toMatch(new RegExp(`Thin evidence: .*under ${Math.round(LOW_COVERAGE * 100)}%`));
+    expect(o.basis).toMatch(new RegExp(`Thin evidence: .*under ${Math.round(SURRENDER_EVIDENCE_COVERAGE * 100)}%`));
     expect(o.basis).toMatch(new RegExp(`"${last.state}" is not a safe reading`));
   });
 
