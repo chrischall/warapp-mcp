@@ -730,8 +730,9 @@ function ownersOf(g: MapGraph, b: BoardState): Map<number, string> {
 
 /**
  * Owner decision 2026-12-06 ("hopeless counts alliances"): my side (me and my allies still in the game with a figure)
- * against the strongest side: over every opponent with a figure, its side (itself and those at peace with it; me, my
- * allies, anyone out of the game and anyone with no figure left out), summed on the latest turn's estimates, the largest
+ * against the strongest side: over every opponent with a figure, its side (itself, then those at peace with it by figure
+ * descending then id, each admitted only at peace with every member already on it; me, my allies, anyone out of the
+ * game and anyone with no figure left out), summed on the latest turn's estimates, the largest
  * taken (a tie to the side holding the line's leader, then the lowest id). Its members are named the line's leader first
  * when in it, else its largest figure (then lowest id), the rest ascending. `undefined` when my side has no ally and the
  * strongest side is the leader alone: the single-player text stands. Pure; text only.
@@ -752,16 +753,21 @@ function hopelessSides(
     [...new Set(ids)].filter((id) => !skip.has(id) && a.inGame(id) && figure(id) !== undefined).sort((x, y) => x - y);
   const myAllies = counted(alliances.mine, new Set([a.me, a.leader]));
   const anchors = counted([a.leader, ...a.figures.map((x) => x.playerId)], new Set([a.me, ...myAllies]));
+  // A peer joins only at peace with every member already on the side (anchor first, then its peers by figure, then id):
+  // two players who broke with each other never sum on one side, which would err toward "hopeless".
+  const atPeace = (x: number, y: number) => alliances.peersOf(x).includes(y);
   const sides = anchors.map((id) => {
-    const ids = counted([id, ...alliances.peersOf(id)], new Set([a.me, ...myAllies]));
+    const peers = counted(alliances.peersOf(id), new Set([a.me, id, ...myAllies])).sort((x, y) => figure(y)! - figure(x)! || x - y);
+    const ids = [id];
+    for (const p of peers) if (ids.every((m) => atPeace(m, p))) ids.push(p);
     return { ids, sum: round2(ids.reduce((n, x) => n + figure(x)!, 0)), leader: ids.includes(a.leader) };
   });
-  const best = sides.sort((x, y) => y.sum - x.sum || Number(y.leader) - Number(x.leader) || x.ids[0]! - y.ids[0]!)[0];
+  const best = sides.sort((x, y) => y.sum - x.sum || Number(y.leader) - Number(x.leader) || Math.min(...x.ids) - Math.min(...y.ids))[0];
   if (!best) return undefined;
   const head = best.leader
     ? a.leader
     : [...best.ids].sort((x, y) => figure(y)! - figure(x)! || x - y)[0]!;
-  const theirs = [head, ...best.ids.filter((id) => id !== head)];
+  const theirs = [head, ...best.ids.filter((id) => id !== head).sort((x, y) => x - y)];
   if (!myAllies.length && theirs.length === 1 && head === a.leader) return undefined;
   const mySide = round2(myAllies.reduce((n, id) => n + figure(id)!, a.mine));
   return {

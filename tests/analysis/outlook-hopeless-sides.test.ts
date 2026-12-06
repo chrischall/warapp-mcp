@@ -73,8 +73,9 @@ describe('hopeless counts alliances (owner 2026-12-06)', () => {
   });
 
   it('a broken pair is left out of the strongest side', () => {
-    // A three-way pact whose pairs with 3 both broke: the leader is still at peace with 4 only, and no side counts 3.
-    const pacts: KnownPact[] = [{ parties: [LEADER, 3, 4], source: 'reported', agreement: 'p2', brokenPairs: [[LEADER, 3], [3, 4]] }];
+    // A three-way pact whose leader–3 pair broke: 4 is at peace with both, but 2 and 3 never sum on one side. Anchor 4
+    // admits the higher of them (the leader, 10) and drops 3 (5); the leader's own side is 2 with 4.
+    const pacts: KnownPact[] = [{ parties: [LEADER, 3, 4], source: 'reported', agreement: 'p2', brokenPairs: [[LEADER, 3]] }];
     const o = outlook({ mine: [], peersOf: (id) => atPeaceWith(pacts, id) });
     expect(o.surrenderLine!.advice).toContain("the strongest side's (player 2 with player 4), ~5 against ~15 now");
     expect(o.surrenderLine!.hopeless!.members.theirs).toEqual([LEADER, 4]);
@@ -167,12 +168,19 @@ describe('hopeless takes the strongest SIDE, not the income leader\'s side (revi
   });
 
   it('a side of three, the leader in it, is named leader first', () => {
-    const pacts: KnownPact[] = [
-      { parties: [2, 3], source: 'reported', agreement: 'p6' },
-      { parties: [3, 4], source: 'reported', agreement: 'p7' },
-    ];
-    // 2's side 2+3 = 30, 3's side 3+2+4 = 50, 4's side 4+3 = 35: the strongest is 3's, the leader named first.
+    const pacts: KnownPact[] = [{ parties: [2, 3, 4], source: 'reported', agreement: 'p6' }];
     const o = wideOutlook({ mine: [], peersOf: (id) => atPeaceWith(pacts, id) });
     expect(o.surrenderLine!.hopeless).toEqual({ mySide: 5, theirSide: 50, ratio: 0.1, members: { mine: [ME], theirs: [4, 2, 3] } });
+  });
+
+  it('a peer joins a side only at peace with every member already on it (two pacts through 3, 2 and 4 not at peace)', () => {
+    const pacts: KnownPact[] = [
+      { parties: [2, 3], source: 'reported', agreement: 'p7' },
+      { parties: [3, 4], source: 'reported', agreement: 'p8' },
+    ];
+    // 3's side: 3, then 4 (20, the higher), then 2 (15) dropped — not at peace with 4: 35, never 50. 4's side 4+3 = 35
+    // too; the tie goes to the side holding the leader, named leader first.
+    const o = wideOutlook({ mine: [], peersOf: (id) => atPeaceWith(pacts, id) });
+    expect(o.surrenderLine!.hopeless).toEqual({ mySide: 5, theirSide: 35, ratio: 0.14, members: { mine: [ME], theirs: [4, 3] } });
   });
 });

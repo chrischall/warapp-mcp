@@ -1573,8 +1573,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   bonus or ally path back. **Sides count alliances (owner decision 2026-12-06, "hopeless counts alliances"):** in a
   free-for-all, warapp_plan_turn passes the outlook `alliances` (`outlookAlliances`, from `truceRelations`): my side is
   my income plus each binding (active or in-notice) truce, pact, Diplomacy card or mod ally's. The strongest side is
-  the largest of every opponent's side, not the income leader's: each opponent still playing plus each player at peace
-  with it through a pact I am not in (`atPeaceWith`: reported, card or mod; a broken pair left out), summed, the max
+  the largest of every opponent's side, not the income leader's: each opponent still playing, then the players at peace
+  with it through a pact I am not in (`atPeaceWith`: reported, card or mod; a broken pair left out) by figure descending
+  then lowest id, each admitted only when at peace with every member already on the side (so two players who broke with
+  each other never sum on one side: an inflated side would err toward "hopeless", and the owner prefers pushing), summed, the max
   taken (a tie to the side holding the line's leader, then the lowest id; named the leader first when in it). Anyone out
   of the game, a static seat, me, a player with no latest-turn estimate, and my own allies are left out of every
   opposing side; the figures are the crossed line's own `opponents` estimates. With an ally on my side, or a strongest
