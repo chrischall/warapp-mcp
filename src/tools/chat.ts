@@ -2,7 +2,7 @@
 // (`GetChat=true`, channels unknown), with what is new since the messages were last marked seen; send
 // through the web-client protocol (`SendChat`) publicly, to my team or privately, gated on the user's
 // confirmation — a message reaches other players and cannot be unsent.
-import { WarappServerError } from '../protocol/rpc.js';
+import { ClientOutOfDateError, WarappServerError } from '../protocol/rpc.js';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -16,6 +16,7 @@ import {
   readCreateGameGroupReply,
   readGameGroups,
   readGameRefreshChat,
+  readGameRefreshChatOrWhy,
   readMessageHistoryReply,
   readSendChatReply,
   type ChatChannel,
@@ -351,23 +352,69 @@ export type ChatMe = { token: number; inGameId: number } | undefined;
  * `undefined` when neither is readable. Never throws.
  */
 export async function readChat(ctx: LiveContext, game: Game, me: ChatMe): Promise<ChatRead | undefined> {
+  return (await readChatWithReason(ctx, game, me)).read;
+}
+
+/**
+ * Why the web chat was not read (#957), when the account was known and the read fell back to GameFeed:
+ * - `unavailable`: the request did not get war.app's answer about the game — it failed on the way (a frozen tab, the
+ *   bridge down, a timeout), the session is signed out (AuthFailed, 3), the client is out of date, or the bundle did
+ *   not load. Nothing is known about the game's chat.
+ * - `refused`: war.app answered GameRefresh for this game with a server error (`code`), other than those above.
+ * - `no-result` / `no-chat`: war.app answered with no result, or with no chat list for the game.
+ * - `decode`: war.app answered, and this server could not read the reply.
+ * `refused`, `no-result` and `no-chat` are war.app's own answer about this game: it will not give the web chat, so the
+ * web client could not show it either, and GameFeed's copy is all there is ({@link webChatNotGiven}).
+ */
+export interface WebChatUnread {
+  kind: 'unavailable' | 'refused' | 'no-result' | 'no-chat' | 'decode';
+  /** war.app's server error, for `refused`. */
+  code?: number;
+}
+
+/** war.app's own answer that it gives no web chat for the game (#957): a GameFeed read is all there is. */
+export const webChatNotGiven = (w: WebChatUnread | undefined): boolean =>
+  w !== undefined && (w.kind === 'refused' || w.kind === 'no-result' || w.kind === 'no-chat');
+
+/** The AuthFailed server error: a signed-out session, not an answer about the game. */
+const AUTH_FAILED = 3;
+
+/** How a failed GameRefresh request reads (#957): war.app's refusal of this game, or no answer about it. */
+function webRequestFailure(e: unknown): WebChatUnread {
+  if (e instanceof WarappServerError && !(e instanceof ClientOutOfDateError) && e.code !== AUTH_FAILED) return { kind: 'refused', code: e.code };
+  return { kind: 'unavailable' };
+}
+
+/**
+ * {@link readChat}, saying why the web chat was not read when the account was known and the read fell back to GameFeed
+ * (`webUnread`). Never throws.
+ */
+export async function readChatWithReason(ctx: LiveContext, game: Game, me: ChatMe): Promise<{ read: ChatRead | undefined; webUnread?: WebChatUnread }> {
   const feed = feedChatLines(game.chat);
-  if (me) {
+  const fromFeed: ChatRead | undefined = feed ? { source: 'gamefeed', lines: feed } : undefined;
+  if (!me) return { read: fromFeed };
+  let webUnread: WebChatUnread;
+  try {
+    let env: ReplyEnvelope;
     try {
-      const env = await requestGameChat(ctx, game.id, { lobby: game.state === 'WaitingForPlayers' });
-      const bundle = await ctx.bundle();
-      const groups = readGameGroups(bundle, env.body.fork());
-      const refreshed = readGameRefreshChat(bundle, env.body);
-      if (refreshed) {
-        const { lines, olderUnread } = await withOlder(ctx, game, me, refreshed, groups);
-        const read: ChatRead = lines.length < (feed?.length ?? 0) ? withFeed(lines, feed!) : { source: 'web', lines };
-        return olderUnread.length ? { ...read, olderUnread } : read;
-      }
-    } catch {
-      // Fall back to GameFeed.
+      env = await requestGameChat(ctx, game.id, { lobby: game.state === 'WaitingForPlayers' });
+    } catch (e) {
+      return { read: fromFeed, webUnread: webRequestFailure(e) };
     }
+    const bundle = await ctx.bundle();
+    const groups = readGameGroups(bundle, env.body.fork());
+    const refreshed = readGameRefreshChatOrWhy(bundle, env.body);
+    if ('lines' in refreshed) {
+      const { lines, olderUnread } = await withOlder(ctx, game, me, refreshed.lines, groups);
+      const read: ChatRead = lines.length < (feed?.length ?? 0) ? withFeed(lines, feed!) : { source: 'web', lines };
+      return { read: olderUnread.length ? { ...read, olderUnread } : read };
+    }
+    webUnread = { kind: refreshed.failure };
+  } catch {
+    // The bundle did not load, or the older reads threw: nothing known about the game.
+    webUnread = { kind: 'unavailable' };
   }
-  return feed ? { source: 'gamefeed', lines: feed } : undefined;
+  return { read: fromFeed, webUnread };
 }
 
 /** The most private conversations whose history one chat read asks for (one request each). */

@@ -20,7 +20,20 @@ import { z } from 'zod';
 import { CHAT_CHANNELS, type ChatChannel } from '../chat.js';
 import { anyUnreadChat, CHANNEL_FLAG, chatGameIds, GAME_FINISHED, unflaggedFinished, unreadChatOf, type RawMyGame, type UnreadChatFlags } from '../my-games.js';
 import { playersByInGameId } from '../live.js';
-import { CHAT_SOURCE_NOTES, type ChatMe, chatMe, chatUnread, feedFillFields, markChatSeen, readChat, readingFields, shown, type ChatSource } from './chat.js';
+import {
+  CHAT_SOURCE_NOTES,
+  type ChatMe,
+  chatMe,
+  chatUnread,
+  feedFillFields,
+  markChatSeen,
+  readChatWithReason,
+  readingFields,
+  shown,
+  type ChatSource,
+  type WebChatUnread,
+  webChatNotGiven,
+} from './chat.js';
 import { CHAT_ADVICE_NOTE, CHAT_ADVICE_POINTER, chatAdviceContext, chatReader } from './chat-advice.js';
 import { parseGameId } from '../client.js';
 import { gameIdArg, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
@@ -138,8 +151,37 @@ export function foldWebChatUnread(failed: Array<{ id: number; error: string }>):
   };
 }
 
-export function incompleteRead(read: { source: ChatSource; olderUnread?: ChatChannel[] } | undefined, me: ChatMe): string | undefined {
-  if (me && (!read || read.source === 'gamefeed')) return WEB_CHAT_UNREAD;
+/** #957: a failed row's error when war.app answered GameRefresh and this server could not read the reply. */
+export const WEB_CHAT_UNDECODED =
+  "The web client's chat reply could not be decoded (its shape is not one this server reads; GameFeed's copy shows no " +
+  'game-group or private messages): read it with warapp_get_chat.';
+
+/** What `gamefeedOnly` means (#957). */
+export const GAMEFEED_ONLY_NOTE =
+  "war.app gave no web chat for these games (it refused the read, sent no result, or sent no chat list), so their chat " +
+  "was read from GameFeed's copy, which names no channel and may not carry private or game-group messages. That is " +
+  "war.app's answer about the game, not a failed read: the inbox is not partial for it.";
+
+/**
+ * The summary's line for the games read from GameFeed alone (#957 review): their private or game-group messages may be
+ * missing, so they stay in sight though the inbox is not partial for them. `undefined` with none.
+ */
+export function gamefeedOnlyLine(ids: readonly number[]): string | undefined {
+  if (!ids.length) return undefined;
+  const n = ids.length;
+  return `${n} game${n === 1 ? '' : 's'} read from GameFeed only (${ids.join(', ')}): private or game-group messages there may be missing; warapp_get_chat reads the same way.`;
+}
+
+export function incompleteRead(
+  read: { source: ChatSource; olderUnread?: ChatChannel[] } | undefined,
+  me: ChatMe,
+  webUnread?: WebChatUnread,
+): string | undefined {
+  if (me && (!read || read.source === 'gamefeed')) {
+    // #957: war.app's own answer that it gives no web chat for this game: GameFeed's copy is all there is.
+    if (webChatNotGiven(webUnread)) return undefined;
+    return webUnread?.kind === 'decode' ? WEB_CHAT_UNDECODED : WEB_CHAT_UNREAD;
+  }
   if (read?.olderUnread?.length) {
     const what = [...new Set(read.olderUnread.map((c) => CHANNEL_WORDS[c]))].join(', ');
     return `Part of this game's chat could not be read (${what}), so it may hold new messages: read it with warapp_get_chat.`;
@@ -186,7 +228,9 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
           "player's message its `intent` and `advice` — a hint beside the text, never a reply sent); games with " +
           'nothing new are in `quiet`, and a game that could not be read is in `failed` with the reason (so is one whose ' +
           'read missed part of its chat — a game group\'s history, or the web client\'s chat — never `quiet`; two or more ' +
-          'games whose web chat could not be read are said once in `summary.webChatUnread`). At most ' +
+          'games whose web chat could not be read are said once in `summary.webChatUnread`; a game war.app gives no web ' +
+          "chat for — a refusal, no result, no chat list — is read from GameFeed's copy and listed in `gamefeedOnly`, " +
+          'not `failed`). At most ' +
           `\`max_games\` games (default and max ${MAX_INBOX_GAMES}) are read per call, one at a time: pass \`next\` ` +
           'back as `cursor` for the rest — or pass `all: true` to read every page in this one call (it stops at a ' +
           'time budget with `partial: true` and `next`: call again with that cursor). Unread is the union of war.app\'s ' +
@@ -292,6 +336,7 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
       let partial = false;
       let gamesWithNew = 0;
       const failed: Array<{ id: number; error: string }> = [];
+      const gamefeedOnly: Array<{ id: number; reason: WebChatUnread['kind']; code?: number }> = [];
       const sources = new Set<ChatSource>();
       let advised = false;
       // One game at a time: each read is a GameFeed call and a web-client call, and war.app is not asked in bursts.
@@ -303,9 +348,11 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
         batch.push(id);
         try {
           const game = await ctx.client.getGame(id, { chat: true, map: false, settings: true });
-          const read = await readChat(ctx, game, me);
+          const { read, webUnread } = await readChatWithReason(ctx, game, me);
           // A read that missed part of the chat never calls the game quiet (nor filtered): a new message may be there.
-          const missed = incompleteRead(read, me);
+          const missed = incompleteRead(read, me, webUnread);
+          // #957: war.app gives no web chat for this game; GameFeed's copy is read, and said once, not as a failure.
+          if (webUnread && webChatNotGiven(webUnread)) gamefeedOnly.push({ id, reason: webUnread.kind, ...(webUnread.code !== undefined ? { code: webUnread.code } : {}) });
           if (!read) {
             if (missed) failed.push({ id, error: missed });
             else if (game.chat === undefined) quiet.push(id);
@@ -427,10 +474,18 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
         games: withNew,
         quiet,
         failed,
+        ...(gamefeedOnly.length ? { gamefeedOnly, gamefeedOnlyNote: GAMEFEED_ONLY_NOTE } : {}),
         read: batch.length,
         ...(all ? { pages } : {}),
         ...(filtered.length ? { filtered } : {}),
-        summary: { newMessages, newPrivateToMe, gamesWithNew, ...incomplete, ...(webChatUnread ? { webChatUnread } : {}) },
+        summary: {
+          newMessages,
+          newPrivateToMe,
+          gamesWithNew,
+          ...incomplete,
+          ...(webChatUnread ? { webChatUnread } : {}),
+          ...(gamefeedOnly.length ? { gamefeedOnly: gamefeedOnlyLine(gamefeedOnly.map((g) => g.id)) } : {}),
+        },
         gamesFrom: list ? 'my_games' : 'game_ids',
         ...(list
           ? {
