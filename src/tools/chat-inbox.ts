@@ -162,6 +162,16 @@ export const GAMEFEED_ONLY_NOTE =
   "was read from GameFeed's copy, which names no channel and may not carry private or game-group messages. That is " +
   "war.app's answer about the game, not a failed read: the inbox is not partial for it.";
 
+/**
+ * The summary's line for the games read from GameFeed alone (#957 review): their private or game-group messages may be
+ * missing, so they stay in sight though the inbox is not partial for them. `undefined` with none.
+ */
+export function gamefeedOnlyLine(ids: readonly number[]): string | undefined {
+  if (!ids.length) return undefined;
+  const n = ids.length;
+  return `${n} game${n === 1 ? '' : 's'} read from GameFeed only (${ids.join(', ')}): private or game-group messages there may be missing; warapp_get_chat reads the same way.`;
+}
+
 export function incompleteRead(
   read: { source: ChatSource; olderUnread?: ChatChannel[] } | undefined,
   me: ChatMe,
@@ -468,7 +478,14 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
         read: batch.length,
         ...(all ? { pages } : {}),
         ...(filtered.length ? { filtered } : {}),
-        summary: { newMessages, newPrivateToMe, gamesWithNew, ...incomplete, ...(webChatUnread ? { webChatUnread } : {}) },
+        summary: {
+          newMessages,
+          newPrivateToMe,
+          gamesWithNew,
+          ...incomplete,
+          ...(webChatUnread ? { webChatUnread } : {}),
+          ...(gamefeedOnly.length ? { gamefeedOnly: gamefeedOnlyLine(gamefeedOnly.map((g) => g.id)) } : {}),
+        },
         gamesFrom: list ? 'my_games' : 'game_ids',
         ...(list
           ? {

@@ -591,6 +591,8 @@ describe('warapp_chat_inbox: a web chat war.app does not give is read from GameF
       // Said once, never as a failure: which games were read from GameFeed alone, and why.
       expect(p.gamefeedOnly).toEqual([{ id: 101, ...fallback }]);
       expect(String(p.gamefeedOnlyNote)).toMatch(/GameFeed/);
+      // Still visible in the summary: a private message there may be missing (play-session review of #957).
+      expect(p.summary.gamefeedOnly).toBe('1 game read from GameFeed only (101): private or game-group messages there may be missing; warapp_get_chat reads the same way.');
     });
   }
 
@@ -611,6 +613,7 @@ describe('warapp_chat_inbox: a web chat war.app does not give is read from GameF
     expect(p.quiet).toEqual([]);
     expect(p.failed).toEqual([{ id: 101, error: expect.stringMatching(/web client's chat could not be read/) }]);
     expect(p).not.toHaveProperty('gamefeedOnly');
+    expect(p.summary).not.toHaveProperty('gamefeedOnly');
   });
 
   it('a request that failed (the bridge, a frozen tab) still fails', async () => {
