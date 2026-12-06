@@ -169,7 +169,10 @@ describe('outlook incomes (#436)', () => {
     const inc = o.turns.at(-1)!.income!;
     expect(inc).toMatchObject({ mine: 5, theirs: { low: 7, estimate: 10 }, calibrated: true, lean: 'behind' });
     expect(inc.calibratedOnly).toBeUndefined();
-    expect(o.surrenderLine).toMatchObject({ crossed: false, turnsBelow: 2, calibrated: true });
+    // Owner decision 2026-12-06 ("gate on evidence"): read from under 40% of the foe's frontier, and the tracked 7
+    // alone not putting me under the line, the calibrated figure judges nothing: a thin read, not counted.
+    expect(o.surrenderLine).toMatchObject({ crossed: false, turnsBelow: 0, calibrated: true, thin: { players: [FOE], reason: 'calibrated', tracked: 7 } });
+    expect(o.turns.slice(1).every((t) => t.surrenderThin)).toBe(true);
   });
 
   it('gives a pace line: both incomes and their change per turn', () => {

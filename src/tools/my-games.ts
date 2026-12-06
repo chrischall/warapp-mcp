@@ -51,7 +51,8 @@ export function storedPlanOf(log: OutlookLog | undefined): Record<string, unknow
     // Before #436 the log kept only the incomes in view.
     out.plan = { turn: latest.turn, myIncome: t.figures.mine.income, strongest: t.figures.strongest ? { inView: t.figures.strongest.income } : null };
   }
-  if (latest.surrenderLine) out.surrenderLine = { crossed: latest.surrenderLine.crossed, turnsBelow: latest.surrenderLine.turnsBelow };
+  if (latest.surrenderLine)
+    out.surrenderLine = { crossed: latest.surrenderLine.crossed, turnsBelow: latest.surrenderLine.turnsBelow, ...(latest.surrenderLine.thin ? { thin: true } : {}) };
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -69,7 +70,9 @@ export function compactOutlookOf(log: OutlookLog | undefined): Record<string, un
   return {
     ...(latest ? { state: latest.state, ...(latest.lean ? { lean: latest.lean } : {}) } : {}),
     ...(stored ?? {}),
-    ...(line ? { surrenderLine: { crossed: line.crossed, turnsBelow: line.turnsBelow, needed: SURRENDER_TURNS, line: line.line } } : {}),
+    ...(line
+      ? { surrenderLine: { crossed: line.crossed, turnsBelow: line.turnsBelow, needed: SURRENDER_TURNS, line: line.line, ...(line.thin ? { thin: true } : {}) } }
+      : {}),
   };
 }
 
@@ -103,7 +106,7 @@ export const TRIAGE_NOTE =
   'left while the turn waits on you; bootSoon: close to a boot); left (players still playing); unread (the chat channels war.app ' +
   'flags unread: flags, not counts; warapp_chat_inbox reads them); plan (from the last turn this server planned for the game, kept ' +
   "on this machine: its turn, your income and the strongest opponent side's estimate with its range) and surrenderLine (on that " +
-  'plan, under the advice-only surrender line: crossed, turns below); note (the first 80 characters of your own strategy note ' +
+  'plan, under the advice-only surrender line: crossed, turns below, thin: a thin read, not judged); note (the first 80 characters of your own strategy note ' +
   'for the game, warapp_set_game_note; warapp_plan_turn shows it whole). A field left out: none, or nothing stored.';
 
 /** #791: whether a game passes `waiting_only` / `unread_only` (both given: either). No filter: every game. */

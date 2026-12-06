@@ -84,6 +84,27 @@ describe('outlook log (#178)', () => {
     expect(finalOutlookOf(log!)).toMatchObject({ state: 'even', lean: 'behind' });
   });
 
+  it('owner decision 2026-12-06: keeps a thin read per turn and on the latest line (figures only)', async () => {
+    const o = outlook(7, 'even');
+    o.turns[0] = { ...o.turns[0]!, surrenderThin: { players: [2001], coverage: 0.2, reason: 'plan-estimate', tracked: 112 } };
+    o.surrenderLine = {
+      crossed: false,
+      turnsBelow: 1,
+      needed: 3,
+      myIncome: 90,
+      theirIncome: 300,
+      playerId: 2001,
+      line: 200,
+      calibrated: false,
+      thin: { players: [2001], coverage: 0.2, reason: 'plan-estimate', tracked: 112 },
+      advice: 'Thin read, not judged (advice only).',
+    };
+    await recordOutlook(dir, 7001, 1001, o);
+    const log = await readOutlookLog(dir, 7001, 1001);
+    expect(log?.turns['7']?.surrenderThin).toBe(true);
+    expect(log?.latest?.surrenderLine).toEqual({ crossed: false, turnsBelow: 1, line: 200, thin: true });
+  });
+
   it('#522: keeps the strongest side anywhere the surrender line judges against, in a large game (name-free)', async () => {
     const o = outlook(7, 'even');
     o.turns[0] = { ...o.turns[0]!, surrenderSide: { playerId: 2002, low: 103, estimate: 343, calibrated: true, near: false } };
