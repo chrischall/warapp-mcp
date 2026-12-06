@@ -692,7 +692,15 @@ export async function recordCommitments(o: {
               ? { sentTurn: turn, kind: 'notice', agreement: a.id, with: a.with, ...parties, endsTurn: record.kind === 'notice' ? record.endsTurn : turn + a.terms.noticeTurns }
               : c.kind === 'exception'
                 ? // The exception's id as the ledger now numbers it (a `theirs` exception, linked from the commitment).
-                  { sentTurn: turn, kind: 'exception', agreement: a.id, with: a.with, exception: a.exceptions!.at(-1)!.id, ...parties }
+                  // An exception for some partners only is linked to them alone (the warnings read its holders from them).
+                  ((e) => ({
+                    sentTurn: turn,
+                    kind: 'exception' as const,
+                    agreement: a.id,
+                    with: e.parties?.[0] ?? a.with,
+                    exception: e.id,
+                    ...(e.parties ? { parties: e.parties } : parties),
+                  }))(a.exceptions!.at(-1)!)
                 : { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with, ...parties };
           out.push({ index, kind: c.kind, agreement: { id: a.id, status: a.status } });
         } else {

@@ -201,7 +201,10 @@ function tokenIds(text: string, kind: 't' | 'b'): Set<number> {
   return new Set([...text.matchAll(new RegExp(`<a ${kind}=(\\d{1,10})>`, 'g'))].map((m) => Number(m[1])));
 }
 
-/** The territories and bonuses an agreement covers by name: its scope, caps and exceptions (scope `all`: none). */
+/**
+ * The territories and bonuses an agreement covers by name: its scope, caps and the exceptions every party knows (scope
+ * `all`: none). An exception that names its partners (`parties`) is left out: only those partners know it (`scopedExceptions`).
+ */
 function coveredOf(a: Agreement): { territories: Set<number>; bonuses: Set<number> } {
   const territories = new Set<number>();
   const bonuses = new Set<number>();
@@ -211,7 +214,7 @@ function coveredOf(a: Agreement): { territories: Set<number>; bonuses: Set<numbe
     else for (const b of s.bonuses) bonuses.add(b);
   }
   for (const c of a.caps ?? []) territories.add(c.territory);
-  for (const e of a.exceptions ?? []) for (const t of e.territories) territories.add(t);
+  for (const e of a.exceptions ?? []) if (e.parties === undefined) for (const t of e.territories) territories.add(t);
   return { territories, bonuses };
 }
 
@@ -281,15 +284,27 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
     const parties = a.parties ?? [me, a.with];
     const mine = parties.includes(me);
     const aware = new Set([...parties, ...(a.knownTo ?? [])]);
-    const unaware = readers.filter((r) => !aware.has(r));
-    if (!unaware.length) continue;
+    const unawareOfIt = readers.filter((r) => !aware.has(r));
+    // An exception that names its partners is known to them and me alone: any other reader, a party of the pact
+    // included, may learn of it from its territories (the owner's keep-side-deals-private rule).
+    const scoped = (a.exceptions ?? [])
+      .filter((e) => e.parties !== undefined)
+      .map((e) => ({ unaware: readers.filter((r) => r !== me && !e.parties!.includes(r)), territories: e.territories.filter(territoryNamed) }))
+      .filter((e) => e.unaware.length && e.territories.length);
+    if (!unawareOfIt.length && !scoped.length) continue;
     const cov = coveredOf(a);
     const bonusTerritories = new Set<number>();
     for (const b of cov.bonuses) for (const t of input.bonuses?.get(b)?.territories ?? []) bonusTerritories.add(t);
-    const ps = parties.filter((p) => p !== me && named.has(p));
-    const ts = ascending([...cov.territories, ...bonusTerritories].filter(territoryNamed));
-    const bs = ascending([...cov.bonuses].filter(bonusNamed));
+    const ps = unawareOfIt.length ? parties.filter((p) => p !== me && named.has(p)) : [];
+    const ts = ascending([
+      ...(unawareOfIt.length ? [...cov.territories, ...bonusTerritories].filter(territoryNamed) : []),
+      ...scoped.flatMap((e) => e.territories),
+    ]);
+    const bs = unawareOfIt.length ? ascending([...cov.bonuses].filter(bonusNamed)) : [];
     if (!ps.length && !ts.length && !bs.length) continue;
+    // The readers who may learn something: those unaware of the agreement when it names any of it, plus those
+    // outside a named exception's partners when its territories are named.
+    const unaware = ascending([...unawareOfIt, ...scoped.flatMap((e) => e.unaware)]);
     const deal = dealBeside(parties);
     if (!mine && !deal) continue;
     const level = deal || ts.length || bs.length ? 'high' : 'low';

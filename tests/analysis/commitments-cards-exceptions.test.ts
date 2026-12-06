@@ -193,6 +193,38 @@ describe('exception: checked when declared', () => {
     expect(c.refused).toBeUndefined();
     expect(c.record).toEqual({ sentTurn: TURN, kind: 'exception', agreement: 'p1', with: P, exception: 'e1', parties: [P, OTHER] });
   });
+
+  describe("an exception's parties: some partners of a pact only", () => {
+    const pact = (): Agreement => ({ ...newAgreement('p1', P, 'agreed', 2, terms()), parties: [ME, P, OTHER], source: 'ledger' });
+    const ex = (parties: number[]): Commitment => ({ kind: 'exception', agreement: 'p1', territories: [4], fromTurn: 5, toTurn: 5, parties });
+
+    it('is recorded on the exception and the commitment, and only those partners need read the message', () => {
+      const c = one(ex([P]), { pacts: [pact()], audience: { kind: 'private', to: P } });
+      expect(c.refused).toBeUndefined();
+      expect(c.change?.agreement.exceptions).toEqual([{ id: 'e1', direction: 'theirs', territories: [4], fromTurn: 5, toTurn: 5, recordedTurn: 5, parties: [P] }]);
+      expect(c.record).toEqual({ sentTurn: TURN, kind: 'exception', agreement: 'p1', with: P, exception: 'e1', parties: [P] });
+      expect(c.carried).toMatch(/players 20 may take territory 4|player 20 may take territory 4/);
+    });
+
+    it('refused when a named partner would not read it', () => {
+      expect(one(ex([OTHER]), { pacts: [pact()], audience: { kind: 'private', to: P } }).refused).toMatch(/player 30/);
+    });
+
+    it('refused when it names me or a player outside the pact; deduplicated and sorted', () => {
+      expect(one(ex([ME]), { pacts: [pact()] }).refused).toMatch(/`parties` must be partners of pact p1: player 10 is you/);
+      expect(one(ex([OUT]), { pacts: [pact()] }).refused).toMatch(/player 40 is not one/);
+      expect(one(ex([OTHER, P, OTHER]), { pacts: [pact()] }).change?.agreement.exceptions?.[0]?.parties).toEqual([P, OTHER]);
+    });
+
+    it('on a two-party truce only the partner, and nothing stored', () => {
+      const c = one({ kind: 'exception', agreement: 'a1', territories: [4], fromTurn: 5, toTurn: 5, parties: [P] }, { agreements: [agreed()] });
+      expect(c.refused).toBeUndefined();
+      expect(c.change?.agreement.exceptions?.[0]).not.toHaveProperty('parties');
+      expect(one({ kind: 'exception', agreement: 'a1', territories: [4], fromTurn: 5, toTurn: 5, parties: [OTHER] }, { agreements: [agreed()] }).refused).toMatch(
+        /the partner of agreement a1: player 30 is not one/,
+      );
+    });
+  });
 });
 
 describe('commitmentWarnings: the new kinds', () => {
