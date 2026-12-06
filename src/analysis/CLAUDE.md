@@ -625,6 +625,31 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   take. Not done (owner): "the leftover rides the widest capture". Follow-up: rule 6 has no step when the only enemy
   front lies past a conceded border and the last neutral is taken (golden s246: its interior transfers vanish).
   Golden: 16 of 6253 plans changed — 6 in their orders, 2 in a move's reason only, 8 by the warning only.
+- **The leftover goes to sure captures before it idles (#953, owner request 2026-12-06, `src/analysis/plan/sure-leftover.ts`,
+  called from rule 5 in `plan/leftover.ts`).** Turn agents overrode the planner three times in a day: 18 spare armies
+  on a dead FFA corner, a 1v1's whole income on a border that could not hold either way, 9 idle beside a stack about to
+  fall. Once rule 5's holds are paid (the revival, #265, #215, the borders short before the strike stack), and with the
+  comfortable margins of my commander's territory, my held bonuses' borders and rule 1c's kept members held back, the
+  leftover first pays for neutral captures that win with chance 1 at the planner's sizing: bonus progress first (a
+  member of a bonus worth more than 0 by the game's values that I do not hold in full), then the cheapest, then id;
+  never a member of a bonus worth less than 0 nor a capture lowering income; pass 3's eligibility and economy, or a
+  cheap step into a positive bonus (at most `PLAIN_EXPANSION_LOSS` lost). Each goes through `tryExpand` (R3, rule 4d,
+  #593, T1, #319's bind) and is undone unless every attack on it is sure. A conceded border that no spend makes hold
+  (what stays, the whole leftover and the idle armies beside it still fall) attacks out to them, the deploy leaving
+  with the attack (`ps.sureTarget`, `sureConceded` in `plan/captures.ts`; a "… is conceded, but the deploy there leaves
+  with the attack …" line). Never a source: my commander's territory or the one it walks from (#282), a held bonus's
+  border (rule 1h), one facing an untrusted opponent (#275), a kept member (rule 1c), the strike stack; the 1v1 opening
+  guard (#506) is outside `avail`. Line: "a sure capture the leftover pays for before it idles (#953)". Off under
+  No-Split and the `complete-bonus` goal; `PlanOptions.sureLeftover: false` (tests of other rules,
+  `noSureLeftover` in tests/analysis/helpers.ts) and `experiments: ['legacy-leftover']` (byte-identical to before: all
+  6253 legacy plans match main). Golden: 37 of 6253 plans changed (27 synthetic, 10 suite), all 37 in their orders:
+  captures +39/−0 (37 plans up, none down), next income up on 1 and down on none, concessions unchanged; no commander
+  or truce territory left facing a larger enemy stack, one held-bonus territory (s540: a stack's source, no new
+  warning), no new "could be taken / holds by a handful" warning on a protected territory; 7 plans fund a capture on a
+  conceded border. Arena (paired against `legacy-leftover`, 20 seeds × both seats, 1v1): no fog 20–20, eliminations
+  19/19, territories lost 814 vs 805; fog 19–21, eliminations 14/14, lost 773 vs 757 — even within noise. 3-player FFA
+  under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome 1 game better for this rule, 0 worse;
+  standing 3 better, 0 worse, the rest the same.
 - **The bait note (#593 item 5c, `baitNote` in `src/analysis/plan/report.ts`).** A "Not attacking" reason that says a
   neighbour of mine could spare enough for an enemy territory (the cheap-looking ones) adds what that territory's owner's
   stacks beside it can move in before an attack lands (each less its guard, in view only) and what taking it costs
@@ -1994,7 +2019,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   byte-identical without them): `legacy-topup` (the #420 top-up on every non-primary border), `legacy-alone` (#773:
   an FFA's non-primary borders at the stacks alone, without the deploy share), `legacy-frontier`
   (rule 4d's total sums every border's full need) and `legacy-contact-holds` (#789: a 1v1 in contact spreads what is
-  left over floored borders even when that saves nothing) and `legacy-no-sure-strikes` (#813: no sure strikes). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
+  left over floored borders even when that saves nothing), `legacy-no-sure-strikes` (#813: no sure strikes) and
+  `legacy-leftover` (#953: no sure captures from the leftover). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
   **The FFA arena (#870, `playArenaFfa`, `scripts/arena-ffa.mjs`):** 3 to 6 seats on a map of ~50 territories a seat,
   the move order rotating; an elimination is credited to the seat that took the most of the loser's last land. One seat
   plays a variant, the others today's planner, paired against the same seed with today's planner on every seat.
