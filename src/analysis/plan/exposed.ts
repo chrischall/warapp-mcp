@@ -1,0 +1,81 @@
+// #969 (filed from the gameplay session 2026-12-06, a follow-up of the #966 review): in a 3-player free-for-all an
+// opponent took 10 of my 1–2-army captures in one turn, each beside a large stack of his: the armies were free kills
+// and the income never arrived. A capture that brings no bonus progress and breaks no bonus (plain expansion: pass 3,
+// rule 5b, and #953's sure captures) is now ranked after every such capture that no enemy stack can take back next
+// turn. "Can take it back": an enemy stack in view beside it, its movable armies (less its guard, a commander as 7;
+// threats.ts `forceAt` with no deploy, no trend and only what is in view, its owner's team together) exceed the
+// survivors the capture leaves there. Ranked last, never skipped: the armies still take it when nothing safer is left.
+// Exempt (keep their rank): bonus progress — a member of a bonus worth completing (rule 4's economic bonuses, net
+// above 0 and paying back) or a focused territory —, a capture breaking its owner's positive bonus, and a #281 denial
+// (land a static seat left, which the stack beside it takes either way). A step into a bonus too costly to finish is
+// no progress here: on a map whose every territory is in a bonus, #953's wider "progress" exempted every neutral (the
+// arena never changed a plan), and the live case's captures were such steps.
+// Off under No-Split: the whole stack attacks, so what a capture leaves is not its sized cost's survivors (and the
+// golden corpus showed the reorder only costing No-Split plans a capture: the safe one took the source's one order).
+// `PlanOptions.exposedLast: false` or `experiments: ['legacy-exposed']` restores the old order (byte-identical).
+import type { PlanCtx, PlanState } from './state.js';
+import type { Targets } from './targets.js';
+import type { Threats } from './threats.js';
+
+/** `PlanOptions.experiments` entry that restores the capture order before #969 (research: the arena's paired runs). */
+export const LEGACY_EXPOSED = 'legacy-exposed';
+
+/** Research only (#969's measurement): skip an exposed plain capture instead of ranking it last. */
+export const EXPOSED_SKIP = 'exposed-skip';
+
+/** Whether #969's order runs on this plan. */
+export const exposedLastOn = (pc: Pick<PlanCtx, 'opts' | 'noSplit'>): boolean =>
+  !pc.noSplit && pc.opts.exposedLast !== false && pc.opts.experiments?.includes(LEGACY_EXPOSED) !== true;
+
+/** #969 research: whether an exposed plain capture is skipped rather than ranked last. */
+export const exposedSkip = (pc: Pick<PlanCtx, 'opts' | 'noSplit'>): boolean => exposedLastOn(pc) && pc.opts.experiments?.includes(EXPOSED_SKIP) === true;
+
+/** #969's bonus progress: `t` is a member of a bonus worth completing (rule 4's economic bonuses) or focused. */
+export const bonusProgress = (pc: Pick<PlanCtx, 'inFocus'>, tgt: Pick<Targets, 'economicMember'>, t: number): boolean =>
+  tgt.economicMember.has(t) || pc.inFocus(t);
+
+/** `t` is a player's, and taking it breaks a bonus worth more than 0 that player holds in full. */
+export const breaksBonus = (pc: Pick<PlanCtx, 'g' | 'bonusesWith' | 'bonusTs' | 'territories'>, t: number): boolean => {
+  const o = pc.territories.get(t)?.owner;
+  if (o?.kind !== 'player') return false;
+  return (pc.bonusesWith.get(t) ?? []).some(
+    (id) =>
+      pc.g.bonusById.get(id)!.value > 0 &&
+      pc.bonusTs.get(id)!.every((x) => {
+        const y = pc.territories.get(x)?.owner;
+        return y?.kind === 'player' && y.playerId === o.playerId;
+      }),
+  );
+};
+
+/**
+ * #969: whether an enemy stack beside `t` can take it back next turn once captured with `survivors` left there: the
+ * strongest force of stacks in view beside it (no deploy, no trend; `gone`, the territories this plan takes, stand no
+ * stack) has more movable armies than the survivors.
+ */
+export function retakeable(threats: Pick<Threats, 'forceAt'>, t: number, survivors: number, gone: (n: number) => boolean): boolean {
+  const f = threats.forceAt(t, gone, { trend: false, allPlayers: false, nextTurn: true, deployCap: 0, seenOnly: true });
+  return f !== null && f.threat > survivors;
+}
+
+/**
+ * #969: of `ids`, the plain captures (no bonus progress, no break, no #281 denial) an enemy stack can take back next
+ * turn ({@link retakeable}), each judged on `survivorsOf`. Empty when the rule is off.
+ */
+export function exposedPlain(
+  pc: PlanCtx,
+  ps: Pick<PlanState, 'captured'>,
+  threats: Pick<Threats, 'forceAt'>,
+  tgt: Pick<Targets, 'denials' | 'economicMember'>,
+  ids: Iterable<number>,
+  survivorsOf: (t: number) => number,
+): Set<number> {
+  const out = new Set<number>();
+  if (!exposedLastOn(pc)) return out;
+  const gone = (n: number) => ps.captured.has(n);
+  for (const t of ids) {
+    if (tgt.denials.has(t) || bonusProgress(pc, tgt, t) || breaksBonus(pc, t)) continue;
+    if (retakeable(threats, t, survivorsOf(t), gone)) out.add(t);
+  }
+  return out;
+}

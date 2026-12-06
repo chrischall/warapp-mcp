@@ -695,6 +695,29 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   vs 897, income at turn 15 1348 vs 1203; fog wins 22–18, eliminations 19/12, lost 646 vs 861, income 1176 vs 1022.
   3-player FFA under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome 1 game better for this rule, 0
   worse; standing 19 better, 5 worse (sign test p 0.007), the rest the same.
+- **Captures a stack can retake rank last (#969, gameplay session 2026-12-06, `src/analysis/plan/exposed.ts`).** In a
+  3-player FFA an opponent took 10 of my 1–2-army captures in one turn, each beside a large stack of his. Pass 3 (by
+  `plainOrderCosts`), rule 5b (`afterLeftoverCaptures`) and #953's sure captures (by rank, then cost) now rank a capture
+  that an enemy stack can take back next turn after every candidate none can: `retakeable` — the strongest force of
+  stacks in view beside it (threats.ts `forceAt` with no deploy, no trend, `seenOnly`; each less its guard, a commander
+  as 7, the captured territories standing none) has more armies than the survivors the capture leaves there (its sized
+  cost less the defenders' kills). Exempt, keeping their rank: bonus progress (a member of rule 4's economic bonuses, or
+  focused; a step into a bonus too costly to finish is no progress here — #953's wider "a positive bonus I do not hold"
+  exempted every arena neutral), a capture breaking its owner's positive bonus, and a #281 denial. Ranked last, never
+  skipped: the armies still take it when nothing safer is left. Off under No-Split (the whole stack lands, not the sized
+  cost; the golden corpus showed it only costing No-Split plans a capture). Off with `PlanOptions.exposedLast: false` or
+  `experiments: ['legacy-exposed']` (byte-identical to before: all 6253 legacy plans match main); `exposed-skip`
+  (research only) skips them instead. Golden: 35 of 6253 plans changed (0 synthetic, 35 suite), 6 in their orders:
+  captures +4/−4 (no plan's count up or down; u957/u959 and u1136/u1138 take the safe neutral for the exposed one, u3655
+  sends #288's leftover with the other capture), next income and concessions unchanged on all, no commander or held-bonus
+  territory left weaker; the other 29 by rationale only (line order, a "Do not expand" line). Skipping measured worse:
+  251 plans, 128 in orders, captures +20/−127 (108 plans down), concessions more in 4, a held-bonus territory weaker
+  in 4. Arena (paired against `legacy-exposed`, 20 seeds × both seats, 1v1): no fog and fog every game identical (20–20,
+  eliminations 18/18, territories lost 811/811 and 779/779): on the arena's maps (every territory in a small bonus,
+  all economic) the rule never changes a plan — 0 of ~350 sampled arena plans differed, skip included.
+  3-player FFA under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome and standing the same in all 60;
+  `exposed-skip` the same in all 60 too. The arena cannot measure this rule; the live case (big uneconomic bonuses,
+  stacks in view) is where it acts.
 - **The bait note (#593 item 5c, `baitNote` in `src/analysis/plan/report.ts`).** A "Not attacking" reason that says a
   neighbour of mine could spare enough for an enemy territory (the cheap-looking ones) adds what that territory's owner's
   stacks beside it can move in before an attack lands (each less its guard, in view only) and what taking it costs

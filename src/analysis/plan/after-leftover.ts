@@ -10,6 +10,7 @@ import { neighborsOf } from '../graph.js';
 import { lateArrivals, type Holds } from './holds.js';
 import type { Captures } from './captures.js';
 import type { DeployBook } from './orders.js';
+import { exposedPlain, exposedSkip } from './exposed.js';
 import { PLAIN_EXPANSION_LOSS } from './shared.js';
 import type { PlanCtx, PlanState } from './state.js';
 import type { Targets } from './targets.js';
@@ -148,7 +149,11 @@ export function afterLeftoverCaptures(
     (tg) => state.get(tg.id)?.owner.kind === 'neutral' && !captured.has(tg.id) && tg.sources.some((x) => sources.includes(x)),
   );
   const order = plainOrderCosts(pc, tgt, eligible.map((tg) => tg.id));
-  const candidates = eligible.sort((a, b) => order.get(a.id)! - order.get(b.id)! || a.cost - b.cost || a.id - b.id);
+  // #969: a capture with no bonus progress or break that an enemy stack beside it can take back next turn ranks last.
+  const exposed = exposedPlain(pc, ps, threats, tgt, eligible.map((tg) => tg.id), tgt.survivorsOf);
+  const candidates = eligible
+    .filter((tg) => !(exposedSkip(pc) && exposed.has(tg.id)))
+    .sort((a, b) => Number(exposed.has(a.id)) - Number(exposed.has(b.id)) || order.get(a.id)! - order.get(b.id)! || a.cost - b.cost || a.id - b.id);
   for (const tg of candidates) {
     const t = tg.id;
     const gain = gainWith([t]);
