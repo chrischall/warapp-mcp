@@ -5512,6 +5512,16 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
               ...(headroom.omittedPartners ? { headroomOmittedPartners: headroom.omittedPartners } : {}),
               ...(chatWarnings.length ? { chatWarnings } : {}),
               ...(game_note !== undefined ? { gameNote: { text: cleanNote(game_note), saved: 'once the orders are sent' } } : {}),
+              // The "why" the token binds, as the decision log will keep it (names scrubbed).
+              ...(override_reason !== undefined || override_by !== undefined
+                ? {
+                    override: {
+                      ...(override_by !== undefined ? { by: override_by } : {}),
+                      ...(override_reason !== undefined ? { reason: scrubNames(override_reason, game.players) } : {}),
+                      logged: 'once the orders are sent (dropped when they match the logged plan)',
+                    },
+                  }
+                : {}),
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
           },
