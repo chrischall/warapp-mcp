@@ -148,7 +148,9 @@ describe('bonusDelay weighs every bonus the orders finish (#505)', () => {
     expect(w).toContain(
       'These orders finish bonus South America on turn 3 instead of turn 2, but bonus Scandinavia on turn 2 instead of turn 3 (#505); net −2 armies of bonus income by turn 5',
     );
-    expect(w).toContain('territory 2 toward bonus South America');
+    // Review of #927 item 2: the cause names the bonus delayed and the bonus gained, not only the dropped capture.
+    expect(w).toContain(': the loss is in bonus South America, the gain in bonus Scandinavia.');
+    expect(w).toContain("They drop the default plan's capture of territory 2 (toward bonus South America, rule 4f's nearest bonus)");
     expect(w).not.toMatch(/refus|blocked/i);
   });
 
@@ -160,9 +162,11 @@ describe('bonusDelay weighs every bonus the orders finish (#505)', () => {
     expect(d.delays.map((x) => x.bonusId)).toEqual([100]);
     expect(d.net).toBeLessThan(0);
     const w = bonusDelayWarning(d)!;
-    expect(w).toMatch(/^These orders finish bonus West on turn \d+ instead of turn \d+ \(#505\): they drop the default plan's capture of territory 2 toward it/);
+    expect(w).toMatch(/^These orders finish bonus West on turn \d+ instead of turn \d+ \(#505\): the loss is in bonus West\./);
+    expect(w).toContain("They drop the default plan's capture of territory 2 (toward bonus West, rule 4f's nearest bonus)");
     expect(w).not.toContain('but bonus');
     expect(w).not.toContain('net ');
+    expect(w).not.toContain('the gain');
   });
 
   it('leaves the default plan unchanged', () => {
@@ -172,5 +176,82 @@ describe('bonusDelay weighs every bonus the orders finish (#505)', () => {
     bonusDelay({ input: i, plan, given: NORTH });
     expect(JSON.stringify(plan)).toBe(before);
     expect(JSON.stringify(planTurn(RACE(5)))).toBe(before);
+  });
+});
+
+// Review of #927. A hub (1) with South America = {2,3} behind 2, Scandinavia = {4}, one 7-army neutral beside the hub,
+// and Bog = {5}, a negative bonus, one 1-army neutral beside it. The hub's 6 armies take South America's 3-army 2 this
+// turn (the plan), but not Scandinavia's 7 until two turns' armies stand together.
+const HUB = (bog: boolean): PlanInput => {
+  const map: GameMap = {
+    id: 79,
+    name: 'hub',
+    territories: [
+      { id: 1, name: 'hub', connectedTo: bog ? [2, 4, 5, 6] : [2, 4, 6] },
+      { id: 2, name: 's1', connectedTo: [1, 3] },
+      { id: 3, name: 's2', connectedTo: [2] },
+      { id: 4, name: 'n1', connectedTo: [1] },
+      ...(bog ? [{ id: 5, name: 'bog', connectedTo: [1] }] : []),
+      { id: 6, name: 'e1', connectedTo: [1, 7] },
+      { id: 7, name: 'e2', connectedTo: [6, 8] },
+      { id: 8, name: 'e3', connectedTo: [7, 9] },
+      { id: 9, name: 'e4', connectedTo: [8] },
+    ],
+    bonuses: [
+      { id: 100, name: 'South America', value: 3, territoryIds: [2, 3], bonusIds: [] },
+      ...(bog ? [] : [{ id: 200, name: 'Scandinavia', value: 3, territoryIds: [4], bonusIds: [] }]),
+      ...(bog ? [{ id: 300, name: 'Bog', value: -2, territoryIds: [5], bonusIds: [] }] : []),
+    ],
+    distributionModes: [],
+  };
+  const board: BoardState = {
+    source: 'gamefeed',
+    verified: false,
+    territories: [
+      t(1, ME, 1),
+      t(2, 'neutral', 3),
+      t(3, 'neutral', 3),
+      t(4, 'neutral', 7),
+      ...(bog ? [t(5, 'neutral', 1)] : []),
+      ...[6, 7, 8].map((id) => t(id, 'neutral', 3)),
+      t(9, FOE, 5),
+    ],
+  };
+  return {
+    graph: buildGraph(map),
+    board,
+    me: ME,
+    income: 5,
+    settings: { baseIncome: 5, luckModifier: 0, roundingMode: 'StraightRound', offensiveKillRate: 60, defensiveKillRate: 70 },
+    turn: 1,
+    game: { players: [{ id: ME, state: 'Playing' }, { id: FOE, state: 'Playing' }], turn: 1, fog: 'NoFog' },
+  };
+};
+
+describe('bonusDelay counts every bonus whose finish moves (#927 review)', () => {
+  it('counts a bonus finished sooner by armies stacked at its border, with no attack into it this turn', () => {
+    const i = HUB(false);
+    const plan = planTurn(i);
+    expect(planCloseness(plan)!.nearest).toBe(100);
+    expect(plan.moves.map((m) => m.to)).toEqual([2]);
+    // Stack the whole deploy on the hub: no attack, so no order touches Scandinavia this turn.
+    const stack = { deploys: [{ territoryId: 1, armies: 5 }], moves: [] };
+    // South America (+3) one turn later, Scandinavia (+3) one turn sooner: the gain makes up for the delay.
+    expect(bonusDelay({ input: i, plan, given: stack })).toBeUndefined();
+  });
+
+  it('counts completing a negative bonus sooner as a loss', () => {
+    const i = HUB(true);
+    const plan = planTurn(i);
+    expect(plan.moves.some((m) => m.to === 5)).toBe(false);
+    const d = bonusDelay({ input: i, plan, given: { deploys: [{ territoryId: 1, armies: 5 }], moves: [{ from: 1, to: 5, armies: 5 }] } })!;
+    const bog = d.delays.find((x) => x.bonusId === 300)!;
+    // Held after this turn on the given orders; not by the horizon on the plan's.
+    expect(bog).toEqual({ bonusId: 300, bonus: 'Bog', value: -2, plannedTurn: d.horizon + 1, givenTurn: 1 });
+    expect(d.gains).toEqual([]);
+    const sa = d.delays.find((x) => x.bonusId === 100)!;
+    // Bog costs 2 a turn for the 4 turns to the horizon, on top of South America's delay.
+    expect(d.net).toBe(-3 * (sa.givenTurn - sa.plannedTurn) - 2 * 4);
+    expect(bonusDelayWarning(d)).toContain('negative bonus Bog (-2) on turn 1 instead of after turn 5');
   });
 });
