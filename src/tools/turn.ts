@@ -172,7 +172,7 @@ import {
   type TrendSource,
 } from '../trend.js';
 import { writeGameRecord } from '../replay.js';
-import { gameOutlook } from '../analysis/outlook.js';
+import { gameOutlook, type OutlookAlliances } from '../analysis/outlook.js';
 import { farSummary, nearPlayers, opponentScope } from '../analysis/scale.js';
 import { atWarWith, coalitionAdvice, leaderBonuses, surrenderStreak } from '../analysis/coalition.js';
 import { holdsSeat } from '../player-states.js';
@@ -2960,6 +2960,21 @@ async function coalitionFor(
   });
 }
 
+/**
+ * Owner decision 2026-12-06 ("hopeless counts alliances"): the alliances the outlook's crossed-line text counts, from
+ * {@link truceRelations}: my binding (active or in-notice) truces, pacts, cards and mod alliances, and the players at
+ * peace with a player through pacts I am not in (a broken pair left out). `undefined` with none. Text only.
+ */
+export function outlookAlliances(
+  truces: { relations: readonly Pick<PlanRelation, 'player' | 'state'>[]; pacts: readonly KnownPact[] } | undefined,
+): OutlookAlliances | undefined {
+  if (!truces) return undefined;
+  const mine = [...new Set(truces.relations.filter((r) => r.state !== 'broken').map((r) => r.player))].sort((a, b) => a - b);
+  const { pacts } = truces;
+  if (!mine.length && !pacts.length) return undefined;
+  return { mine, peersOf: (player) => atPeaceWith(pacts, player) };
+}
+
 /** My teammates by the plan's team map (`undefined` outside a team game): the `friends` the situation and options read. */
 function setupFriends(setup: Awaited<ReturnType<typeof livePlanSetup>>, me: Player): Set<number> | undefined {
   const teams = setup.teams;
@@ -3538,6 +3553,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // outlook's: its income lean and surrender line no longer read even on incomes the plan puts several times
       // mine. After the plan, so no order reads it (the planner acts on winning and losing only, #201).
       const planIncomes = turn !== null ? planIncomesFor(planLog ? await planLog.log : undefined, turn, estimates) : new Map<number, Map<number, number>>();
+      // Owner decision 2026-12-06 ("hopeless counts alliances"): the crossed line's text counts my allies and the
+      // leader's; after the plan, so nothing the plan reads changes (text only).
+      const alliances = outlookAlliances(truces);
       if (turn !== null && (plan.front || plan.profile.standing === 'ahead' || plan.profile.standing === 'behind' || planIncomes.size))
         outlook = gameOutlook({
           ...outlookInput,
@@ -3546,7 +3564,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             : {}),
           standing: plan.profile.standing,
           ...(planIncomes.size ? { planIncomes } : {}),
+          ...(alliances ? { alliances } : {}),
         });
+      else if (alliances && outlook.surrenderLine?.crossed) outlook = gameOutlook({ ...outlookInput, alliances });
       // #194: since last turn — this turn's income (cards aside) against the next income the previous
       // turn's plan expected, and what was lost since the previous board. Read before this turn's write.
       const expectedNow =

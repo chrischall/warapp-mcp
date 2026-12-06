@@ -206,6 +206,12 @@ export const ARMY_LEAD_AHEAD_RATIO = 3;
 /** #436: consecutive turns under the line before the surrender line is crossed (owner). */
 export const SURRENDER_TURNS = 3;
 /**
+ * Owner decision 2026-12-06: when a game is hopeless, the one point at which surrender is advised — my income below this
+ * share of the strongest's for {@link SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back.
+ * Stated in the crossed line's advice only (the line itself crosses at {@link INCOME_BEHIND_RATIO}); nothing acts on it.
+ */
+export const SURRENDER_HOPELESS_RATIO = 1 / 3;
+/**
  * #623: turns that never count toward the surrender line, at least. An opening is no evidence of a lost game:
  * nobody has completed much, and the income estimates rest on a sliver of each frontier. Unmeasured.
  */
@@ -424,6 +430,33 @@ export interface SurrenderLine {
    * coalition check reads them). Absent otherwise.
    */
   opponents?: OpponentIncome[];
+  /**
+   * Owner decision 2026-12-06 ("hopeless counts alliances"), computed in a free-for-all ONLY once the line has crossed
+   * (absent: not computed, never "not hopeless"), with an ally on my side or a strongest side of more than the leader
+   * ({@link OutlookAlliances}): my side's income (mine and my active allies') against the strongest side's (the largest
+   * of every opponent's side: it and those at peace with it), on the latest turn's estimates. TEXT ONLY: nothing acts on it.
+   */
+  hopeless?: HopelessSides;
+}
+
+/** Owner decision 2026-12-06: the two sides the crossed line's "hopeless" compares (GameFeed ids, me first, the leader first). */
+export interface HopelessSides {
+  mySide: number;
+  theirSide: number;
+  /** mySide ÷ theirSide, rounded to 2 places (`null` when theirSide is 0). */
+  ratio: number | null;
+  members: { mine: number[]; theirs: number[] };
+}
+
+/**
+ * Owner decision 2026-12-06: who is allied with whom, for the crossed line's "hopeless" text only (never the line's
+ * crossing, never the plan). From the tool layer's relations, never invented: `mine` my binding (active or in-notice)
+ * truces, pacts and alliances; `peersOf(player)` the players at peace with `player` through pacts I am not in (a broken
+ * pair left out). A player out of the game, a static seat, me, or one with no income figure is left out here.
+ */
+export interface OutlookAlliances {
+  mine: readonly number[];
+  peersOf: (player: number) => readonly number[];
 }
 
 /** #436: the pace line — both incomes and their change per turn over the turns judged. */
@@ -671,6 +704,8 @@ interface OutlookInput {
    * thin turn in the window holds past the window's oldest turn ({@link surrenderStreak}).
    */
   surrenderLog?: Readonly<Record<string, LoggedIncomeTurn>>;
+  /** Owner decision 2026-12-06: the alliances the crossed line's "hopeless" text counts ({@link OutlookAlliances}). Text only. */
+  alliances?: OutlookAlliances;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -691,6 +726,56 @@ function ownersOf(g: MapGraph, b: BoardState): Map<number, string> {
     m.set(t.territoryId, t.owner.kind === 'player' ? `p${t.owner.playerId}` : 'n');
   }
   return m;
+}
+
+/**
+ * Owner decision 2026-12-06 ("hopeless counts alliances"): my side (me and my allies still in the game with a figure)
+ * against the strongest side: over every opponent with a figure, its side (itself, then those at peace with it by figure
+ * descending then id, each admitted only at peace with every member already on it; me, my allies, anyone out of the
+ * game and anyone with no figure left out), summed on the latest turn's estimates, the largest
+ * taken (a tie to the side holding the line's leader, then the lowest id). Its members are named the line's leader first
+ * when in it, else its largest figure (then lowest id), the rest ascending. `undefined` when my side has no ally and the
+ * strongest side is the leader alone: the single-player text stands. Pure; text only.
+ */
+function hopelessSides(
+  alliances: OutlookAlliances,
+  a: {
+    me: number;
+    mine: number;
+    leader: number;
+    theirs: number;
+    figures: readonly OpponentIncome[];
+    inGame: (id: number) => boolean;
+  },
+): HopelessSides | undefined {
+  const figure = (id: number) => (id === a.leader ? a.theirs : a.figures.find((x) => x.playerId === id)?.estimate);
+  const counted = (ids: readonly number[], skip: ReadonlySet<number>) =>
+    [...new Set(ids)].filter((id) => !skip.has(id) && a.inGame(id) && figure(id) !== undefined).sort((x, y) => x - y);
+  const myAllies = counted(alliances.mine, new Set([a.me, a.leader]));
+  const anchors = counted([a.leader, ...a.figures.map((x) => x.playerId)], new Set([a.me, ...myAllies]));
+  // A peer joins only at peace with every member already on the side (anchor first, then its peers by figure, then id):
+  // two players who broke with each other never sum on one side, which would err toward "hopeless".
+  const atPeace = (x: number, y: number) => alliances.peersOf(x).includes(y);
+  const sides = anchors.map((id) => {
+    const peers = counted(alliances.peersOf(id), new Set([a.me, id, ...myAllies])).sort((x, y) => figure(y)! - figure(x)! || x - y);
+    const ids = [id];
+    for (const p of peers) if (ids.every((m) => atPeace(m, p))) ids.push(p);
+    return { ids, sum: round2(ids.reduce((n, x) => n + figure(x)!, 0)), leader: ids.includes(a.leader) };
+  });
+  const best = sides.sort((x, y) => y.sum - x.sum || Number(y.leader) - Number(x.leader) || Math.min(...x.ids) - Math.min(...y.ids))[0];
+  if (!best) return undefined;
+  const head = best.leader
+    ? a.leader
+    : [...best.ids].sort((x, y) => figure(y)! - figure(x)! || x - y)[0]!;
+  const theirs = [head, ...best.ids.filter((id) => id !== head).sort((x, y) => x - y)];
+  if (!myAllies.length && theirs.length === 1 && head === a.leader) return undefined;
+  const mySide = round2(myAllies.reduce((n, id) => n + figure(id)!, a.mine));
+  return {
+    mySide,
+    theirSide: best.sum,
+    ratio: best.sum > 0 ? round2(mySide / best.sum) : null,
+    members: { mine: [a.me, ...myAllies], theirs },
+  };
 }
 
 export function gameOutlook(input: OutlookInput): GameOutlook {
@@ -1578,10 +1663,31 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           turnsBelow ? `; ${turnsBelow} earlier turn${turnsBelow === 1 ? '' : 's'} below stand${turnsBelow === 1 ? 's' : ''}` : ''
         }. No surrender advice on a thin read.`
       : undefined;
+    // Owner decision 2026-12-06 ("hopeless counts alliances"): in a free-for-all, my side and the strongest side each
+    // count their allies, on the same latest-turn estimates the line reads. Text only.
+    const hopeless =
+      crossed && !teamGame && lastIncome.theirs.team === undefined && input.alliances && latestOpponents
+        ? hopelessSides(input.alliances, {
+            me,
+            mine: lastIncome.mine,
+            leader: lastIncome.theirs.playerId,
+            theirs: lastIncome.theirs.estimate,
+            figures: latestOpponents,
+            inGame: (id) => stillPlaying(id) && !seats.has(id) && players.some((x) => x.id === id),
+          })
+        : undefined;
+    const sideText = (ids: readonly number[], first: string) =>
+      ids.length > 1 ? `${first} with ${ids.slice(1).map((id) => `player ${id}`).join(', ')}` : `${first} alone`;
+    const hopelessText = hopeless
+      ? `hopeless: my side's income (${sideText(hopeless.members.mine, 'me')}) below a third of the strongest side's (${sideText(
+          hopeless.members.theirs,
+          `player ${hopeless.members.theirs[0]}`,
+        )}), ~${hopeless.mySide} against ~${hopeless.theirSide} now (a third is ~${round2(SURRENDER_HOPELESS_RATIO * hopeless.theirSide)}), for ${SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back.`
+      : `hopeless (below a third of ${who}'s income, now ~${round2(SURRENDER_HOPELESS_RATIO * lastIncome.theirs.estimate)}, for ${SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back).`;
     const advice = thinText
       ? thinText
       : crossed
-      ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap.`
+      ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap. This is a warning, not a call to surrender now: look for alliances and a way back first, and surrender only when the game is ${hopelessText}`
       : closer
         ? `Under the surrender line for ${turnsBelow} turn${turnsBelow === 1 ? '' : 's'} (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}), but bonus ${closer.bonus} (+${closer.value}) is in reach and would close the gap.`
         : `Under the surrender line for ${turnsBelow} of the ${SURRENDER_TURNS} turns it needs (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}).`;
@@ -1600,6 +1706,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       ...(lastThin ? { thin: lastThin } : {}),
       advice,
       ...(crossed && latestOpponents?.length ? { opponents: latestOpponents } : {}),
+      ...(hopeless ? { hopeless } : {}),
     };
   }
   const measure = teamGame
