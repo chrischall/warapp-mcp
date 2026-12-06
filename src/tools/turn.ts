@@ -245,7 +245,20 @@ import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartner
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { historyAskedRecently } from './game-facts.js';
-import { LEAN_MORE, leanCardPlans, leanCards, leanFogWarnings, leanIntel, leanLists, leanMods, leanRationale, leanRelations } from './plan-lean.js';
+import {
+  LEAN_MORE,
+  leanCardPlans,
+  leanCards,
+  leanContact,
+  leanFogWarnings,
+  leanIntel,
+  leanLists,
+  leanMods,
+  leanRationale,
+  leanRelations,
+  leanStrategy,
+  leanWarnings,
+} from './plan-lean.js';
 import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
 
 const VIEWS = ['compact', 'full'] as const;
@@ -3186,9 +3199,10 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '`cards` (what the plan plays, discards or advises: `cards.advice` holds Order Delay, Blockade, Bomb, Diplomacy, ' +
           'Sanctions, Airlift, Gift and spy-card advice, each with an `order` to pass to warapp_submit_turn, never added to ' +
           '`orders`, save a completing Gift and a Reconnaissance); `airliftPlan`, `bombPlan` and `blockadePlan` (an ' +
-          'alternative beside the plan when you hold that card; the plain `orders` never change); `warnings` (whole: the ' +
-          'first ones lead with what must not be missed — unread private chat to you, a surrender waiting on your acceptance, ' +
-          'a commander left takeable, the surrender or coalition advice); `rationale`. ' +
+          'alternative beside the plan when you hold that card; the plain `orders` never change; the default answer keeps only its card plays, `cardOrders`); `warnings` (repeated ones folded, ' +
+          '`warningsOmitted` counting them, the safety lines always whole; the first ones lead with what must not be missed — ' +
+          'unread private chat to you, a surrender waiting on your acceptance, ' +
+          'a commander left takeable, the surrender or coalition advice); `rationale` (folded likewise, `rationaleOmitted`). ' +
           'With no `goal` the game profile picks it (defend when behind outside a 1v1, else balanced; in an FFA with two or ' +
           `more opponents no second front; ahead in a 1v1, fog pressure up to ${AHEAD_PRESSURE_FACTOR}× a typical neutral ` +
           'capture). An opponent next to the fog may be pressured: each of its visible territories attacked, sized for its ' +
@@ -4106,6 +4120,14 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             const hits = game.players.filter((p) => p.name === n);
             return hits.length === 1 ? hits[0]!.id : undefined;
           };
+          // Owner, 2026-12-05: repeated warning and reasoning lines fold (the safety lines whole), counted in *Omitted.
+          // A border's worth is the bonus value behind it (every bonus hold it borders); contact, every opponent a
+          // border hold, a strike or a "could be taken" warning names (the brief's rows, before the lean caps).
+          const behind = new Map<number, number>();
+          for (const hold of brief.bonuses) for (const bd of hold.borders) behind.set(bd.territory, (behind.get(bd.territory) ?? 0) + hold.value);
+          const warningsLean = leanWarnings(leanFogWarnings(warnings, idOfName), { bonusValueOf: (t) => behind.get(t) ?? 0 });
+          const contact = leanContact({ borders: brief.borders, strikes: brief.strikes }, warnings);
+          const rationaleLean = leanRationale(coordLines.length ? [...plan.rationale, ...coordLines] : plan.rationale, { contact });
           return {
             game: { id: game.id, turn: currentTurn(game) },
             player: { id: me.id },
@@ -4132,10 +4154,12 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             ...(setup.commerce ? { commerce: setup.commerce } : {}),
             ...(cardsLean ? { cards: cardsLean } : {}),
             ...leanCardPlans([airlift, bomb, wallPlan]),
-            ...(strategyView ? { strategy: strategyView } : {}),
+            ...(strategyView ? { strategy: leanStrategy(strategyView) } : {}),
             ...(factsView ? { facts: factsView } : {}),
-            warnings: leanFogWarnings(warnings, idOfName),
-            rationale: leanRationale(coordLines.length ? [...plan.rationale, ...coordLines] : plan.rationale),
+            warnings: warningsLean.lines,
+            ...(warningsLean.omitted ? { warningsOmitted: warningsLean.omitted } : {}),
+            rationale: rationaleLean.lines,
+            ...(rationaleLean.omitted ? { rationaleOmitted: rationaleLean.omitted } : {}),
             more: LEAN_MORE,
           };
         });
