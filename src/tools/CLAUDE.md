@@ -802,6 +802,15 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   them among the arguments a full-argument confirm must repeat (the token binds them). When the pending
   store will not keep the submit (`put` false), `submit` still carries the token, no `confirmTool`, and `confirmWith`
   (`FULL_CONFIRM_ONLY`: the full-argument warapp_submit_turn confirm only); tests/check-plan-hardening.test.ts.
+- **Orders that complete a bonus worth 0 or less are warned of (#952, after #950's `paidCompletions`; report only, never
+  a refusal).** `src/tools/bonus-cost.ts`, pure and shared: `bonusCosts` reads my orders run alone (check_plan: the
+  stress test's `baseline`; submit_turn's preview: `simulateMyOrders` on the headroom input, Airlifts before the moves)
+  and lists each bonus worth ≤ 0 at the game's values (`mapOf`'s overrides) that I hold in full after and did not at the
+  start, named by the move that took its last member (its 1-based place in the given `orders`). `bonusCostWarnings`:
+  "Order N completes bonus B ⟦name⟧ worth −4 (territory T): it costs 4 income a turn.", for 0 "…: it pays nothing in this
+  game." Both tools' `warnings`; no lean family matches it, so the lean check and the folded preview keep it whole. The
+  brief's free captures say `costs: <abs value>` (or `paysNothing: true` for 0) beside `completes: false`
+  (`freeCapturesView`; the brief itself drops 0 bonuses). tests/bonus-cost.test.ts, tests/bonus-cost-tools.test.ts.
 - **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found
   "nothing committed").** Every view, `structured: true` included, carries `committed: { committed, orderCount? }`
   (`committedView`, src/tools/turn.ts): GameFeed's `hasCommittedOrders` for my seat and, when true, the orders

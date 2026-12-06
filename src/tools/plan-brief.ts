@@ -107,7 +107,15 @@ export function freeCapturesView(rows: readonly FreeCapture[], map: GameMap, max
       movable: r.movable,
       deploy: r.deploy,
       ...(r.attackersIfReinforced !== undefined ? { attackersIfReinforced: r.attackersIfReinforced } : {}),
-      bonuses: r.bonuses.map((b) => ({ ...bonus(b.id), value: b.value, missingAfter: b.missingAfter, completes: b.missingAfter === 0 && b.value > 0 })),
+      // #952: a capture that would complete a bonus worth less than 0 says what it costs, one worth 0 that it pays nothing.
+      bonuses: r.bonuses.map((b) => ({
+        ...bonus(b.id),
+        value: b.value,
+        missingAfter: b.missingAfter,
+        completes: b.missingAfter === 0 && b.value > 0,
+        ...(b.missingAfter === 0 && b.value < 0 ? { costs: -b.value } : {}),
+        ...(b.missingAfter === 0 && b.value === 0 ? { paysNothing: true as const } : {}),
+      })),
       exposes: r.exposes.map((x) => ({ territory: name(x.territory), player: x.player })),
       ...(r.foggedBeside ? { foggedBeside: r.foggedBeside } : {}),
     })),
