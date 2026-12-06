@@ -756,7 +756,8 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
             ? 0
             : deployReaching(player, [...p.stacks.map((x) => x.id), ...(p.behind ?? [])], Math.max(pc.deployOf(player), untrustedAt(player, t)));
         // #420/#603: off its most valuable border, the stack alone (a quiet neighbour: plus its largest top-up seen).
-        const cap = oneBorder().capAt.get(t)?.get(player);
+        // `seenOnly` (rule 1b's keep test): the whole deploy, never #420/#603's one-border cap.
+        const cap = o.seenOnly ? undefined : oneBorder().capAt.get(t)?.get(player);
         const capped = cap !== undefined ? Math.min(full, cap) : full;
         const deploy = o.deployCap !== undefined ? Math.min(capped, o.deployCap) : capped;
         const growth = truced === player ? 0 : p.growth;
@@ -852,7 +853,8 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
   /**
    * The expected attack on my `t` from what is in view: {@link expectedAt} without the worst-case
    * stacks — no #164 lost stack or hidden pool (a stack whose armies the fog hides moves nothing, its
-   * owner's deploy still counts); a Multi-Attack chain from stacks in view still counts. Rule 1b keeps a conceded border's stack
+   * owner's deploy still counts, whole on every border — #420/#603's one-border cap does not apply); a
+   * Multi-Attack chain from stacks in view still counts. Rule 1b keeps a conceded border's stack
    * when this cannot take it. A stack this plan attacks still counts: its owner may deploy there and
    * strike before my attack lands.
    */

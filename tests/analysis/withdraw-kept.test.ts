@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
 import type { OpponentTrack } from '../../src/analysis/opponents.js';
+import { armiesToTake } from '../../src/analysis/combat.js';
 import { planTurn, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board, fogged, mine, neutral } from './helpers.js';
@@ -31,7 +32,7 @@ function makeMap(bonuses: [number, number, number[]][] = []): GameMap {
 }
 const foe = (territoryId: number, armies: number): TerritoryState => ({ territoryId, owner: { kind: 'player', playerId: FOE }, armies });
 
-function track(lostStacks: OpponentTrack['lostStacks']): OpponentTrack {
+function track(lostStacks: OpponentTrack['lostStacks'], topUp?: number): OpponentTrack {
   const income = 5;
   const turn = { from: 0, to: 1, observed: income, raw: income, cap: income, counted: [], captured: [], fromFog: [], reveals: [], visibleIncome: income, earned: income, net: 0, losses: 0, fogArmies: 0, measured: 0, broken: [], brokenValue: 0, low: income, high: income, reinforced: [], grewFromFog: [], emptied: [], combat: 0 };
   return {
@@ -59,6 +60,7 @@ function track(lostStacks: OpponentTrack['lostStacks']): OpponentTrack {
     warnings: [],
     notes: [],
     lostStacks,
+    ...(topUp === undefined ? {} : { topUp }),
   };
 }
 
@@ -83,7 +85,7 @@ describe('a conceded border keeps its armies when the expected attack cannot tak
     expect(plan.conceded).toContain(1);
     expect(out(plan, 1)).toEqual([]);
     expect(plan.cardAdvice).not.toBe('order-priority');
-    expect(plan.rationale.join('\n')).toMatch(/Keep the \d+ movable armies on T1 \(#1\) \(not withdrawn\): it is conceded on the worst case, but the expected ~12 attack \(the stacks in view \+ deploy estimate\) cannot take it: its 446 armies need 743 to take\./);
+    expect(plan.rationale.join('\n')).toMatch(/Keep the \d+ movable armies on T1 \(#1\) \(not withdrawn\): it is conceded on the worst case, but the expected ~12 attack \(the stacks in view \+ its whole deploy estimate\) cannot take it: its 446 armies need 743 to take\./);
   });
 
   it('control: a 3-stack beside 40 still withdraws', () => {
@@ -139,5 +141,40 @@ describe('a conceded border keeps its armies when the expected attack cannot tak
     expect(plan.conceded).toContain(2);
     expect(out(plan, 2)).toEqual([expect.objectContaining({ from: 2, to: 1, armies: 5, kind: 'transfer' })]);
     expect(plan.rationale.join('\n')).not.toMatch(/T2 \(#2\) \(not withdrawn\)/);
+  });
+
+  it("a border other than the opponent's most valuable one is kept only if it holds against its whole deploy too", () => {
+    // 5 - 4 - 1 - 2, 1 - 3 (fog), 4 - 6 - 7: my 1 (12 armies) faces the opponent's 20 on 2 and a lost
+    // stack of 800 beside the fog on 3; my 6 (+5 bonus B101) faces its 2 on 7, so 6 is its most valuable
+    // border and #603 sizes 1 at its stack alone. 19 movable cannot take 12 (it needs 20), but 19 + its ~5
+    // deploy can: 1 falls to the expected attack and withdraws.
+    expect(armiesToTake(12, { offensiveKillRate: 60, defensiveKillRate: 70 })).toBe(20);
+    const edges: [number, number][] = [[1, 2], [1, 3], [1, 4], [4, 5], [4, 6], [6, 7]];
+    const map: GameMap = {
+      id: 1,
+      name: 'Twofront',
+      territories: [1, 2, 3, 4, 5, 6, 7].map((id) => ({
+        id,
+        name: `T${id}`,
+        connectedTo: edges.filter(([a, b]) => a === id || b === id).map(([a, b]) => (a === id ? b : a)),
+      })),
+      bonuses: [{ id: 101, name: 'B101', value: 5, territoryIds: [6], bonusIds: [] }],
+      distributionModes: [],
+    };
+    const plan = planTurn({
+      graph: buildGraph(map),
+      board: board([mine(1, 12), foe(2, 20), fogged(3), mine(4, 5), neutral(5, 2), mine(6, 5), foe(7, 2)]),
+      me: ME,
+      income: 5,
+      settings: STD,
+      turn: 5,
+      game: { turn: 5 },
+      tracks: [track([{ territoryId: 3, turn: 4, armies: 800 }], 0)],
+      options: { holdsOrderPriority: true },
+    });
+    expect(plan.rationale.join('\n')).toMatch(/full deploy is sized only on its most valuable border, T6 \(#6\)/);
+    expect(plan.conceded).toContain(1);
+    expect(out(plan, 1)).toEqual([expect.objectContaining({ from: 1, to: 4, kind: 'transfer' })]);
+    expect(plan.rationale.join('\n')).not.toMatch(/T1 \(#1\) \(not withdrawn\)/);
   });
 });
