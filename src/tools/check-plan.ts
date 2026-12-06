@@ -36,7 +36,7 @@ import { lookupMeta } from './hints.js';
 import { HEADROOM_COMPACT, headroomView, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { FROZEN_TAB_LINE, loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
 import { playerArg, resolveMe } from './live.js';
-import { bonusCosts, bonusCostWarnings } from './bonus-cost.js';
+import { bonusCosts, bonusCostWarnings, bonusRisks, bonusRiskWarnings } from './bonus-cost.js';
 import { mapOf } from './map.js';
 import { resolvePlayer, resolveTerritory } from './resolve.js';
 import {
@@ -1166,6 +1166,10 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           // #952: a bonus worth 0 or less these orders complete (report only; the game's values, overrides applied).
           ...bonusCostWarnings(
             bonusCosts({ graph, board, me: me.id, after: report.baseline.after, log: report.baseline.log, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),
+          ),
+          // An attack that run scores as failing, which would complete one if it landed.
+          ...bonusRiskWarnings(
+            bonusRisks({ graph, board, me: me.id, after: report.baseline.after, moves, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),
           ),
           // #332: in a commerce game a smaller deploy saves gold, so only a larger one is worth a line.
           ...(deployMismatch

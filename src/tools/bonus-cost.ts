@@ -81,6 +81,42 @@ export function bonusCosts(a: {
   return out.sort((x, y) => x.order - y.order || x.bonus - y.bonus);
 }
 
+/**
+ * The attacks that, if they land, complete a bonus worth 0 or less (a follow-up to #952): {@link bonusCosts} reads only
+ * the captures of my orders run alone, so an attack that run scores as failing (close, under-sized, luck on) said
+ * nothing though it may land live. An attack is a move not `transfer-only` on a territory not mine at the start; one is
+ * named when the run did not take its target and, with that target taken, I would hold every member of a bonus worth ≤ 0
+ * I did not hold at the start — the other members counted held after the run, or as the target of another of my attacks
+ * in the list (a chain: an attack from a territory an earlier one was to take). An attack the run took is
+ * {@link bonusCosts}' (never two lines for one order). The `territory` is the target. Sorted by order, then bonus. Pure.
+ */
+export function bonusRisks(a: {
+  graph: MapGraph;
+  board: BoardState;
+  me: number;
+  after: ReadonlyMap<number, SimTerritory>;
+  moves: readonly Pick<SimOrder, 'to' | 'mode'>[];
+  orderNumber: (moveIndex: number) => number;
+}): BonusCost[] {
+  const atStart = new Set(
+    a.board.territories.flatMap((t) => (t.owner.kind === 'player' && t.owner.playerId === a.me ? [t.territoryId] : [])),
+  );
+  const held = (t: number) => a.after.get(t)?.owner === a.me;
+  const attacks = a.moves.flatMap((m, i) => (m.mode !== 'transfer-only' && !atStart.has(m.to) ? [{ i, to: m.to }] : []));
+  const targets = new Set(attacks.map((x) => x.to));
+  const out: BonusCost[] = [];
+  for (const x of attacks) {
+    if (held(x.to)) continue;
+    for (const b of a.graph.bonusById.values()) {
+      if (b.value > 0) continue;
+      const members = bonusTerritories(a.graph, b.id);
+      if (!members.includes(x.to) || !members.every((t) => held(t) || targets.has(t))) continue;
+      out.push({ order: a.orderNumber(x.i), bonus: b.id, name: b.name, value: b.value, territory: x.to });
+    }
+  }
+  return out.sort((x, y) => x.order - y.order || x.bonus - y.bonus);
+}
+
 /** A negative value with a true minus sign. */
 const signedValue = (v: number) => (v < 0 ? `−${-v}` : String(v));
 
@@ -90,5 +126,15 @@ export function bonusCostWarnings(costs: readonly BonusCost[]): string[] {
     c.value < 0
       ? `Order ${c.order} completes bonus ${c.bonus} ${untrustedText(c.name)} worth ${signedValue(c.value)} (territory ${c.territory}): it costs ${-c.value} income a turn.`
       : `Order ${c.order} completes bonus ${c.bonus} ${untrustedText(c.name)} (territory ${c.territory}): it pays nothing in this game.`,
+  );
+}
+
+/** One line per {@link bonusRisks} row: what the attack would cost a turn if it lands, or that a 0 bonus would pay nothing. */
+export function bonusRiskWarnings(risks: readonly BonusCost[]): string[] {
+  return risks.map(
+    (r) =>
+      `Order ${r.order} attacks territory ${r.territory}: if it lands it completes bonus ${r.bonus} ${untrustedText(r.name)} worth ${signedValue(r.value)}: ${
+        r.value < 0 ? `it would cost ${-r.value} income a turn.` : 'it would pay nothing in this game.'
+      }`,
   );
 }

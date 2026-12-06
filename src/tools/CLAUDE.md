@@ -816,7 +816,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and lists each bonus worth ≤ 0 at the game's values (`mapOf`'s overrides) that I hold in full after and did not at the
   start, named by the move that took its last member (its 1-based place in the given `orders`). `bonusCostWarnings`:
   "Order N completes bonus B ⟦name⟧ worth −4 (territory T): it costs 4 income a turn.", for 0 "…: it pays nothing in this
-  game." Both tools' `warnings`; no lean family matches it, so the lean check and the folded preview keep it whole. The
+  game." `bonusRisks` adds the attacks that run scores as failing (a move not `transfer-only` on a territory not mine at
+  the start, its target not taken): one whose target, if taken, leaves me holding in full a bonus worth ≤ 0 I did not hold
+  at the start, the other members counted held after the run or as targets of my other attacks (a chain). An attack the
+  run took is `bonusCosts`' alone. `bonusRiskWarnings`: "Order N attacks territory T: if it lands it completes bonus B
+  ⟦name⟧ worth −4: it would cost 4 income a turn." (0: "…worth 0: it would pay nothing in this game.").
+  Both tools' `warnings`; no lean family matches either line, so the lean check and the folded preview keep them whole. The
   brief's free captures say `costs: <abs value>` (or `paysNothing: true` for 0) beside `completes: false`
   (`freeCapturesView`; the brief itself drops 0 bonuses). tests/bonus-cost.test.ts, tests/bonus-cost-tools.test.ts.
 - **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found
