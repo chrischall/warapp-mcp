@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildGraph } from '../src/analysis/graph.js';
+import { planEnemyEstimates } from '../src/analysis/index.js';
+import type { KnownIncome } from '../src/analysis/plan/shared.js';
 import type { OutlookCalibration } from '../src/analysis/outlook.js';
 import { plannerSettings } from '../src/analysis/planner-settings.js';
 import type { TurnBoard } from '../src/analysis/opponents.js';
@@ -44,6 +46,7 @@ const ME = { feed: 3312345644, in: 123456 };
 const FOE = { feed: 7176543229, in: 765432 };
 const THIRD = { feed: 5511111155, in: 111111 };
 const MATE = { feed: 4422222244, in: 222222 };
+const FOURTH = { feed: 6633333366, in: 333333 };
 
 /**
  * Mine: 1, 2, 4 (bonus 800 worth `myBonus`), and 30 (with a teammate's 31 beside it in a team game). The foe's: 5 and 6,
@@ -69,12 +72,12 @@ function world(myBonus: number, wide: boolean) {
     distributionModes: [],
   };
   // Its stack on T5 grows +15 a turn beside the fog.
-  const live = (a5: number, third: boolean, mate: boolean): LiveTerritory[] => [
+  const live = (a5: number, third: boolean, mate: boolean, fourth = false): LiveTerritory[] => [
     { territoryId: 1, fogLevel: 1, fogged: false, owner: ME.in, armies: 40 },
     { territoryId: 2, fogLevel: 1, fogged: false, owner: ME.in, armies: 3 },
     { territoryId: 4, fogLevel: 1, fogged: false, owner: ME.in, armies: 40 },
     { territoryId: 30, fogLevel: 1, fogged: false, owner: ME.in, armies: 2 },
-    { territoryId: 31, fogLevel: 1, fogged: false, owner: mate ? MATE.in : 0, armies: 2 },
+    { territoryId: 31, fogLevel: 1, fogged: false, owner: mate ? MATE.in : fourth ? FOURTH.in : 0, armies: 2 },
     { territoryId: 5, fogLevel: 1, fogged: false, owner: FOE.in, armies: a5 },
     { territoryId: 6, fogLevel: 1, fogged: false, owner: FOE.in, armies: 2 },
     { territoryId: 40, fogLevel: 1, fogged: false, owner: third ? THIRD.in : 0, armies: 3 },
@@ -86,12 +89,18 @@ function world(myBonus: number, wide: boolean) {
 const rawSettings = (JSON.parse(readFileSync(new URL('./fixtures/gamefeed-lobby-map39905.json', import.meta.url), 'utf8')) as { settings: Record<string, unknown> }).settings;
 const REIN = { NumPieces: 4, InitialPieces: 0, MinimumPiecesPerTurn: 1, Weight: 1, FixedArmies: 8 };
 
-type Format = 'ffa' | 'team' | '1v1';
+type Format = 'ffa' | 'ffa4' | 'team' | '1v1';
 function gameOf(format: Format, settings: Record<string, unknown> = {}): Game {
   const me = player(ME.feed, format === 'team' ? { team: 0 } : {});
   const foe = player(FOE.feed, format === 'team' ? { team: 1 } : {});
   const players =
-    format === '1v1' ? [me, foe] : format === 'ffa' ? [me, foe, player(THIRD.feed)] : [me, foe, player(MATE.feed, { team: 0 }), player(THIRD.feed, { team: 1 })];
+    format === '1v1'
+      ? [me, foe]
+      : format === 'ffa'
+        ? [me, foe, player(THIRD.feed)]
+        : format === 'ffa4'
+          ? [me, foe, player(THIRD.feed), player(FOURTH.feed)]
+          : [me, foe, player(MATE.feed, { team: 0 }), player(THIRD.feed, { team: 1 })];
   return { id: 99000001, state: 'Playing', numberOfTurns: 3, players, settings: normalizeSettings({ ...rawSettings, ...settings }) };
 }
 
@@ -102,8 +111,9 @@ function setup(format: Format, myBonus: number, wide: boolean, settings: Record<
   const me = game.players[0]!;
   const third = format !== '1v1';
   const mate = format === 'team';
-  const boards: TurnBoard[] = [10, 25, 40].map((a5, i) => ({ turn: i + 1, board: boardStateFromLive(live(a5, third, mate), me, game.players) }));
-  const territories = live(55, third, mate);
+  const fourth = format === 'ffa4';
+  const boards: TurnBoard[] = [10, 25, 40].map((a5, i) => ({ turn: i + 1, board: boardStateFromLive(live(a5, third, mate, fourth), me, game.players) }));
+  const territories = live(55, third, mate, fourth);
   const seen = boardStateFromLive(territories, me, game.players);
   return { map, game, me, territories, seen, boards, turn: 4 };
 }
@@ -114,7 +124,7 @@ async function dataDir(): Promise<string> {
   return d;
 }
 
-function stressed(s: ReturnType<typeof setup>, extra: Partial<StressOpponentsInput> = {}) {
+function stressed(s: Omit<ReturnType<typeof setup>, 'boards'> & { boards: TurnBoard[] }, extra: Partial<StressOpponentsInput> = {}) {
   return stressOpponents({
     graph: buildGraph(s.map),
     map: s.map,
@@ -123,7 +133,7 @@ function stressed(s: ReturnType<typeof setup>, extra: Partial<StressOpponentsInp
     board: s.seen,
     seen: s.seen,
     boards: s.boards,
-    previous: s.boards.at(-1)!.board,
+    previous: s.boards.at(-1)?.board,
     turn: s.turn,
     settings: plannerSettings(s.game.settings),
     hand: [],
@@ -131,6 +141,57 @@ function stressed(s: ReturnType<typeof setup>, extra: Partial<StressOpponentsInp
     trackCalibration: CALIBRATION,
     ...extra,
   });
+}
+
+/** A Sanctions card (the fixture's: 60% for one turn) played on me by the foe, running until turn `e` + 1. */
+const sanctionsOnMe = (e: number) => ({
+  $type: 'warlight.shared.LatestGameInfo',
+  s: {
+    $type: 'warlight.shared.GameStanding',
+    a: [{ $type: 'warlight.shared.ActiveCard', c: { $type: 'warlight.shared.GameOrderPlayCardSanctions', f0: ME.in, g: 'cd'.repeat(16), p: FOE.in }, e }],
+  },
+});
+
+/** warapp_plan_turn's setup and the stress test, on the same board, history, info and stated incomes. */
+async function both(s: Omit<ReturnType<typeof setup>, 'boards'> & { boards: TurnBoard[] }, o: { play?: boolean; info?: unknown; known?: KnownIncome[] } = {}) {
+  const dir = await dataDir();
+  if (o.play) await writeSeenPlays(dir, s.game.id, s.me.id, 3, [FOE.feed]);
+  const ctx = { dataDir: dir, decisionLog: 'off' } as unknown as LiveContext;
+  const plan = await livePlanSetup(ctx, {
+    game: s.game,
+    map: s.map,
+    me: s.me,
+    turn: s.turn,
+    territories: s.territories,
+    info: o.info,
+    history: { boards: s.boards, ...(s.boards.length ? { previous: { source: 'cache' as const, board: s.boards.at(-1)!.board } } : {}) },
+    award: false,
+    env: {},
+    ...(o.known ? { args: { knownIncome: o.known } } : {}),
+  });
+  const { reinforcementPlays } = await readReinforcementPlays(dir, s.game, s.me, o.info, s.turn);
+  if (o.play) expect(reinforcementPlays).toBeDefined();
+  const so = stressed(s, { info: o.info, reinforcementPlays, known: o.known });
+  return { plan, so };
+}
+
+/** The estimate inputs the planner reads from livePlanSetup's PlanInput (no card armies here). */
+function estimateArgsOf(plan: Awaited<ReturnType<typeof livePlanSetup>>) {
+  const i = plan.input;
+  return {
+    graph: i.graph,
+    board: i.board,
+    me: i.me,
+    income: i.income,
+    incomeCap: i.incomeCap,
+    settings: i.settings,
+    previousBoard: i.previousBoard,
+    previousOrders: i.previousOrders,
+    tracks: i.tracks,
+    game: i.game,
+    turn: i.turn ?? null,
+    sanctions: i.sanctions,
+  };
 }
 
 const foeOf = (estimates: ReturnType<typeof stressOpponents>['estimates']) => estimates.find((e) => e.playerId === FOE.feed)!;
@@ -156,25 +217,54 @@ describe('the stress test sizes opponents as warapp_plan_turn does', () => {
   for (const [name, format, settings, play] of cases) {
     it(`livePlanSetup and stressOpponents give the same estimates: ${name}`, async () => {
       const s = setup(format, 0, true, settings);
-      const dir = await dataDir();
-      if (play) await writeSeenPlays(dir, s.game.id, s.me.id, 3, [FOE.feed]);
-      const ctx = { dataDir: dir, decisionLog: 'off' } as unknown as LiveContext;
-      const plan = await livePlanSetup(ctx, {
-        game: s.game,
-        map: s.map,
-        me: s.me,
-        turn: s.turn,
-        territories: s.territories,
-        info: undefined,
-        history: { boards: s.boards, previous: { source: 'cache', board: s.boards.at(-1)!.board } },
-        award: false,
-        env: {},
-      });
-      const { reinforcementPlays } = await readReinforcementPlays(dir, s.game, s.me, undefined, s.turn);
-      if (play) expect(reinforcementPlays).toBeDefined();
-      const so = stressed(s, reinforcementPlays ? { reinforcementPlays } : {});
+      const { plan, so } = await both(s, { play });
       expect(so.estimates).toEqual(plan.estimates);
       if (play) expect(foeOf(so.estimates).cardSeen).toBeDefined();
     });
   }
+
+  it('the fog prior reads my income after the Sanctions on me, as warapp_plan_turn does', async () => {
+    const s = setup('ffa', 30, true);
+    const { plan, so } = await both(s, { info: sanctionsOnMe(4) });
+    expect(so.effect.sanctionsOnMe).toHaveLength(1);
+    expect(so.estimates).toEqual(plan.estimates);
+    // The cut moved the prior: without the card the estimates differ.
+    expect(stressed(s).estimates).not.toEqual(so.estimates);
+  });
+
+  it('in a commerce game the fog prior reads what the Sanctions-cut gold buys, as warapp_plan_turn does', async () => {
+    const s = setup('ffa', 30, true, { Commerce: { ArmyCostMultiplier: 1 } });
+    const { plan, so } = await both(s, { info: sanctionsOnMe(4) });
+    expect(so.commerce).toBeDefined();
+    expect(so.estimates).toEqual(plan.estimates);
+  });
+
+  it('#444/#567: under stated incomes the scaled estimates and their shifts match warapp_plan_turn\'s', async () => {
+    // No board history: the foe is untracked, so the stated incomes' scale moves its fog prior (a track would floor it).
+    const s = { ...setup('ffa4', 30, true), boards: [] };
+    const known = [
+      { player: THIRD.feed, income: 4, source: 'chat' as const },
+      { player: FOURTH.feed, income: 5, source: 'chat' as const },
+    ];
+    const { plan, so } = await both(s, { known });
+    expect(plan.statedShifts.length).toBeGreaterThan(0);
+    expect(so.statedShifts).toEqual(plan.statedShifts);
+    // The planner's own estimates: livePlanSetup hands it `knownIncome`, planEnemyEstimates scales them.
+    const scaled = planEnemyEstimates({ ...estimateArgsOf(plan), known }).estimates;
+    expect(so.estimates).toEqual(scaled);
+  });
+});
+
+describe('the stress test\'s free-for-all leader (#180) reads the income the planner does', () => {
+  it('under Sanctions on me I lead only on the cut income', () => {
+    const s = setup('ffa', 30, true);
+    const plain = stressed(s);
+    const cut = stressed(s, { info: sanctionsOnMe(4) });
+    expect(cut.effect.sanctionsOnMe).toHaveLength(1);
+    // The planner's earned income: after Sanctions (and the army cap's cut added back).
+    expect(cut.earnedIncome).toBeLessThan(plain.earnedIncome);
+    expect(cut.leader).toBe(cut.opponents.filter((o) => cut.inView.has(o.id)).every((o) => cut.earnedIncome > cut.estimateOf(o.id)));
+    expect(plain.leader).toBe(true);
+    expect(cut.leader).toBe(false);
+  });
 });

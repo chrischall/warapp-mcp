@@ -2767,6 +2767,8 @@ export async function commanderCheck(
     tripwires?: readonly Tripwire[];
     /** Whether the teams are known (`resolveTeams`); false: no tripwire runs. Default true. */
     teamsKnown?: boolean;
+    /** Where `WARAPP_PLAYER_PROFILE` is read for the pace and calibration, as the plan reads it; default the process environment. */
+    env?: EnvSource;
   } & Omit<CommanderCheckInput, 'graph' | 'me' | 'settings' | 'so' | 'income' | 'untrusted'>,
 ): Promise<CommanderCheck | undefined> {
   if (myCommanderTerritory(a.seen, a.me.id) === undefined) return undefined;
@@ -2778,9 +2780,9 @@ export async function commanderCheck(
   ]);
   const opening = openingThreat(award, a.game, graph, a.seen, a.turn);
   // #419: the past winners' pace, as the plan reads it.
-  const mapPace = await fogPaceFor(ctx.dataDir, undefined, a.game.settings?.mapId ?? a.map.id, mapMatchOf(profileFormatOf(a.game.players), a.game.settings), a.turn === null ? null : a.turn - 1);
+  const mapPace = await fogPaceFor(ctx.dataDir, a.env, a.game.settings?.mapId ?? a.map.id, mapMatchOf(profileFormatOf(a.game.players), a.game.settings), a.turn === null ? null : a.turn - 1);
   // #568: past games' calibration of the tracked figures, as the plan reads it.
-  const trackCalibration = await trackCalibrationFor(ctx.dataDir, undefined, profileFormatOf(a.game.players));
+  const trackCalibration = await trackCalibrationFor(ctx.dataDir, a.env, profileFormatOf(a.game.players));
   const plays = await readReinforcementPlays(ctx.dataDir, a.game, a.me, a.info, a.turn);
   // stressOpponents reads a static seat's territories as neutrals (#270), on its own `board` too.
   const so = stressOpponents({
@@ -3077,6 +3079,8 @@ export async function bordersBelowPlan(
     given: HoldOrders;
     /** `history` is the board cache alone (`boardHistory`'s `cacheOnly`). */
     cacheOnly?: boolean;
+    /** The server's env, as warapp_plan_turn passes it (`livePlanSetup`'s `env`); default the process environment. */
+    env?: EnvSource;
   },
 ): Promise<BelowPlan | undefined> {
   try {
@@ -3719,6 +3723,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // free-for-all lead and Order Priority, each reply at the larger of its estimate and my income), so
       // the block never calls safe what the submit would refuse; enemy_deploy only raises the replies.
       const checked = await commanderCheck(ctx, {
+        ...(opts.env ? { env: opts.env } : {}),
         game,
         me,
         map,
@@ -3790,6 +3795,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           submit = 'warapp_submit_turn refuses these orders unless accept_commander_risk is true.';
         } else {
           const plain = await commanderCheck(ctx, {
+            ...(opts.env ? { env: opts.env } : {}),
             game,
             me,
             map,
@@ -3819,6 +3825,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // takeable where the plan's orders do not, warapp_submit_turn would refuse it: no guess then.
       if (guess && checked) {
         const drawn = await commanderCheck(ctx, {
+          ...(opts.env ? { env: opts.env } : {}),
           game,
           me,
           map,
@@ -5288,6 +5295,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const commanderChecked =
           game.settings?.commanders === true
             ? await commanderCheck(ctx, {
+                ...(opts.env ? { env: opts.env } : {}),
                 game,
                 me,
                 map,
@@ -5404,6 +5412,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         // #275 pattern 3: a border these orders leave below what the default plan leaves there (one plan, a warning).
         const belowRows = await bordersBelowPlan(ctx, {
           game, map, me, turn: turnNumber, territories, info, teamsKnown,
+          ...(opts.env ? { env: opts.env } : {}),
           // The board cache alone (warapp_plan_turn writes it each turn): no GameFeed request is added here.
           // A turn it lacks, which warapp_plan_turn would read from GameFeed's history, is named in the warning.
           history: await boardHistory(ctx, game, me, turnNumber, { cacheOnly: true }),

@@ -90,11 +90,14 @@ export function stressOpponents(input: StressOpponentsInput) {
   // #332: in a commerce game, the armies my gold buys (as warapp_plan_turn and warapp_submit_turn have it).
   const commerce = commerceDeployOf(game, me, info, incomeOnBoard.income);
   const income = commerce ? commerce.armies : incomeOnBoard.income;
-  const earnedIncome = incomeOnBoard.cap ? incomeOnBoard.cap.uncapped : income;
   // PLAN-TEAMS D3: the cards in effect the decoder is sure of.
   const effect = boardCardsInEffect(game, me, turn, info);
   const sanctioned = sanctionMyIncome(incomeOnBoard.income, effect, { localDeployments: settings.localDeployments === true }).income;
   const estimateIncome = commerce ? commerceDeployOf(game, me, info, sanctioned)!.armies : sanctioned;
+  // What the planner's standing reads as my income (`earnedIncome` in plan/estimates.ts): after the Sanctions on me,
+  // with the army cap's cut added back. #180's leader test compares it with the estimates, as the planner does.
+  const capCut = incomeOnBoard.cap ? Math.max(0, Math.floor(incomeOnBoard.cap.uncapped - incomeOnBoard.cap.received)) : 0;
+  const earnedIncome = estimateIncome + capCut;
   const previousOrders = previous && turn !== null ? input.boards.find((b) => b.turn === turn - 1)?.orders : undefined;
   const estimateArgs: Parameters<typeof planEnemyEstimates>[0] = {
     graph,
