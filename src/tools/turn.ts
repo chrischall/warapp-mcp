@@ -497,8 +497,8 @@ interface TurnState {
   cardPlayCheck?: string;
   /** B2: the agreements these orders break (`break_agreement: true`), recorded broken-by-me once committed. */
   breaks?: string[];
-  /** `partner_approved: true`: the one-turn exceptions to record once committed (territories hit, the note scrubbed). */
-  exceptions?: { agreement: string; territories: number[]; note?: string }[];
+  /** `partner_approved: true`: the one-turn exceptions to record once committed (the partner who agreed, territories hit, the note scrubbed). */
+  exceptions?: { agreement: string; with: number; territories: number[]; note?: string }[];
   /** The Diplomacy and Sanctions plays sent (card, players by GameFeed id): once committed they mark the card promises they keep fulfilled. */
   cardPlays?: { card: string; players: number[] }[];
   /** #274: the commander risk accepted with `accept_commander_risk`, recorded in the result. */
@@ -5520,7 +5520,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
             ...(placedDelays.length ? { orderDelayCheck: orderDelayCheck(placedDelays.map((p) => placedAt(p)!)) } : {}),
             ...(unverifiedPlays.length ? { cardPlayCheck: cardPlayCheck(unverifiedPlays) } : {}),
             ...(breaks.length && !approved.length ? { breaks: breaks.map((b) => b.agreement) } : {}),
-            ...(approved.length ? { exceptions: approved.map(({ with: _with, ...x }) => x) } : {}),
+            ...(approved.length ? { exceptions: approved } : {}),
             ...(promisedPlays.length && ledger?.commitments?.some((c) => c.kind === 'card-play') ? { cardPlays: promisedPlays } : {}),
             ...(commanderRisk ? { commanderRisk: commanderRisk.risk } : {}),
             checks,

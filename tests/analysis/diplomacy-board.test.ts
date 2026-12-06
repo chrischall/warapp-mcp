@@ -11,6 +11,7 @@ import {
   type DueItem,
 } from '../../src/analysis/diplomacy-board.js';
 import type { Coordination } from '../../src/analysis/coordination.js';
+import { trucesWithMe } from '../../src/analysis/pacts.js';
 import { newAgreement, transitionAgreement, type Agreement } from '../../src/analysis/relations.js';
 import type { BoardState, TerritoryState } from '../../src/board.js';
 
@@ -168,6 +169,20 @@ describe('dueThisTurn', () => {
       { kind: 'no-attack', commitment: 'c2', with: Q, scope: 'all', toTurn: 9 },
       { kind: 'coordination', id: 'k1', with: P, target: Q, mine: [9], theirs: [8], turn: 8 },
     ]);
+  });
+
+  it("lists a pact exception that names its partners for those partners only", () => {
+    const pact: Agreement = {
+      ...agreed('p1', P, 3),
+      parties: [ME, P, Q],
+      source: 'ledger',
+      exceptions: [{ id: 'e1', direction: 'theirs', territories: [3], fromTurn: 8, toTurn: 8, recordedTurn: 7, parties: [P] }],
+    };
+    const due = dueThisTurn({ truces: trucesWithMe([], [pact], ME), commitments: undefined, coordination: undefined, turn: 8, players });
+    expect(due.filter((d) => d.kind === 'exception')).toEqual([
+      { kind: 'exception', agreement: 'p1', id: 'e1', with: P, direction: 'theirs', territories: [3], toTurn: 8 },
+    ]);
+    expect(due.filter((d) => d.kind === 'truce').map((d) => d.with)).toEqual([P, Q]);
   });
 });
 

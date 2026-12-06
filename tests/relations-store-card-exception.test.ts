@@ -77,6 +77,30 @@ describe('forward compatibility', () => {
   });
 });
 
+describe("a pact exception's parties", () => {
+  it('survive a write and a read; an older file without them still reads; unusable ones are dropped', async () => {
+    const dir = tmp();
+    const pact = { ...newAgreement('p1', P, 'agreed', 2, { scope: 'all', noticeTurns: 1 }), parties: [ME, P, 3333] };
+    const ex = { direction: 'theirs' as const, territories: [4], fromTurn: 3, toTurn: 4, recordedTurn: 3 };
+    expect(
+      await writeLedger(dir, { gameId: GAME, playerId: ME, agreements: [], pacts: [{ ...pact, exceptions: [{ id: 'e1', ...ex, parties: [P] }, { id: 'e2', ...ex }] }], usage: {} }),
+    ).toBe(true);
+    const read = await readLedger(dir, GAME, ME);
+    expect(read?.pacts?.[0]!.exceptions).toEqual([{ id: 'e1', ...ex, parties: [P] }, { id: 'e2', ...ex }]);
+    // Unusable parties (not ids, or none) are dropped and the exception kept, covering every partner.
+    const file = JSON.parse(readFileSync(relationsPath(dir, GAME, ME), 'utf8'));
+    file.pacts[0].exceptions = [
+      { id: 'e1', ...ex, parties: ['x'] },
+      { id: 'e2', ...ex, parties: [] },
+      { id: 'e3', ...ex, parties: [3333, P, P] },
+    ];
+    writeFileSync(relationsPath(dir, GAME, ME), JSON.stringify(file));
+    const again = await readLedger(dir, GAME, ME);
+    expect(again?.pacts?.[0]!.exceptions!.map((e) => e.parties)).toEqual([undefined, undefined, [P, 3333]]);
+    expect(again?.pacts?.[0]!.exceptions![0]).not.toHaveProperty('parties');
+  });
+});
+
 describe('recordCardPlaysFulfilled', () => {
   it('marks the card promises a confirmed play keeps, one play each, never a lapsed one', async () => {
     const dir = tmp();
