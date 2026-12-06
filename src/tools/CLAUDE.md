@@ -1660,7 +1660,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   order-dependent part once per set (`runOrders`) on the same reads, estimates and replies and answers only `compare`
   (`compareRow`: safe, captures, failed attacks, softened, short orders, deployed, worst, harmful, atRisk counts and bonuses,
   exposedNextTurn, `nextIncome` by `nextIncomeAfter` — base, per-territory and every bonus held after the orders, nobody
-  answering, card armies and Sanctions out — and `nextIncomeIfWorst`, belowPlan count, commander), with `compareNote`; only
+  answering, card armies and Sanctions out — and `nextIncomeIfWorst`, belowPlan count, commander; 9d: `limitedBy`, each order
+  cut short with its `order`, ids, `ordered`, `sent`, the code and `why`, at most `LIST_MAX`, absent when none — the single
+  check's `shortOrders` carry the same `limitedBy` / `why`; report only), with `compareNote`; only
   `orders` goes into the decision log. Without it the answer is the single check, unchanged. #808 item 2: each row carries
   `warnings` (`RowWarning`: a code and ids, never the single check's sentences — `breaks-truce` with territories, players
   and agreements (`truceAttacks`: a move that is not Transfer Only, or a Bomb, onto a territory a recorded truce in force

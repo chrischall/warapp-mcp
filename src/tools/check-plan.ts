@@ -14,7 +14,7 @@ import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { stressPlan, type StressDodge, type StressExposure, type StressJoint, type StressReply } from '../analysis/stress.js';
 import { neutralizeSeats, seatTerritories, staticSeats } from '../analysis/static-seats.js';
-import type { SimEvent, SimOrder } from '../analysis/turn-sim.js';
+import { limitLine, type SimEvent, type SimLimit, type SimOrder } from '../analysis/turn-sim.js';
 import { profileFormatOf } from '../analysis/opponent-profile.js';
 import { handOwners } from './card-advice.js';
 import { fogPaceFor, mapMatchOf, trackCalibrationFor } from './past-games.js';
@@ -260,7 +260,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           .describe(
             `One or two more order sets (each like \`orders\`) to compare with \`orders\` in this one call (#791): the answer is then ` +
               'only `compare`, one row per set (`orders` first) on the same board, estimates and replies: `safe`, `captures`, ' +
-              '`failedAttacks`, `shortOrders`, `deployed`, `worst` (the opponent, kind, territories lost, income and bonuses lost, ' +
+              '`failedAttacks`, `shortOrders` (and `limitedBy`: each order cut short, by id, and why), `deployed`, `worst` (the opponent, kind, territories lost, income and bonuses lost, ' +
               'commander), `harmful`, `atRisk` (counts and the bonuses), `exposedNextTurn` (count), `nextIncome` (unanswered: base, ' +
               'per-territory and every bonus held after the orders), `nextIncomeIfWorst`, `belowPlan` (count) and `warnings`: the ' +
               "single check's warnings as codes with ids (breaks-truce, cap-over, avoided, attacks-ally, refused, bait, claimed-card, " +
@@ -908,6 +908,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           sent: e.sent,
           result: e.result,
           ...(e.reason ? { reason: e.reason } : {}),
+          // 9d: what cut it short, as a code and a line by id (report only: the orders are never changed).
+          ...limitView(e),
         });
         // A percentage order's count is a percentage: short only when it sent nothing (#165).
         const short = report.baseline.log.filter(
@@ -1420,6 +1422,12 @@ export function nextIncomeAfter(
   return boardIncome(graph, held, incomeRules(settings)).total;
 }
 
+/** 9d: a simulated order's `limitedBy` code and its line (`why`), when something cut it short. */
+export function limitView(e: SimEvent): { limitedBy?: SimLimit; why?: string } {
+  const why = limitLine(e);
+  return e.limitedBy && why ? { limitedBy: e.limitedBy, why } : {};
+}
+
 /** #791: one order set's row in `compare`. */
 export function compareRow(a: {
   report: ReturnType<typeof stressPlan>;
@@ -1447,6 +1455,16 @@ export function compareRow(a: {
     failedAttacks: report.baseline.failed.length,
     softened: report.baseline.softened.length,
     shortOrders: short,
+    // 9d: each order cut short, by id, with what limited it (absent when none was).
+    ...(() => {
+      const limited = report.baseline.log.filter((e) => e.limitedBy);
+      return limited.length
+        ? {
+            limitedBy: limited.slice(0, LIST_MAX).map((e) => ({ order: e.index + 1, from: e.from, to: e.to, ordered: e.ordered, sent: e.sent, ...limitView(e) })),
+            ...(limited.length > LIST_MAX ? { limitedByMore: limited.length - LIST_MAX } : {}),
+          }
+        : {};
+    })(),
     deployed: a.deployed,
     worst: w
       ? {
