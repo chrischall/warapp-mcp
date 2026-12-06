@@ -4908,11 +4908,11 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const myHand = readHand(info, playerId);
         const hand = owners.length > 1 ? readHand(info, owners) : myHand;
         // The plan's rule (#130): a missing entry is an empty hand only when the card rules say no whole card can exist
-        // yet, and never in a team game, whose hand this submit reads under my id alone.
+        // yet, judged over the plan's owner set (a team on turn 1 only, its starting pieces summed).
         const handUnknown =
           rules.inPlay.length > 0 &&
-          !handReadable(info, playerId) &&
-          !handEmptyByRule(info, playerId, game.settings, currentTurn(game), { team: owners.length > 1 || isTeamGame(game.players) });
+          !handReadable(info, owners) &&
+          !handEmptyByRule(info, owners, game.settings, currentTurn(game), { team: isTeamGame(game.players) });
         // G3: the cards my teammates' entered orders already play or discard (V5, unverified live). A card named
         // by its type resolves to one nobody entered when there is one; one named by id that they entered is warned of.
         const { claimed } = teamHandLeft(hand, teamCardClaims(board.teammateOrders, new Set(teammatesOf(game.players, me).map((p) => p.id))));

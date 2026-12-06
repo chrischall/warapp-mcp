@@ -546,10 +546,13 @@ to be absent until a player has pieces: live turn-1 games carried no entry for m
 confirm against the first capture). So a missing entry reads as an empty hand when the game's own
 card rules say no whole card can exist yet (`handEmptyByRule`, `src/card-state.ts`): the standing
 decoded, no mods, every card in play with its `NumPieces`, on turn 1 every card's `InitialPieces`
-short of a whole one, on a later turn the pieces per turn known and the turn before every card's
-fastest first playable turn, not a team game, and no player's entry showing a whole card or more
-pieces than the clock allows. Then no warning is given (the plan's full view says
-`handBasis: 'none-earned-yet'`); otherwise the hand stays unreadable as above.
+short of a whole one (a team's summed over its hand owners, since a team's pieces may pool), on a
+later turn (never a team's) the pieces per turn known and the turn before every card's fastest
+first playable turn, and no player's entry showing a whole card or more pieces than the clock
+allows. Plan and submit judge it over the same owners (the team's on a team game). Then no warning
+is given (the plan's full view says `handBasis: 'none-earned-yet'`); otherwise the hand stays
+unreadable as above. The card state then shows the starting pieces with `piecesInferred: true`:
+inferred from the settings, not read from war.app.
 
 ## Verified end to end through the browser bridge
 
