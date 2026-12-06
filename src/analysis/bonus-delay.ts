@@ -147,8 +147,9 @@ const paidBy = (finish: number, horizon: number) => Math.max(0, horizon - finish
  * bonus, on turns 1–{@link BONUS_DELAY_LAST_TURN} or while #319 fires, and so earns less bonus income by the
  * horizon. Every bonus whose finish turn differs between the two sets of orders is compared (#927 review: no
  * order need touch it — armies stacked at its border bring it forward too), a negative bonus finished sooner
- * counted as a loss; the losses are weighed against the gains. `undefined` otherwise: no such capture dropped,
- * no loss, gains that make up for the losses, or no figure. Pure.
+ * counted as a loss; a shift that changes no income by the horizon (#934 review: both finishes at or past it) is
+ * neither. The losses are weighed against the gains. `undefined` otherwise: no such capture dropped, no loss, gains
+ * that make up for the losses (net >= 0), or no figure. Pure.
  */
 export function bonusDelay(a: { input: PlanInput; plan: TurnPlan; given: GivenOrders; planner?: (i: PlanInput) => TurnPlan }): BonusDelay | undefined {
   const { input, plan, given } = a;
@@ -173,14 +174,18 @@ export function bonusDelay(a: { input: PlanInput; plan: TurnPlan; given: GivenOr
     const p = planned.get(b.id);
     const g = got.get(b.id);
     if (p === undefined || g === undefined || p === g) continue;
-    net += b.value * (paidBy(g, horizon) - paidBy(p, horizon));
+    const change = b.value * (paidBy(g, horizon) - paidBy(p, horizon));
+    // #934 review: a shift that changes no income by the horizon (both finishes at or past it) is neither.
+    if (change === 0) continue;
+    net += change;
     // A loss: a positive bonus finished later, or a negative one finished sooner.
     const loss = b.value > 0 ? g > p : g < p;
     (loss ? delays : gains).push({ bonusId: b.id, bonus: b.name || `#${b.id}`, value: b.value, plannedTurn: p, givenTurn: g });
   }
   if (!delays.length) return undefined;
-  // A loss alone warns as it always did; one the same orders make up for warns only when it costs more by the horizon.
-  if (gains.length && net >= 0) return undefined;
+  // Every shift kept costs or earns income by the horizon, so a loss alone has net < 0; one the same orders make up
+  // for warns only when it costs more by the horizon.
+  if (net >= 0) return undefined;
   const cost = (s: BonusShift) => Math.abs(s.value * (paidBy(s.givenTurn, horizon) - paidBy(s.plannedTurn, horizon)));
   const rank = (x: BonusShift, y: BonusShift) =>
     cost(y) - cost(x) || Math.abs(y.givenTurn - y.plannedTurn) - Math.abs(x.givenTurn - x.plannedTurn) || x.bonusId - y.bonusId;

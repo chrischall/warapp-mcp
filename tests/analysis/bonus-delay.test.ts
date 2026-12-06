@@ -7,6 +7,7 @@ import { BONUS_DELAY_LAST_TURN, bonusDelay, bonusDelayWarning } from '../../src/
 import { buildGraph } from '../../src/analysis/graph.js';
 import { planCloseness, planTurn, type PlanInput } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
+import { syntheticInput } from './golden/corpus.js';
 
 const ME = 1001;
 const FOE = 1002;
@@ -254,4 +255,35 @@ describe('bonusDelay counts every bonus whose finish moves (#927 review)', () =>
     expect(d.net).toBe(-3 * (sa.givenTurn - sa.plannedTurn) - 2 * 4);
     expect(bonusDelayWarning(d)).toContain('negative bonus Bog (-2) on turn 1 instead of after turn 5');
   });
+});
+
+// Review of #934: a shift that costs nothing by the horizon (both finishes past it) is no loss and no gain.
+describe('bonusDelay ignores shifts past the horizon (#934 review)', () => {
+  /** The golden corpus's synthetic board `n`, the given orders the default plan's less its captures toward the nearest bonus. */
+  const dropNearest = (n: number) => {
+    const input = syntheticInput(n);
+    const plan = planTurn(input);
+    const miss = new Set(planCloseness(plan)!.remaining.get(planCloseness(plan)!.nearest!) ?? []);
+    return { input, plan, given: { deploys: plan.deploys, moves: plan.moves.filter((m) => !miss.has(m.to)) } };
+  };
+
+  it('says nothing when the only delay is past the horizon both ways', () => {
+    // Synthetic board 183: bonus 504 moves from turn 396 to 399, horizon 7 — no income lost by then.
+    const d = bonusDelay(dropNearest(183));
+    expect(d).toBeUndefined();
+    expect(bonusDelayWarning(d)).toBeUndefined();
+    // Several plans on a corpus board: slow under a loaded full run.
+  }, 30_000);
+
+  it('still warns a real loss, and never says "after turn H instead of after turn H"', () => {
+    // Synthetic board 312: bonus 503 moves from turn 3 to 4 (a real loss); 501 moves 9 → 10, past the horizon.
+    const d = bonusDelay(dropNearest(312))!;
+    expect(d.net).toBeLessThan(0);
+    expect(d.delays.map((s) => s.bonusId)).toContain(503);
+    expect(d.delays.map((s) => s.bonusId)).not.toContain(501);
+    const w = bonusDelayWarning(d)!;
+    expect(w).toContain('bonus B503 on turn 4 instead of turn 3');
+    expect(w).not.toMatch(/after turn (\d+) instead of after turn \1/);
+    expect(w).not.toContain('B501');
+  }, 30_000);
 });

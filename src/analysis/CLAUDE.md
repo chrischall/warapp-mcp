@@ -967,8 +967,9 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   this turn; a negative bonus not held reads `horizon + 1`, since no plan heads for one). Every bonus whose finish
   turn differs between the two sets is compared (#927 review: armies stacked at a border bring a bonus forward with no
   attack into it): `delays` (losses: a positive bonus later, a negative one sooner), `gains` (the rest) and `net` =
-  Σ value × (turns held by `horizon`, the turn + `BONUS_DELAY_HORIZON` (4), given − planned). A loss alone warns as
-  before; with gains it warns only when `net` < 0, naming both sides ("finish bonus South America on turn 3 instead of
+  Σ value × (turns held by `horizon`, the turn + `BONUS_DELAY_HORIZON` (4), given − planned); a shift that changes no
+  income by the horizon (#934 review: both finishes at or past it) is dropped. It warns only when `net` < 0 (a loss
+  alone always is), naming both sides ("finish bonus South America on turn 3 instead of
   turn 2, but bonus Scandinavia on turn 2 instead of turn 3 (#505); net −N … by turn T: the loss is in bonus South
   America, the gain in bonus Scandinavia. They drop … territory 2 (toward bonus South America, rule 4f's nearest
   bonus)"; at most 3 named a side, the rest counted). `bonusId`/`givenTurn` are the worst loss's, `nearestId`/`nearest`
