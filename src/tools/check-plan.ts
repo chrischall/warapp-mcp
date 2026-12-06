@@ -26,7 +26,7 @@ import { teammateOrdersStatus, withTeammateOrders } from '../team-orders.js';
 import { teammatesOf } from '../teams.js';
 import { bonusTerritories, paidCompletions } from '../analysis/bonuses.js';
 import { briefConflicts } from '../analysis/team-brief.js';
-import { anyTeammateRead, conflictsView, teammateConflictWarning, teammateOrdersView } from './teammate-orders-view.js';
+import { anyTeammateRead, conflictsView, teammateConflictWarning, teammateOrdersView, teammateUncheckedWarning } from './teammate-orders-view.js';
 import { assumedWarning, awardView, loadAward, openingThreat } from './award.js';
 import { readLedger } from '../relations-store.js';
 import { resolveIntel } from '../analysis/intel.js';
@@ -1053,6 +1053,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
               })
             : null;
         const mateConflictLine = mateConflicts ? teammateConflictWarning(mateConflicts) : undefined;
+        // An unread teammate's conflicts are unknown, never "none" (play-session review of #956).
+        const mateUncheckedLine = mateOrders ? teammateUncheckedWarning(mateOrders) : undefined;
         // #849 item 2: against the submit's own figure (card armies in; a given `income` for the model).
         const deployMismatch = deployed !== submitIncome && !(so.commerce && deployed < submitIncome);
         // #593 5c: a capture its owner can fail by moving its stacks beside it in first (the stress test's `gather`).
@@ -1115,6 +1117,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
             : []),
           ...(modRead ? modAllianceWarnings(modRead) : []),
           ...(mateConflictLine ? [mateConflictLine] : []),
+          ...(mateUncheckedLine ? [mateUncheckedLine] : []),
           // #275 (b): an untrusted estimate is the first thing said (not under an explicit enemy_deploy).
           ...(enemy_deploy === undefined ? tripwireWarnings(trip.tripwires, (w) => untrustedOf.get(w.player) ?? untrustedDeploy(w, income), (p) => estimates.find((x) => x.playerId === p)?.estimate) : []),
           // #567: a known income that moved another opponent's estimate through #444's scale, by how much.

@@ -499,7 +499,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (committed and nothing sent: whether war.app shares a teammate's orders after it commits is UNVERIFIED live) — and
   `why`; `conflicts.unknownWhy` names them when none was read. `warapp_check_plan` in a team game reports the same
   `teammateOrders` and `teammateConflicts` (`briefConflicts` on the checked orders' attacks; bonuses completed from the
-  stress test's unanswered baseline; `null` when none was read) with one warning line; outside a team game neither key.
+  stress test's unanswered baseline; `null` when none was read) with one warning line, and a second whenever a teammate's
+  row is unavailable (`teammateUncheckedWarning`: its conflicts are unchecked, never read as none); outside a team game neither key.
   `warapp_join_game` takes `team`: refused outside a team game, with random teams, or when full or not offered;
   it is the int32 AcceptOpenSeat already sends (the client's team picker passes the chosen team: bundle, UNVERIFIED
   live). The preview lists that team's seats by in-game id, human or AI (`GameInfoPlayer` field 4 is IsAI), and

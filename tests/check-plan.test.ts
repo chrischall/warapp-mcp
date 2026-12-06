@@ -678,6 +678,9 @@ describe('warapp_check_plan', () => {
     const q = (await check({ orders })) as CheckPayload & { teammateOrders?: unknown[]; teammateConflicts?: unknown[] };
     expect(q.teammateOrders).toEqual([expect.objectContaining({ status: 'unavailable', reason: 'committed-not-sent' })]);
     expect(q.teammateConflicts).toBeNull();
+    // An empty conflict list must never read as "no conflicts": the warnings say they are unchecked.
+    expect(q.warnings.join('\n')).toMatch(/Teammate's orders not read \(player 5522222277: committed-not-sent\): conflicts with them are unchecked/);
+    expect(p.warnings.join('\n')).not.toMatch(/not read/);
   });
 
   it('the compact view lists the worst reply and two more; full lists them all', async () => {

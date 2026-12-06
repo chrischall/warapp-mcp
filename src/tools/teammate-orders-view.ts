@@ -67,3 +67,14 @@ export function teammateConflictWarning(conflicts: readonly BriefConflict[]): st
   );
   return `These orders conflict with your teammate's entered orders: ${parts.join('; ')} (teammateConflicts; agree who does what in team chat).`;
 }
+
+/**
+ * One warning line for the teammates whose orders were not read (`player P: reason`), so an empty conflict list never
+ * reads as "no conflicts"; `undefined` when every one was read.
+ */
+export function teammateUncheckedWarning(rows: readonly TeammateOrdersStatus[]): string | undefined {
+  const out = rows.flatMap((r) => (r.status === 'unavailable' ? [`player ${r.player}: ${r.reason}`] : []));
+  return out.length
+    ? `Teammate's orders not read (${out.join('; ')}): conflicts with them are unchecked, not absent (teammateOrders gives why).`
+    : undefined;
+}
