@@ -118,7 +118,9 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   (#437), not the board cache either). `src/analysis/turn-sim.ts` resolves one turn from every player's orders by the wiki's rules
   (`docs/STRATEGY.md` "Turn resolution" links each page: deploys first, then attacks and transfers
   in the zigzag, an order that moves no armies taking no slot; attack or transfer decided when the
-  order runs; the guard army, which an arrived army can be and a commander cannot; each army
+  order runs; the guard army, one of the armies that have not moved — never an arrived army (verified for a transfer arrival (live play 2026-12-06); Airlift arrivals and a failed attack's survivors follow by the same rule, inferred, not verified: 3 of its own
+  plus 1 transferred in earlier in the list, ordered to attack with 3, sent 2 — war.app trimmed it, it did not refuse;
+  #292 had let an arrival be the guard), nor a commander; each army
   moving once; mutual destruction leaves one defender; Order Priority makes its player the first
   mover for the turn; commanders as 7). What the wiki does not state is assumed and named in the
   result (an order sends what is left; an order from a territory captured first does nothing;
@@ -132,7 +134,10 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   line by id. 7b: `tests/analysis/send-invariant.test.ts` checks the golden corpus's plans (the default set) against
   warapp_submit_turn's over-send rule (`sendCheck`, `src/analysis/send-check.ts`, the walk `validateTurn` runs): no
   move of armies over-sends, and (since the owner's 2026-12-06 guard decision, rule 1w) no commander-alone move of 0 armies
-  either: suite input 1180's walk off a territory of 0 armies, once "sends 0, can send -1", now stays put. `src/analysis/stress.ts` runs a list of
+  either: suite input 1180's walk off a territory of 0 armies, once "sends 0, can send -1", now stays put. Since
+  2026-12-06 that rule also gives an arrival no guard (each source sends at most its own armies and deploys less one
+  without Multi-Attack); every plan of the full corpus (2000 synthetic boards, every suite input) passes it, since the
+  planner's `avail` never counted arrivals; golden 0 of 6253 changed. `src/analysis/stress.ts` runs a list of
   orders against each opponent's single-deploy replies (attack from one stack with its commander,
   sit on a territory I attack, every stack at once, spread and concentrated; #593 5c: `gather`, the deploy on a
   territory I attack and every stack of its owner beside it moving in first — the bait — tried with it moving first

@@ -933,9 +933,10 @@ export function validateTurn(args: {
   // invariant test). Under Multi-Attack a territory not mine at the start may move on once a move earlier in the list
   // went in (`chained`). Each source's total sent so far is held against its armies, its deploys and, under
   // Multi-Attack, every army moved in earlier in the list (an attack, a transfer in, then another attack is fine).
-  // Without Multi-Attack, armies moved in do not move on this turn, but one of them can stand guard (#292: the wiki's
-  // guard, turn-sim and the bundle's validator), so a source with an arrival earlier in the list may send all of its
-  // own — a warning, since whether war.app accepts it live is unverified.
+  // Without Multi-Attack, armies moved in do not move on this turn, and none of them stands guard: the guard is one of
+  // the source's own armies (verified for a transfer arrival, live play 2026-12-06; Airlift arrivals and a failed
+  // attack's survivors follow by the same rule, inferred, not verified; #292 had let an arrival be the guard), so a source sends
+  // at most its own armies and deploys less one, arrivals or not.
   const sends = sendCheck({
     moves: moves.map((m) => ({ from: m.from.id, to: m.to.id, armies: m.armies, ...(m.percent ? { percent: true } : {}), ...(m.mode ? { mode: m.mode } : {}) })),
     mine,
@@ -1039,22 +1040,17 @@ export function validateTurn(args: {
     }
   }
   if (sends.over) {
-    const { index, armies, max, arrivalGuard } = sends.over;
+    // War.app itself accepts an over-send and silently sends fewer (live 2026-12-06); we refuse to stop that shortfall.
+    const { index, armies, max, arrived } = sends.over;
     const from = moves[index]!.from;
     throw new McpToolError(
       `These orders send ${armies} armies from ${label(from)}, which can send at most ${max} this turn` +
-        `${arrivalGuard ? ' (an army moved in earlier in the list may stand guard)' : args.guard ? ' (one army stands guard)' : ''}` +
+        `${!args.guard ? '' : arrived ? ' (one of its own armies stands guard: an army moved in earlier in the list does not)' : ' (one army stands guard)'}` +
         `${airlifted.has(from.id) ? ', counting this turn\'s Airlift' : ''}` +
         `${inflow.has(from.id) ? '; that counts every army moved in earlier in the list, an upper bound: an attack\'s survivors are fewer' : ''}.`,
       { hint: 'A territory sends at most its armies plus what is deployed there this turn.' },
     );
   }
-  for (const [id, armies] of sends.guardedByArrival)
-    warnings.push(
-      `Territory ${id} sends all ${armies} of its own armies: this relies on an army moved in earlier in the list ` +
-        'standing guard there, as the game rules allow (unverified live). If war.app keeps one of its own armies back, ' +
-        'it may refuse the orders or send one fewer.',
-    );
   // No-Split moves the whole stack (#124: the wiki, and a live turn that left every source at 0):
   // an order for fewer armies still sends them all, so say what will actually move. A source captured
   // earlier in the list (Multi-Attack) is left out: the armies standing there at the start were the

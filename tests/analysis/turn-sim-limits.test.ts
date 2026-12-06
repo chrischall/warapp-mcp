@@ -108,16 +108,26 @@ describe('simulateTurn: what limited a short order (9d, report only)', () => {
   });
 
   it('armies that arrived this turn cannot move again', () => {
-    const r = run(3, [own(1, 6, A), own(2, 1, A), neutral(3, 0)], {
+    const r = run(3, [own(1, 6, A), own(2, 2, A), neutral(3, 0)], {
       [A]: [
         { from: 1, to: 2, armies: 5 },
         { from: 2, to: 3, armies: 5 },
       ],
     });
     expect(why(r)).toEqual([null, 'arrived']);
-    // Territory 2's own army may go (an arrival stands guard); the 5 that arrived may not.
+    // One of territory 2's own 2 may go, the other stands guard (an arrival never does); the 5 that arrived may not.
     expect(r.log[1]).toMatchObject({ sent: 1 });
     expect(limitLine(r.log[1]!)).toBe('Order 2 (territory 2 → 3) sent 1 of 5: armies that arrived on territory 2 this turn cannot move again.');
+  });
+
+  it('an arrival is not the guard: its own armies less one is the limit, named as the guard (verified live 2026-12-06)', () => {
+    const r = run(3, [own(1, 6, A), own(2, 3, A), neutral(3, 0)], {
+      [A]: [
+        { from: 1, to: 2, armies: 1 },
+        { from: 2, to: 3, armies: 3 },
+      ],
+    });
+    expect(r.log[1]).toMatchObject({ sent: 2, limitedBy: 'guard' });
   });
 
   it("Multi-Attack off: a capture's survivors do not attack on", () => {

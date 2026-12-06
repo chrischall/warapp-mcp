@@ -102,7 +102,7 @@ describe('the planner never over-sends (7b: the rule warapp_submit_turn refuses 
           { from: 1, to: 3, armies: 2, kind: 'attack', reason: '' },
         ],
       }),
-    ).toEqual({ index: 1, from: 1, armies: 5, max: 4, arrivalGuard: false });
+    ).toEqual({ index: 1, from: 1, armies: 5, max: 4, arrived: false });
     // With the guard off, all 5 may go.
     expect(
       overSend({ ...input, settings: { oneArmyStandsGuard: false } } as PlanInput, {

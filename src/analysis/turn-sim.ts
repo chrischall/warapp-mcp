@@ -28,9 +28,12 @@
 //     when every defender dies and an attacker lives, and all survivors move in; otherwise the
 //     survivors stay where they started. When both sides are wiped out the attack fails and one
 //     defender stands again.
-//   - One army stands guard on every territory unless the game turns that off; an army that
-//     arrived this turn can be that guard, a commander cannot (the developer's 2022 update note:
-//     to attack out of a commander's territory with no armies, deploy two).
+//   - One army stands guard on every territory unless the game turns that off. It is one of the
+//     armies that have not moved: an army that arrived this turn is never the guard — verified
+//     for a transfer arrival (live play 2026-12-06: 3 of its own plus 1 transferred in, ordered
+//     to attack with 3, sent 2); Airlift arrivals and a failed attack's survivors follow by the
+//     same rule, inferred, not verified — and a commander cannot be (the developer's
+//     2022 update note: to attack out of a commander's territory with no armies, deploy two).
 //   - Each army moves once a turn: armies that arrived (by a transfer, by a capture, or back from
 //     a failed attack) cannot be ordered on. Under Multi-Attack armies may attack any number of
 //     times, but one that transferred is done.
@@ -248,11 +251,12 @@ interface Cell extends SimTerritory {
 
 /**
  * 9d: why a territory could move fewer than `want` armies when an order ran. The binding limit is the armies that
- * have not moved (some arrived, or attacked under no Multi-Attack) or the armies less the guard; the latter is the
- * guard's doing when the territory held `want`, else armies sent out, lost defending, or never there.
+ * have not moved, less the guard (one of them; an arrival never stands guard): the arrivals' doing when fewer than
+ * `want` have not moved but the territory held `want` (some arrived, or attacked under no Multi-Attack); the guard's
+ * when `want` had not moved; else armies sent out, lost defending, or never there.
  */
 function limitOf(c: Cell, want: number, unmoved: number, guard: number): SimLimit {
-  if (c.moved > 0 && unmoved < want && unmoved <= c.armies - guard) return c.attacked > 0 ? 'multi-attack-off' : 'arrived';
+  if (c.moved > 0 && unmoved < want && c.armies >= want) return c.attacked > 0 ? 'multi-attack-off' : 'arrived';
   if (c.armies >= want) return guard > 0 ? 'guard' : 'fewer-armies';
   if (c.out > 0) return 'emptied';
   if (c.lost > 0) return 'attacked';
@@ -403,9 +407,9 @@ export function simulateTurn(input: SimInput): SimResult {
     // A commander goes along only when asked, has not moved, and is not headed for a teammate's land.
     const takesCommander =
       o.withCommander === true && src.commander === player && !src.commanderMoved && !(isTransfer && dst.owner !== player);
-    // The armies that have not moved, less the guard — which an army that arrived can be.
+    // The armies that have not moved, less the guard — one of them: an army that arrived never stands guard.
     const unmoved = Math.max(0, src.armies - src.moved);
-    const movable = Math.max(0, Math.min(unmoved, src.armies - guard));
+    const movable = Math.max(0, unmoved - guard);
     const asked = Number.isFinite(o.armies) ? Math.max(0, Math.floor(o.armies)) : 0;
     const want = o.byPercent ? percentOf(Math.min(asked, 100), movable) : asked;
     if (o.byPercent) assumptions.add(ASSUME_PERCENT);

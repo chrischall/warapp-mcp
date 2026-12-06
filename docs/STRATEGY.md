@@ -52,8 +52,11 @@ restated here in our own words; each is pinned by a test in `tests/analysis/turn
   stay where they started. When both sides are wiped out the attack fails and one defender
   stands again. <https://war.app/wiki/Basic_combat>
 - **The guard, and one move per army** — one army stays on every territory unless the game
-  turns that off (an army that arrived this turn can be that guard), and each army attacks or
-  transfers once a turn, so armies that arrived cannot be ordered on.
+  turns that off, and it is one of the territory's own armies: an army that arrived this turn is
+  never the guard (verified for a transfer arrival, live play 2026-12-06: 3 of its own plus 1
+  transferred in, ordered to attack with 3, sent 2; Airlift arrivals and a failed attack's survivors
+  follow by the same rule, inferred, not verified); each army attacks or transfers once a turn, so armies that arrived
+  cannot be ordered on.
   <https://war.app/wiki/Gameplay_Basics>, <https://war.app/wiki/One_Army_Must_Stand_Guard>
 - **Attack or transfer** — decided when the order runs, by who then holds the target: yours or a
   teammate's is a transfer, anything else an attack. Attack-only does nothing on a friendly

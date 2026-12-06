@@ -60,12 +60,13 @@ describe('simulateTurn: Airlifts (phase 43)', () => {
   });
 
   it('armies airlifted in cannot move again that turn', () => {
-    // 3 holds 2 of its own; 8 land. An attack of 9 from 3 sends only what has not moved (2; a landed army stands guard).
+    // 3 holds 2 of its own; 8 land. An attack of 9 from 3 sends only what has not moved, less the guard (1: a landed
+    // army never stands guard, as a transferred one does not, verified live 2026-12-06).
     const r = sim([me(1, 9), me(3, 2), foe(4, 1)], {
       airlifts: [{ player: ME, from: 1, to: 3, armies: 8 }],
       orders: [{ player: ME, orders: [{ from: 3, to: 4, armies: 9 }] }],
     });
-    expect(r.log[0]).toMatchObject({ from: 3, to: 4, sent: 2 });
+    expect(r.log[0]).toMatchObject({ from: 3, to: 4, sent: 1 });
   });
 
   it('does nothing onto a territory not mine or a teammate\'s, nor from one not mine', () => {
