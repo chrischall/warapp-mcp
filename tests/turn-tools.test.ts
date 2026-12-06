@@ -899,6 +899,18 @@ describe('the seat and the hand (#130)', () => {
     expect(JSON.stringify(preview)).not.toMatch(/hand could not be read/);
   });
 
+  it('a team hand read from a teammate entry alone is readable in the plan and the submit alike', async () => {
+    // A 2v2 past turn 1 (Ann and Bob on team 0): the standing carries Bob's entry, not mine. The team hand is all
+    // of the team's entries, so both tools read it (the submit once checked only my own entry and warned).
+    const teams = (game('Playing').players as Array<Record<string, string>>).map((p, i) => ({ ...p, team: i < 2 ? '0' : '1' }));
+    const bobOnly = () => ({ body: (w: Writer) => writeLatestGameInfo(w, BOARD, [BOB.inGame]) }) satisfies Partial<ReplyFrame>;
+    h = await liveHarness({ feed: [game('Playing', { players: teams })], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: bobOnly }) });
+    const p = payload<PlanPayload & { cards: { handReadable?: boolean } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
+    expect(p.warnings.join('\n')).not.toMatch(/hand could not be read/);
+    const preview = payload(await h.call('warapp_submit_turn', { game_id: GAME, orders: [{ kind: 'deploy', territory: 159, armies: 5 }] }));
+    expect(JSON.stringify(preview)).not.toMatch(/hand could not be read/);
+  });
+
   it('a readable empty hand says nothing about it', async () => {
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
     const p = payload<PlanPayload & { cards: { handReadable?: boolean } }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));

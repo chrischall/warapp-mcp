@@ -4911,7 +4911,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         // yet, judged over the plan's owner set (a team on turn 1 only, its starting pieces summed).
         const handUnknown =
           rules.inPlay.length > 0 &&
-          !handReadable(info, playerId) &&
+          !handReadable(info, owners) &&
           !handEmptyByRule(info, owners, game.settings, currentTurn(game), { team: isTeamGame(game.players) });
         // G3: the cards my teammates' entered orders already play or discard (V5, unverified live). A card named
         // by its type resolves to one nobody entered when there is one; one named by id that they entered is warned of.
