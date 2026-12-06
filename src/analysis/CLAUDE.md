@@ -123,7 +123,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   dodging first, two opponents on one territory — teammates, any two when I lead a free-for-all, or #680 two at
   peace by a pact I am not in (`pacts`, the joint reply and fall marked `pact`; counted in `safe` as teammates are)
   — and under Multi-Attack each stack's best chain; Local Deployment bounds each deploy as the planner does, #293), under both move
-  orders unless `first_mover` is given, with the same per-opponent deploy estimates as the
+  orders unless the first mover is verified (`first_mover` given, or `planFirstMover` in src/tools/turn.ts resolves a verified one), with the same per-opponent deploy estimates as the
   planner; the opponents are whoever holds a stack on the board, not only players GameFeed calls
   `Playing`. "Safe" means safe against those replies only: fog-hidden stacks (`blindBorders`, my territories at the start
   beside the fog, and `blindCaptures`, the territories my orders take beside it,

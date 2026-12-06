@@ -34,7 +34,8 @@ describe('baitAttackWarning (#593 5c)', () => {
   it('warns when its stacks beside the target can move in first and beat the attack: the Tibet case', () => {
     const w = warn([t(1, ME, 4), t(2, FOE, 1), t(3, FOE, 24), t(4, FOE, 1)], 3);
     expect(w).toMatch(/Hong Kong \(#1\) → Tibet \(#2\) with 3/);
-    expect(w).toMatch(/India \(#3\) 23/);
+    // A stack's armies less the one that must stay (the guard): "23 movable" of India's 24.
+    expect(w).toMatch(/India \(#3\) 23 movable/);
     // 1 there and 23 moved in: 24 defenders, which need 40 at 60/70.
     expect(w).toMatch(/24 defenders/);
     expect(w).toMatch(/needs 40/);
@@ -52,7 +53,7 @@ describe('baitAttackWarning (#593 5c)', () => {
 
   it('adds up every stack beside the target', () => {
     const w = warn([t(1, ME, 40), t(2, FOE, 1), t(3, FOE, 24), t(4, FOE, 6)], 39);
-    expect(w).toMatch(/India \(#3\) 23, Nepal \(#4\) 5/);
+    expect(w).toMatch(/India \(#3\) 23 movable, Nepal \(#4\) 5 movable/);
     expect(w).toMatch(/29 defenders/);
   });
 
@@ -87,7 +88,7 @@ describe('baitAttackWarning (#593 5c)', () => {
 
   it('with the guard off a stack can move every army', () => {
     const w = warn([t(1, ME, 4), t(2, FOE, 1), t(3, FOE, 24), t(4, FOE, 1)], 3, { settings: { ...STD, oneArmyStandsGuard: false } });
-    expect(w).toMatch(/India \(#3\) 24, Nepal \(#4\) 1/);
+    expect(w).toMatch(/India \(#3\) 24 movable, Nepal \(#4\) 1 movable/);
   });
 
   it('sums my attacks on one target', () => {
@@ -97,5 +98,38 @@ describe('baitAttackWarning (#593 5c)', () => {
       { from: P(1), to: P(2), armies: 20 },
     ];
     expect(baitAttackWarning({ graph, board, me: ME, moves, settings: STD, label, name: P })).toBeUndefined();
+  });
+
+  describe('who moves first (live-play 9c)', () => {
+    const board = [t(1, ME, 9), t(2, FOE, 1), t(3, FOE, 24), t(4, FOE, 1), t(5, ME, 3)];
+    const G2 = buildGraph({ ...MAP, territories: [...MAP.territories.map((x) => (x.id === 1 ? { ...x, connectedTo: [2, 5] } : x)), { id: 5, name: 'Macau', connectedTo: [1] }] });
+    const P2 = (id: number) => (id === 5 ? { id, name: 'Macau' } : P(id));
+    const attack = { from: P2(1), to: P2(2), armies: 3 };
+    const transfer = { from: P2(5), to: P2(1), armies: 2 };
+    const run = (moves: Array<typeof attack>, firstMover?: { who: 'me' | 'opponent'; verified: boolean } | null) =>
+      baitAttackWarning({ graph: G2, board, me: ME, moves, settings: STD, label, name: P2, ...(firstMover !== undefined ? { firstMover } : {}) });
+
+    it('I verifiably move first: my first move lands before any of theirs, so no warning', () => {
+      expect(run([attack], { who: 'me', verified: true })).toBeUndefined();
+    });
+
+    it('I verifiably move first, but the attack is my second move: its moves 1 and 2 run before it (round 2 reverses)', () => {
+      const w = run([transfer, attack], { who: 'me', verified: true })!;
+      expect(w).toMatch(/Hong Kong \(#1\) → Tibet \(#2\) with 3 \(your move 2; its moves 1–2 run first\)/);
+      expect(w).toMatch(/You move first this turn \(verified\)/);
+      expect(w).not.toMatch(/not known|not verified/);
+    });
+
+    it('it verifiably moves first: even my first move meets its first move', () => {
+      const w = run([attack], { who: 'opponent', verified: true })!;
+      expect(w).toMatch(/\(your move 1; its move 1 runs first\)/);
+      expect(w).toMatch(/It moves first this turn \(verified\)/);
+    });
+
+    it('unknown or unverified: today\'s warning, saying the order is not known', () => {
+      expect(run([attack])).toMatch(/Who moves first this turn is not known/);
+      expect(run([attack], null)).toMatch(/Who moves first this turn is not known/);
+      expect(run([attack], { who: 'me', verified: false })).toMatch(/Who moves first this turn is not verified \(read as you first\)/);
+    });
   });
 });
