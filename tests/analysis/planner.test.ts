@@ -936,12 +936,13 @@ describe('planTurn — balanced', () => {
       ),
     );
     const s = board([mine(1, 6), neutral(2, 2), enemy(5, 2)]);
-    const one = planTurn({ graph: g, board: s, me: ME, income: 0, settings: STD, options: { enemyDeploy: 2 } });
+    // #954 would take T5 as a cheap completion of B822 (+4 for 3): off here, to keep testing the break's weight.
+    const one = planTurn({ graph: g, board: s, me: ME, income: 0, settings: STD, options: { enemyDeploy: 2, cheapCompletions: false } });
     expect(attacks(one).map((m) => m.to)).toEqual([5]);
-    const two = planTurn({ graph: g, board: s, me: ME, income: 0, settings: STD, options: { opponents: 2, enemyDeploy: 2 } });
+    const two = planTurn({ graph: g, board: s, me: ME, income: 0, settings: STD, options: { opponents: 2, enemyDeploy: 2, cheapCompletions: false } });
     expect(attacks(two).map((m) => m.to)).toEqual([2]);
     // By default the opponents are the enemy players in sight.
-    const seen = planTurn({ graph: g, board: board([...s.territories, enemy(9, 1, 30)]), me: ME, income: 0, settings: STD, options: { enemyDeploy: 2 } });
+    const seen = planTurn({ graph: g, board: board([...s.territories, enemy(9, 1, 30)]), me: ME, income: 0, settings: STD, options: { enemyDeploy: 2, cheapCompletions: false } });
     expect(attacks(seen).map((m) => m.to)).toEqual([2]);
   });
 

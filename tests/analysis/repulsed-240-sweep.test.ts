@@ -125,7 +125,11 @@ describe('#240 review: one repulsed territory at a time, across the whole corpus
         const sent = sentOn(p, t);
         // #281 (the owner's extension, 2026-11-16): an empty enemy territory taken as cheap expansion
         // with the guard off is never a repulsed one — the owner's rule, as for #276's raids.
-        const cheap = plain.moves.some((m) => m.kind === 'attack' && m.to === t && m.reason.includes(CHEAP_EXPANSION));
+        // #954: nor is a cheap completion through it — cheap at its plain cost, it repays within a turn; sized for its
+        // owner's deploy once my attacks failed on it, it no longer does, so it is no completion target then.
+        const cheap =
+          plain.moves.some((m) => m.kind === 'attack' && m.to === t && m.reason.includes(CHEAP_EXPANSION)) ||
+          plain.rationale.some((l) => l.startsWith(`Take T${t} (#${t})`) && l.endsWith('(#954).'));
         if (before >= sure && sent === 0 && !cheap) dropped.push(`${name}: T${t} ${before} >= ${sure} -> 0`);
         if (attacks.length === 1 && sent < sure) under.push(`${name}: T${t} ${sent} < ${sure} (${attacks[0]!.reason.slice(0, 60)})`);
       }

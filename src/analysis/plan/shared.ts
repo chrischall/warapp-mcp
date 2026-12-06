@@ -338,6 +338,12 @@ export interface PlanOptions {
    * pays for neutral captures that win for certain before it idles); tests of other rules use it. Default on.
    */
   sureLeftover?: boolean;
+  /**
+   * #954: `false` turns cheap completions through an opponent's territory off (plan/targets.ts `cheapMembers`: under
+   * `balanced`, the opponents' members that complete a positive bonus this turn for at most its value are bonus
+   * targets); tests of other rules use it. Default on.
+   */
+  cheapCompletions?: boolean;
   /** Research only (the arena, scripts/arena.mjs): named experimental rule changes, off by default. */
   experiments?: readonly string[];
   /**

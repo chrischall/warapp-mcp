@@ -169,7 +169,8 @@ describe('rule 0p.2: an FFA with two or more opponents left', () => {
     settings: STD,
     game: { players, turn: 6 },
     // enemyDeploy pinned at 5: these are about the mechanic, not the estimate (the holder of a visible bonus is estimated at base + its value).
-    options: { opponents: 2, enemyDeploy: 5, ...options },
+    // #954 off: capturing T5 completes B822 for me too (a cheap completion), and these test the break's second front.
+    options: { opponents: 2, enemyDeploy: 5, cheapCompletions: false, ...options },
   });
   // The standing reads the opponent's visible income (5 + its bonus), so a player with income 5
   // is behind it and would defend (rule 0p.3). Rule 0p.2 is about an even game: an income of

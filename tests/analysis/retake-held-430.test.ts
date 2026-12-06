@@ -13,7 +13,7 @@ import { buildGraph } from '../../src/analysis/graph.js';
 import { planTurn, type PlanInput, type TurnPlan } from '../../src/analysis/planner.js';
 import { RETAKE_BEHIND_VALUE_TURNS, RETAKE_VALUE_TURNS } from '../../src/analysis/plan/targets.js';
 import type { GameMap } from '../../src/normalize.js';
-import { board, mine, neutral } from './helpers.js';
+import { board, mine, neutral, noCheapCompletions } from './helpers.js';
 
 const ME = 10;
 const A = 20;
@@ -77,9 +77,10 @@ describe('#430: retake a lost held-bonus member', () => {
   });
 
   it('no previous board, or a bonus I did not hold in full last turn: no retake (an enemy member stays no target)', () => {
-    expect(attacksOn(planTurn(input({ previousBoard: undefined })), 3)).toEqual([]);
+    // #954 off: T3 would otherwise be a cheap completion (it repays within a turn), held last turn or not.
+    expect(attacksOn(planTurn(noCheapCompletions(input({ previousBoard: undefined }))), 3)).toEqual([]);
     const notHeld = board([mine(1, 3), mine(2, 6), held(3, 2, A), held(4, 6, A), held(5, 4, B), neutral(9, 6)]);
-    expect(attacksOn(planTurn(input({ previousBoard: notHeld })), 3)).toEqual([]);
+    expect(attacksOn(planTurn(noCheapCompletions(input({ previousBoard: notHeld }))), 3)).toEqual([]);
   });
 
   it('a retake costing more than RETAKE_VALUE_TURNS × the value is not made (5×, not PAYBACK_TURNS 10×)', () => {
