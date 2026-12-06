@@ -4,7 +4,8 @@
 // each member of a bonus this turn's captures complete that falls to the enemy beside it (#265), to
 // the borders that fall without the armies withdrawn into them (#215; known to move first, without
 // those that are not my first order: #908, and these two steps then come before the revival), to
-// the borders short of their hold before the strike stack, then to the strike
+// the borders short of their hold before the strike stack, then (#953, plan/sure-leftover.ts) to sure captures,
+// above the comfortable margins of my commander's territory and my held bonuses' borders, then to the strike
 // stack, the territory with the most income at stake as a deterrent guard (#440), the short borders'
 // comfortable margins (#218: the rest on the step's source when it
 // defends as well; #268: else spread over the borders facing one opponent for equal headroom
@@ -22,6 +23,7 @@ import { bfsDistances, neighborsOf } from '../graph.js';
 import { chargeDeploys } from '../local-deploy.js';
 import { plainEconomy, plainEligible } from './after-leftover.js';
 import { completedMembers } from './completed.js';
+import { heldBorder } from './sure-leftover.js';
 import { COMFORT_MARGIN, type PlannedMove } from './shared.js';
 
 /** #218 (comment): hops the expansion stack may lie farther from my farthest border than the centre before the leftover stays central. */
@@ -82,6 +84,7 @@ export function leftoverDeploy(
   stack: Omit<StrikeStack, 'deployed'> | undefined,
   open: (id: number) => boolean,
   stays: (id: number) => number,
+  sure?: (whole: number) => readonly number[],
 ) {
   const { g, territories: state, label, bonusName, mine, mineSet, armiesOf, unitsAt, toTake, noSplit, bombOn } = pc;
   const { warnings, rationale, deployed, avail, locked, captured, moves, incoming } = ps;
@@ -530,26 +533,30 @@ export function leftoverDeploy(
     /** No-Split (#124): an attack that only softens its target; deploys there would leave with it, killing nothing more that matters. */
     const softens = (m: PlannedMove) =>
       noSplit && moves.some((o, i) => i > moves.indexOf(m) && o.kind === 'attack' && o.to === m.to);
-    const expansion = ps.anchor ?? moves.find((m) => m.kind === 'attack' && !softens(m))?.from;
+    const expansionOf = () => ps.anchor ?? moves.find((m) => m.kind === 'attack' && !softens(m))?.from;
+    let expansion = expansionOf();
     /** Not a softener's source (No-Split): the leftover there would only leave with its failing attack. */
     const notSoftening = (x: number) => {
       const m = orderOf(x);
       return !m || !softens(m);
     };
-    const fogged = [...mine].filter((x) => open(x) && notSoftening(x)).sort((a, b) => foggedNext(b) - foggedNext(a) || a - b).find((id) => foggedNext(id) > 0);
-    const saving = stepSource(open, notSoftening);
+    const foggedOf = () =>
+      [...mine].filter((x) => open(x) && notSoftening(x)).sort((a, b) => foggedNext(b) - foggedNext(a) || a - b).find((id) => foggedNext(id) > 0);
+    let fogged = foggedOf();
+    let saving = stepSource(open, notSoftening);
     /**
      * #303: my income flat (#312's rule) and the step saved toward is in a positive bonus whose every
      * member not mine is a visible neutral or held by an opponent earning less than I do: no comfort
      * margin above the exact holds goes ahead of that completion — the leftover saves toward it.
      */
-    const flatSave = ((): string | null => {
+    const flatSaveOf = (): string | null => {
       const tr = pc.incomeTrend;
-      if (!tr?.flat || !saving) return null;
-      const value = g.map.bonuses.find((b) => b.id === saving.bonusId)?.value ?? 0;
+      const step = saving;
+      if (!tr?.flat || !step) return null;
+      const value = g.map.bonuses.find((b) => b.id === step.bonusId)?.value ?? 0;
       if (value <= 0) return null;
       const every = tr.turns[tr.turns.length - 1]!.income;
-      const missing = bonusTerritories(g, saving.bonusId).filter((x) => !mineSet.has(x));
+      const missing = bonusTerritories(g, step.bonusId).filter((x) => !mineSet.has(x));
       const weak = (x: number) => {
         const o = state.get(x)?.owner;
         if (o?.kind === 'neutral') return true;
@@ -557,10 +564,11 @@ export function leftoverDeploy(
       };
       if (!missing.length || !missing.every(weak)) return null;
       const first = tr.turns[0]!;
-      return `my income is flat (${tr.turns.map((t) => t.income).join(', ')} over turns ${first.turn}–${tr.turns[tr.turns.length - 1]!.turn}, slope ${tr.slope}/turn), so no comfort margin above the exact holds goes ahead of completing bonus ${bonusName(saving.bonusId)} (+${value}) from ${
+      return `my income is flat (${tr.turns.map((t) => t.income).join(', ')} over turns ${first.turn}–${tr.turns[tr.turns.length - 1]!.turn}, slope ${tr.slope}/turn), so no comfort margin above the exact holds goes ahead of completing bonus ${bonusName(step.bonusId)} (+${value}) from ${
         missing.some((x) => state.get(x)?.owner.kind === 'player') ? 'neutrals and weaker opponents' : 'neutrals'
       } (#303)`;
-    })();
+    };
+    let flatSave = flatSaveOf();
     /** #218 (comment): the expansion stack's attacks land for sure without the leftover (under luck it raises their odds). */
     const expansionSure = () => moves.every((m) => m.from !== expansion || m.kind !== 'attack' || (m.winChance ?? 1) >= 1);
     /**
@@ -630,6 +638,32 @@ export function leftoverDeploy(
         deploy(b.id, d);
         keepFromMargin(b.id);
       }
+    // #953: once the holds above are paid, sure captures go before any comfort margin, the strike stack or an idle
+    // stack (plan/sure-leftover.ts); what they take changes where the rest would go, so that is read again. My
+    // commander's territory, the borders of a bonus I hold in full at the start and rule 1c's kept members keep the
+    // comfortable margin the leftover would give them: the sure captures spend only what is left above it (held back meanwhile).
+    let held = 0;
+    if (sure)
+      for (const b of short) {
+        if (!pc.myCommanders.has(b.id) && !heldBorder(pc, b.id) && !hd.kept.has(b.id)) continue;
+        const room = Math.min(roomAt(b.id), ps.budget - held);
+        let d = 0;
+        while (d < room) {
+          const take = toTake(stays(b.id) + d + unitsAt(b.id));
+          if (take === null || take > COMFORT_MARGIN * b.threat) break;
+          d++;
+        }
+        held += d;
+      }
+    ps.budget -= held;
+    const took = sure ? sure(ps.budget + held) : [];
+    ps.budget += held;
+    if (took.length) {
+      expansion = expansionOf();
+      fogged = foggedOf();
+      saving = stepSource(open, notSoftening);
+      flatSave = flatSaveOf();
+    }
     /**
      * #268: once every short border has its comfortable margin (`marginFirst`: `lead`'s is still to
      * give, the one short border), the rest is spread over the open borders facing `lead`'s opponent

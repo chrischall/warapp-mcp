@@ -333,6 +333,11 @@ export interface PlanOptions {
    * (`adapt`, as warapp_plan_turn plans); tests of other rules on adapting boards use this. Default on.
    */
   sureStrikes?: boolean;
+  /**
+   * #953: `false` turns the leftover's sure captures off (plan/sure-leftover.ts: once its holds are paid, the leftover
+   * pays for neutral captures that win for certain before it idles); tests of other rules use it. Default on.
+   */
+  sureLeftover?: boolean;
   /** Research only (the arena, scripts/arena.mjs): named experimental rule changes, off by default. */
   experiments?: readonly string[];
   /**

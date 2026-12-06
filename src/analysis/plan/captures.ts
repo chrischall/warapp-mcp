@@ -344,7 +344,15 @@ export function captureHelper(
    * break it. Never my commander's territory.
    */
   const breakConceded = (x: number, t: number) => ps.breakTarget === t && conceded.has(x) && !myCommanders.has(x);
-  const concededSource = (x: number, t: number, cost: number) => concededSourceBase(x, t, cost) || leadConceded(x, t) || breakConceded(x, t);
+  /**
+   * #953: a sure capture the leftover pays for (`ps.sureTarget`, plan/sure-leftover.ts) may attack out of a conceded
+   * border funded from the leftover too: the deploy leaves with the attack, nothing is spent on the border's hold. Never
+   * my commander's territory.
+   */
+  const sureConceded = (x: number, t: number) =>
+    ps.sureTarget?.t === t && !ps.sureTarget.not.has(x) && conceded.has(x) && !myCommanders.has(x);
+  const concededSource = (x: number, t: number, cost: number) =>
+    concededSourceBase(x, t, cost) || leadConceded(x, t) || breakConceded(x, t) || sureConceded(x, t);
   /**
    * #212: a lead step (#203) may attack out of a border held under `balanced` — locked so its armies
    * stay put for its hold — when this turn's deploy covers the attack and the hold together. Left
@@ -518,7 +526,9 @@ export function captureHelper(
       }
     }
     const open = (x: number) =>
-      (!locked.has(x) || (!force && holdSource(x, t))) && (!conceded.has(x) || x === fromConceded || concededSource(x, t, tg.cost));
+      // #953: a conceded border is locked once its withdrawal is planned; what is left there may still attack out.
+      (!locked.has(x) || (!force && (holdSource(x, t) || sureConceded(x, t)))) &&
+      (!conceded.has(x) || x === fromConceded || concededSource(x, t, tg.cost));
     // No-Split (#124): a covered exit (#179) issues no order — it would send its whole stack.
     const usable = (x: number) => open(x) && !held(x) && !(noSplit && coverOf(x) > 0) && !barred(x, t);
     const sources = force
@@ -600,6 +610,8 @@ export function captureHelper(
     const viaLead = !fromHold && !force && need > 0 && src !== fromConceded && leadConceded(src, t) && !concededSourceBase(src, t, tg.cost);
     const viaBreak =
       !viaLead && !fromHold && !force && need > 0 && src !== fromConceded && breakConceded(src, t) && !concededSourceBase(src, t, tg.cost);
+    const viaSure =
+      !viaLead && !viaBreak && !fromHold && !force && need > 0 && src !== fromConceded && sureConceded(src, t) && !concededSourceBase(src, t, tg.cost);
     deploy(src, need);
     // No-Split: the whole stack goes, every army deployed there so far included (#124).
     const sent = noSplit ? Math.max(tg.cost, avail.get(src)!) : tg.cost;
@@ -645,6 +657,10 @@ export function captureHelper(
     } else if (viaBreak) {
       rationale.push(
         `${label(src)} is conceded, but the deploy there leaves with the attack on ${label(t)}: a break may be funded on a conceded source, the deploy sized for the attack alone (#593).`,
+      );
+    } else if (viaSure) {
+      rationale.push(
+        `${label(src)} is conceded, but the deploy there leaves with the attack on ${label(t)}: a sure capture the leftover pays for may be funded on a conceded source, the deploy sized for the attack alone (#953).`,
       );
     } else if (farBinds) rationale.push(twoStepCite(src, far!, (c) => `The attack on ${label(t)} leaves ${label(src)} ${c}.`));
     else if (forHold > 0) {

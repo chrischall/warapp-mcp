@@ -16,6 +16,7 @@
 //   4e. never stand still ...................................... plan/stand-still.ts
 //   4h. the army cap prices idle armies (#253) .................. plan/cap-spend.ts
 //   5. the leftover deploy, 3b's short borders (#121) ........... plan/leftover.ts
+//   #953: the leftover's sure captures, before it idles ........ plan/sure-leftover.ts
 //   5b. a neutral the leftover pays for (#218) ................. plan/after-leftover.ts
 //   #319's bind (#416): other expansion waits for the nearest bonus .. plan/spread-bind.ts
 //   6. transfers, #125 staging ................................. plan/transfers.ts
@@ -1376,6 +1377,17 @@
 //     holds keep their exact armies, and the idle stacks stage toward the step rather than the front (rule 6).
 //     Only where the leftover can land on the step's source (Local Deployment); otherwise unchanged. The plan
 //     reports `incomeTrend` (the last five turns, a least-squares slope, `flat`).
+//     #953 (owner request 2026-12-06, plan/sure-leftover.ts): once the holds above are paid (the revival, #265's
+//     completed members, #215's worse-order holds, the borders short before the strike stack), and with the comfortable
+//     margins of my commander's territory, my held bonuses' borders and rule 1c's kept members kept back, the leftover
+//     first pays for neutral captures that win with chance 1 at the planner's sizing — bonus progress first (a bonus
+//     worth more than 0 I do not hold in full), then the cheapest, then id; never a member of a bonus worth less than 0
+//     nor one lowering income; pass 3's eligibility and economy, or a cheap step into a positive bonus (losing at most
+//     PLAIN_EXPANSION_LOSS) — each through pass 3's capture (R3, rule 4d, #593, T1, #319's bind), never from my
+//     commander's territory or the one it walks from, a held bonus's or untrusted gate's border, a kept member, or the
+//     strike stack. A conceded border no spend makes hold (what stays, the whole leftover and the idle armies beside it
+//     still fall) attacks out to them, funded from the leftover (the deploy leaves with the attack): "a sure capture
+//     the leftover pays for … (#953)". `experiments: ['legacy-leftover']` turns it off.
 //  5b. A neutral the leftover pays for (#218; live: a capture ruled out because its source "stays
 //     to hold its border", then the leftover put 8 on that source as its comfortable margin, and
 //     nothing took the 1-army neutral beside it). After the leftover, the strike stack's orders and
@@ -1749,6 +1761,7 @@ import { afterLeftoverCaptures, noLossNeutral, onlyNoLoss, plainEconomy, plainEl
 import { deadAdvanceOf } from './plan/dead-advance.js';
 import { fundFromSecondSizing } from './plan/second-sizing.js';
 import { leftoverDeploy } from './plan/leftover.js';
+import { sureLeftoverCaptures, sureLeftoverOn } from './plan/sure-leftover.js';
 import { fillSecondLine, guardOffRaids } from './plan/guard-off.js';
 import { neverStandStill } from './plan/stand-still.js';
 import { stageTwoMove, twoMoveStages } from './plan/two-move.js';
@@ -3355,7 +3368,13 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
   fillSecondLine(pc, ps, book);
   /** The deploys before the leftover: rule 5b's sources are the territories it reached. */
   const beforeLeftover = new Map(ps.deployed);
-  const leftover = leftoverDeploy(pc, ps, book, threats, hd, tgt, saveStep, stack, open, stays);
+  // #953: sure captures the leftover pays for, once its holds are paid (plan/sure-leftover.ts); #416: plain
+  // expansion too, so under #319's bind it leaves the stacks beside the nearest bonus alone.
+  const sureSkip = new Set(stack ? [stack.id] : []);
+  const sure = sureLeftoverOn(pc)
+    ? (whole: number) => bound(false, () => sureLeftoverCaptures(pc, ps, book, threats, hd, tgt, caps, stays, sureSkip, whole))
+    : undefined;
+  const leftover = leftoverDeploy(pc, ps, book, threats, hd, tgt, saveStep, stack, open, stays, sure);
   let { strikeStack } = leftover;
   const { poolDeployed, staging, offered } = leftover;
   // #235: the Standing-still warning names the source the leftover actually stages on.
