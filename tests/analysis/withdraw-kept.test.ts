@@ -177,4 +177,48 @@ describe('a conceded border keeps its armies when the expected attack cannot tak
     expect(out(plan, 1)).toEqual([expect.objectContaining({ from: 1, to: 4, kind: 'transfer' })]);
     expect(plan.rationale.join('\n')).not.toMatch(/T1 \(#1\) \(not withdrawn\)/);
   });
+
+  it('in a team game a kept border must hold against the enemy team combined', () => {
+    // 2v2: my teammate 11 holds 7; the enemy team is 20 and 21. My 1 (20 armies) faces 20's 20 on 2 and
+    // 21's 20 on 6, plus a lost stack of 800 beside the fog on 3. Either one alone (19 + its ~5 deploy)
+    // cannot take 20 armies; the two together can, so 1 falls to the expected attack and withdraws.
+    const take = armiesToTake(20, { offensiveKillRate: 60, defensiveKillRate: 70 })!;
+    expect(take).toBeGreaterThan(24);
+    expect(take).toBeLessThanOrEqual(48);
+    const edges: [number, number][] = [[1, 2], [1, 3], [1, 4], [1, 6], [4, 5], [5, 7]];
+    const map: GameMap = {
+      id: 1,
+      name: 'Pairs',
+      territories: [1, 2, 3, 4, 5, 6, 7].map((id) => ({
+        id,
+        name: `T${id}`,
+        connectedTo: edges.filter(([a, b]) => a === id || b === id).map(([a, b]) => (a === id ? b : a)),
+      })),
+      bonuses: [],
+      distributionModes: [],
+    };
+    const other = (territoryId: number, armies: number, playerId: number): TerritoryState => ({ territoryId, owner: { kind: 'player', playerId }, armies });
+    const plan = planTurn({
+      graph: buildGraph(map),
+      board: board([mine(1, 20), foe(2, 20), fogged(3), mine(4, 5), neutral(5, 2), other(6, 20, 21), other(7, 3, 11)]),
+      me: ME,
+      income: 5,
+      settings: STD,
+      turn: 5,
+      game: {
+        turn: 5,
+        players: [
+          { id: ME, team: 0 },
+          { id: 11, team: 0 },
+          { id: FOE, team: 1 },
+          { id: 21, team: 1 },
+        ],
+      },
+      tracks: [track([{ territoryId: 3, turn: 4, armies: 800 }])],
+      options: { holdsOrderPriority: true },
+    });
+    expect(plan.conceded).toContain(1);
+    expect(out(plan, 1)).toEqual([expect.objectContaining({ from: 1, to: 4, kind: 'transfer' })]);
+    expect(plan.rationale.join('\n')).not.toMatch(/T1 \(#1\) \(not withdrawn\)/);
+  });
 });
