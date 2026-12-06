@@ -38,6 +38,25 @@ export interface CommanderPlace {
   retreat?: CommanderRetreat;
   /** The caller kept it where it stands (`commanderWalks: false`): no step is planned. */
   pinned?: true;
+  /**
+   * Owner 2026-12-06: it would walk to `to`, but with One Army Must Stand Guard on its territory has no army to keep
+   * as the guard and none can be deployed there this turn, so it stays ({@link guardOwed}).
+   */
+  guardless?: { to: number };
+}
+
+/**
+ * Owner decision 2026-12-06 ("planner keeps 1 army"): with One Army Must Stand Guard on, my commander walks only when
+ * the territory it leaves keeps its guard — at least one ordinary army after the plan's deploys and its other moves.
+ * Whether war.app lets a commander leave a territory with no army behind is not verified, and warapp_submit_turn's
+ * over-send check (`sendCheck`) reads such a walk as "sends 0, can send -1". The armies the territory it walks from
+ * owes for that guard, before any deploy (0 with the guard off, or with an army there already): the deploy book pays
+ * them first, before any other deploy, as it pays #165's sentinel; when the budget (or its Local Deployment pool)
+ * cannot, the commander stays (`guardless`). Its other moves keep the guard already (the planner's `avail` holds it
+ * back), so an army there at the start is enough.
+ */
+export function guardOwed(guard: boolean, armiesThere: number): number {
+  return guard ? Math.max(0, 1 - armiesThere) : 0;
 }
 
 /**
@@ -98,6 +117,8 @@ export function commanderMoveWarning(r: CommanderRetreat, label: (id: number) =>
 export function commanderStaysLine(place: CommanderPlace, label: (id: number) => string, clear: number = COMMANDER_CLEAR_MOVES): string {
   const where = label(place.territory);
   if (place.pinned) return `My commander stays on ${where}: this plan does not walk it (commanderWalks off).`;
+  if (place.guardless && place.distance !== null)
+    return `My commander stays on ${where}, ${place.distance} move${place.distance === 1 ? '' : 's'} from the nearest enemy or fog: ${label(place.guardless.to)} is safer, but ${where} has no army to keep as its guard and none can be deployed there this turn (One Army Must Stand Guard), so it holds there (#274).`;
   if (place.distance === null) return `My commander stays on ${where}: no enemy or fogged territory is on the map.`;
   const d = `${place.distance} move${place.distance === 1 ? '' : 's'}`;
   return place.distance >= clear

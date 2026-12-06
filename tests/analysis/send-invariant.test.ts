@@ -8,12 +8,11 @@
 // set, a few seconds). A plan that throws is the golden test's business, not this one's.
 //
 // Found (2026-12-05, every one of the 2000 synthetic boards and all suite inputs run once): no move that sends armies
-// over-sends. The one case the submit's walk flags is a move of NO armies: suite input 1180, #274's commander walk
-// `{ from: 3, to: 2, armies: 0, commander: true }` off territory 3, which holds the commander and 0 armies — the walk
-// reads it as "sends 0, can send -1" (0 armies less the guard), so warapp_submit_turn would refuse the planner's own
-// commander-alone move there. Whether war.app moves a commander off a territory with no army to guard it is not
-// verified, so neither side is changed here: the armies invariant leaves out moves of no armies, and the
-// commander-alone case is pinned below with `it.fails` until the submit or the planner is settled.
+// over-sends. The one case the submit's walk flagged was a move of NO armies: suite input 1180, #274's commander walk
+// `{ from: 3, to: 2, armies: 0, commander: true }` off territory 3, which held the commander and 0 armies — the walk
+// reads it as "sends 0, can send -1" (0 armies less the guard). Owner decision 2026-12-06 ("planner keeps 1 army"):
+// with the guard on, the planner deploys the guard there first, or keeps the commander where it stands
+// (plan/commander.ts `guardOwed`); the submit is unchanged. So moves of no armies pass the submit's walk too (below).
 import { describe, expect, it } from 'vitest';
 import type { BoardState } from '../../src/board.js';
 import { planTurn, type PlanInput, type TurnPlan } from '../../src/analysis/planner.js';
@@ -125,9 +124,9 @@ describe('the planner never over-sends (7b: the rule warapp_submit_turn refuses 
     expect(found, show(found)).toEqual([]);
   }, 60_000);
 
-  // Known case (see the header): the submit's walk refuses #274's commander-alone move off a territory of 0 armies
-  // (suite input 1180, territory 3: sends 0, can send -1). `it.fails` until the submit or the planner is settled.
-  it.fails('commander-alone moves of no armies pass the submit\'s walk too (known: suite input 1180, territory 3)', () => {
+  // Once the known case (see the header): #274's commander-alone move off a territory of 0 armies (suite input 1180,
+  // territory 3) now has its guard deployed first, so it never reads as "sends 0, can send -1".
+  it('commander-alone moves of no armies pass the submit\'s walk too (suite input 1180, territory 3)', () => {
     const { found } = violations(suite(), { withEmptyMoves: true });
     expect(found, show(found)).toEqual([]);
   }, 60_000);
