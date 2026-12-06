@@ -160,9 +160,10 @@ const PLAYER_OUT_OF_SIGHT = /^Player (.+?) has been out of sight .+? and has rec
 /**
  * The default answer's warnings (owner, 2026-12-05, from a 12-seat game whose warnings were 29K characters), each
  * family folded only past its threshold, every other line whole and in order, and never a {@link SAFETY} line:
- * - "could be taken next turn" past {@link LEAN_LIST_MAX}: the worst {@link LEAN_LIST_MAX} — the most bonus value
- *   behind the border (`bonusValueOf`), then the smallest take — and "…and N more" naming the rest's territory ids
- *   (`weakBorders` lists them too);
+ * - "could be taken next turn" past {@link LEAN_LIST_MAX}: the worst {@link LEAN_LIST_MAX} — the most at stake, the
+ *   larger of the bonus value behind the border (`bonusValueOf`) and the armies I would lose there (`stakeOf`, my
+ *   commander {@link LEAN_COMMANDER_STAKE}), then the smallest take — and "…and N more" naming the rest's territory ids
+ *   (`weakBorders` lists them too); a territory my orders use (`pinned`) is never folded nor counted toward the cap;
  * - two or more enemy deploy estimates: one line naming the players and pointing to `opponents[]` (estimate, source,
  *   range), where each one's figures already are;
  * - two or more fog priors capped or halved (#731), tracked incomes raised (#568) or not raised (#775): one line each,
@@ -171,15 +172,21 @@ const PLAYER_OUT_OF_SIGHT = /^Player (.+?) has been out of sight .+? and has rec
  *   "…and N more" naming the players.
  * `omitted` counts the lines left out by family. Pure; the other views keep every line.
  */
-export function leanWarnings(lines: readonly string[], opts: { bonusValueOf?: (territory: number) => number } = {}): LeanLines {
+export function leanWarnings(
+  lines: readonly string[],
+  opts: { bonusValueOf?: (territory: number) => number; stakeOf?: (territory: number) => number; pinned?: ReadonlySet<number> } = {},
+): LeanLines {
   const safe = (l: string) => SAFETY.test(l);
   const bonusValueOf = opts.bonusValueOf ?? (() => 0);
+  const stakeOf = opts.stakeOf ?? (() => 0);
+  const pinned = opts.pinned ?? new Set<number>();
+  const worth = (t: number) => Math.max(bonusValueOf(t), stakeOf(t));
   const folds = [
     keepTop(
       'takeable',
-      matching(lines, TAKEABLE, safe),
+      matching(lines, TAKEABLE, safe).filter((h) => !pinned.has(Number(h.m[1]))),
       LEAN_LIST_MAX,
-      (m) => [-bonusValueOf(Number(m[1])), Number(m[3])],
+      (m) => [-worth(Number(m[1])), Number(m[3])],
       (rest) =>
         `…and ${rest.length} more borders could be taken next turn (${idList(rest.map((m) => `#${m[1]}`))}; players ${idList(uniq(rest.map((m) => m[2]!)))}); view "full" has each line.`,
     ),
@@ -247,13 +254,55 @@ const opponentOf = (l: string): number | undefined => {
   return undefined;
 };
 
+/** What my commander counts for when ranking the borders that could be taken: more than any stack, so never cut. */
+export const LEAN_COMMANDER_STAKE = 1_000_000;
+
+/**
+ * The armies at stake on each territory of mine after the plan (its armies on `board`, a hidden count as 0, plus its
+ * deploys and the armies moved in by transfers, less the armies moved out), my commander's territory after its walk
+ * counting {@link LEAN_COMMANDER_STAKE}; and the territories my orders use (`pinned`: a deploy of 1 or more lands there,
+ * or a move leaves from it). For {@link leanWarnings}. Pure.
+ */
+export function leanStakes(
+  board: { territories: readonly { territoryId: number; owner: { kind: string; playerId?: number }; armies: number | null; specialUnits?: readonly { kind: string; playerId: number }[] }[] },
+  me: number,
+  deploys: readonly { territoryId: number; armies: number }[],
+  moves: readonly { from: number; to: number; armies: number; kind: 'attack' | 'transfer'; commander?: true }[],
+): { stakeOf: (territory: number) => number; pinned: Set<number> } {
+  const armies = new Map<number, number>();
+  const commanders = new Set<number>();
+  for (const t of board.territories) {
+    if (t.owner.kind !== 'player' || t.owner.playerId !== me) continue;
+    armies.set(t.territoryId, t.armies ?? 0);
+    if (t.specialUnits?.some((u) => u.kind === 'commander' && u.playerId === me)) commanders.add(t.territoryId);
+  }
+  const add = (t: number, n: number) => {
+    if (armies.has(t)) armies.set(t, armies.get(t)! + n);
+  };
+  const pinned = new Set<number>();
+  for (const d of deploys) {
+    if (d.armies <= 0) continue;
+    add(d.territoryId, d.armies);
+    pinned.add(d.territoryId);
+  }
+  for (const m of moves) {
+    pinned.add(m.from);
+    add(m.from, -m.armies);
+    if (m.kind === 'transfer') add(m.to, m.armies);
+    if (m.commander && commanders.delete(m.from)) commanders.add(m.to);
+  }
+  const stakeOf = (t: number) => (commanders.has(t) ? LEAN_COMMANDER_STAKE : Math.max(0, armies.get(t) ?? 0));
+  return { stakeOf, pinned };
+}
+
 /**
  * The opponents in contact this turn, by GameFeed id: those the border holds and the strikes name (the `structured:
- * true` answer's `borders` and `strikes`, before the lean caps) and those a "could be taken next turn" warning names.
- * Pure.
+ * true` answer's `borders` and `strikes`, before the lean caps), those a "could be taken next turn" warning names, and
+ * those `near` holds — the caller passes `nearPlayers` (src/analysis/scale.ts): land within two steps of mine, one
+ * move away. Pure.
  */
-export function leanContact(s: Rec, warnings: readonly string[]): Set<number> {
-  const out = new Set<number>();
+export function leanContact(s: Rec, warnings: readonly string[], near: Iterable<number> = []): Set<number> {
+  const out = new Set<number>(near);
   for (const b of arr(s.borders)) if (typeof b.opponent === 'number') out.add(b.opponent);
   for (const r of arr(s.strikes)) if (typeof r.owner === 'number') out.add(r.owner);
   for (const { m } of matching(warnings, TAKEABLE)) out.add(Number(m[2]));

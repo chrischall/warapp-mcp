@@ -993,21 +993,28 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   never folds a `SAFETY` line (private chat, surrender owed or the surrender line, stand-in, coalition, truce or pact,
   commander — so a "could be taken" line about my commander's border stays —, cards that must be played, committed
   orders, an unreadable hand), and keeps every line it does not know whole and in order. Past their thresholds: "could
-  be taken next turn" (holds.ts, duplicating `weakBorders`) keeps the worst `LEAN_LIST_MAX` — the most bonus value behind
-  the border (each bonus hold it borders, from the brief), then the smallest take — with "…and N more" naming the rest's
-  ids; two or more enemy deploy estimates become one line naming the ids and pointing to `opponents[]` (estimate, source,
+  be taken next turn" (holds.ts, duplicating `weakBorders`) keeps the worst `LEAN_LIST_MAX` — the most at stake, the
+  larger of the bonus value behind the border (each bonus hold it borders, from the brief) and the armies I would lose
+  there (`leanStakes`: my stack after the plan's deploys and moves, my commander's territory after its walk counting
+  `LEAN_COMMANDER_STAKE`), then the smallest take — with "…and N more" naming the rest's ids; a territory my orders use
+  (a deploy lands there or a move leaves from it) is kept outside the cap, never folded (PR #930 review); two or more enemy deploy estimates become one line naming the ids and pointing to `opponents[]` (estimate, source,
   range); two or more #731 fog priors capped/halved, #568 tracked incomes raised or #775 not raised, one line each with
   the figures; out-of-view stacks (threats.ts, a turn ahead) and players out of sight keep the `LEAN_STACKS_MAX` (3)
   largest and a count. `warningsOmitted: { count, byKind }`. `leanRationale`: two or more fogged members costed at their
   last sighting (#428, #201, #417) fold into one line naming the bonuses; two or more #167 wasteland lines into one count;
   the per-opponent analysis lines (#420 one place, quiet border, observed deploy, growth by stack, tracked income, borders
   held against, cover odds, stack left view) stay only for opponents in contact (`leanContact`: every opponent a border
-  hold, a strike or a "could be taken" warning names, from the uncapped brief rows) and the rest fold into "N lines on
+  hold, a strike or a "could be taken" warning names, from the uncapped brief rows, and every opponent with land within
+  two steps of mine, one move away: `nearPlayers`, src/analysis/scale.ts) and the rest fold into "N lines on
   players …"; the idle transfers as before; every order's reason kept; each line cut to 300 and at most
   `LEAN_RATIONALE_MAX` (40) lines; `rationaleOmitted: { count, byKind }` (`cap` for the cut). Measured 2026-12-05: the
   lobby fixture 6,815 → 6,257, the six-seat grid 11,569 → 11,267, a synthetic 12-seat 864-territory game over four turns
   15,823 → 14,674 at most (`TWELVE_SEAT_BOUND`; the synthetic boards fire the takeable and out-of-sight folds, not #428 or
-  the far-opponent lines, so the real game's saving is larger and is in the pure tests' families).
+  the far-opponent lines, so the real game's saving is larger and is in the pure tests' families); 15,211 once the borders
+  my orders use stay outside the cap (every "could be taken" border there is one). Offline, re-planning the kept decision
+  logs (planner warnings and rationale only, not the 94K game, whose state is not kept locally): an 11-seat game's turn 49K
+  → 20K with the first folds, 23.5K with the borders my orders use kept; a 5-seat 2,253-territory game's turn 46K → 19K,
+  23K (45 territories used by its orders, so no "could be taken" line folds there).
 - **The turn tools' descriptions are short; the play loop is in the server instructions (owner, 2026-12-04).**
   warapp_plan_turn, warapp_check_plan and warapp_submit_turn's descriptions went from 33,212 to about 13,300 characters
   (bounded each in `tests/turn-tool-descriptions.test.ts`, which also pins the safety lines: review with the user, chat

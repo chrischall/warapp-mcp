@@ -172,7 +172,7 @@ import {
 } from '../trend.js';
 import { writeGameRecord } from '../replay.js';
 import { gameOutlook } from '../analysis/outlook.js';
-import { farSummary, opponentScope } from '../analysis/scale.js';
+import { farSummary, nearPlayers, opponentScope } from '../analysis/scale.js';
 import { atWarWith, coalitionAdvice, leaderBonuses, surrenderStreak } from '../analysis/coalition.js';
 import { holdsSeat } from '../player-states.js';
 import { neutralizeSeats, staticSeats } from '../analysis/static-seats.js';
@@ -256,6 +256,7 @@ import {
   leanMods,
   leanRationale,
   leanRelations,
+  leanStakes,
   leanStrategy,
   leanWarnings,
 } from './plan-lean.js';
@@ -4121,12 +4122,15 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             return hits.length === 1 ? hits[0]!.id : undefined;
           };
           // Owner, 2026-12-05: repeated warning and reasoning lines fold (the safety lines whole), counted in *Omitted.
-          // A border's worth is the bonus value behind it (every bonus hold it borders); contact, every opponent a
-          // border hold, a strike or a "could be taken" warning names (the brief's rows, before the lean caps).
+          // A border's worth is the larger of the bonus value behind it (every bonus hold it borders) and the armies
+          // at stake on it after the plan (my commander counted high); a territory my orders use is never folded.
+          // Contact: every opponent a border hold, a strike or a "could be taken" warning names (the brief's rows,
+          // before the lean caps), and every one with land within two steps of mine (one move away).
           const behind = new Map<number, number>();
           for (const hold of brief.bonuses) for (const bd of hold.borders) behind.set(bd.territory, (behind.get(bd.territory) ?? 0) + hold.value);
-          const warningsLean = leanWarnings(leanFogWarnings(warnings, idOfName), { bonusValueOf: (t) => behind.get(t) ?? 0 });
-          const contact = leanContact({ borders: brief.borders, strikes: brief.strikes }, warnings);
+          const { stakeOf, pinned } = leanStakes(setup.board, me.id, plan.deploys, plan.moves.filter((m) => !gift.drops(m)));
+          const warningsLean = leanWarnings(leanFogWarnings(warnings, idOfName), { bonusValueOf: (t) => behind.get(t) ?? 0, stakeOf, pinned });
+          const contact = leanContact({ borders: brief.borders, strikes: brief.strikes }, warnings, nearPlayers(setup.graph, setup.board, me.id));
           const rationaleLean = leanRationale(coordLines.length ? [...plan.rationale, ...coordLines] : plan.rationale, { contact });
           return {
             game: { id: game.id, turn: currentTurn(game) },

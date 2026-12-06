@@ -10,6 +10,7 @@ import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bu
 import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
 import { largeMap } from './analysis/support/large-map.js';
 import {
+  LEAN_COMMANDER_STAKE,
   LEAN_HOLDS_MAX,
   LEAN_LIST_MAX,
   LEAN_MORE,
@@ -27,6 +28,7 @@ import {
   leanMods,
   leanRationale,
   leanRelations,
+  leanStakes,
   leanStrategy,
   leanWarnings,
 } from '../src/tools/plan-lean.js';
@@ -126,8 +128,11 @@ const SIGNED_IN = { 'https://war.app/InviteToken': `<p>Your invite token is ${AN
  */
 const SMALL_BOUND = 7_500;
 const LARGE_BOUND = 13_000;
-/** The 12-seat, 864-territory game over four turns (2026-12-05: at most 15,823 characters before the folds, 14,674 after). */
-const TWELVE_SEAT_BOUND = 15_000;
+/**
+ * The 12-seat, 864-territory game over four turns (2026-12-05: at most 15,823 characters before the folds, 14,674 after;
+ * 15,211 once the borders my orders use are kept outside the cap — every "could be taken" border here is one).
+ */
+const TWELVE_SEAT_BOUND = 15_500;
 
 describe('warapp_plan_turn answers with the lean structured view by default', () => {
   it('carries every field the play loop reads, the same orders as every other view, and a pointer to the rest', async () => {
@@ -227,10 +232,13 @@ describe('warapp_plan_turn answers with the lean structured view by default', ()
       });
       dataDir = h.dataDir;
       const res = await call();
-      const d = payload<{ warnings: string[]; rationale: string[]; warningsOmitted?: { count: number; byKind: Rec } }>(res);
+      const d = payload<{ warnings: string[]; rationale: string[]; warningsOmitted?: { count: number; byKind: Rec }; orders: Rec[] }>(res);
       expect(textOf(res).length, `turn ${turn}`).toBeLessThanOrEqual(TWELVE_SEAT_BOUND);
       const count = (re: RegExp) => d.warnings.filter((l) => re.test(l)).length;
-      expect(count(/ could be taken next turn: /), `turn ${turn}`).toBeLessThanOrEqual(LEAN_LIST_MAX);
+      // The territories my orders use are kept outside the cap; the rest are capped.
+      const used = new Set(d.orders.flatMap((o) => (o.kind === 'deploy' && Number(o.armies) > 0 ? [o.territory] : o.kind === 'move' ? [o.from] : [])));
+      const takeable = d.warnings.map((l) => / \(#(\d+)\) \(\d+ armies[^)]*\) could be taken next turn: /.exec(l)).filter((m) => m !== null);
+      expect(takeable.filter((m) => !used.has(Number(m[1]))).length, `turn ${turn}`).toBeLessThanOrEqual(LEAN_LIST_MAX);
       expect(count(/^Enemy deploy estimate for player /), `turn ${turn}`).toBeLessThanOrEqual(1);
       expect(count(/ has been out of sight /), `turn ${turn}`).toBeLessThanOrEqual(3);
       expect(d.rationale.length).toBeLessThanOrEqual(LEAN_RATIONALE_MAX);
@@ -585,6 +593,64 @@ describe('the lean default folds repeated warning and reasoning lines (pure)', (
     expect(leanWarnings(few)).toEqual({ lines: few });
   });
 
+  it('"could be taken": ranked by max(bonus value behind, armies at stake), so a big stack or my commander beats +1 to +3 borders', () => {
+    // Eight borders of +1 to +3 bonuses holding 2 armies each, then a 24-army stack on no bonus and my commander's
+    // territory after the plan (its line names no commander: the commander walks there this turn).
+    const lines = [...Array.from({ length: LEAN_LIST_MAX }, (_, i) => takeable(i + 1, 2, 7, 4)), takeable(50, 24, 7, 30), takeable(51, 3, 7, 6)];
+    const value = new Map(Array.from({ length: LEAN_LIST_MAX }, (_, i) => [i + 1, 1 + (i % 3)] as const));
+    const stake = new Map<number, number>([[50, 24], [51, LEAN_COMMANDER_STAKE], ...Array.from({ length: LEAN_LIST_MAX }, (_, i) => [i + 1, 2] as const)]);
+    const { lines: out, omitted } = leanWarnings(lines, { bonusValueOf: (t) => value.get(t) ?? 0, stakeOf: (t) => stake.get(t) ?? 0 });
+    const ids = out.filter((l) => / could be taken next turn: /.test(l)).map((l) => Number(/^T(\d+) /.exec(l)![1]));
+    expect(ids).toContain(50);
+    expect(ids).toContain(51);
+    expect(ids).toHaveLength(LEAN_LIST_MAX);
+    // The two cut are worth max(+1 or +2, stake 2) = 2, the lowest, and come last among equals in the planner's order.
+    expect(omitted).toEqual({ count: 2, byKind: { takeable: 2 } });
+    expect(out.find((l) => l.startsWith('…and 2 more'))).toMatch(/\(#7, #8;/);
+    // Without a stake the bare bonus value ranks, as before: the stack is cut.
+    const plain = leanWarnings(lines, { bonusValueOf: (t) => value.get(t) ?? 0 }).lines;
+    expect(plain.some((l) => l.startsWith('T50 '))).toBe(false);
+  });
+
+  it('"could be taken": a territory my orders deploy to or move from is never folded and not counted toward the cap', () => {
+    const lines = Array.from({ length: LEAN_LIST_MAX + 4 }, (_, i) => takeable(i + 1, 5, 7, 8 + i));
+    // 11 and 12 rank last (the largest takes) but my orders use them.
+    const { lines: out, omitted } = leanWarnings(lines, { pinned: new Set([11, 12]) });
+    const ids = out.filter((l) => / could be taken next turn: /.test(l)).map((l) => Number(/^T(\d+) /.exec(l)![1]));
+    expect(ids).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 11, 12]);
+    expect(omitted).toEqual({ count: 2, byKind: { takeable: 2 } });
+    expect(out.find((l) => l.startsWith('…and 2 more'))).toMatch(/\(#9, #10;/);
+    // Pinned lines alone never fold.
+    expect(leanWarnings(lines, { pinned: new Set(lines.map((_, i) => i + 1)) })).toEqual({ lines });
+  });
+
+  it('stakes: my armies after the plan (deploys in, moves out, transfers in), my commander high, and the territories my orders use', () => {
+    const mine = (territoryId: number, armies: number | null) => ({ territoryId, owner: { kind: 'player' as const, playerId: 5 }, armies });
+    const board = {
+      territories: [
+        mine(1, 10),
+        { ...mine(2, 4), specialUnits: [{ kind: 'commander' as const, id: 'g', playerId: 5 }] },
+        mine(3, 2),
+        { territoryId: 4, owner: { kind: 'player' as const, playerId: 9 }, armies: 7 },
+        mine(6, null),
+      ],
+    };
+    const deploys = [{ territoryId: 1, armies: 5 }, { territoryId: 3, armies: 0 }];
+    const moves = [
+      { from: 1, to: 4, armies: 12, kind: 'attack' as const },
+      { from: 2, to: 3, armies: 0, kind: 'transfer' as const, commander: true as const },
+      { from: 3, to: 6, armies: 1, kind: 'transfer' as const },
+    ];
+    const { stakeOf, pinned } = leanStakes(board, 5, deploys, moves);
+    expect(stakeOf(1)).toBe(3); // 10 + 5 − 12
+    expect(stakeOf(2)).toBe(4); // the commander walked away
+    expect(stakeOf(3)).toBe(LEAN_COMMANDER_STAKE); // it walked here
+    expect(stakeOf(6)).toBe(1); // a hidden count read as 0, plus the transfer in
+    expect(stakeOf(4)).toBe(0); // not mine
+    // Deploy targets (a 0 deploy is none) and every move's source.
+    expect([...pinned].sort()).toEqual([1, 2, 3]);
+  });
+
   it('enemy deploy estimates: one line naming the ids, pointing to opponents[]; a single one stays whole', () => {
     const { lines: out, omitted } = leanWarnings(['A.', estimate(7), 'B.', estimate(8), estimate(9)]);
     expect(out).toHaveLength(3);
@@ -680,6 +746,8 @@ describe('the lean default folds repeated warning and reasoning lines (pure)', (
     const s = { borders: [{ opponent: 7, holdable: true }, { opponent: null }], strikes: [{ owner: 8 }] };
     expect([...leanContact(s, [takeable(1, 5, 9, 8), 'Player 11 has been out of sight for 2 turns.'])].sort()).toEqual([7, 8, 9]);
     expect([...leanContact({}, [])]).toEqual([]);
+    // One move away: an opponent holding land within two steps of mine (nearPlayers) is in contact too.
+    expect([...leanContact({}, [], new Set([12, 13]))].sort()).toEqual([12, 13]);
   });
 
   it('strategy: the static menu text becomes one pointer; the options and alternatives stay', () => {
