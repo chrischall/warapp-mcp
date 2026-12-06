@@ -234,7 +234,7 @@ export function withdrawals(
           locked.add(t);
           stood.add(t);
           rationale.push(
-            `Keep the ${n} movable arm${n === 1 ? 'y' : 'ies'} on ${label(t)} (not withdrawn): it is conceded on the worst case, but the expected ~${seen} attack (the stacks in view + deploy estimate) cannot take it: its ${whole} armies need ${wholeTake === Infinity ? 'more than any attack' : wholeTake} to take.`,
+            `Keep the ${n} movable arm${n === 1 ? 'y' : 'ies'} on ${label(t)} (not withdrawn): it is conceded on the worst case, but the expected ~${seen} attack (the stacks in view + its whole deploy estimate) cannot take it: its ${whole} armies need ${wholeTake === Infinity ? 'more than any attack' : wholeTake} to take.`,
           );
           continue;
         }
