@@ -1225,7 +1225,18 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     the neighbour nearest a border that holds — except from a bonus I hold in full (#118),
     whose garrison stays unless it makes that neighbour, a valued enemy-facing border, hold
     this turn — and is my first order, because a withdrawal only executes while the border is
-    still mine. Before it withdraws (#272), a conceded border attacks out with its own armies into a
+    still mine. **Only from a border the expected attack takes (owner-approved 2026-12-05):** a border is
+    conceded on its worst case (a #164 lost stack, a hidden pool, a Multi-Attack chain, #201's joint
+    threat), so a conceded border not of a held bonus keeps its whole stack (locked, in `stood`, no
+    withdrawal and so no Order Priority for it; a "… conceded on the worst case, but the expected ~E attack
+    … cannot take it" line) when its armies and units need more to take than `expectedSeenAt`
+    (`plan/threats.ts`: #59's `expectedAt` without lost stacks, hidden pools — a stack whose armies the
+    fog hides moves nothing, its owner's deploy still counts — or chains (no trend, as there); a stack this plan
+    attacks still counts; 0 with no stack in view beside it). Live: 446 armies withdrawn from a border
+    facing 8, with Order Priority advised. A held bonus's border keeps #59/#118 unchanged. Golden: 7 of
+    6253 plans changed, all in their orders (one lost an Order Priority advice; 5 kept a stack of 1–13 on a
+    border with no enemy stack in view beside it, one of them conceded on a Multi-Attack chain; one kept
+    33 against a stack growing +42/turn, the trend left out). Before it withdraws (#272), a conceded border attacks out with its own armies into a
     neighbour holding at most 2 whose capture completes or advances a bonus (R3 waived; a completed
     bonus keeps the border; under No-Split a completion only). #431 (owner decision 2026-11-22): a conceded border with
     nowhere to withdraw to (a neighbour rule 1c keeps counts as somewhere) whose stack the expected attack takes is doomed, and
