@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildGraph } from '../src/analysis/graph.js';
 import type { GameMap } from '../src/normalize.js';
-import { bonusCostWarnings, bonusCosts, simulateMyOrders } from '../src/tools/bonus-cost.js';
+import { bonusCostWarnings, bonusCosts, bonusRiskWarnings, bonusRisks, simulateMyOrders } from '../src/tools/bonus-cost.js';
 import { freeCapturesView } from '../src/tools/plan-brief.js';
 import { board, mine, neutral } from './analysis/helpers.js';
 
@@ -82,7 +82,77 @@ describe('bonusCosts (#952)', () => {
   });
 });
 
-describe('bonusCostWarnings (#952)', () => {
+/** The attacks that, if they land, complete a bonus worth 0 or less; two deploys first, so move i is order i + 3. */
+function risks(moves: { from: number; to: number; armies: number; mode?: 'attack-only' | 'transfer-only' }[], b = start) {
+  const sim = simulateMyOrders({ graph, board: b, me: ME, deploys: [], moves, settings });
+  return bonusRisks({ graph, board: b, me: ME, after: sim.territories, moves, orderNumber: (i) => i + 3 });
+}
+
+describe('bonusRisks: an attack that would complete a bonus worth 0 or less if it lands', () => {
+  it('an attack the simulation scores as failing is named, with the bonus, its value and the target', () => {
+    expect(risks([{ from: 2, to: 3, armies: 1 }])).toEqual([{ order: 3, bonus: 500, name: 'Neg"Four', value: -4, territory: 3 }]);
+  });
+
+  it('a bonus worth 0 is named; a positive one is not', () => {
+    expect(
+      risks([
+        { from: 1, to: 4, armies: 1 },
+        { from: 1, to: 5, armies: 1 },
+      ]),
+    ).toEqual([{ order: 3, bonus: 501, name: 'Zero', value: 0, territory: 4 }]);
+  });
+
+  it('an attack that lands in the simulation is left to bonusCosts (never two lines for one order)', () => {
+    const moves = [{ from: 2, to: 3, armies: 5 }];
+    expect(risks(moves)).toEqual([]);
+    expect(run(moves).map((c) => c.order)).toEqual([3]);
+  });
+
+  it('a bonus still missing a member nobody attacks is not named (503 lacks 6)', () => {
+    expect(risks([{ from: 2, to: 3, armies: 1 }]).map((r) => r.bonus)).toEqual([500]);
+  });
+
+  it('a chain: the targets of my other attacks count as held, so an attack from a territory not yet taken is named too', () => {
+    const b = board([mine(1, 12), neutral(2, 4), neutral(3, 2), neutral(4, 2), neutral(5, 2), neutral(6, 2)]);
+    expect(
+      risks(
+        [
+          { from: 1, to: 2, armies: 1 },
+          { from: 2, to: 3, armies: 3 },
+        ],
+        b,
+      ),
+    ).toEqual([
+      { order: 3, bonus: 500, name: 'Neg"Four', value: -4, territory: 2 },
+      { order: 4, bonus: 500, name: 'Neg"Four', value: -4, territory: 3 },
+    ]);
+  });
+
+  it('a transfer-only order, or a move between my own territories, is no attack', () => {
+    expect(risks([{ from: 2, to: 3, armies: 1, mode: 'transfer-only' }])).toEqual([]);
+    expect(risks([{ from: 1, to: 2, armies: 1 }])).toEqual([]);
+  });
+});
+
+describe('bonusRiskWarnings', () => {
+  it('one line per order: what a negative bonus would cost, that a 0 bonus would pay nothing; names through untrustedText', () => {
+    expect(
+      bonusRiskWarnings([
+        { order: 3, bonus: 500, name: 'Neg"Four', value: -4, territory: 3 },
+        { order: 4, bonus: 501, name: 'Zero', value: 0, territory: 4 },
+      ]),
+    ).toEqual([
+      'Order 3 attacks territory 3: if it lands it completes bonus 500 ⟦NegʺFour⟧ worth −4: it would cost 4 income a turn.',
+      'Order 4 attacks territory 4: if it lands it completes bonus 501 ⟦Zero⟧ worth 0: it would pay nothing in this game.',
+    ]);
+  });
+  it('says nothing for none', () => {
+    expect(bonusRiskWarnings([])).toEqual([]);
+  });
+});
+
+describe('bonusCostWarnings (#952)'
+, () => {
   it('says what a negative bonus costs and that a 0 bonus pays nothing, names through untrustedText', () => {
     expect(
       bonusCostWarnings([

@@ -6,7 +6,7 @@ import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, 
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { paidCompletions } from '../analysis/bonuses.js';
-import { bonusCosts, bonusCostWarnings, simulateMyOrders } from './bonus-cost.js';
+import { bonusCostWarnings, bonusCosts, bonusRiskWarnings, bonusRisks, simulateMyOrders } from './bonus-cost.js';
 import {
   CARD_BLOCKADE,
   CARD_ORDER_DELAY,
@@ -5527,6 +5527,10 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         warnings.push(
           ...bonusCostWarnings(
             bonusCosts({ graph: headroomInput.graph, board, me: me.id, after: mineOnly.territories, log: mineOnly.log, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),
+          ),
+          // An attack that run scores as failing, which would complete one if it landed.
+          ...bonusRiskWarnings(
+            bonusRisks({ graph: headroomInput.graph, board, me: me.id, after: mineOnly.territories, moves: givenMoves, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),
           ),
         );
         // #275 pattern 3: a border these orders leave below what the default plan leaves there (one plan, a warning).
