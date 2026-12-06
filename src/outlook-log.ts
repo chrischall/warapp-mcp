@@ -8,7 +8,15 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { updateJson } from './map-store.js';
 import type { HowLost } from './analysis/how-lost.js';
-import { splitReading, type GameOutlook, type OutlookEvidence, type OutlookLean, type OutlookState } from './analysis/outlook.js';
+import {
+  loggedHopeless,
+  splitReading,
+  type GameOutlook,
+  type HopelessCheck,
+  type OutlookEvidence,
+  type OutlookLean,
+  type OutlookState,
+} from './analysis/outlook.js';
 import { isRecord } from './scalars.js';
 
 /** Turns kept per game (a long game is still a small file). */
@@ -70,6 +78,12 @@ export interface OutlookLogTurn {
    * the streak skips it. Absent on turns logged before it (`surrenderStreak` then tells from the evidence when it can).
    */
   surrenderThin?: true;
+  /**
+   * #955: the turn's hopeless check (my side, the strongest side, the ratio, the coverage, solid/thin/opening). The
+   * latest turn's is written each time it is planned; an earlier turn keeps the one it was logged with. Absent on turns
+   * logged before #955. Read through `loggedHopeless`, so a bad entry is ignored.
+   */
+  hopeless?: HopelessCheck;
 }
 
 /** #304: {@link OutlookEvidence} as logged: name-free, without the words. */
@@ -181,7 +195,13 @@ export function outlookLogFrom(gameId: number, playerId: number, outlook: GameOu
 
 /** `log` with the outlook's turns added and made the latest (changed in place). */
 function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
-  for (const t of outlook.turns)
+  const latestTurn = outlook.turns.at(-1)?.turn;
+  for (const t of outlook.turns) {
+    // #955: an earlier turn keeps the hopeless check it was logged with (that turn's alliances); the latest is rewritten.
+    const kept = log.turns[String(t.turn)]?.hopeless;
+    const made = outlook.hopelessChecks?.find((c) => c.turn === t.turn);
+    const check: HopelessCheck | undefined =
+      t.turn !== latestTurn && kept && loggedHopeless(kept) ? kept : made ? (({ turn: _t, ...c }) => c)(made) : undefined;
     log.turns[String(t.turn)] = {
       mine: t.mine,
       low: t.strongest?.low ?? null,
@@ -233,7 +253,9 @@ function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
             },
           }
         : {}),
+      ...(check ? { hopeless: check } : {}),
     };
+  }
   const keep = Object.keys(log.turns)
     .map(Number)
     .sort((a, b) => b - a)
