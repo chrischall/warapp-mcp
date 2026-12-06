@@ -383,8 +383,11 @@ export function simulateTurn(input: SimInput): SimResult {
   /** Carry out one order; `true` when armies (or a commander) actually moved. */
   const execute = (player: number, index: number, o: SimOrder): boolean => {
     const base = { player, index, from: o.from, to: o.to, ordered: o.armies };
+    // A skip reason is its own limit, except `no-armies`: that one is limited only by what the caller found (an order
+    // asking for 0 armies was cut short by nothing, #943 review).
     const skip = (reason: SimSkipReason, limitedBy?: SimLimit): boolean => {
-      log.push({ ...base, sent: 0, kind: 'none', result: 'skipped', reason, limitedBy: limitedBy ?? (reason as SimLimit) });
+      const limit = limitedBy ?? (reason === 'no-armies' ? undefined : reason);
+      log.push({ ...base, sent: 0, kind: 'none', result: 'skipped', reason, ...(limit ? { limitedBy: limit } : {}) });
       return false;
     };
     const src = cells.get(o.from);

@@ -52,6 +52,13 @@ describe('simulateTurn: what limited a short order (9d, report only)', () => {
     );
   });
 
+  it('an order that asks for 0 armies is skipped with nothing limiting it, never an unmapped code (#943 review)', () => {
+    const r = run(2, [own(1, 4, A), neutral(2, 0)], { [A]: [{ from: 1, to: 2, armies: 0 }] });
+    expect(r.log[0]).toMatchObject({ sent: 0, result: 'skipped', reason: 'no-armies' });
+    expect(r.log[0]!.limitedBy).toBeUndefined();
+    expect(limitLine(r.log[0]!)).toBeUndefined();
+  });
+
   it('deploys count toward what a territory holds', () => {
     const r = run(2, [own(1, 4, A), neutral(2, 0)], { [A]: [{ from: 1, to: 2, armies: 6 }] }, { deploys: [{ player: A, territoryId: 1, armies: 3 }] });
     expect(r.log[0]).toMatchObject({ sent: 6 });
