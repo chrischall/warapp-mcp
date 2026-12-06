@@ -1601,7 +1601,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   ignored, `loggedHopeless`), else the window's own. `hopeless` is true at `streak` ≥ `SURRENDER_TURNS`, the latest turn
   solid and below, and no bonus in reach bringing my side to a third (`closer`). plan_turn's lean outlook carries it from
   a streak of 1, the full view always; the crossed line's advice ends "Hopeless check (N of 3 solid turns so far): met /
-  not met.". Not in the hashed plan (the golden corpus reads only the outlook's state and turns): golden unchanged.
+  not met.". With an active ally in the game (`alliances.mine`: active or in notice) it carries `allied` and the advice
+  says "met, but an active truce or alliance (player N): do not surrender." (owner rule 2026-12-01: never surrender in
+  an alliance; the flag alone is not a go). A turn the play loop skipped is no gap while the outlook's window rebuilds
+  it: the window is the latest consecutive turns of plan_turn's boards, GameFeed history filling what the cache lacks,
+  checked on today's alliances; only a turn neither has ends the streak. Not in the hashed plan (the golden corpus reads only the outlook's state and turns): golden unchanged.
   **The line gates on evidence (owner decision 2026-12-06, "no surrender advice on a thin read").** A turn counts below
   the line only when the figure it judges against is backed: the side's estimate is its tracked or visible figure, or
   its frontier coverage (the lowest of its players') is at least `SURRENDER_EVIDENCE_COVERAGE` (0.4). A turn under the

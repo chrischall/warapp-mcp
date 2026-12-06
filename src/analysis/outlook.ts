@@ -405,6 +405,11 @@ export interface HopelessStreak extends HopelessCheck {
   hopeless: boolean;
   /** The largest bonus in reach that would bring my side to a third. */
   closer?: BonusInReach;
+  /**
+   * My active allies still in the game (an agreement active or in notice): never surrender while one stands (owner rule
+   * 2026-12-01), so a `hopeless` streak with allies is not a go. Absent with none.
+   */
+  allied?: number[];
 }
 
 /**
@@ -1794,6 +1799,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const closer = (last.bonusesInReach ?? []).find((b) => lastCheck.mySide + b.value >= SURRENDER_HOPELESS_RATIO * lastCheck.theirSide);
     const solid = lastCheck.read === 'solid';
     const { turn: _t, ...check } = lastCheck;
+    const allied = [...(input.alliances?.mine ?? [])].filter(inGame).sort((a, b) => a - b);
     hopelessView = {
       turn: last.turn,
       ...check,
@@ -1802,6 +1808,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       solid,
       hopeless: streak >= SURRENDER_TURNS && solid && lastCheck.below && !closer,
       ...(closer ? { closer } : {}),
+      ...(allied.length ? { allied } : {}),
     };
   }
   let surrenderLine: SurrenderLine | undefined;
@@ -1849,7 +1856,13 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       ? thinText
       : crossed
       ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap. This is a warning, not a call to surrender now: look for alliances and a way back first, and surrender only when the game is ${hopelessText}${
-          hopelessView ? ` Hopeless check (${hopelessView.streak} of ${SURRENDER_TURNS} solid turns so far): ${hopelessView.hopeless ? 'met' : 'not met'}.` : ''
+          hopelessView ? ` Hopeless check (${hopelessView.streak} of ${SURRENDER_TURNS} solid turns so far): ${
+              hopelessView.hopeless
+                ? hopelessView.allied
+                  ? `met, but an active truce or alliance (${hopelessView.allied.map((id) => `player ${id}`).join(', ')}): do not surrender`
+                  : 'met'
+                : 'not met'
+            }.` : ''
         }`
       : closer
         ? `Under the surrender line for ${turnsBelow} turn${turnsBelow === 1 ? '' : 's'} (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}), but bonus ${closer.bonus} (+${closer.value}) is in reach and would close the gap.`

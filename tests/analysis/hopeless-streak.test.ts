@@ -117,6 +117,19 @@ describe('the hopeless streak (#955, owner rule 2026-12-06)', () => {
     expect(o.hopeless).toMatchObject({ mySide: 20, theirSide: 20, ratio: 1, members: { mine: [ME, 2], theirs: [4] }, below: false, streak: 0, hopeless: false });
   });
 
+  it('met with an active ally on my side: flagged, and the advice says not to surrender (owner rule 2026-12-01)', () => {
+    // Player 4's bonus is worth 30 (35 a turn); player 2 holds T3 alone (5). Me 5 + ally 5 = 10, under a third of 35.
+    const big: GameMap = { ...wide, bonuses: wide.bonuses.map((b) => (b.id === 3 ? { ...b, value: 30 } : b)) };
+    const nb = () => board([mine(1, 10, ME), neutral(2, 2), p(3, 2, 5), neutral(4, 2), neutral(5, 2), p(6, 3, 5), p(7, 3, 5), neutral(8, 2), p(9, 4, 5), p(10, 4, 5)]);
+    const o = gameOutlook({ graph: buildGraph(big), me: ME, boards: turnsFrom(4, 3, nb), game: wideGame, alliances: { mine: [2], peersOf: () => [] } });
+    expect(o.hopeless).toMatchObject({ members: { mine: [ME, 2] }, below: true, hopeless: true, allied: [2] });
+    expect(o.surrenderLine!.advice).toMatch(/met, but an active truce or alliance \(player 2\): do not surrender\.$/);
+    // Without the alliance the flag is absent and the advice ends at "met".
+    const alone = gameOutlook({ graph: buildGraph(big), me: ME, boards: turnsFrom(4, 3, nb), game: wideGame });
+    expect(alone.hopeless?.allied).toBeUndefined();
+    expect(alone.surrenderLine!.advice).toMatch(/: met\.$/);
+  });
+
   it("a pact partner of the leader counts on the leader's side", () => {
     /** T1–T8, bonus East T6–T8 (+5): me 5, players 3 and 4 at 5 each, the leader 2 at 10: 5 is half of 10. */
     const line: GameMap = {
@@ -202,6 +215,13 @@ describe('hopelessThin, loggedHopeless and hopelessStreak (pure)', () => {
     expect(loggedHopeless({ read: 'maybe', below: true })).toBeUndefined();
     expect(loggedHopeless({ read: 'solid', below: 'yes' })).toBeUndefined();
     expect(loggedHopeless({ read: 'thin', below: false })).toEqual({ read: 'thin', below: false });
+  });
+
+  it('a played 1v1 read 0.39, 0.39, 0.28, 0.20, 0.11 (solid reads): met on the fifth turn, streak 3', () => {
+    const ratios = [0.39, 0.39, 0.28, 0.2, 0.11];
+    const at = new Map(ratios.map((r, i) => [i + 1, { read: 'solid' as const, below: r < 1 / 3 }]));
+    expect(hopelessStreak((t) => at.get(t), 4)).toBe(2);
+    expect(hopelessStreak((t) => at.get(t), 5)).toBe(SURRENDER_TURNS);
   });
 
   it('a gap ends the streak', () => {
