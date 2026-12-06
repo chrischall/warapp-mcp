@@ -124,3 +124,61 @@ describe('#969: the leftover takes a sure capture no stack can retake before one
     expect(attacked(p, 6)).toBe(true);
   });
 });
+
+describe('#969: ranking an exposed capture last does not move the leftover it rides with (#288)', () => {
+  // Golden suite input 3655's shape. T1 (6) takes T2 (1), beside player 20's 6 on T5; T4 (6) takes T8 (2), beside
+  // no stack. Both are plain captures; T2 ranked first before #969 and the leftover 7 rode with its attack (T1 has
+  // nothing else left to attack): 9 land, more than the 5 player 20 can move back in. Ranked last, T2 must keep that
+  // ride, not lose it to T8 by its place in the list (then 2 land, and player 20 retakes it).
+  const fogged = (territoryId: number): TerritoryState => ({ territoryId, owner: { kind: 'unknown' }, armies: null, fogLevel: 'Fogged' });
+  const ride = (options: PlanInput['options'] = {}): PlanInput => {
+    const links: Array<[number, number[]]> = [
+      [1, [2]],
+      [2, [1, 3, 4, 5, 6, 8, 9]],
+      [3, [2, 5]],
+      [4, [2, 8]],
+      [5, [2, 3]],
+      [6, [2, 7]],
+      [7, [6, 8]],
+      [8, [2, 4, 7, 9]],
+      [9, [2, 8]],
+    ];
+    const map: GameMap = {
+      id: 1,
+      name: 'Ride',
+      territories: links.map(([id, connectedTo]) => ({ id, name: `T${id}`, connectedTo })),
+      bonuses: [
+        { id: 100, name: 'B100', value: 2, territoryIds: [9], bonusIds: [] },
+        { id: 101, name: 'B101', value: 1, territoryIds: [1, 9], bonusIds: [] },
+        { id: 102, name: 'B102', value: 4, territoryIds: [1], bonusIds: [] },
+      ],
+      distributionModes: [],
+    };
+    return {
+      graph: buildGraph(map),
+      board: board([cell(1, 'M6'), cell(2, 'n1'), fogged(3), cell(4, 'M6'), cell(5, 'E6'), cell(6, 'n5'), fogged(7), cell(8, 'n2'), cell(9, 'M2')], true),
+      me: ME,
+      income: 9,
+      settings: { ...STD, localDeployments: true },
+      options: { goal: 'expand', reserve: 0, ...options },
+    };
+  };
+  const sends = (p: TurnPlan, from: number, to: number) => p.moves.find((m) => m.kind === 'attack' && m.from === from && m.to === to)?.armies;
+  const orders = (x: TurnPlan) =>
+    JSON.stringify([[...x.deploys].sort((a, b) => a.territoryId - b.territoryId), [...x.moves].sort((a, b) => a.to - b.to)]);
+
+  it('legacy: the leftover rides with the attack on T2', () => {
+    const p = planTurn(ride({ experiments: ['legacy-exposed'] }));
+    expect(sends(p, 1, 2)).toBe(9);
+    expect(sends(p, 4, 8)).toBe(3);
+  });
+
+  it('T2 ranks last and keeps the ride: the same deploys and attacks as before', () => {
+    const legacy = planTurn(ride({ experiments: ['legacy-exposed'] }));
+    const p = planTurn(ride());
+    expect(sends(p, 1, 2)).toBe(9);
+    expect(sends(p, 4, 8)).toBe(3);
+    expect(orders(p)).toBe(orders(legacy));
+    expect(p.rationale.some((l) => l.startsWith('Deploy the leftover 7 to T1') && l.includes('the attack on T2'))).toBe(true);
+  });
+});

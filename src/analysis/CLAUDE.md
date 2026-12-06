@@ -707,10 +707,17 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   skipped: the armies still take it when nothing safer is left. Off under No-Split (the whole stack lands, not the sized
   cost; the golden corpus showed it only costing No-Split plans a capture). Off with `PlanOptions.exposedLast: false` or
   `experiments: ['legacy-exposed']` (byte-identical to before: all 6253 legacy plans match main); `exposed-skip`
-  (research only) skips them instead. Golden: 35 of 6253 plans changed (0 synthetic, 35 suite), 6 in their orders:
-  captures +4/−4 (no plan's count up or down; u957/u959 and u1136/u1138 take the safe neutral for the exposed one, u3655
-  sends #288's leftover with the other capture), next income and concessions unchanged on all, no commander or held-bonus
-  territory left weaker; the other 29 by rationale only (line order, a "Do not expand" line). Skipping measured worse:
+  (research only) skips them instead. **The leftover's ride does not move with the rank (`rideFirst`):** with no bonus
+  pass's anchor, the leftover's expansion stack is the source of the first attack in the list, so ranking an exposed
+  capture last moved #288's ride onto another capture (u3655: the 7 that rode the exposed T2 to land 9 against a retake
+  of 5 went with T8, T2 landed 2 and the frontier need rose 0 → 6). Pass 3 and the sure captures keep each candidate's
+  place without the exposure key (`PlanState.rideOrder`, set only when one was ranked last), and the expansion stack is
+  the first of that pass's captures by it: the rank decides which capture the armies pay for first, never which stack
+  the leftover rides with. Golden: 35 of 6253 plans changed (0 synthetic, 35 suite), 5 in their orders: captures +4/−4
+  (no plan's count up or down; u957/u959 and u1136/u1138 take the safe neutral for the exposed one, u1485 only reorders
+  two attacks), next income and concessions unchanged on all, frontier need lower in 2 (u1136/u1138, 1 → 0) and higher
+  in none, no commander or held-bonus territory left weaker; the other 30 by rationale only (line order, a "Do not
+  expand" line, u3655's move-order line). Skipping measured worse:
   251 plans, 128 in orders, captures +20/−127 (108 plans down), concessions more in 4, a held-bonus territory weaker
   in 4. Arena (paired against `legacy-exposed`, 20 seeds × both seats, 1v1): no fog and fog every game identical (20–20,
   eliminations 18/18, territories lost 811/811 and 779/779): on the arena's maps (every territory in a small bonus,

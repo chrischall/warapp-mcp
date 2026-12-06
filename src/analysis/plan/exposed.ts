@@ -79,3 +79,39 @@ export function exposedPlain(
   }
   return out;
 }
+
+/** #969: the passes whose captures {@link PlanState.rideOrder} ranks (each its own list). */
+export const RIDE_PLAIN = 0;
+export const RIDE_SURE = 1;
+
+/**
+ * #969: records where each of `ranked` (a pass's candidates by its key without the exposure, best first) stood, when
+ * the pass ranked any exposed capture last; nothing otherwise (the order is then the same).
+ */
+export function keepRide(ps: Pick<PlanState, 'rideOrder'>, pass: number, ranked: readonly number[], exposed: ReadonlySet<number>): void {
+  if (!exposed.size) return;
+  ranked.forEach((t, i) => ps.rideOrder.set(t, [pass, i]));
+}
+
+/**
+ * #969 / #288: the attack whose source is the leftover's expansion stack, given no bonus pass set one (`ps.anchor`):
+ * the first attack in `attacks` (the order the captures were made in), except that among the captures of the pass
+ * that made it, the one ranked first without the exposure key. Ranking an exposed capture last decides which
+ * capture the armies pay for first, never which stack the leftover rides with: the stack it rode with before still
+ * takes it (golden suite input 3655: the 7 rode the exposed capture, landing 9 against a retake of 5).
+ */
+export function rideFirst<M extends { readonly to: number }>(ps: Pick<PlanState, 'rideOrder'>, attacks: readonly M[]): M | undefined {
+  const first = attacks[0];
+  const r = first && ps.rideOrder.get(first.to);
+  if (!r) return first;
+  let best = first;
+  let rank = r[1];
+  for (const m of attacks) {
+    const o = ps.rideOrder.get(m.to);
+    if (o && o[0] === r[0] && o[1] < rank) {
+      best = m;
+      rank = o[1];
+    }
+  }
+  return best;
+}
