@@ -751,6 +751,11 @@ export interface PlanRelation {
    */
   handover?: { turn: number; evidence: string; territories: readonly number[] };
   /**
+   * A take of territories a `theirs` exception names whose partners the ledger could not read: an open flag, not a break
+   * (the truce stands), with the exceptions' ids.
+   */
+  partiesUnread?: { turn: number; territories: readonly number[]; exceptions: readonly string[] };
+  /**
    * Partner-approved exceptions on this turn (absent when none): `mine` — its covered territories I may
    * attack (left out of `coveredTheirs`); `theirs` — mine it may attack (left out of `coveredMine`).
    */

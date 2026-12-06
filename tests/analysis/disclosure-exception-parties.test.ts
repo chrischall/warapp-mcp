@@ -48,6 +48,20 @@ describe("disclosure reads an exception's partners", () => {
     expect(agreementWarnings({ text: 'Alaska is yours, turns 23-30', agreements: [pact()] })).toEqual([]);
   });
 
+  it("the pact's knownTo does not cover a scoped exception: a reader it names still warns (only the exception's partners know it)", () => {
+    const known: Agreement = { ...pact([BOB]), knownTo: [CAT] };
+    expect(agreementWarnings({ text: 'Alaska is yours', agreements: [known] })[0]).toMatchObject({ territories: [77], unaware: [CAT] });
+    // While naming only what the pact itself covers (no exception territory), knownTo still counts.
+    expect(agreementWarnings({ text: 'Peru and Bobby', agreements: [known] })).toEqual([]);
+  });
+
+  it('outside its turns it still warns: naming the deal reveals it whatever turn it runs', () => {
+    const later: Agreement = { ...pact([BOB]), exceptions: [{ ...ex([BOB]), fromTurn: 40, toTurn: 45 }] };
+    expect(agreementWarnings({ text: 'Alaska is yours later', agreements: [later] })[0]).toMatchObject({ territories: [77], unaware: [CAT] });
+    const past: Agreement = { ...pact([BOB]), exceptions: [{ ...ex([BOB]), fromTurn: 1, toTurn: 2 }] };
+    expect(agreementWarnings({ text: 'Alaska was yours', agreements: [past] })[0]).toMatchObject({ territories: [77], unaware: [CAT] });
+  });
+
   it('a reader outside the pact still learns of it either way', () => {
     const DAN = 5005;
     const all = [...players, { id: DAN, name: 'Daniel' }];

@@ -161,6 +161,86 @@ describe('a pact exception scoped to some partners', () => {
   });
 });
 
+// A pact exception whose `parties` the store could not read (present but malformed: `parties: []`, `partiesUnread`).
+// `mine`: it opens nothing for anyone, so the truce binds every partner. `theirs`: a take of its territories is never an
+// unambiguous break — it may be a handover I agreed to — but an open flag, and the plan warns.
+describe("a pact exception whose partners could not be read", () => {
+  const graph = buildGraph(lineMap());
+  const unread = (direction: 'mine' | 'theirs', territories: number[]) =>
+    withExceptions(pact([ME, B, C]), [{ direction, territories, fromTurn: 4, toTurn: 4, recordedTurn: 4, parties: [], partiesUnread: true }]);
+
+  it('pairwiseView: a `mine` one reaches no partner; a `theirs` one stays in every view, marked', () => {
+    expect(pairwiseView(unread('mine', [3]), ME, B)).not.toHaveProperty('exceptions');
+    expect(pairwiseView(unread('mine', [3]), ME, C)).not.toHaveProperty('exceptions');
+    for (const p of [B, C]) expect(pairwiseView(unread('theirs', [2]), ME, p).exceptions).toEqual([expect.objectContaining({ id: 'e1', partiesUnread: true })]);
+  });
+
+  it('truceBreaksIn: my attack on a territory a `mine` one names still warns, for every partner', () => {
+    const b = board([mine(1, 5), mine(2, 3, B), mine(3, 3, B), mine(4, 3, C)]);
+    const breaks = truceBreaksIn({
+      agreements: trucesWithMe([], [unread('mine', [3, 4])], ME),
+      graph,
+      board: b,
+      me: ME,
+      turn: 4,
+      players: players(),
+      moves: [{ from: 1, to: 3 }, { from: 1, to: 4 }],
+    });
+    expect(breaks.map((x) => [x.with, x.moves.map((m) => m.to)])).toEqual([
+      [B, [3]],
+      [C, [4]],
+    ]);
+  });
+
+  const before = { turn: 4, board: board([mine(1, 5), mine(2, 3), mine(3, 3, B), mine(4, 3, C)]) };
+  const takenBy = (p: number) => ({ turn: 5, board: board([mine(1, 5), mine(2, 2, p), mine(3, 3, B), mine(4, 3, C)]) });
+
+  it('breachWatch: a take of a `theirs` one by any partner is an open flag, never an unambiguous break', () => {
+    for (const p of [B, C]) {
+      const flags = breachWatch({ agreement: pairwiseView(unread('theirs', [2]), ME, p), graph, me: ME, boards: [before, takenBy(p)] });
+      expect(flags.filter((f) => f.kind === 'broken' && !f.ambiguous)).toEqual([]);
+      expect(flags).toContainEqual(
+        expect.objectContaining({ kind: 'massing', ambiguous: true, partiesUnread: true, territories: [2], evidence: expect.stringMatching(/partners could not be read/) }),
+      );
+    }
+  });
+
+  it('outside its turns it opens nothing: the take is a break as before', () => {
+    const late = withExceptions(pact([ME, B, C]), [{ direction: 'theirs', territories: [2], fromTurn: 2, toTurn: 3, recordedTurn: 2, parties: [], partiesUnread: true }]);
+    const flags = breachWatch({ agreement: pairwiseView(late, ME, B), graph, me: ME, boards: [before, takenBy(B)] });
+    expect(flags.some((f) => f.kind === 'broken' && !f.ambiguous)).toBe(true);
+  });
+
+  it('planRelationsFrom: the truce stands, the territory stays covered, and the relation says the partners are unread', () => {
+    const now = takenBy(B);
+    const { relations } = planRelationsFrom({
+      agreements: trucesWithMe([], [unread('theirs', [2])], ME),
+      graph,
+      board: now.board,
+      boards: [before, now],
+      me: ME,
+      turn: 5,
+      players: players(),
+      incomes: { mine: 10, opponents: new Map([[A, 5], [B, 5], [C, 5], [D, 5]]) },
+    });
+    const b = relations.find((r) => r.player === B)!;
+    expect(b.state).not.toBe('broken');
+    expect(b).not.toHaveProperty('breach');
+    expect(b.partiesUnread).toEqual({ turn: 4, territories: [2], exceptions: ['e1'] });
+    expect(b).not.toHaveProperty('exceptions');
+    const p: PlanInput = {
+      graph,
+      board: now.board,
+      me: ME,
+      income: 10,
+      settings: { offensiveKillRate: 60, defensiveKillRate: 70 },
+      game: { players: players().map((x) => ({ id: x.id })), turn: 5 },
+      relations,
+    };
+    expect(planTurn(p).warnings.join('\n')).toMatch(/exception e1's partners could not be read/);
+  });
+});
+
 // T1–T9 for every partner of an n-way truce with me, exactly as the same set of pairwise truces today.
 describe('an n-way truce with me plans exactly as the equivalent pairwise truces', () => {
   const graph = buildGraph(lineMap());

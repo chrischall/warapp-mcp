@@ -240,6 +240,12 @@ export interface AgreementException {
    * one partner, or every party of a pact).
    */
   parties?: number[];
+  /**
+   * Set by the store only: the file held a `parties` it could not read (`parties` is then `[]`). A `mine` one opens
+   * nothing for anyone (the truce binds); a `theirs` one stays in every partner's view, opens nothing, and a take of its
+   * territories is an open flag, never an unambiguous break (it may be a handover I agreed to).
+   */
+  partiesUnread?: true;
 }
 
 /** The next exception id on `a`: `e1`, `e2`, … */
@@ -258,7 +264,8 @@ export function withExceptions(a: Agreement, exceptions: readonly Omit<Agreement
 /** The territories `a`'s exceptions in `direction` open on `turn` (the turn's orders), ascending. */
 export function exceptedOn(a: Pick<Agreement, 'exceptions'>, turn: number, direction: ExceptionDirection): Set<number> {
   const out = new Set<number>();
-  for (const e of a.exceptions ?? []) if (e.direction === direction && e.fromTurn <= turn && turn <= e.toTurn) for (const t of e.territories) out.add(t);
+  for (const e of a.exceptions ?? [])
+    if (e.direction === direction && !e.partiesUnread && e.fromTurn <= turn && turn <= e.toTurn) for (const t of e.territories) out.add(t);
   return out;
 }
 
@@ -513,6 +520,8 @@ export interface WatchFlag {
   ambiguous?: boolean;
   /** #726: the ambiguous event is a capture shaped like an agreed handover (see {@link breachWatch}). */
   handover?: true;
+  /** The ambiguous event is a take of territories a `theirs` exception whose partners could not be read names. */
+  partiesUnread?: true;
   /** `cap-exceeded` from {@link capSelfCheck}: my own stack above a territory cap I promised (never read by `trust`). */
   by?: 'me';
   /** `cap-exceeded`: the largest stack over the cap and the cap. */
@@ -656,6 +665,10 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
     const ambiguous: number[] = [];
     // A `theirs` exception on this turn: the partner may attack or take these by agreement — no event.
     const allowed = exceptedOn(a, from.turn, 'theirs');
+    // One whose partners the store could not read: a take there may be a handover I agreed to — open, never a break.
+    const unreadExceptions = (a.exceptions ?? []).filter((e) => e.partiesUnread && e.direction === 'theirs' && e.fromTurn <= from.turn && from.turn <= e.toTurn);
+    const unreadAt = new Set(unreadExceptions.flatMap((e) => e.territories));
+    const unreadHit: number[] = [];
     for (const c of covered) {
       if (allowed.has(c)) continue;
       const after = now.get(c);
@@ -665,7 +678,7 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
       // #665: my own Gift or Blockade handed it over.
       if (gaveAway(c, from.orders)) continue;
       if (shown && ownerOn(shown) === partner) {
-        taken.push(c);
+        (unreadAt.has(c) ? unreadHit : taken).push(c);
         continue;
       }
       if (!shown) {
@@ -692,9 +705,21 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
         if (t === undefined) return false;
         return t.owner.kind === 'neutral' || ownerOn(t) === me || ownerOn(t) === partner;
       });
-      (onlyPartner ? attacked : ambiguous).push(c);
+      (onlyPartner && !unreadAt.has(c) ? attacked : onlyPartner ? unreadHit : ambiguous).push(c);
     }
     const turn = from.turn;
+    if (unreadHit.length) {
+      const ids = unreadExceptions.filter((e) => e.territories.some((t) => unreadHit.includes(t))).map((e) => e.id);
+      flags.push({
+        kind: 'massing',
+        turn,
+        territories: unreadHit.sort(byNum),
+        ambiguous: true,
+        partiesUnread: true,
+        evidence: `took or attacked territories ${unreadHit.join(', ')} on turn ${turn}, which exception ${ids.join(', ')} lets a partner take, but its partners could not be read from the ledger: it may be the handover agreed, so the truce stands. Record the exception again with its \`parties\` (warapp_record_agreement), or record the break`,
+      });
+      eventTurns.add(turn);
+    }
     // #726: the partner took exactly one covered territory that my own orders this turn thinned to at most 1 by moving
     // armies out of it — the shape of an agreed handover (a swap made in chat). Open, not a break: the owner records a
     // `theirs` exception if it was agreed, or the break if not; until then the truce stands.
@@ -1043,6 +1068,7 @@ export function planRelationsFrom(input: PlanRelationsInput): { relations: PlanR
     if (endgame) watch.push('endgame');
     const broke = flags.find((f) => f.kind === 'broken' && !f.ambiguous);
     const handover = flags.filter((f) => f.handover).at(-1);
+    const unreadFlag = flags.filter((f) => f.partiesUnread).at(-1);
     // Partner-approved exceptions on this turn: those territories are no longer covered (normal targets
     // for me, or open to the partner), and the plan lists them.
     const exceptMine = exceptedOn(a, turn, 'mine');
@@ -1072,6 +1098,15 @@ export function planRelationsFrom(input: PlanRelationsInput): { relations: PlanR
         ? { breach: { term: 'took or attacked a covered territory of mine', turn: broke.turn, evidence: broke.evidence, territories: [...broke.territories] } }
         : {}),
       ...(!broke && handover ? { handover: { turn: handover.turn, evidence: handover.evidence, territories: [...handover.territories] } } : {}),
+      ...(unreadFlag
+        ? {
+            partiesUnread: {
+              turn: unreadFlag.turn,
+              territories: [...unreadFlag.territories],
+              exceptions: (a.exceptions ?? []).filter((e) => e.partiesUnread && e.territories.some((t) => unreadFlag.territories.includes(t))).map((e) => e.id),
+            },
+          }
+        : {}),
     });
   }
   // T9: the Diplomacy 2 mod's alliances, a game rule like a card: enforced this turn whatever the ledger says.

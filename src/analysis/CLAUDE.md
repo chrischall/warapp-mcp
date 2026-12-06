@@ -417,9 +417,14 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   then not stored), refused before any write; `partner_approved` on a pact records `parties: [with]`, the partner hit;
   a `warapp_send_chat` `exception` commitment takes the same `parties` (validated the same way in `exceptionChange`;
   only those partners must read the message, and the linking commitment's `parties` are them); `detectDisclosures`
-  counts only them (and `knownTo`) as knowing a scoped exception, so its territories named to any other reader, a party
-  of the pact included, warn (`coveredOf` leaves scoped exceptions out; owner's keep-side-deals-private rule); on disk
-  a `parties` present but unusable reads as `[]`, covering no partner (fail safe: the truce binds), absent as every partner;
+  counts only them and me as knowing a scoped exception — not the pact's `knownTo` (conservative), and whatever turns it
+  runs — so its territories named to any other reader, a party of the pact included, warn (`coveredOf` leaves scoped
+  exceptions out; owner's keep-side-deals-private rule); on disk a `parties` present but unusable reads as `[]` with
+  `partiesUnread` (set by the store only; absent still means every partner): it opens nothing for anyone (`exceptedOn`
+  skips it), a `mine` one is in no partner's view (the truce binds), and a `theirs` one stays in every partner's view so
+  that a take of its territories in its turns is an open `massing` flag (`partiesUnread`), never an unambiguous break —
+  `planRelationsFrom` keeps the truce (`PlanRelation.partiesUnread`) and the plan warns that its partners could not be
+  read (it may be the handover agreed);
   the player record counts them apart (`exceptionsMine` / `exceptionsTheirs`, absent in older tallies = 0). **Coordination
   notes** (`RelationsLedger.coordination`, `src/analysis/coordination.ts`: `{id k<n>, with, target, mine, theirs, turn?,
   recordedTurn, doneTurn?, note?}`, ≤50 per game) are report only: `warapp_record_agreement` `coordination` /

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { pairwiseView } from '../src/analysis/pacts.js';
-import { newAgreement } from '../src/analysis/relations.js';
+import { exceptedOn, newAgreement } from '../src/analysis/relations.js';
 import { commitmentOf, nextCommitmentId, readLedger, readLedgerForWrite, recordCardPlaysFulfilled, relationsPath, writeLedger } from '../src/relations-store.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'warapp-relations-new-'));
@@ -102,10 +102,19 @@ describe("a pact exception's parties", () => {
     const again = await readLedger(dir, GAME, ME);
     const read2 = again!.pacts![0]!;
     expect(read2.exceptions!.map((e) => e.parties)).toEqual([[], [], [P, 3333], [], [], undefined]);
+    // Marked as unread, so a `theirs` one is never read as a break when taken (pairwiseView, breachWatch); a marker
+    // written back by an older read is no proof: only the field itself decides.
+    expect(read2.exceptions!.map((e) => e.partiesUnread)).toEqual([true, true, undefined, true, true, undefined]);
+    file.pacts[0].exceptions = [{ id: 'e1', ...ex, parties: [P], partiesUnread: true }];
+    writeFileSync(relationsPath(dir, GAME, ME), JSON.stringify(file));
+    expect((await readLedger(dir, GAME, ME))!.pacts![0]!.exceptions![0]).toEqual({ id: 'e1', ...ex, parties: [P] });
     expect(read2.exceptions![5]).not.toHaveProperty('parties');
-    // In use: an exception covering no partner leaves every partner's view, so the truce still binds them all.
-    expect(pairwiseView(read2, ME, P).exceptions!.map((e) => e.id)).toEqual(['e3', 'e6']);
-    expect(pairwiseView(read2, ME, 3333).exceptions!.map((e) => e.id)).toEqual(['e3', 'e6']);
+    // In use: an unread one opens nothing for any partner, so the truce still binds them all (these are `theirs`: they
+    // stay in every view, marked, only so a take there reads as open rather than a break).
+    for (const p of [P, 3333]) expect([...exceptedOn(pairwiseView(read2, ME, p), 3, 'theirs')]).toEqual([4]);
+    const onlyUnread = { ...read2, exceptions: read2.exceptions!.filter((e) => e.partiesUnread) };
+    expect(exceptedOn(pairwiseView(onlyUnread, ME, P), 3, 'theirs').size).toBe(0);
+    expect(pairwiseView({ ...onlyUnread, exceptions: onlyUnread.exceptions!.map((e) => ({ ...e, direction: 'mine' as const })) }, ME, P)).not.toHaveProperty('exceptions');
   });
 });
 
