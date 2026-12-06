@@ -5,7 +5,7 @@
 // default answer was 94K characters, 89% of it warnings and rationale): repeated warning and reasoning lines fold by
 // family, counted in `warningsOmitted` / `rationaleOmitted`; the safety lines (`SAFETY`) are never folded.
 import type { IntelReport } from '../analysis/intel.js';
-import type { PlanRelation, PlanRelationView } from '../analysis/plan/shared.js';
+import type { PlanRelation, PlanRelationView, SkippedCompletion } from '../analysis/plan/shared.js';
 import type { AgreementScope } from '../analysis/relations.js';
 import { KNOWN_MODS } from '../known-mods.js';
 import { isRecord, numOrZero as num } from '../scalars.js';
@@ -461,6 +461,23 @@ export function leanLists(s: Rec): Rec {
     ...(isRecord(s.outlook) ? { outlook: s.outlook } : {}),
     orders: Array.isArray(s.orders) ? s.orders : [],
   };
+}
+
+/**
+ * Live-play item 6: the plan's skipped completions folded into one line for the default answer (each bonus by name
+ * and id, its value and cost, the reason code, a hold cost above 0, and who retakes it with what); the rationale keeps
+ * each one's full line. Absent with none.
+ */
+export function leanSkipped(skipped: readonly SkippedCompletion[] | undefined): string | undefined {
+  if (!skipped?.length) return undefined;
+  const one = (e: SkippedCompletion) =>
+    [
+      `${e.name} (${e.bonus}) +${e.value} for ${e.cost}`,
+      e.reason,
+      ...(e.holdCost > 0 ? [`hold ${e.holdCost}`] : []),
+      ...(e.retakenBy ? [`player ${e.retakenBy.player} retakes with ${e.retakenBy.take}`] : []),
+    ].join(', ');
+  return `${skipped.length} completion${skipped.length === 1 ? '' : 's'} within reach not made (the rationale says why): ${skipped.map(one).join('; ')}.`;
 }
 
 /** The card part of the default answer: only what the plan plays, discards or advises; absent when none. */

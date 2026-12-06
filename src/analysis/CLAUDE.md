@@ -1821,6 +1821,26 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
       Such a bonus (`ps.paybackBonuses`, read through `paybackLive`: live while its line stands) keeps no
       conceded border, gets no #122 garrison or #265 call, and #288's leftover never rides onto a member it
       may lose. Golden: 16 of 6253 plans changed, all gaining that completion.
+    - **A skipped completion is explained (live-play item 6, "explain first", owner decision 2026-12-05; report
+      only, `plan/skipped.ts`).** Live, a +10 for 2 armies was dropped on R3 (a hold over 98) though only the
+      strongest opponent's whole deploy could retake it; the owner chose to explain before changing any rule. After
+      R3's lines (`reportExpected`), each completion within reach the plan does not make — a positive bonus not
+      completed, every missing member in view, not a teammate's and beside my land, its cost (`finishCost`, else the
+      members' capture costs) within this turn's income plus the movable armies beside them — gets one rationale line
+      "Skipped completion: bonus N (+V) for C armies — <reason>: …" with the hold cost against its +V a turn and the
+      member likeliest retaken (`exposure`'s worst: player, the armies it takes, the force it brings; `Exposure.threat`
+      added for it). Reasons, the first that applies: `hold-cost` (R3's `notCompleted`, now carrying `holdCost`,
+      `nextIncome` and `worst`), `dropped` (#298), `truce-or-avoid` (a member `truce.noTarget`), `uneconomic` (not
+      among the scored `plans`), `enemy-member` (a plan not `completable`), `ranked-below` (a plan scored ahead that
+      captured or completed: `rankedBelow`), `no-armies` (`armiesReason`: the deploys still unplaced plus the movable
+      `avail` on my territories beside its members, after every order, short of its cost: "no armies left"), else
+      `armies-elsewhere` — the fallback, which never claims the armies ran out: "not chosen: no rule refused it; the plan
+      spent its armies elsewhere (deploys D, moves M with A armies)", the plan's totals in `spent`. At most `SKIPPED_COMPLETIONS_MAX` (3), most
+      valuable first, also kept as `TurnPlan.skippedCompletions` (`SkippedCompletion`); `planTurn` drops an entry and
+      its line when a later step (#813's sure strikes) completes it after all. No order reads it. Golden (corpus
+      frozen, not refreshed: the owner decides): 339 of 6253 plans changed (164 synthetic, 175 suite), all in that line
+      and field alone — 0 orders, warnings or other rationale lines changed (GOLDEN_DUMP before/after); by reason
+      uneconomic 157, no-armies 60, enemy-member 45, ranked-below 36, hold-cost 34, armies-elsewhere 30.
     - **Combined attacks (#17).** A target no single source can afford may be taken by two or
       more of my start-of-turn stacks in a fixed order (the first attacks only wear it down),
       with exact arithmetic — only at 0% luck under straight rounding (else skipped with a

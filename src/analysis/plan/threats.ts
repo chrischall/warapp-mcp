@@ -71,6 +71,8 @@ export interface Exposure {
   take: number;
   /** Deploys it still needs next turn to hold. */
   need: number;
+  /** The force it brings (its stacks beside it plus its deploy). */
+  threat: number;
 }
 /** A border's threat ({@link forceAt}): the strongest player's force, separate attacks included. */
 export interface Border extends Force {
@@ -872,7 +874,7 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
       const have = stays(m) + (mineSet.has(m) ? unitsAt(m) : 0);
       const take = toTake(have);
       if (take === null || take > th.threat) continue;
-      out.push({ id: m, player: th.player, take, need: holdArmies(th.threat) - have });
+      out.push({ id: m, player: th.player, take, need: holdArmies(th.threat) - have, threat: th.threat });
     }
     return out;
   };
