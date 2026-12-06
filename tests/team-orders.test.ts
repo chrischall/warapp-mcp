@@ -6,7 +6,7 @@ import { readLatestGameInfo } from '../src/live.js';
 import type { Player } from '../src/normalize.js';
 import { WarappBundle } from '../src/protocol/bundle.js';
 import { Reader, Writer } from '../src/protocol/codec.js';
-import { readTeammateOrders, teammateOrdersOf, withTeammateOrders } from '../src/team-orders.js';
+import { readTeammateOrders, teammateOrdersOf, teammateOrdersStatus, withTeammateOrders, type TeamOrders } from '../src/team-orders.js';
 import type { BoardState } from '../src/board.js';
 import { LIVE_BUNDLE, writeLatestGameInfo, type SyntheticTeammateOrders } from './protocol/live-bundle.js';
 
@@ -179,5 +179,45 @@ describe('withTeammateOrders', () => {
     expect(got).not.toHaveProperty('teammateOrders');
     expect(got).toBe(board);
     expect(withTeammateOrders(board, undefined, me, [me])).toBe(board);
+  });
+});
+
+describe('teammateOrdersStatus (#956)', () => {
+  const mate = (id: string, over: Partial<Player> = {}): Player => ({ ...player(id, 'Mate'), state: 'Playing', ...over });
+  const orders: TeamOrders = { deploys: [{ territoryId: 3, armies: 2 }], moves: [], cards: [], discards: [], unread: [] };
+
+  it('reads a teammate whose entry carries an order list', () => {
+    const got = teammateOrdersStatus([{ playerId: 4476543299, orders, picks: null }], [mate('4476543299')]);
+    expect(got).toEqual([{ player: 4476543299, committed: false, status: 'read', orders }]);
+  });
+
+  it('says why each teammate is unavailable, never leaves it empty', () => {
+    const mates = [
+      mate('4476543299', { hasCommittedOrders: true }),
+      mate('5576543288'),
+      mate('1002', { isAI: true }),
+      mate('6676543277', { state: 'Eliminated' }),
+      mate('7776543266'),
+    ];
+    const got = teammateOrdersStatus([{ playerId: 7776543266, orders: null, picks: [1] }], mates);
+    expect(got.map((r) => [r.player, r.status, r.status === 'unavailable' ? r.reason : null])).toEqual([
+      [4476543299, 'unavailable', 'committed-not-sent'],
+      [5576543288, 'unavailable', 'none-entered'],
+      [1002, 'unavailable', 'ai'],
+      [6676543277, 'unavailable', 'out'],
+      [7776543266, 'unavailable', 'no-order-list'],
+    ]);
+    for (const r of got) if (r.status === 'unavailable') expect(r.why.length).toBeGreaterThan(20);
+    // A committed teammate war.app sent nothing for: the reason names the open question (UNVERIFIED live).
+    expect(got[0]).toMatchObject({ committed: true, why: expect.stringMatching(/committed.*UNVERIFIED/s) });
+    // With no dict at all (undefined) the same reasons hold.
+    expect(teammateOrdersStatus(undefined, [mates[1]!])).toEqual([
+      expect.objectContaining({ player: 5576543288, status: 'unavailable', reason: 'none-entered' }),
+    ]);
+  });
+
+  it('a teammate turned into an AI is an AI seat', () => {
+    const got = teammateOrdersStatus(undefined, [mate('4476543299', { humanTurnedIntoAI: true })]);
+    expect(got[0]).toMatchObject({ status: 'unavailable', reason: 'ai' });
   });
 });

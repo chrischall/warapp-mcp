@@ -20,7 +20,7 @@ import { parseGameId } from '../client.js';
 import { boardStateFromLive } from '../live.js';
 import type { Player } from '../normalize.js';
 import { readPickRecord } from '../pick-list.js';
-import { withTeammateOrders } from '../team-orders.js';
+import { teammateOrdersStatus, withTeammateOrders } from '../team-orders.js';
 import { carriesTeam, teammatesOf } from '../teams.js';
 import { gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { lookupMeta } from './hints.js';
@@ -28,6 +28,7 @@ import { loadLiveGame, loadPicks, type LiveContext } from './live-context.js';
 import { mapOf } from './map.js';
 import { readTeammatePicks } from './team.js';
 import { resolveTeamsFor } from './team-source.js';
+import { conflictsView, teammateOrdersUnknownWhy, teammateOrdersView } from './teammate-orders-view.js';
 import { boardHistory, currentTurn, livePlanSetup, requirePlayingSeat } from './turn.js';
 import { accountUnknown } from './write-kit.js';
 
@@ -40,7 +41,8 @@ export const BRIEF_NOTES = [
     'In a team everything true and concrete is shared; promise only what the plan does.',
   "Teams come from GameFeed, else your game list (unverified, V1). Your teammates' entered orders and picks are read " +
     'from the live board (orders verified live before a commit, V5; picks there unverified, falling back to GetTerritoryPicks, verified, V6): none read means unknown, so ' +
-    'no conflict can be named — not "no conflict".',
+    'no conflict can be named — not "no conflict". `teammateOrders` shows each teammate\'s orders, or `unavailable` with the reason ' +
+    "(whether war.app shares a teammate's orders after it commits is unverified).",
   'What a plain move onto a teammate\'s territory does is unverified (V7): every ask to move armies onto one is advice ' +
     "to your teammate, never an order of yours, and warapp_plan_turn never puts one in `orders`.",
 ];
@@ -68,7 +70,8 @@ export function registerTeamBriefTool(server: McpServer, ctx: LiveContext): void
           'your kept pick list and the first board). Each turn: each opponent\'s estimated income and its basis, your ' +
           "planned deploys and attacks (warapp_plan_turn's plan, profile goal), what you ask of your teammates (keep a " +
           'joint attack, cover a border you concede), what you could give them (a border of theirs your idle armies would ' +
-          'hold), the card you intend to play and the cards left to them, and the conflicts with the orders they have ' +
+          'hold), the card you intend to play and the cards left to them, each teammate\'s entered orders (`teammateOrders`: ' +
+          'read, or `unavailable` with the reason), and the conflicts with the orders they have ' +
           'entered (a target you both attack, a bonus you complete or capture into, an order onto your territory). Word it and send it with ' +
           'warapp_send_chat (channel: "team"). Teammate orders and picks are read from the client\'s own structures and are ' +
           `UNVERIFIED live. Refuses outside a team game. Read-only: writes nothing.`,
@@ -194,6 +197,8 @@ export function registerTeamBriefTool(server: McpServer, ctx: LiveContext): void
       const plays: Card[] = advised ? [...setup.cards.plays, advised] : setup.cards.plays;
       const cardRef = (c: Card) => ({ id: c.id, type: c.name, ...(c.armies !== undefined ? { armies: c.armies } : {}) });
       const read = (setup.seen.teammateOrders ?? []).filter((e) => allies.has(e.playerId) && e.orders).map((e) => e.playerId);
+      const mateOrders = teammateOrdersStatus(setup.seen.teammateOrders, mates);
+      const unknownWhy = teammateOrdersUnknownWhy(mateOrders);
       const lost = turn === 1 ? await firstTurnPicks(ctx, game, me, setup.seen) : undefined;
 
       return respond(undefined, ['compact'], () => ({
@@ -250,16 +255,13 @@ export function registerTeamBriefTool(server: McpServer, ctx: LiveContext): void
           discard: setup.cards.discards.map(cardRef),
           leftToTeammates: setup.teamClaimed.map((c) => ({ ...cardRef(c.card), teammate: playerRef(c.player), kind: c.kind })),
         },
+        // #956: each teammate's entered orders by name, or `unavailable` with the reason — never left empty.
+        teammateOrders: teammateOrdersView(mateOrders, name, playerRef),
         conflicts: {
-          // `null`: no teammate's orders were read, so conflicts are unknown.
+          // `null`: no teammate's orders were read, so conflicts are unknown (`unknownWhy` says why).
           read: read.length ? read.map(playerRef) : null,
-          list: conflicts.map((c) =>
-            c.kind === 'same-target'
-              ? { kind: c.kind, territory: name(c.territory), teammate: playerRef(c.teammate), mine: c.mine, theirs: c.theirs, joint: c.joint }
-              : c.kind === 'bonus'
-                ? { kind: c.kind, bonus: bonusRef(c.bonus), territory: name(c.territory), teammate: playerRef(c.teammate), completes: c.completes }
-                : { kind: c.kind, from: name(c.from), to: name(c.to), teammate: playerRef(c.teammate), armies: c.armies },
-          ),
+          list: conflictsView(conflicts, name, bonusRef, playerRef),
+          ...(unknownWhy !== undefined ? { unknownWhy } : {}),
           note: CONFLICT_NOTE,
         },
         notes: BRIEF_NOTES,

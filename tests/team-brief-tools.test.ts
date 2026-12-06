@@ -85,7 +85,8 @@ interface BriefPayload {
   asks?: unknown[];
   offers?: unknown[];
   cards?: { play: unknown[]; discard: unknown[]; leftToTeammates: unknown[] };
-  conflicts?: { read: unknown[] | null; list: Array<Record<string, unknown>>; note: string };
+  conflicts?: { read: unknown[] | null; list: Array<Record<string, unknown>>; note: string; unknownWhy?: string };
+  teammateOrders?: Array<Record<string, unknown>>;
   notes: string[];
   untrusted_content?: boolean;
 }
@@ -204,6 +205,43 @@ describe('warapp_team_brief', () => {
     const q = payload<BriefPayload>(await h.call('warapp_team_brief', { game_id: GAME }));
     expect(q.conflicts?.read).toBeNull();
     expect(q.conflicts?.list).toEqual([]);
+  });
+
+  it('#956: shows each teammate\'s entered orders, by name', async () => {
+    const both = latest(BOARD, {}, { [BOB.inGame]: { orders: [{ kind: 'deploy', territory: 158, armies: 3 }, { kind: 'move', from: 158, to: 157, armies: 5 }] } });
+    h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: both }) });
+    const p = payload<BriefPayload>(await h.call('warapp_team_brief', { game_id: GAME }));
+    expect(p.teammateOrders).toEqual([
+      {
+        teammate: bob,
+        committed: true,
+        status: 'read',
+        deploys: [{ territory: T(158), armies: 3 }],
+        moves: [{ from: T(158), to: T(157), armies: 5, mode: 'attack-transfer' }],
+      },
+      {
+        teammate: { id: 1002, name: untrustedText('AI 2') },
+        committed: false,
+        status: 'unavailable',
+        reason: 'ai',
+        why: expect.any(String),
+      },
+    ]);
+  });
+
+  it('#956: a committed teammate whose orders war.app did not send is `unavailable`, with the reason', async () => {
+    h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: latest(BOARD) }) });
+    const p = payload<BriefPayload>(await h.call('warapp_team_brief', { game_id: GAME }));
+    expect(p.teammateOrders![0]).toEqual({
+      teammate: bob,
+      committed: true,
+      status: 'unavailable',
+      reason: 'committed-not-sent',
+      why: expect.stringMatching(/committed.*UNVERIFIED/s),
+    });
+    // The conflicts say why they are unknown, not just `read: null`.
+    expect(p.conflicts?.read).toBeNull();
+    expect(p.conflicts?.unknownWhy).toMatch(/committed-not-sent/);
   });
 
   it('turn 1: the picks my kept list lost, and to whom; it writes nothing (no award, no board cache)', async () => {

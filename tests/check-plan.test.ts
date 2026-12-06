@@ -157,6 +157,9 @@ describe('warapp_check_plan', () => {
     h = await live(at(20, 20, 3));
     const small = await check({ orders: [] });
     expect(small).not.toHaveProperty('scale');
+    // #956: no teammate block outside a team game.
+    expect(small).not.toHaveProperty('teammateOrders');
+    expect(small).not.toHaveProperty('teammateConflicts');
     expect(small).not.toHaveProperty('unseenOpponentsMore');
     await h.harness.close();
     // Ten more seats with nothing in view: 18 opponents, past LARGE_GAME_OPPONENTS (16).
@@ -639,6 +642,45 @@ describe('warapp_check_plan', () => {
     expect(p.safe).toBe(false);
     expect(p.worst!.opponent.name).toBe('Bob');
     expect(p.plan.captures).toEqual([]);
+  });
+
+  it("#956: flags the orders' conflicts with a teammate's entered orders, and says when they are unavailable", async () => {
+    const CID = { feed: '5522222277', inGame: 222222 };
+    const f = lobbyFixture();
+    const players = (f.players as Array<Record<string, string>>).map((p, i) =>
+      i === 0 ? { ...p, id: ANN.feed, name: 'Ann', team: '0' } : i === 1 ? { ...p, id: BOB.feed, name: 'Bob', team: '1' } : i === 2 ? { ...p, id: CID.feed, name: 'Cid', team: '0', hasCommittedOrders: 'True' } : { ...p, team: '1' },
+    );
+    const territories: SyntheticTerritory[] = [
+      { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 20 },
+      { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 20 },
+      { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 2 },
+      { id: 135, fogLevel: 1, owner: CID.inGame, armies: 50 },
+    ];
+    const feed = [{ ...f, state: 'Playing', numberOfTurns: '2', players }];
+    // Cid has entered an attack on Bolton Moors (158); my orders attack it too.
+    h = await liveHarness({
+      feed,
+      warapp: () => ({ body: (w) => writeLatestGameInfo(w, territories, [ANN.inGame], {}, { [CID.inGame]: { orders: [{ kind: 'move', from: 135, to: 158, armies: 30 }] } }) }),
+    });
+    const orders = [{ kind: 'move', from: 159, to: 158, armies: 10 }];
+    const p = (await check({ orders })) as CheckPayload & { teammateOrders?: unknown[]; teammateConflicts?: unknown[] };
+    expect(p.teammateOrders).toEqual([
+      expect.objectContaining({ teammate: { id: Number(CID.feed), name: expect.any(String) }, committed: true, status: 'read' }),
+    ]);
+    expect(p.teammateConflicts).toEqual([
+      expect.objectContaining({ kind: 'same-target', territory: expect.objectContaining({ id: 158 }), mine: 10, theirs: 30 }),
+    ]);
+    expect(p.warnings.join('\n')).toMatch(/teammate.*158/);
+    await h.harness.close();
+
+    // Nothing sent for Cid, who has committed: unavailable, with the reason; no conflicts claimed.
+    h = await liveHarness({ feed, warapp: () => ({ body: (w) => writeLatestGameInfo(w, territories, [ANN.inGame]) }) });
+    const q = (await check({ orders })) as CheckPayload & { teammateOrders?: unknown[]; teammateConflicts?: unknown[] };
+    expect(q.teammateOrders).toEqual([expect.objectContaining({ status: 'unavailable', reason: 'committed-not-sent' })]);
+    expect(q.teammateConflicts).toBeNull();
+    // An empty conflict list must never read as "no conflicts": the warnings say they are unchecked.
+    expect(q.warnings.join('\n')).toMatch(/Teammate's orders not read \(player 5522222277: committed-not-sent\): conflicts with them are unchecked/);
+    expect(p.warnings.join('\n')).not.toMatch(/not read/);
   });
 
   it('the compact view lists the worst reply and two more; full lists them all', async () => {
