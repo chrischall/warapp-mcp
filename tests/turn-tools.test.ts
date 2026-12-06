@@ -391,6 +391,25 @@ describe('warapp_plan_turn', () => {
       /completing Broken Branch Riverlords \(#118\) leaves .* \(#\d+\) indefensible \(player \d+ can take it for \d+; next income 5\): not completed/,
     );
     expect(p.rationale.join('\n')).toMatch(/Do not complete bonus Broken Branch Riverlords \(#118\)/);
+    // Live-play item 6: the skipped completion said in one line (report only).
+    expect(p.rationale.join('\n')).toMatch(/Skipped completion: bonus Broken Branch Riverlords \(#118\) \(\+2\) for \d+ armies — hold cost: /);
+  });
+
+  it('live-play item 6: view "full" lists the skipped completion; the default folds it into one line', async () => {
+    h = await liveHarness({ feed: [game('Playing')], warapp: routes({ [Method.GetLatestGameInfo]: board(BOARD) }) });
+    const full = payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { view: 'full', game_id: GAME, player: 'Ann' }));
+    expect(full.skippedCompletions).toEqual([
+      expect.objectContaining({
+        bonus: 118,
+        name: 'Broken Branch Riverlords',
+        value: 2,
+        reason: 'hold-cost',
+        nextIncome: 5,
+        retakenBy: expect.objectContaining({ territory: expect.objectContaining({ name: expect.any(String) }) }),
+      }),
+    ]);
+    const lean = payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    expect(lean.skippedCompletions).toMatch(/^1 completion within reach not made \(the rationale says why\): Broken Branch Riverlords \(118\) \+2 for \d+, hold-cost, hold \d+/);
   });
 
   it('defaults to the signed-in account, found by its invite token', async () => {

@@ -996,7 +996,51 @@ export interface TurnPlan {
    * game and when there is nothing to report.
    */
   team?: TeamView;
+  /**
+   * Live-play item 6 ("explain first", owner decision 2026-12-05; report only, no order reads it): each bonus
+   * completion within reach this turn (every missing member in view, beside my land, and its capture cost within
+   * this turn's income plus the movable armies beside it) that the plan does not make, with why. At most
+   * {@link SKIPPED_COMPLETIONS_MAX}, the most valuable first. Absent with none.
+   */
+  skippedCompletions?: SkippedCompletion[];
 }
+
+/** Why a completion within reach was not made ({@link SkippedCompletion}). */
+export type SkippedReason =
+  /** R3: holding its frontier next turn needs more than the next income (the "Do not complete bonus" line). */
+  | 'hold-cost'
+  /** It loses more armies than it repays within the payback horizon, or its net worth is not positive. */
+  | 'uneconomic'
+  /** A missing member is an enemy's, which the plan does not attack for a bonus (balanced goal, no lead step). */
+  | 'enemy-member'
+  /** A missing member is covered by a truce, an avoid or a Diplomacy card. */
+  | 'truce-or-avoid'
+  /** #298: dropped after repeated failed attempts. */
+  | 'dropped'
+  /** A bonus scored higher took the armies first. */
+  | 'ranked-below'
+  /** The armies went to holds and other orders. */
+  | 'armies-elsewhere';
+
+export interface SkippedCompletion {
+  bonus: number;
+  name: string;
+  value: number;
+  /** The armies its missing members' captures need. */
+  cost: number;
+  reason: SkippedReason;
+  /** The deploys its frontier needs next turn to hold once completed (0: nothing in view could retake it). */
+  holdCost: number;
+  /** `hold-cost` only: the next income R3 judged the hold cost against. */
+  nextIncome?: number;
+  /** `ranked-below`: the bonus that took the armies first. */
+  rankedBelow?: number;
+  /** The member likeliest to be retaken next turn: by whom, with how many armies, out of the force it brings. */
+  retakenBy?: { player: number; territory: number; take: number; brings: number };
+}
+
+/** The most skipped completions a plan reports (rationale lines and `skippedCompletions`). */
+export const SKIPPED_COMPLETIONS_MAX = 3;
 
 /** #218: a front forecast: the pair, the incomes deployed there every turn, and the outcome. */
 export interface FrontView {

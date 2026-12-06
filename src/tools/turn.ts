@@ -256,6 +256,7 @@ import {
   leanMods,
   leanRationale,
   leanRelations,
+  leanSkipped,
   leanStakes,
   leanStrategy,
   leanWarnings,
@@ -3199,7 +3200,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '`opponents` (deploy `estimate`, its `source`, a thin-evidence `range`, the share of its frontier read as ' +
           '`coverage`); `weakBorders` (not holdable against the whole deploy: `short`, `holdable`, null when hidden armies ' +
           'border it); `freeCaptures` (what one stack plus your income takes, with the bonuses it `completes`); `bonusHolds` ' +
-          '(completing this turn, or held and not holdable); `strikes` (enemy stacks a stack of yours takes: `need`, ' +
+          '(completing this turn, or held and not holdable); `skippedCompletions` (completions in reach not made: why in the rationale); `strikes` (enemy stacks a stack of yours takes: `need`, ' +
           '`needIfReinforced`, `sure`, `eliminates`); `bonusesAtRisk`, `conceded`; `commander` in a Commanders game ' +
           '(`safe`, `needs`); `outlook` (`state` winning/losing/even/stalemate, `lean`, your income against the strongest ' +
           '`strongest` estimate, and `surrenderLine`: advice only, never acted on); in a free-for-all past that line, ' +
@@ -4129,6 +4130,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           const relationsLean = leanRelations(plan.relations, setup.input.relations ?? [], (id) => scopes.get(id), turn);
           const intelLean = leanIntel(intel.report);
           const modsLean = leanMods(game.settings?.modIds);
+          const skippedLean = leanSkipped(plan.skippedCompletions);
           // A player named once in the game resolves to its id; a name two players share stays a name.
           const idOfName = (n: string) => {
             const hits = game.players.filter((p) => p.name === n);
@@ -4153,6 +4155,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             goal: plan.goal,
             format: plan.profile.format,
             ...lists,
+            // Live-play item 6: the completions within reach not made, one line (the rationale says why for each).
+            ...(skippedLean ? { skippedCompletions: skippedLean } : {}),
             firstMover: mover.view ? { who: mover.view.who, source: mover.view.source, verified: mover.view.verified } : null,
             ...(coalition ? { coalition } : {}),
             ...(scope.large ? { scale: { opponents: scope.near.length + scope.far.length, near: scope.near.length } } : {}),
@@ -4488,6 +4492,15 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
               }
             : {}),
         },
+        // Live-play item 6: each completion within reach the plan does not make, with why (report only; view "full").
+        ...(rung === 'full' && plan.skippedCompletions
+          ? {
+              skippedCompletions: plan.skippedCompletions.map((e) => ({
+                ...e,
+                ...(e.retakenBy ? { retakenBy: { ...e.retakenBy, player: playerRef(e.retakenBy.player), territory: name(e.retakenBy.territory) } } : {}),
+              })),
+            }
+          : {}),
         // B2: each truce as the plan treated it, the advice about them, and the tacit truces.
         ...(plan.relations
           ? {

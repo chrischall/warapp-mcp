@@ -993,7 +993,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   as the agreement's own state, since T1 still binds), `scope` (`all`, a territory count, bonus ids) and the watch flags
   as codes (`handover` added) — so a turn agent skips truce partners before attacking; `intel` (`leanIntel`: counts of the
   stored avoid territories / players applied); `mods` (`leanMods`: `settings.modIds` alone, a `src/known-mods.ts` mod's
-  name and `short` note); and the tracker's out-of-sight warnings folded one per player (`leanFogWarnings`: its id when the
+  name and `short` note); `skippedCompletions` (live-play item 6, `leanSkipped`: the plan's skipped completions —
+  `src/analysis/CLAUDE.md`, "A skipped completion is explained" — as one line, each `Name (id) +V for C, reason, hold H,
+  player P retakes with T`; view "full" lists them whole, `retakenBy` with the player and territory named; absent when none;
+  report only); and the tracker's out-of-sight warnings folded one per player (`leanFogWarnings`: its id when the
   name resolves to one player, the worst case its lines gave), in the default answer only — the planner and the other views
   keep every line, so the golden corpus is unchanged. Each absent when empty. `structured:
   false` keeps the older prose answer in `view`'s rung; view "full" and `structured: true` (the turn queue's input) are

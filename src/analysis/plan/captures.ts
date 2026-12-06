@@ -13,7 +13,7 @@ import type { DeployBook } from './orders.js';
 import type { Holds } from './holds.js';
 import type { PlanCtx, PlanState } from './state.js';
 import type { LeadBlock, LeadTry, Targets } from './targets.js';
-import type { Threats } from './threats.js';
+import type { Exposure, Threats } from './threats.js';
 import { byNum } from './util.js';
 import { denialLine, emptyEnemyLine } from './vacated.js';
 
@@ -72,6 +72,19 @@ export function capturesPhase(
   return c2;
 }
 
+/**
+ * An R3 refusal (rule R3, "… indefensible …: not completed"): its warning and rationale line, and (live-play item 6)
+ * what plan/skipped.ts reports: the hold cost judged (with the earlier completions' share), the next income it was
+ * judged against, and the member likeliest to be retaken.
+ */
+export interface NotCompleted {
+  warning: string;
+  why: string;
+  holdCost: number;
+  nextIncome: number;
+  worst: Exposure;
+}
+
 /** R3: a completion must leave a frontier I can hold; No-Split (#124): a stack that must hold. */
 export function captureRules(pc: PlanCtx, ps: PlanState, book: DeployBook, threats: Threats, hd: Holds) {
   const {
@@ -89,7 +102,7 @@ export function captureRules(pc: PlanCtx, ps: PlanState, book: DeployBook, threa
    * grows as other bonuses complete — so they are emitted at the end only for bonuses
    * the plan did not complete after all.
    */
-  const notCompleted = new Map<number, { warning: string; why: string }>();
+  const notCompleted = new Map<number, NotCompleted>();
   /**
    * Called with `t` just captured (`survivors` armies move in): for every bonus this
    * capture completes, the deploys its exposed members still need next turn to
@@ -182,6 +195,9 @@ export function captureRules(pc: PlanCtx, ps: PlanState, book: DeployBook, threa
         if (!notCompleted.has(b.id)) {
           notCompleted.set(b.id, {
             warning: `${head}: not completed`,
+            holdCost: total,
+            nextIncome,
+            worst,
             why: `Do not complete bonus ${bonusName(b.id)}: holding its frontier next turn needs ${total} more armies (${exposed.map((e) => `${label(e.id)} ${e.added}`).join(', ')})${before ? `, on top of the ${before} this turn's other completions need` : ''}, more than the next income of ${nextIncome}${held ? ` plus the ${Math.min(spare, held)} left this turn` : ''}, so it would fall next turn; the armies stay for defence.`,
           });
         }

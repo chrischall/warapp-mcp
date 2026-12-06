@@ -30,6 +30,7 @@ import {
   type OffenceEntry,
   type OpponentExits,
   type PlannedMove,
+  type SkippedCompletion,
   type TurnPlan,
   type TwoStepPass,
 } from './shared.js';
@@ -40,6 +41,7 @@ import type { DeployBook } from './orders.js';
 import { relaxedFor } from './relations.js';
 import type { PlanCtx, PlanState } from './state.js';
 import type { LeadBlock, Targets } from './targets.js';
+import { skippedCompletionLine, skippedCompletions } from './skipped.js';
 import type { Threats } from './threats.js';
 import { byNum, pct } from './util.js';
 
@@ -59,6 +61,8 @@ export interface Expected {
   ifFall: number;
   reportRisk: boolean;
   frontier: FrontierBudget;
+  /** Live-play item 6: the completions within reach the plan does not make (report only). */
+  skipped: SkippedCompletion[];
   gates?: GateBudget;
 }
 
@@ -102,6 +106,9 @@ export function reportExpected(
     warnings.push(notCompleted.get(id)!.warning);
     rationale.push(notCompleted.get(id)!.why);
   }
+  // Live-play item 6 ("explain first"): each completion within reach not made, in one line (report only).
+  const skipped = skippedCompletions(pc, ps, threats, tgt, caps, completed);
+  for (const e of skipped) rationale.push(skippedCompletionLine(e, label, bonusName));
 
   // Issue #109: the income the plan's concessions put at risk. `nextIncome` counts every
   // territory the plan keeps (conceded borders included); a second figure drops the conceded
@@ -317,7 +324,7 @@ export function reportExpected(
       'No-Split is on: each order sends its territory\'s whole stack less the one army that stands guard; whether war.app leaves that army behind under No-Split is unverified (a live turn with the guard off left every source at 0).',
     );
 
-  return { completed, nextIncome, atRisk, ifFall, reportRisk, frontier, ...(gates ? { gates } : {}) };
+  return { completed, nextIncome, atRisk, ifFall, reportRisk, frontier, skipped, ...(gates ? { gates } : {}) };
 }
 
 /** The offence report (#72), the warnings that follow the deploys, and the "Not attacking" line (#167). */
@@ -697,7 +704,7 @@ export function finishPlan(
   const { reinforcementAt, borders, ownedBy, ownerOf, fogEdge } = threats;
   const { conceded, stayAt } = hd;
   const { offence, offenceSkip } = tgt;
-  const { completed, nextIncome, atRisk, ifFall, reportRisk, frontier, gates } = expected;
+  const { completed, nextIncome, atRisk, ifFall, reportRisk, frontier, gates, skipped } = expected;
   const offenceList = [...offence.values()].map(({ bonusId, ...o }): OffenceEntry => {
     // A strike attack's cost is what the final orders send (a top-up can raise it).
     // The strike stack's own entry is final as built.
@@ -868,5 +875,6 @@ export function finishPlan(
     ...(exchanges.length ? { exchanges } : {}),
     ...(Object.keys(eliminateEta).length ? { eta: { eliminate: eliminateEta } } : {}),
     ...(exits.length ? { exits } : {}),
+    ...(skipped.length ? { skippedCompletions: skipped } : {}),
   };
 }

@@ -1823,11 +1823,29 @@ export function planTurn(input: PlanInput): TurnPlan {
   // territories are planned as neutrals (static armies), and it is no opponent anywhere below.
   const seats = staticSeats(input.game?.players, input.game?.endRules, input.me);
   const held = seatTerritories(input.board, seats);
-  const plan = planSure(withoutStaticSeats(input, seats));
+  const plan = dropCompletedSkips(planSure(withoutStaticSeats(input, seats)));
   for (const [p, n] of [...held].sort((a, b) => a[0] - b[0]))
     plan.rationale.push(
       `Player ${p} is out (${seats.get(p)}) and no AI plays its seat: it deploys and attacks nothing, so its ${n} territor${n === 1 ? 'y is' : 'ies are'} planned as neutrals — static armies to take, no hold needed beside them (#270).`,
     );
+  return plan;
+}
+
+/**
+ * Live-play item 6: a skipped completion a later step completed after all (#813's sure strikes add their captures
+ * after the report) is no longer reported, and its rationale line goes with it.
+ */
+function dropCompletedSkips(plan: TurnPlan): TurnPlan {
+  const skips = plan.skippedCompletions;
+  if (!skips) return plan;
+  const done = new Set(plan.expected.bonusesCompleted);
+  const gone = skips.filter((e) => done.has(e.bonus));
+  if (!gone.length) return plan;
+  const prefixes = gone.map((e) => `Skipped completion: bonus ${e.name} (#${e.bonus}) (+${e.value})`);
+  plan.rationale = plan.rationale.filter((r) => !prefixes.some((x) => r.startsWith(x)));
+  const kept = skips.filter((e) => !done.has(e.bonus));
+  if (kept.length) plan.skippedCompletions = kept;
+  else delete plan.skippedCompletions;
   return plan;
 }
 
