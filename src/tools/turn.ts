@@ -3205,7 +3205,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '`cards` (what the plan plays, discards or advises: `cards.advice` holds Order Delay, Blockade, Bomb, Diplomacy, ' +
           'Sanctions, Airlift, Gift and spy-card advice, each with an `order` to pass to warapp_submit_turn, never added to ' +
           '`orders`, save a completing Gift and a Reconnaissance); `airliftPlan`, `bombPlan` and `blockadePlan` (an ' +
-          'alternative beside the plan when you hold that card; the plain `orders` never change; the default answer keeps only its card plays, `cardOrders`); `warnings` (repeated ones folded, ' +
+          'alternative beside the plan when you hold that card; the plain `orders` never change; the default answer keeps only the card plays of a plain Blockade, `cardOrders`); `warnings` (repeated ones folded, ' +
           '`warningsOmitted` counting them, the safety lines always whole; the first ones lead with what must not be missed — ' +
           'unread private chat to you, a surrender waiting on your acceptance, ' +
           'a commander left takeable, the surrender or coalition advice); `rationale` (folded likewise, `rationaleOmitted`). ' +
@@ -4131,7 +4131,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           };
           // Owner, 2026-12-05: repeated warning and reasoning lines fold (the safety lines whole), counted in *Omitted.
           // A border's worth is the larger of the bonus value behind it (every bonus hold it borders) and the armies
-          // at stake on it after the plan (my commander counted high); a territory my orders use is never folded.
+          // at stake on it after the plan (my commander counted high); a territory my orders move from is never folded.
           // Contact: every opponent a border hold, a strike or a "could be taken" warning names (the brief's rows,
           // before the lean caps), and every one with land within two steps of mine (one move away).
           const behind = new Map<number, number>();
