@@ -1644,9 +1644,10 @@ export function planIncomesFor(
 ): Map<number, Map<number, number>> {
   const out = loggedPlanIncomes(log);
   for (const t of [...out.keys()]) if (t >= turn) out.delete(t);
-  // A figure thin evidence moved with no prior behind its upper bound is no floor (as `thinWithoutPrior` reads the
-  // logged turns): the outlook keeps its own figure.
-  const thinNoPrior = (e: (typeof estimates)[number]) => !!e.thinEvidence && e.thinEvidence.prior === null && e.thinEvidence.weight > 0 && !e.known;
+  // A figure thin evidence moved with nothing but what it could earn above it (no prior, no team share) is no floor,
+  // in any format (as `thinWithoutPrior` reads the logged turns): the outlook keeps its own figure.
+  const thinNoPrior = (e: (typeof estimates)[number]) =>
+    !!e.thinEvidence && e.thinEvidence.prior === null && !e.thinEvidence.teamShare && e.thinEvidence.weight > 0 && !e.known;
   if (estimates.length)
     out.set(turn, new Map(estimates.filter((e) => !thinNoPrior(e)).map((e) => [e.playerId, Math.max(0, e.estimate - (e.card?.armies ?? 0))])));
   return out;

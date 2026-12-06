@@ -5,7 +5,8 @@
 // 13–3248, 40% of its frontier read), and #753 carried that plan figure into the outlook as a floor.
 // Now: (1) in a team game thin evidence's upper bound is an even share, among the enemy seats still playing,
 // of what the board hides (priorCap's shape), bonuses another player visibly holds part of left out;
-// (2) a plan estimate resting on thin evidence with no prior (weight > 0) is no floor for the outlook.
+// (2) a plan estimate resting on thin evidence with no prior (weight > 0) is no floor for the outlook, in any
+// format, unless the team share bounds it.
 // A free-for-all and a 1v1 are unchanged.
 import { describe, expect, it } from 'vitest';
 import type { BoardState, TerritoryState } from '../../src/board.js';
@@ -225,28 +226,47 @@ describe('free-for-all and 1v1 are unchanged', () => {
   });
 });
 
-describe('#753: a thin, prior-less plan estimate is no floor for the outlook', () => {
-  it('this turn: such an estimate is left out of planIncomes, one with a prior kept', () => {
-    const thin = est(threeVsThree);
-    expect(thin.thinEvidence!.weight).toBeGreaterThan(0);
-    const one = board([mine(1, 20), mine(2, 3), mine(3, 3), mine(4, 20), owned(5, 15, A), neutral(6, 2), neutral(30, 2), ...fog]);
+describe('#753: a thin, prior-less plan estimate is no floor for the outlook, unless the team share bounds it', () => {
+  const one = board([mine(1, 20), mine(2, 3), mine(3, 3), mine(4, 20), owned(5, 15, A), neutral(6, 2), neutral(30, 2), ...fog]);
+  const ffaPlayers = [{ id: ME }, { id: MATE1 }, { id: MATE2 }, { id: A }, { id: B }, { id: C }];
+  const logOf = (estimates: { player: number; estimate: number; stages: unknown }[]) =>
+    ({ turns: { '8': { decision: { estimates } } } }) as unknown as Pick<DecisionLog, 'turns'>;
+
+  it('this turn: a team-share estimate still floors the outlook (the cap bounds it)', () => {
+    const team = est(threeVsThree);
+    expect(team.thinEvidence).toMatchObject({ prior: null, teamShare: { seats: 3 } });
+    expect(team.thinEvidence!.weight).toBeGreaterThan(0);
+    expect(planIncomesFor(undefined, 9, [team]).get(9)?.get(A)).toBe(team.estimate);
+  });
+
+  it('this turn: an uneven-start free-for-all estimate on thin evidence with no prior is no floor', () => {
+    const ffa = est(ffaPlayers, 0.4, { symmetricStart: false });
+    expect(ffa.thinEvidence).toMatchObject({ prior: null, upper: COULD_EARN });
+    expect(ffa.thinEvidence!.teamShare).toBeUndefined();
+    expect(planIncomesFor(undefined, 9, [ffa]).get(9)?.has(A)).toBe(false);
+  });
+
+  it('this turn: one with a prior is kept', () => {
     const withPrior = enemyDeployEstimates(g, one, ME, STD, undefined, [track(A, 13, 0.4)], { myIncome: 40 }).find((x) => x.playerId === A)!;
     expect(withPrior.thinEvidence!.prior).not.toBeNull();
-    expect(planIncomesFor(undefined, 9, [thin]).get(9)?.has(A)).toBe(false);
     expect(planIncomesFor(undefined, 9, [withPrior]).get(9)?.get(A)).toBe(withPrior.estimate);
   });
 
-  it('the logged turns: an estimate whose stages show thin evidence with weight and no prior is left out', () => {
-    const thin = est(threeVsThree);
-    const stages = estimateStages(thin);
-    expect(stages.thinWeight).toBeCloseTo(0.2);
-    const log = {
-      turns: {
-        '8': { decision: { estimates: [{ player: A, estimate: 300, stages }, { player: B, estimate: 30, stages: { ...stages, thin: null } }] } },
-      },
-    } as unknown as Pick<DecisionLog, 'turns'>;
-    const read = loggedPlanIncomes(log);
-    expect(read.get(8)?.has(A)).toBe(false);
-    expect(read.get(8)?.get(B)).toBe(30);
+  it('the logged turns: a team-share estimate is kept, a prior-less free-for-all one left out', () => {
+    const team = estimateStages(est(threeVsThree));
+    expect(team).toMatchObject({ prior: null, teamShare: EVEN_SHARE });
+    expect(team.thinWeight).toBeCloseTo(0.2);
+    const ffa = estimateStages(est(ffaPlayers, 0.4, { symmetricStart: false }));
+    expect(ffa.teamShare).toBeUndefined();
+    const read = loggedPlanIncomes(
+      logOf([
+        { player: A, estimate: 120, stages: team },
+        { player: B, estimate: 300, stages: ffa },
+        { player: C, estimate: 30, stages: { ...ffa, thin: null } },
+      ]),
+    );
+    expect(read.get(8)?.get(A)).toBe(120);
+    expect(read.get(8)?.has(B)).toBe(false);
+    expect(read.get(8)?.get(C)).toBe(30);
   });
 });

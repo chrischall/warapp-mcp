@@ -239,6 +239,8 @@ export interface EstimateStages {
    * 0 on a rising track read from enough of its frontier). Present only with `thin`; absent in entries written before.
    */
   thinWeight?: number;
+  /** In a team game, the even share that capped thin evidence's upper bound (`thinEvidence.teamShare.cap`); absent otherwise. */
+  teamShare?: number;
   /** A known income (#368) that replaced the estimate. */
   known: number | null;
   /** The Reinforcement card the clock added (0: none). */
@@ -256,6 +258,7 @@ export function estimateStages(e: EnemyDeployEstimate): EstimateStages {
     blend: e.priorBlend ? e.priorBlend.figure : null,
     thin: e.thinEvidence ? e.thinEvidence.figure : null,
     ...(e.thinEvidence ? { thinWeight: e.thinEvidence.weight } : {}),
+    ...(e.thinEvidence?.teamShare ? { teamShare: e.thinEvidence.teamShare.cap } : {}),
     known: e.known ? e.known.income : null,
     card: e.card ? e.card.armies : 0,
   };
@@ -1925,13 +1928,15 @@ export function loggedPlanIncomes(log: Pick<DecisionLog, 'turns'> | undefined): 
 }
 
 /**
- * Whether an estimate rests on #368's thin evidence with no fog prior behind its upper bound (a team game, or a game
- * that started uneven): thin evidence moved it (`thinWeight` > 0, or unrecorded) and no prior or known income set
- * it. Such a figure is no floor for the outlook (#753's `planIncomes`): its upper bound was what the opponent could
- * earn on the board, so the outlook keeps its own figure. Absent stages: false.
+ * Whether an estimate rests on #368's thin evidence with nothing bounding its upper bound but what the opponent could
+ * earn: thin evidence moved it (`thinWeight` > 0, or unrecorded), no prior or known income set it, and no team share
+ * capped it. In any format — a free-for-all that started uneven, a 1v1 or free-for-all whose opponent is not beside the
+ * fog (no prior then), a team game logged before the share — such a figure is no floor for the outlook (#753's
+ * `planIncomes`): the outlook keeps its own. A team game's even share (`teamShare`) bounds it sensibly, so it floors as
+ * before. Absent stages: false.
  */
 export function thinWithoutPrior(stages: EstimateStages | undefined): boolean {
-  if (!stages || stages.thin === null || stages.prior !== null || stages.known !== null) return false;
+  if (!stages || stages.thin === null || stages.prior !== null || stages.known !== null || stages.teamShare !== undefined) return false;
   return stages.thinWeight === undefined || stages.thinWeight > 0;
 }
 

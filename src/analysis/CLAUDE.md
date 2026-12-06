@@ -763,7 +763,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   territories and of the bonuses it could still hold; a bonus another player — its teammate included — visibly holds a
   member of was already out), never above what it could earn (`thinEvidence.teamShare`; the warning names it). A
   free-for-all and a 1v1 are unchanged (a prior there tops the range; without one, `couldEarn` as before). The outlook
-  no longer takes such a prior-less thin figure as #753's floor (src/tools/CLAUDE.md). `teamShare` is set only where the
+  floor (#753) takes a team-share figure as before; a thin figure with no prior and no team share — in any format: an
+  uneven-start free-for-all, a 1v1 or free-for-all opponent not beside the fog — is no floor (src/tools/CLAUDE.md). `teamShare` is set only where the
   share is below what it could earn (one enemy seat left shares nothing). Golden: 3 of 6253 plans changed (synthetic
   team boards: a lower thin-evidence upper bound and its warning; no order or estimate changed in the dumped plans).
   **A known income (#368,
