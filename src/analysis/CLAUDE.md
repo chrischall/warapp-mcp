@@ -650,6 +650,26 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   19/19, territories lost 814 vs 805; fog 19–21, eliminations 14/14, lost 773 vs 757 — even within noise. 3-player FFA
   under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome 1 game better for this rule, 0 worse;
   standing 3 better, 0 worse, the rest the same.
+- **The leftover's sure captures take an opponent's thin territory too (#953 follow-up, the play session's review of
+  #966, owner go-ahead 2026-12-06; `thinEnemies` in `src/analysis/plan/sure-leftover.ts`).** Beside #953's neutrals, an
+  opponent's territory beside mine on at most `SURE_ENEMY_MAX_ARMIES` (1) army, no special unit, is a candidate, sized
+  to land whatever comes first: its stacks beside it moving in (#593's bait, each less its guard) plus its owner's
+  deploy — its whole deploy in a 1v1 or team game (#829 item 8: one opponent can put all of it there), its share over
+  its territories beside mine in a free-for-all (#773/#774's model) — never below #240's sure size for a territory my
+  attacks failed on; it must win with chance 1 there, and a neighbour whose owner or armies the board hides makes it no
+  candidate (#829 item 7). Ranked with the neutrals: one that breaks its owner's bonus first, then bonus progress, an
+  opponent's before a neutral's at the same rank, then the cheapest. Only under `balanced`, and not while the FFA army
+  lead's lever is on (its lead strikes take these at their own size, after the leftover). Never: a teammate's, a truce's
+  covered or an avoided territory (T1, #375), a negative bonus's member or a #298-dropped bonus's, a #203 lead step, a
+  second front in an FFA (rule 0p.2: its owner cannot attack me now, the capture breaks none of its bonuses and it is not
+  the clear leader), or a capture lowering income; it goes through `tryExpand` as #953's do (R3, rule 4d, #593, #319).
+  Line: "a sure capture the leftover pays for before it idles: player P left it on N, sized to land even if its stacks
+  beside it move G in and it deploys its ~D there first (#953)". Off with `PlanOptions.sureEnemies: false` or
+  `experiments: ['legacy-sure-enemies']`. Golden: 1 of 6253 plans changed (synthetic 753: an idle 20-stack takes a
+  1-army territory sized for 5 moving in and a deploy of 5; captures +1, next income, concessions and warnings unchanged).
+  Arena (paired against `legacy-sure-enemies`, 20 seeds × both seats, 1v1): no fog 20–20, fog 20–20, eliminations and
+  income at turn 15 the same. 3-player FFA under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome the
+  same in all 60; standing 6 better for this rule, 0 worse (sign test p 0.03), the rest the same.
 - **Cheap completions through an opponent's territory (#954, live 2026-12-06, `cheapMembers` in
   `src/analysis/plan/targets.ts`).** Two 1v1s left a +5 bonus one capture short: its last member was the opponent's (on 1
   army with 5 attackers beside it; on 3), and the deploys went to lone captures in bonuses worth 0. The cause: under
