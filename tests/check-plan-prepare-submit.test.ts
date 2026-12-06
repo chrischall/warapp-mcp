@@ -53,6 +53,9 @@ describe('warapp_check_plan prepare_submit', () => {
     const full = payload<Prepared>(await check({ prepare_submit: true, view: 'full' }));
     expect(full.submit.preview).toEqual(own.preview);
     expect(full.submit).not.toHaveProperty('previewFolded');
+    // A fresh view "full" call mints a new token (the fold notes say "a new preview and token").
+    expect(full.submit.confirmToken).toEqual(expect.any(String));
+    expect(full.submit.confirmToken).not.toBe(p.submit.confirmToken);
     expect(s.sent).toEqual([]);
     // The token-only confirm sends the checked orders once.
     const done = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken, expect_tool: 'warapp_submit_turn' }));

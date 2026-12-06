@@ -1093,6 +1093,8 @@ interface AttackSize {
    * own chances taken as independent).
    */
   winChance: number;
+  /** Set when the chance is exactly 1 before rounding ({@link winChance} is rounded to 3 places, so a 1 there may be 0.9995). */
+  sure?: true;
   /** Set when several moves attack this target this turn: how many, and their armies together. */
   combined?: { attacks: number; armies: number };
   /** With {@link combined}: the defenders this attack meets once the earlier attacks on the target have run (#250). */
@@ -1196,6 +1198,8 @@ export function attackSizes(
       defenders,
       expectedKills: Math.round(expectedKills(power(m), off) * 10) / 10,
       winChance: Math.round(chance * 1000) / 1000,
+      // Exactly 1 before rounding (a rounded 1 may be 0.9995): the one row the folded prepared preview may count away.
+      ...(chance === 1 ? { sure: true as const } : {}),
       ...(group.attacks > 1 ? { combined: { ...group } } : {}),
       ...(sequence ? { facing: sequence.facing[at]! } : {}),
       ...(sequence && sequence.captor !== undefined && at < sequence.captor ? { softener: true as const } : {}),

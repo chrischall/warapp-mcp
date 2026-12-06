@@ -465,16 +465,19 @@ function minus(a: readonly string[], b: readonly string[]): string[] {
  * side capped at {@link LEAN_ALT_ORDERS_MAX} and counted); its captures, concessions and stress losses capped.
  */
 function leanAlternative(a: Rec, base: readonly string[] | undefined): Rec {
-  const { deploys: _d, moves: _m, expected, conceded, stress, ...rest } = a;
+  const { deploys, moves, expected, conceded, stress, ...rest } = a;
   const side = (xs: string[], name: string): Rec => ({
     [name]: xs.slice(0, LEAN_ALT_ORDERS_MAX),
     ...(xs.length > LEAN_ALT_ORDERS_MAX ? { [`${name}More`]: xs.length - LEAN_ALT_ORDERS_MAX } : {}),
   });
   const mine = orderStrings(a);
+  // With no default alternative to point at or diff against, the plan's own orders stay whole.
   const orders =
-    a.name === 'default' || base === undefined
+    a.name === 'default'
       ? { orders: "the plan's `orders`" }
-      : { vsDefault: { ...side(minus(mine, base), 'added'), ...side(minus(base, mine), 'dropped') } };
+      : base === undefined
+        ? { deploys, moves }
+        : { vsDefault: { ...side(minus(mine, base), 'added'), ...side(minus(base, mine), 'dropped') } };
   const worst = isRecord(stress) && isRecord(stress.worst) ? stress.worst : undefined;
   return {
     ...rest,

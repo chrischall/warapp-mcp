@@ -111,6 +111,24 @@ describe('leanStrategy folds the options and the alternatives', () => {
     expect(LEAN_STRATEGY_MORE).toMatch(/view "full"/);
   });
 
+  it('with no default alternative each plan keeps its own orders, never a pointer to `orders`', () => {
+    const noDefault = {
+      options: { captures: [], holds: [] },
+      alternatives: [
+        { name: 'expand', goal: 'expand', deploys: deploys(2), moves: moves(3), expected: { nextIncome: 5, captures: [], bonusesCompleted: [] }, conceded: [] },
+        { name: 'defend', goal: 'defend', deploys: deploys(1, 50), moves: [], expected: { nextIncome: 4, captures: [], bonusesCompleted: [] }, conceded: [] },
+      ],
+      available: {},
+      steps: [],
+      note: '',
+    };
+    const [a, b] = (leanStrategy(noDefault) as { alternatives: Rec[] }).alternatives;
+    expect(a).not.toHaveProperty('orders');
+    expect(a).not.toHaveProperty('vsDefault');
+    expect(a).toMatchObject({ name: 'expand', deploys: deploys(2), moves: moves(3), deployCount: 2, moveCount: 3 });
+    expect(b).toMatchObject({ name: 'defend', deploys: deploys(1, 50), moves: [], deployCount: 1, moveCount: 0 });
+  });
+
   it('a small strategy view folds nothing but the static text', () => {
     const small = { options: { captures: [capture(0)], holds: [] }, alternatives: [{ name: 'default', goal: 'balanced', deploys: deploys(1), moves: moves(1), expected: { nextIncome: 5, captures: [], bonusesCompleted: [] }, conceded: [] }], available: {}, steps: [], note: '' };
     const l = leanStrategy(small) as { options: { captures: Rec[] } };
@@ -127,7 +145,15 @@ describe('leanPreparedCheck folds the stress test and the submit preview, never 
   const preview = {
     account: '⟦Ann⟧ (3312345644)',
     note: 'These orders reach the game',
-    attacks: [...Array.from({ length: 30 }, (_, i) => attack(i, 1)), attack(90, 0.4), { ...attack(92, 0), cannotCapture: true }],
+    attacks: [
+      ...Array.from({ length: 30 }, (_, i) => ({ ...attack(i, 1), sure: true })),
+      attack(90, 0.4),
+      { ...attack(92, 0), cannotCapture: true },
+      // Sure, but my commander walks with it: never folded.
+      { ...attack(94, 1), sure: true, commander: true },
+      // Rounded to 1 without being exactly 1 (no `sure` flag): never folded.
+      attack(96, 1),
+    ],
     warnings: [
       'accept_commander_risk is true: your commander can be killed.',
       ...Array.from({ length: 6 }, (_, i) => `Territory ${i + 1} sends all ${i + 3} of its own armies: this relies on an army moved in earlier in the list standing guard there, as the game rules allow (unverified live). If war.app keeps one of its own armies back, it may refuse the orders or send one fewer.`),
@@ -197,6 +223,8 @@ describe('leanPreparedCheck folds the stress test and the submit preview, never 
     expect(out.warningsOmitted).toMatchObject({ count: 4 });
     expect(out.folded).toBe(LEAN_PREPARED_MORE);
     expect(LEAN_PREPARED_MORE).toMatch(/view "full"/);
+    expect(LEAN_PREPARED_MORE).not.toMatch(/same token/);
+    expect(LEAN_PREPARED_MORE).toMatch(/new preview and token/);
   });
 
   it('the token, its binding, the orders and the approval line are untouched', () => {
@@ -216,9 +244,14 @@ describe('leanPreparedCheck folds the stress test and the submit preview, never 
     expect(w.find((l) => /own armies/.test(l))).toMatch(/6 territories .*1, 2, 3, 4, 5, 6/);
     expect(w.filter((l) => /^Enemy deploy estimate/.test(l))).toHaveLength(1);
     const attacks = out.submit.preview.attacks as Rec[];
-    expect(attacks.map((a) => a.winChance)).toEqual([0.4, 0]);
+    expect(attacks.map((a) => a.winChance)).toEqual([0.4, 0, 1, 1]);
+    expect(attacks.map((a) => (a.to as Rec).id)).toEqual([91, 93, 95, 97]);
+    expect(attacks[2]!.commander).toBe(true);
     expect(out.submit.previewFolded).toMatchObject({ attacks: { sure: 30 }, warnings: { count: 9 } });
     expect((out.submit.previewFolded as Rec).more).toMatch(/view "full"/);
+    // A fresh view "full" call makes a new preview and token: the text must not promise the same one.
+    expect((out.submit.previewFolded as Rec).more).not.toMatch(/same token/);
+    expect((out.submit.previewFolded as Rec).more).toMatch(/new preview and token/);
   });
 
   it('percentage-order lines fold into one; a single one stays whole', () => {

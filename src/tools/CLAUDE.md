@@ -1064,11 +1064,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (`leanWarnings`); `folded` (`LEAN_PREPARED_MORE`) says so. The submit (`leanSubmitPreview`): the preview's warnings fold
   by family (`leanSubmitWarnings`: `leanWarnings`' families plus the per-order #292 "sends all of its own armies" and
   percentage lines, one line each from two; `SAFETY` lines and every unknown line whole and in order) and `attacks` keeps
-  those not sure to win (a win chance under 1, combined, a softener, one that cannot capture), the sure ones counted;
+  all but the rows submit_turn marks `sure` (`attackSizes`: a win chance of exactly 1 before rounding — a shown 1 may be
+  0.9995, and such a row stays), the sure ones counted; a row with my commander, combined, a softener or one that cannot
+  capture is never folded;
   `submit.previewFolded` says what was left out (absent, and the preview the same object, when nothing was). Never
   touched: `status`, `action`, `confirmToken`, `expiresAt`, `confirmTool`, `expectTool`, `approval`, `willSend` (every
-  order), `account`, a refusal; the gate hashes submit_turn's own preview, not this copy, so the token is the one view
-  "full" would show beside the whole preview. Measured (`tests/plan-default-view.test.ts`, a late 11-seat 792-territory
+  order), `account`, a refusal; the gate hashes submit_turn's own preview, not this copy, so the token shown confirms
+  this preview's orders; every prepare_submit call mints a new token, so view "full" is a new preview and token (the
+  fold notes say so). With no `default` alternative, each alternative keeps its `deploys` and `moves` whole. Measured (`tests/plan-default-view.test.ts`, a late 11-seat 792-territory
   game, turns 23–25, `FOLD_BOUND` 24,000): plan_turn `strategy: true` 26,748 → 22,279 at most (the `strategy` block
   8,851 → 4,382: options 5,287 → 3,056, alternatives 3,400 → 1,043); check_plan `prepare_submit` 19,788 → 12,318
   (`exposedNextTurn` 4,319 → 1,294, `headroom` 3,715 → 1,134, `otherReplies` 1,127 → a count, the preview 4,675 →

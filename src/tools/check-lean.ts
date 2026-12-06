@@ -18,7 +18,7 @@ export const LEAN_CHECK_ROWS = 3;
 /** What the folded prepared answer says of the rest. */
 export const LEAN_PREPARED_MORE =
   'Folded to fit the client: each list keeps its first rows (the worst first) and counts the rest (`…More`); ' +
-  "the other replies, every row, every line of the warnings and submit_turn's whole preview are in view \"full\" (the same token).";
+  "the other replies, every row, every line of the warnings and submit_turn's whole preview: call again with view \"full\" (a new preview and token).";
 
 /** The territories or players each plain id list keeps (the fog's borders and captures, the plan's captures). */
 export const LEAN_CHECK_IDS = 10;
@@ -41,14 +41,17 @@ function foldLines(o: Rec, key: string, fold: (l: string[]) => { lines: string[]
 
 /**
  * warapp_submit_turn's preview as the prepared answer shows it: the warnings folded by family
- * ({@link leanSubmitWarnings}), and of `attacks` only those not sure to win (a win chance under 1, a softener, one
- * that cannot capture) — the sure ones counted. `folded` says what was left out; absent (and the preview the same
- * object) when nothing was.
+ * ({@link leanSubmitWarnings}), and `attacks` without the rows submit_turn marks `sure` (a win chance of exactly 1
+ * before rounding) — the sure ones counted. A row that carries my commander, a softener, a combined attack or one
+ * that cannot capture is never folded, nor one rounded to 1 without the flag. `folded` says what was left out; absent
+ * (and the preview the same object) when nothing was.
  */
 export function leanSubmitPreview(preview: Rec): { preview: Rec; folded?: Rec } {
   const w = foldLines(preview, 'warnings', leanSubmitWarnings);
   const attacks = Array.isArray(preview.attacks) ? preview.attacks.filter(isRecord) : undefined;
-  const open = attacks?.filter((a) => a.winChance !== 1 || a.softener === true || a.cannotCapture === true || a.combined !== undefined);
+  const open = attacks?.filter(
+    (a) => a.sure !== true || a.commander === true || a.softener === true || a.cannotCapture === true || a.combined !== undefined,
+  );
   const sure = attacks && open ? attacks.length - open.length : 0;
   if (!w.warningsOmitted && !sure) return { preview };
   const { warningsOmitted, ...warnings } = w;
@@ -56,8 +59,8 @@ export function leanSubmitPreview(preview: Rec): { preview: Rec; folded?: Rec } 
     preview: { ...preview, ...warnings, ...(sure ? { attacks: open } : {}) },
     folded: {
       ...(warningsOmitted ? { warnings: warningsOmitted } : {}),
-      ...(sure ? { attacks: { sure, note: 'attacks with a win chance of 1 left out; `willSend.orders` lists every order' } } : {}),
-      more: 'view "full" shows warapp_submit_turn\'s whole preview (the same token).',
+      ...(sure ? { attacks: { sure, note: 'attacks marked `sure` (a win chance of exactly 1) without my commander left out; `willSend.orders` lists every order' } } : {}),
+      more: 'call again with view "full" for warapp_submit_turn\'s whole preview (a new preview and token).',
     },
   };
 }
