@@ -82,7 +82,8 @@
 // (the standing compares incomes; this outlook needs a decided ratio). The state never reads it.
 // #304: beside the state, each turn reports what it rests on (`evidence`): the two incomes compared
 // and how much of each opponent's frontier its income was read from (#294's coverage); a share under
-// LOW_COVERAGE, or none measured, under fog is thin evidence, and the basis says "even" is then not safe.
+// SURRENDER_EVIDENCE_COVERAGE (#972: the surrender line's one thin-read threshold, `thinRead`; before it LOW_COVERAGE),
+// or none measured, under fog is thin evidence, and the basis says "even" is then not safe.
 // Reporting only: the state never reads it.
 //
 // #436 (owner decision of 2026-11-20): the outlook follows both incomes and their trend. Each turn reads my
@@ -307,6 +308,14 @@ export const underSurrenderLine = (mine: number, theirs: { estimate: number; low
  */
 export const SURRENDER_EVIDENCE_COVERAGE = 0.4;
 
+/**
+ * #972: the one "thin read" test — a frontier coverage under {@link SURRENDER_EVIDENCE_COVERAGE}, or unmeasured. The
+ * surrender line's evidence gate ({@link thinLineRead}), the hopeless check ({@link hopelessThin}) and the outlook's
+ * evidence (`OutlookEvidenceRow.thin`, the basis's "Thin evidence" line, the surrender preview) all read it, so one
+ * game is never thin in one place and solid in another. Pure.
+ */
+export const thinRead = (coverage: number | null): boolean => coverage === null || coverage < SURRENDER_EVIDENCE_COVERAGE;
+
 /** Why a turn under the surrender line was a thin read: what lifted the judged side's estimate above its evidence. */
 export type SurrenderThinReason = 'calibrated' | 'plan-estimate';
 
@@ -331,7 +340,7 @@ export interface SurrenderThin {
 export const thinLineRead = (mine: number, theirs: { estimate: number; low: number }, coverage: number | null): boolean =>
   underSurrenderLine(mine, theirs) &&
   theirs.estimate > theirs.low &&
-  (coverage === null || coverage < SURRENDER_EVIDENCE_COVERAGE) &&
+  thinRead(coverage) &&
   !underSurrenderLine(mine, { estimate: theirs.low, low: theirs.low });
 
 /**
@@ -420,7 +429,7 @@ export interface HopelessStreak extends HopelessCheck {
 export const hopelessThin = (mySide: number, theirs: { estimate: number; low: number }, coverage: number | null): boolean =>
   mySide < SURRENDER_HOPELESS_RATIO * theirs.estimate &&
   theirs.estimate > theirs.low &&
-  (coverage === null || coverage < SURRENDER_EVIDENCE_COVERAGE) &&
+  thinRead(coverage) &&
   !(mySide < SURRENDER_HOPELESS_RATIO * theirs.low);
 
 const HOPELESS_READS: readonly string[] = ['solid', 'thin', 'opening'];
@@ -682,7 +691,8 @@ export interface OutlookTurn {
 /**
  * #304: one opponent's income as the outlook read it, and the share of its frontier that was read
  * ({@link TrackCoverage}, over its income window; `null` when no pair of my boards measured it).
- * `thin` when the board is not in full view and that share is under {@link LOW_COVERAGE} or unmeasured.
+ * `thin` when the board is not in full view and that share is a thin read ({@link thinRead}: under
+ * {@link SURRENDER_EVIDENCE_COVERAGE} or unmeasured; #972, before it {@link LOW_COVERAGE}).
  */
 export interface OutlookEvidenceRow {
   playerId: number;
@@ -1008,6 +1018,9 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     while (added < all.length && all[added]! <= turn) tracker.add(byTurn.get(all[added++]!)!);
     return tracker.tracks();
   };
+  // #972 review: the turns whose evidence is low coverage (any opponent's row under LOW_COVERAGE, 0.5): the range's top
+  // and the lead claims keep that threshold (as #522 does); `thin` (SURRENDER_EVIDENCE_COVERAGE) is the reported label.
+  const lowCoverageTurns = new Set<number>();
   const turns: OutlookTurn[] = run.map((turn) => {
     const board = byTurn.get(turn)!.board;
     // #208: what the tracker reads of each opponent's income off my boards up to this turn.
@@ -1273,8 +1286,10 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           if (ally(p) || tr.income === null) continue;
           let v = tr.income;
           let calibrated = false;
-          const thin = !open && (tr.coverage === null || tr.coverage.share < LOW_COVERAGE);
-          const factor = thin ? calibrationFor(tr.coverage?.share ?? null) : undefined;
+          // #972: an estimate rule, not the thin-read flag: #522 calibrates on the planner's thin-evidence band
+          // (LOW_COVERAGE, shared with the plan's estimates), so it keeps that threshold and is not reported as `thin`.
+          const lowCoverage = !open && (tr.coverage === null || tr.coverage.share < LOW_COVERAGE);
+          const factor = lowCoverage ? calibrationFor(tr.coverage?.share ?? null) : undefined;
           if (factor !== undefined) {
             const r = rowOf(p);
             const estimate = Math.min(Math.max(r.capIncome, v), Math.max(r.seen.income, Math.round(v / factor)));
@@ -1309,7 +1324,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
         income: tracked ?? r.seen.income,
         source: tracked !== null ? 'tracked' : 'visible',
         coverage: cov ? round2(cov.share) : null,
-        thin: !open && (cov === null || cov.share < LOW_COVERAGE),
+        thin: !open && thinRead(cov?.share ?? null),
         ...(cov ? { read: coverageText(cov) } : {}),
       };
     };
@@ -1358,7 +1373,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       const plan = open ? undefined : input.planIncomes?.get(turn)?.get(r.playerId);
       const estimate = plan !== undefined && plan > own ? capped(Math.round(plan)) : own;
       const planned = estimate > own;
-      const high = open ? low : capped(Math.max(estimate, low, row.thin ? r.paceIncome : low));
+      const lowCov = !open && (tr?.coverage == null || tr.coverage.share < LOW_COVERAGE);
+      const high = open ? low : capped(Math.max(estimate, low, lowCov ? r.paceIncome : low));
       return { low, high, estimate, factor, planned };
     };
     const strongestIncome = (from: readonly (typeof rows)[number][], evRows: readonly OutlookEvidenceRow[]): IncomeSide | undefined => {
@@ -1536,7 +1552,13 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
         })()
       : [];
     // #436: no lead is claimed at low coverage — a win on the likely high alone needs evidence that is not thin.
-    const claimWin = estimated && !evidence.thin;
+    // #972 review: judged at LOW_COVERAGE (0.5), not the label's 0.4: a 40–49% read is where the tracker ran 2× low.
+    const lowCoverage = !open && rows.some((r) => {
+      const c = trackedOf(r.playerId)?.coverage;
+      return c == null || c.share < LOW_COVERAGE;
+    });
+    if (lowCoverage) lowCoverageTurns.add(turn);
+    const claimWin = estimated && !lowCoverage;
     if (income && estimated && !claimWin) income.noLeadClaim = true;
     const state: OutlookState =
       bound || claimWin
@@ -1634,7 +1656,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       inc.byArmyLead = true;
       delete inc.byTrend;
     }
-    if (lean === 'ahead' && t.evidence?.thin && !inc.byArmyLead) {
+    if (lean === 'ahead' && lowCoverageTurns.has(t.turn) && !inc.byArmyLead) {
       lean = 'unknown';
       inc.noLeadClaim = true;
       delete inc.byTrend;
@@ -1937,7 +1959,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     if (ev?.far?.count)
       reading += ` ${ev.far.count} more opponent${ev.far.count === 1 ? ' is' : 's are'} not near your land and not compared (a large game); the surrender line still judges the strongest opponent anywhere, every opponent's estimate included.`;
     if (ev?.thin) {
-      const pct = Math.round(LOW_COVERAGE * 100);
+      const pct = Math.round(SURRENDER_EVIDENCE_COVERAGE * 100);
       const which = ev.opponents
         .filter((r) => r.thin)
         .map((r) => `player ${r.playerId} (${r.coverage === null ? 'not measured' : `${Math.round(r.coverage * 100)}%`})`)

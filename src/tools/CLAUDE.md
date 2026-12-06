@@ -1524,7 +1524,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   side the likely high rests on, else the strongest; tracked off my boards, its visible income at least, else
   in view), and per opponent still playing its income and the share of its frontier that income was read
   from (#294's `TrackCoverage`, `null` when unmeasured), `thin` when the board is not in full view and that
-  share is under `LOW_COVERAGE` (0.5) or unmeasured. The basis says them after the state ("Incomes compared
+  share is a thin read (`thinRead`: under `SURRENDER_EVIDENCE_COVERAGE` (0.4) or unmeasured; #972, one threshold with
+  the surrender line's evidence gate and the hopeless check, so the surrender preview never calls thin a read the
+  rule counts as solid — before, `LOW_COVERAGE` (0.5); #522's calibration of the most-earning figure keeps
+  `LOW_COVERAGE`, an estimate band, not this flag; so do the income range's top — the winners' pace — and the "no lead is
+  claimed" rules, which a 40–49% read still triggers, the play session's #975 review: there the tracker ran 2× low). The basis says them after the state ("Incomes compared
   …", "Frontier read …", and "Thin evidence: … so "even" is not a safe reading"); plan_turn's compact
   outlook, the outlook log (per turn and `latest`, without the coverage's words) and the surrender preview
   carry it. Reporting only: it never changes the state, a ratio or any plan.
@@ -1637,7 +1641,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   checked on today's alliances; only a turn neither has ends the streak. Not in the hashed plan (the golden corpus reads only the outlook's state and turns): golden unchanged.
   **The line gates on evidence (owner decision 2026-12-06, "no surrender advice on a thin read").** A turn counts below
   the line only when the figure it judges against is backed: the side's estimate is its tracked or visible figure, or
-  its frontier coverage (the lowest of its players') is at least `SURRENDER_EVIDENCE_COVERAGE` (0.4). A turn under the
+  its frontier coverage (the lowest of its players') is at least `SURRENDER_EVIDENCE_COVERAGE` (0.4; `thinRead`, the one
+  test the outlook's evidence `thin` flags and its basis read too, #972). A turn under the
   line on an estimate lifted above that figure (#419 calibration, or #753's plan estimate — the fog prior or thin
   evidence's upper range) with coverage under 0.4 or unmeasured, where the tracked figure alone would not put me under
   the line (`thinLineRead`), is a thin read: `surrenderThin` {players, coverage, reason `calibrated` | `plan-estimate`,
