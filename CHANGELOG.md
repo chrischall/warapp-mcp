@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.38.0](https://github.com/chrischall/warapp-mcp/compare/v0.37.1...v0.38.0) (2026-12-06)
+
+
+### Features
+
+* **diplomacy:** a pact's territory exception can name which partners it covers ([#926](https://github.com/chrischall/warapp-mcp/issues/926)) ([9d73d53](https://github.com/chrischall/warapp-mcp/commit/9d73d53a07fa3a83c123aee8124e765f6d506fcd))
+* **plan:** say why a listed bonus completion was skipped ([#942](https://github.com/chrischall/warapp-mcp/issues/942)) ([c7277e3](https://github.com/chrischall/warapp-mcp/commit/c7277e35c092d3ad2d34ba0bb562d748e05b5bba))
+* **plan:** the default view folds repeated warning and reasoning lines, keeping safety lines whole ([#930](https://github.com/chrischall/warapp-mcp/issues/930)) ([3f6911a](https://github.com/chrischall/warapp-mcp/commit/3f6911a9cb8ebed678a562b1bd44117d7e4d7db9))
+
+
+### Bug Fixes
+
+* **check-plan:** alternatives say what limited them ([#943](https://github.com/chrischall/warapp-mcp/issues/943)) ([238b5fd](https://github.com/chrischall/warapp-mcp/commit/238b5fdbc7ed220235c43ec5943ffffeb5a5871a))
+* **check-plan:** resolve and report who moves first, and the bait warning reads it ([#940](https://github.com/chrischall/warapp-mcp/issues/940)) ([10b1906](https://github.com/chrischall/warapp-mcp/commit/10b1906f1d1385d22ff07e7d4199ee5926d7716a))
+* **check-plan:** the leader test and the estimate env follow warapp_plan_turn's ([#924](https://github.com/chrischall/warapp-mcp/issues/924)) ([288edce](https://github.com/chrischall/warapp-mcp/commit/288edce33b9b884bd1ead38159b9b7bdd5ce44c8))
+* **diplomacy:** a handover whose partners cannot be read is never read as a break ([#937](https://github.com/chrischall/warapp-mcp/issues/937)) ([f0e7274](https://github.com/chrischall/warapp-mcp/commit/f0e7274cd7eb7b8ae19aec45f6d62bb990657e36))
+* **diplomacy:** disclosure warnings and chat exceptions respect an exception's partners ([#933](https://github.com/chrischall/warapp-mcp/issues/933)) ([50bf6d4](https://github.com/chrischall/warapp-mcp/commit/50bf6d483bf53c39f2c55a569467229f5984d588))
+* **outlook:** a crossed surrender line is a warning, and hopeless is a third of the leader's income ([#951](https://github.com/chrischall/warapp-mcp/issues/951)) ([761d9c4](https://github.com/chrischall/warapp-mcp/commit/761d9c467a64c7c0d497fe71f6e952b1a85eef9b))
+* **outlook:** the surrender line never counts a turn judged on a thin read ([#946](https://github.com/chrischall/warapp-mcp/issues/946)) ([1ef0f98](https://github.com/chrischall/warapp-mcp/commit/1ef0f98bc071adda9b3c9d826751f76ef18a2d64))
+* **plan:** a bonus worth 0 or less is never reported as a completion ([#950](https://github.com/chrischall/warapp-mcp/issues/950)) ([2a493b1](https://github.com/chrischall/warapp-mcp/commit/2a493b109a0b7d4df66c6007cd8a05a7c382d9b7))
+* **plan:** a team opponent's thin-evidence upper bound is an even share among the enemy seats ([#928](https://github.com/chrischall/warapp-mcp/issues/928)) ([d148e79](https://github.com/chrischall/warapp-mcp/commit/d148e79e6f8699b50113afc8ad4edb1320379765))
+* **planner:** a conceded border keeps its armies when the expected attack cannot take it ([#929](https://github.com/chrischall/warapp-mcp/issues/929)) ([ab1b93f](https://github.com/chrischall/warapp-mcp/commit/ab1b93fc6a11d8a7369d636c45004a2e1520ac51))
+* **planner:** a kept border must hold against the enemy team combined ([#938](https://github.com/chrischall/warapp-mcp/issues/938)) ([df39e24](https://github.com/chrischall/warapp-mcp/commit/df39e244596fa2c061d39ddf989147d06c13b9e0))
+* **planner:** a kept border must hold against the opponent's whole deploy ([#935](https://github.com/chrischall/warapp-mcp/issues/935)) ([90a9089](https://github.com/chrischall/warapp-mcp/commit/90a90892c10ab1e5b4cd57da105217ccbfc7f625))
+* **planner:** my commander walks only when the territory it leaves keeps its guard ([#945](https://github.com/chrischall/warapp-mcp/issues/945)) ([f872a8d](https://github.com/chrischall/warapp-mcp/commit/f872a8d3846a1cc8bd26b4389fb5b3f2bca560c8))
+* **plan:** the lean view pins only the borders my orders move from, and card plays keep their orders ([#936](https://github.com/chrischall/warapp-mcp/issues/936)) ([a6eb006](https://github.com/chrischall/warapp-mcp/commit/a6eb006e80c1a007b37529936b4332027916df30))
+* **plan:** the strategy view and check_plan's prepared submit fold to fit the client ([#947](https://github.com/chrischall/warapp-mcp/issues/947)) ([5fd2aff](https://github.com/chrischall/warapp-mcp/commit/5fd2aff3354afb159257d3094dda3fd223eb1f33))
+* **turn:** an army that moved in earlier in the turn never stands guard ([#949](https://github.com/chrischall/warapp-mcp/issues/949)) ([c6b43b2](https://github.com/chrischall/warapp-mcp/commit/c6b43b27341a88aba50268ba9f50a2cd7e2436e6))
+* **turn:** the bonus-delay check counts every bonus whose finish moves and names the right cause ([#934](https://github.com/chrischall/warapp-mcp/issues/934)) ([5d1bf4c](https://github.com/chrischall/warapp-mcp/commit/5d1bf4cb5d767458e7012d896d39baff73e40118))
+* **turn:** the bonus-delay warning ignores shifts past the horizon that cost nothing ([#939](https://github.com/chrischall/warapp-mcp/issues/939)) ([e670847](https://github.com/chrischall/warapp-mcp/commit/e6708475957247211b7d39ac923e77cbebe00b41))
+* **turn:** the bonus-delay warning weighs every bonus the orders finish, not only the nearest ([#927](https://github.com/chrischall/warapp-mcp/issues/927)) ([d619ca3](https://github.com/chrischall/warapp-mcp/commit/d619ca333715f0e6f9c448e111568840bdb07a44))
+* **turn:** the submit preview shows the override reason, and the account retry skips slow reads ([#925](https://github.com/chrischall/warapp-mcp/issues/925)) ([7e2e17a](https://github.com/chrischall/warapp-mcp/commit/7e2e17a5b30ad98820c26a65b3480ee8b6525764))
+
 ## [0.37.1](https://github.com/chrischall/warapp-mcp/compare/v0.37.0...v0.37.1) (2026-12-06)
 
 
