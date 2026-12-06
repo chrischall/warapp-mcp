@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReplyFrame } from '../src/protocol/codec.js';
-import { MAX_TEAM_RECORDS, readTeamRecord, TEAM_RECORD_VERSION, teamRecordPath, writeTeamRecord } from '../src/tools/team-source.js';
+import { judgeList, MAX_TEAM_RECORDS, readTeamRecord, TEAM_RECORD_VERSION, teamRecordPath, writeTeamRecord } from '../src/tools/team-source.js';
 import { liveHarness, payload, textOf, type Harness } from './helpers.js';
 import { ANN, BOB, CY, DEE, LIST_TEAMS, listReads as countListReads, SIGNED_IN_ANN, TEAM_GAME, teamGame, teamServer } from './team-fallback.js';
 import { writeMyGamesReturn } from './protocol/my-games-bundle.js';
@@ -273,6 +273,76 @@ describe('team source: the game list is checked before it is trusted', () => {
     expect(p.team.source).toBe('my-games');
     expect(listReads()).toBe(1);
     expect(JSON.parse(readFileSync(teamRecordPath(h.dataDir, GAME), 'utf8')).version).toBe(TEAM_RECORD_VERSION);
+  });
+});
+
+describe('#973: a team game whose teams cannot be read is unknown, never a free-for-all', () => {
+  type Body = Parameters<NonNullable<ReplyFrame['body']>>[0];
+  const noTeams = LIST_TEAMS.map(({ team: _team, ...p }) => p);
+  const listed = (players: Array<{ id: number; name: string; state: number; committed: boolean; team?: number }>, randomTeamsOf?: number) => () => ({
+    body: (w: Body) => writeMyGamesReturn(w, [{ id: GAME, name: 'synthetic', lastTurn: 2, state: 3, players, ...(randomTeamsOf ? { randomTeamsOf } : {}) }]),
+  });
+
+  it('judgeList: no seat with a team in a game of random teams is incomplete, not a trusted free-for-all', () => {
+    const seats = LIST_TEAMS.map((p) => p.id);
+    const list = (players: Array<{ id: number; name: string; state: number; committed: boolean; team?: number }>, randomTeamsOf?: number) => [
+      {
+        id: GAME,
+        name: 'g',
+        lastTurn: 2,
+        stateCode: 3,
+        players: players.map(({ state, ...p }) => ({ ...p, stateCode: state })),
+        ...(randomTeamsOf ? { randomTeamsOf } : {}),
+      },
+    ];
+    expect(judgeList(list(noTeams), GAME, seats)).toEqual({ kind: 'trusted', teams: new Map() });
+    expect(judgeList(list(noTeams, 2), GAME, seats)).toEqual({ kind: 'incomplete' });
+    // With every seat's team read, random teams change nothing.
+    expect(judgeList(list(LIST_TEAMS, 2), GAME, seats)).toEqual({ kind: 'trusted', teams: new Map(LIST_TEAMS.map((p) => [p.id, p.team])) });
+  });
+
+  it("the list says random teams of 2 but names no seat's team: get_team says the teams could not be read, nothing is kept as a free-for-all", async () => {
+    h = await liveHarness({ feed: [game(), game()], pages: ME_PAGE, warapp: server(listed(noTeams, 2)) });
+    const res = await h.call('warapp_get_team', { game_id: GAME });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/teams of game 12345678 could not be read/);
+    expect(textOf(res)).toMatch(/random teams of 2/);
+    expect(textOf(res)).not.toMatch(/is not a team game/);
+    expect(await readTeamRecord(h.dataDir, GAME)).toBeUndefined();
+    // The plan does not take it for a known free-for-all either.
+    expect(payload<PlanView>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }))).not.toHaveProperty('teamSource');
+  });
+
+  it('a free-for-all record kept before #973 is not trusted: the list is asked again', async () => {
+    h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: server(listed(noTeams, 2)) });
+    mkdirSync(join(h.dataDir, 'teams'), { recursive: true });
+    writeFileSync(teamRecordPath(h.dataDir, GAME), JSON.stringify({ version: 2, gameId: GAME, teams: [] }));
+    const res = await h.call('warapp_get_team', { game_id: GAME });
+    expect(listReads()).toBe(1);
+    expect(textOf(res)).toMatch(/could not be read/);
+  });
+
+  it('a free-for-all the list shows (no random teams): get_team says it is not a team game', async () => {
+    h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: server(listed(noTeams)) });
+    const res = await h.call('warapp_get_team', { game_id: GAME });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/Game 12345678 is not a team game/);
+    expect(textOf(res)).not.toMatch(/could not be read/);
+  });
+
+  it('the game list unreadable, or without the game: get_team and team_brief say the teams could not be read', async () => {
+    const lists = ['fail' as const, () => ({ body: (w: Body) => writeMyGamesReturn(w, []) })];
+    for (const list of lists) {
+      h = await liveHarness({ feed: [game(), game()], pages: ME_PAGE, warapp: server(list) });
+      for (const tool of ['warapp_get_team', 'warapp_team_brief']) {
+        const res = await h.call(tool, { game_id: GAME });
+        expect(res.isError, tool).toBe(true);
+        expect(textOf(res), tool).toMatch(/teams of game 12345678 could not be read/);
+        expect(textOf(res), tool).not.toMatch(/is not a team game/);
+      }
+      await h.harness.close();
+      h = undefined;
+    }
   });
 });
 

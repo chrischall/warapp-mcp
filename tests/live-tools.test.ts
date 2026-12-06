@@ -1504,7 +1504,7 @@ describe('warapp_send_chat', () => {
     h = await liveHarness({ feed: [game('Playing')], pages: SIGNED_IN_ANN, warapp: s.warapp });
     const res = await h.call('warapp_send_chat', { game_id: GAME, message: 'push north', channel: 'team' });
     expect(res.isError).toBe(true);
-    expect(textOf(res)).toMatch(/not a team game, or your team there is unknown/);
+    expect(textOf(res)).toMatch(/teams of game \d+ could not be read/);
     expect(s.sent).toEqual([]);
   });
 

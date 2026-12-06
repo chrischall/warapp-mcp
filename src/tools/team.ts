@@ -23,7 +23,7 @@ import { gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescripti
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, loadPicks, type LiveContext } from './live-context.js';
 import { mapOf } from './map.js';
-import { resolveTeams } from './team-source.js';
+import { noTeamError, resolveTeams } from './team-source.js';
 import { currentTurn } from './turn.js';
 import { accountUnknown } from './write-kit.js';
 
@@ -112,7 +112,8 @@ export function registerTeamTool(server: McpServer, ctx: LiveContext): void {
       const identity = await ctx.myIdentity().catch(() => undefined);
       if (!identity) throw accountUnknown(ctx, 'your team cannot be read');
       const read = await ctx.client.getGame(gameId, { settings: true, chat: true });
-      const { game, source } = await resolveTeams(ctx, read);
+      const teams = await resolveTeams(ctx, read);
+      const { game, source } = teams;
       const me = game.players.find((p) => p.id === identity.token);
       if (!me) {
         throw new McpToolError(`The signed-in war.app account is not a player in game ${game.id}.`, {
@@ -120,11 +121,12 @@ export function registerTeamTool(server: McpServer, ctx: LiveContext): void {
         });
       }
       if (source === 'none' || !carriesTeam(me.team)) {
-        throw new McpToolError(`Game ${game.id} is not a team game, or your team there is unknown.`, {
-          hint:
-            "GameFeed's team field is unverified and your game list did not name a team either. Outside a team game " +
-            'every other player is an opponent: warapp_track_opponents reads them.',
-        });
+        throw noTeamError(
+          game.id,
+          teams,
+          'there is no team to read',
+          'Outside a team game every other player is an opponent: warapp_track_opponents reads them.',
+        );
       }
       const team = me.team;
       const mates = teammatesOf(game.players, me);

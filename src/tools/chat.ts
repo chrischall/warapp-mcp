@@ -70,7 +70,7 @@ import { defineGatedWrite, requireMe, sendAndVerify } from './write-kit.js';
 import { CHAT_ADVICE_NOTE, CHAT_ADVICE_POINTER, chatAdviceContext, chatReader } from './chat-advice.js';
 import { AUTOMATED_CHAT_OFF, chatAutomationMode } from '../chat-automation.js';
 import type { ChatReading } from '../analysis/chat-read.js';
-import { resolveTeams } from './team-source.js';
+import { noTeamError, resolveTeams, type ResolvedTeams } from './team-source.js';
 import { requestGameChat, requestGameDetails } from './game-refresh.js';
 
 const DEFAULT_LIMIT = 50;
@@ -1131,7 +1131,9 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         const me = await requireMe(ctx);
         // The teams, only where they matter (the team channel, a promise's audience): GameFeed's, else the
         // game list's (asked once per game, kept).
-        const { game, known: teamsKnown } = channel === 'team' || promises ? await resolveTeams(ctx, feed) : { game: feed, known: true };
+        const teams: Pick<ResolvedTeams, 'game' | 'source' | 'known' | 'randomTeamsOf'> =
+          channel === 'team' || promises ? await resolveTeams(ctx, feed) : { game: feed, source: 'none', known: true };
+        const { game, known: teamsKnown } = teams;
         const account = String(me);
         const seat = game.players.find((p) => p.id === me);
         let meInGame: number | undefined;
@@ -1208,9 +1210,11 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
           // The team channel's value is my team (V3 in docs/PLAN-TEAMS.md: UNVERIFIED live). GameFeed's
           // player `team` is itself unverified, so a game where it is missing reads as no team.
           if (!seat || !carriesTeam(seat.team)) {
-            throw new McpToolError(
-              `Game ${gameId} is not a team game, or your team there is unknown, so nothing was sent to a team channel.`,
-              { hint: 'Post to the whole game (omit `channel`), or message one player with `to`.' },
+            throw noTeamError(
+              gameId,
+              teams,
+              'nothing was sent to a team channel',
+              'Post to the whole game (omit `channel`), or message one player with `to`.',
             );
           }
           kind = 'team';

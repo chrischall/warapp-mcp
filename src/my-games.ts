@@ -39,7 +39,7 @@ export const GAME_FINISHED = 4;
 const PLAYER_PLAYING = 2;
 
 /** GameInfo field positions in read order, and its whole field count (src/open-games.ts reads the same record). */
-const GI = { gameId: 7, name: 13, lastTurn: 14, players: 16, state: 22 } as const;
+const GI = { randomTeamsOf: 0, gameId: 7, name: 13, lastTurn: 14, players: 16, state: 22 } as const;
 /**
  * GameInfo's four "unread … messages" flags (#311, docs/WEB-PROTOCOL.md "Marking a game's chat read"): read from
  * the client bundle, UNVERIFIED live. The read-back for RegisterChatView.
@@ -75,6 +75,12 @@ export interface RawMyGame {
   seenEndGame?: true;
   /** The boot clock (pace), only when its fields read: see {@link BootClock}. */
   boot?: BootClock;
+  /**
+   * #973: GameInfo field 0, the size of the random teams the game divides its players into at the start (the
+   * open-games list reads the same field), only when it is 2 or more: a team game whatever its seats show. Read
+   * from the bundle; that the field keeps its value once the game has started is UNVERIFIED live.
+   */
+  randomTeamsOf?: number;
 }
 
 /**
@@ -219,6 +225,8 @@ export function gameOf(g: unknown): RawMyGame {
   }
   const unreadChat = unreadFlagsOf(f);
   const boot = bootClockOf(f);
+  // Read loosely, like the team: a value that is not a number of two or more is left out, never refusing the list.
+  const randomTeamsOf = f[GI.randomTeamsOf];
   return {
     id,
     name: name ?? '',
@@ -228,6 +236,7 @@ export function gameOf(g: unknown): RawMyGame {
     ...(unreadChat ? { unreadChat } : {}),
     ...(f[GI_SEEN_END] === true ? { seenEndGame: true as const } : {}),
     ...(boot ? { boot } : {}),
+    ...(isInt(randomTeamsOf) && randomTeamsOf >= 2 ? { randomTeamsOf } : {}),
   };
 }
 

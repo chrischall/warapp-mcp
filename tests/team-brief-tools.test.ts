@@ -98,7 +98,7 @@ describe('warapp_team_brief', () => {
     expect(tool.annotations).toMatchObject({ readOnlyHint: true });
   });
 
-  it('refuses outside a team game', async () => {
+  it('refuses when no team can be read (the game list does not hold the game): unknown, not a free-for-all (#973)', async () => {
     h = await liveHarness({
       feed: [game('Playing', { teams: false })],
       pages: ME_PAGE,
@@ -106,7 +106,7 @@ describe('warapp_team_brief', () => {
     });
     const res = await h.call('warapp_team_brief', { game_id: GAME });
     expect(res.isError).toBe(true);
-    expect(textOf(res)).toMatch(/not a team game/);
+    expect(textOf(res)).toMatch(/teams of game \d+ could not be read/);
   });
 
   it('refuses a lobby or a finished game, reading no board', async () => {
