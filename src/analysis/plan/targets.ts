@@ -121,7 +121,7 @@ export const RETAKE_BEHIND_VALUE_TURNS = 1;
 
 /**
  * #954: a completion through an opponent's territory (a bonus I did not hold last turn) costs at most this many times
- * the bonus's value: it repays within a turn, even if it falls straight after.
+ * the bonus's value: it repays within a turn; R3 still refuses one it cannot hold.
  */
 export const CHEAP_COMPLETION_VALUE_TURNS = 1;
 

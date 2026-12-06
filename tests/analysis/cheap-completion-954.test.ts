@@ -108,6 +108,24 @@ describe('#954 a cheap completion through an opponent territory is planned (1v1)
     expect(why(planTurn({ ...input(sc), repulsed }))).not.toMatch(/#954/);
   });
 
+  it('never through a territory a truce covers, active or in notice (T1)', () => {
+    for (const truce of [
+      { player: 20, coveredMine: [], coveredTheirs: [4], state: 'active' as const, trust: 'clear' as const },
+      { player: 20, coveredMine: [], coveredTheirs: [4], state: 'notice' as const, endsTurn: sc.turn + 2, trust: 'clear' as const },
+    ]) {
+      const p = planTurn({ ...input(sc), relations: [truce] });
+      expect(attacked(p, 4)).toBe(false);
+      expect(why(p)).not.toMatch(/#954/);
+    }
+  });
+
+  it('never through a territory I am told to avoid or promised to leave', () => {
+    const base = input(sc);
+    const p = planTurn({ ...base, options: { ...base.options, avoid: { territories: [4] } } });
+    expect(attacked(p, 4)).toBe(false);
+    expect(why(p)).not.toMatch(/#954/);
+  });
+
   it('is off with PlanOptions.cheapCompletions false, as with the legacy experiment', () => {
     const off = planTurn(noCheapCompletions(input(sc)));
     const legacy = planTurn(input(sc, true));
