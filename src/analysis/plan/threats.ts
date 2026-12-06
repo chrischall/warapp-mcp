@@ -109,7 +109,7 @@ export function threatsPhase(pc: PlanCtx, ps: PlanState, input: PlanInput, value
   const {
     growthOf, deployReaching, reinforcementAt, leadDeployAt, holdArmies, bombSized, hiddenFoe, hiddenMovable, hiddenPool,
   } = src;
-  const { chainAt, stacksAt, forceAt, threatAt, nextTurnAt, expectedAt, exposure } = forces;
+  const { chainAt, stacksAt, forceAt, threatAt, nextTurnAt, expectedAt, expectedSeenAt, exposure } = forces;
   const seen = visibleOpponents(pc, input);
   // #275 (b): say which held bonus's borders an untrusted estimate sized.
   if (!pc.custom)
@@ -144,6 +144,7 @@ export function threatsPhase(pc: PlanCtx, ps: PlanState, input: PlanInput, value
     threatAt,
     nextTurnAt,
     expectedAt,
+    expectedSeenAt,
     exposure,
     borders,
     facing,
@@ -593,7 +594,7 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
    * ({@link lostAt}), the pool's carrier keeping what they leave of it. With `trend`, its fastest
    * growth there. Shared by {@link forceAt} and the floor tier's armies already next to a border.
    */
-  const stacksAt = (t: number, gone: (n: number) => boolean, trend: boolean, nextTurn = false, behind = false) => {
+  const stacksAt = (t: number, gone: (n: number) => boolean, trend: boolean, nextTurn = false, behind = false, seenOnly = false) => {
     const isFoe = nextTurn ? foeNext : foe;
     const byPlayer = new Map<number, { stacks: { id: number; movable: number }[]; growth: number; behind?: number[] }>();
     // #164: a player's unaccounted armies are one pool, in one place at most: its first hidden stack
@@ -608,19 +609,20 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
       if (st.armies === null && !hidden) continue;
       const p = byPlayer.get(st.owner.playerId) ?? { stacks: [], growth: 0 };
       // An enemy commander can join the attack: it fights as COMMANDER_STRENGTH armies.
+      // `seenOnly`: a stack whose armies the fog hides moves nothing (its owner's deploy still counts).
       const movable = !hidden
         ? Math.max(0, st.armies! - guard) + unitsAt(n)
-        : pooled.has(st.owner.playerId)
+        : seenOnly || pooled.has(st.owner.playerId)
           ? 0
           : hiddenMovable(st.owner.playerId);
-      if (hidden && !pooled.has(st.owner.playerId)) carrier.set(st.owner.playerId, n);
+      if (hidden && !seenOnly && !pooled.has(st.owner.playerId)) carrier.set(st.owner.playerId, n);
       if (hidden) pooled.add(st.owner.playerId);
       p.stacks.push({ id: n, movable });
       if (trend && !hidden) p.growth = Math.max(p.growth, growthOf.get(n)?.growth ?? 0);
       byPlayer.set(st.owner.playerId, p);
     }
     // #164: a large stack that left view and can stand next to `t` by now: a separate stack of its owner.
-    for (const l of lostAt.get(t) ?? []) {
+    for (const l of seenOnly ? [] : (lostAt.get(t) ?? [])) {
       if (gone(l.via)) continue;
       const p = byPlayer.get(l.player) ?? { stacks: [], growth: 0 };
       const there = p.stacks.find((x) => x.id === l.via);
@@ -734,9 +736,9 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
   const forceAt = (
     t: number,
     gone: (n: number) => boolean,
-    o: { trend: boolean; allPlayers: boolean; pileOn?: boolean; full?: boolean; solo?: boolean; nextTurn?: boolean; behind?: boolean; deployCap?: number },
+    o: { trend: boolean; allPlayers: boolean; pileOn?: boolean; full?: boolean; solo?: boolean; nextTurn?: boolean; behind?: boolean; deployCap?: number; seenOnly?: boolean },
   ): Force | null => {
-    const byPlayer = stacksAt(t, gone, o.trend, o.nextTurn === true, o.behind === true);
+    const byPlayer = stacksAt(t, gone, o.trend, o.nextTurn === true, o.behind === true, o.seenOnly === true);
     // B2 (T2, plan/relations.ts): on a truce hold the partner attacks with its stacks alone — no
     // deploy, no trend, its Multi-Attack chains from the armies standing; `full` asks for the hold
     // the truce relaxed.
@@ -847,6 +849,15 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
    */
   const expectedAt = (t: number): number =>
     forceAt(t, (n) => captured.has(n), { trend: false, allPlayers: false })?.threat ?? 0;
+  /**
+   * The expected attack on my `t` from what is in view: {@link expectedAt} without the worst-case
+   * stacks — no #164 lost stack or hidden pool (a stack whose armies the fog hides moves nothing, its
+   * owner's deploy still counts); a Multi-Attack chain from stacks in view still counts. Rule 1b keeps a conceded border's stack
+   * when this cannot take it. A stack this plan attacks still counts: its owner may deploy there and
+   * strike before my attack lands.
+   */
+  const expectedSeenAt = (t: number): number =>
+    forceAt(t, () => false, { trend: false, allPlayers: false, seenOnly: true })?.threat ?? 0;
   /** Members of a bonus I would hold that a visible enemy could take next turn, given the armies staying on each. */
   const exposure = (members: readonly number[], gone: (n: number) => boolean, stays: (m: number) => number): Exposure[] => {
     const out: Exposure[] = [];
@@ -869,6 +880,7 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
     threatAt,
     nextTurnAt,
     expectedAt,
+    expectedSeenAt,
     exposure,
   };
 }
