@@ -444,7 +444,7 @@ describe('warapp_send_chat: teams from the game list when GameFeed sends none (#
     h = await liveHarness({ feed: [T.teamGame()], pages: T.SIGNED_IN_ANN, warapp: s.warapp });
     const res = await chat({ channel: 'team' });
     expect(res.isError).toBe(true);
-    expect(textOf(res)).toMatch(/not a team game, or your team there is unknown/);
+    expect(textOf(res)).toMatch(/teams of game \d+ could not be read/);
     expect(s.sent).toEqual([]);
   });
 

@@ -641,6 +641,13 @@ describe('readMyGames / summarizeMyGames', () => {
     expect(g!.players).toEqual([{ id: 123456, name: 'Ann', stateCode: 2, committed: true }]);
   });
 
+  it('#973: reads GameInfo field 0, the random-teams size, only when it divides players into teams of two or more', () => {
+    const read = (v: unknown) => readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 0: v })], 0])), reader(true))[0]!;
+    expect(read(2).randomTeamsOf).toBe(2);
+    expect(read(3).randomTeamsOf).toBe(3);
+    for (const v of [0, 1, -1, 'x', null]) expect(read(v)).not.toHaveProperty('randomTeamsOf');
+  });
+
   it("reads a player's team (C1), kept only when it carries one; a team that is not a number is left out", () => {
     const [g] = readMyGames(
       stub(

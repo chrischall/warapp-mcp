@@ -27,7 +27,7 @@ import { lookupMeta } from './hints.js';
 import { loadLiveGame, loadPicks, type LiveContext } from './live-context.js';
 import { mapOf } from './map.js';
 import { readTeammatePicks } from './team.js';
-import { resolveTeamsFor } from './team-source.js';
+import { noTeamError, resolveTeamsFor } from './team-source.js';
 import { conflictsView, teammateOrdersUnknownWhy, teammateOrdersView } from './teammate-orders-view.js';
 import { boardHistory, currentTurn, livePlanSetup, requirePlayingSeat } from './turn.js';
 import { accountUnknown } from './write-kit.js';
@@ -98,11 +98,10 @@ export function registerTeamBriefTool(server: McpServer, ctx: LiveContext): void
       }
       requirePlayingSeat(feed, seat);
       // The teams, after the seat refusals: GameFeed's, else the game list's (asked once per game, kept).
-      const { game, me, source, known: teamsKnown } = await resolveTeamsFor(ctx, feed, seat);
+      const teams = await resolveTeamsFor(ctx, feed, seat);
+      const { game, me, source, known: teamsKnown } = teams;
       if (source === 'none' || !carriesTeam(me.team)) {
-        throw new McpToolError(`Game ${game.id} is not a team game, or your team there is unknown.`, {
-          hint: "GameFeed's team field is unverified and your game list did not name a team either. warapp_get_team reads the team.",
-        });
+        throw noTeamError(game.id, teams, 'there is no team brief', 'warapp_plan_turn plans the turn without one.');
       }
       const mates = teammatesOf(game.players, me);
       const allies = new Set(mates.map((p) => p.id));

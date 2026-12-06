@@ -469,10 +469,16 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   else `none`. The list's answer is judged against GameFeed's seats first (`judgeList`): only every seat on a
   team with at least two distinct teams, or every seat listed without one (a free-for-all), is trusted; every
   seat on one team is not (a misread field reads that way) and is never kept; a seat left out, or teams on some
-  seats only, is incomplete. A trusted answer is kept name-free at `<dataDir>/teams/<gameId>.json` (newest 200),
+  seats only, is incomplete. #973: so is a list whose GameInfo says the game divides its players into random teams
+  (field 0, `RawMyGame.randomTeamsOf`, 2 or more; the open-games list reads the same field) while no seat shows a
+  team: a team game whose teams are unknown, never kept as a free-for-all (`ResolvedTeams.randomTeamsOf`, kept in
+  the marker). A tool that needs my team and has none refuses through one helper, `noTeamError`: "is not a team
+  game" only when the teams are known (a free-for-all, two seats, a trusted list with none), else "the teams of game
+  N could not be read (unknown)" with why (get_team, team_brief, send_chat's team channel). The game's name is free
+  text and is never read for teams. A trusted answer is kept name-free at `<dataDir>/teams/<gameId>.json` (newest 200),
   so the list is asked once per game; an incomplete one keeps only `incompleteTurn` (no teams), so it is asked
   again at most once per turn; a failed read, or a list without the game, is not kept and the teams stay
-  unknown. The record carries `TEAM_RECORD_VERSION`: bump it whenever the GameInfoPlayer team decode or the
+  unknown. The record carries `TEAM_RECORD_VERSION` (3 since #973, so free-for-alls kept before the random-teams check are read again): bump it whenever the GameInfoPlayer team decode or the
   trust check changes (another version's record is ignored). Tools resolve after their
   cheap refusals (turn phase, seat), so a refusal reads nothing more. `teamSource` is reported by plan_turn and
   check_plan (team games only), `team.source` by plan_picks and get_team. Teammate orders and picks come from `LatestGameInfo`'s `TeammateOrders` dict (`src/team-orders.ts`,

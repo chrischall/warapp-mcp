@@ -92,7 +92,7 @@ describe('warapp_get_team', () => {
     expect(tool.annotations).toMatchObject({ readOnlyHint: true });
   });
 
-  it('refuses outside a team game (no team from GameFeed nor GetMyGames)', async () => {
+  it('refuses when neither GameFeed nor GetMyGames names a team: the teams could not be read (#973)', async () => {
     h = await liveHarness({
       feed: [game('Playing', { teams: false })],
       pages: ME_PAGE,
@@ -103,7 +103,7 @@ describe('warapp_get_team', () => {
     });
     const res = await h.call('warapp_get_team', { game_id: GAME });
     expect(res.isError).toBe(true);
-    expect(textOf(res)).toMatch(/not a team game, or your team there is unknown/);
+    expect(textOf(res)).toMatch(/teams of game \d+ could not be read/);
   });
 
   it("reads each teammate's kind, commit, visible income and entered orders, and the team's hand", async () => {
