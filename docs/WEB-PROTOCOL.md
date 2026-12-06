@@ -333,12 +333,14 @@ action has ended your vacation" — it is a **vacation-ended flag**, `false` in 
 Server checks seen in the client: error 11 (deployments ≠ income) and 208 (turn already
 advanced).
 
-**The guard is one of the territory's own armies — VERIFIED live play 2026-12-06** (One Army Must Stand Guard on,
-no Multi-Attack). A territory held 3 of its own armies and received 1 more by a transfer ordered earlier in the
-list; an attack of 3 from it then sent 2 (its own 3 less the guard) and failed. So an army moved in earlier in the
-turn never stands guard: what an AttackTransfer can send is the territory's own armies plus this turn's deploys,
-less one, and the arrived army cannot move again. #292 had assumed the arrival could be the guard.
-`warapp_submit_turn` refuses orders that rely on it (`sendCheck`, `src/analysis/send-check.ts`), and the turn
+**The guard is one of the territory's own armies — verified for a transfer arrival (live play 2026-12-06)** (One
+Army Must Stand Guard on, no Multi-Attack). A territory held 3 of its own armies and received 1 more by a transfer
+ordered earlier in the list; an attack of 3 from it then sent 2 (its own 3 less the guard) and failed. War.app
+accepted the orders and trimmed the attack silently; it did not refuse them. So an army transferred in earlier in
+the turn never stands guard: what an AttackTransfer can send is the territory's own armies plus this turn's deploys,
+less one, and the arrived army cannot move again. Airlift arrivals and a failed attack's survivors follow by the
+same rule, inferred, not verified. #292 had assumed the arrival could be the guard.
+`warapp_submit_turn` refuses orders that rely on it, to stop the silent shortfall (`sendCheck`, `src/analysis/send-check.ts`), and the turn
 simulator sends what has not moved, less the guard (`src/analysis/turn-sim.ts`).
 
 **Card plays and turn phases (verified live 2026-11-12).** Orders must be sent in

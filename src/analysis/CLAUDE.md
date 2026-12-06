@@ -109,9 +109,9 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   (#437), not the board cache either). `src/analysis/turn-sim.ts` resolves one turn from every player's orders by the wiki's rules
   (`docs/STRATEGY.md` "Turn resolution" links each page: deploys first, then attacks and transfers
   in the zigzag, an order that moves no armies taking no slot; attack or transfer decided when the
-  order runs; the guard army, one of the armies that have not moved — never an arrived army (VERIFIED live play 2026-12-06: 3 of its
-  own plus 1 transferred in earlier in the list, ordered to attack with 3, sent 2; #292 had let an arrival be the
-  guard), nor a commander; each army
+  order runs; the guard army, one of the armies that have not moved — never an arrived army (verified for a transfer arrival (live play 2026-12-06); Airlift arrivals and a failed attack's survivors follow by the same rule, inferred, not verified: 3 of its own
+  plus 1 transferred in earlier in the list, ordered to attack with 3, sent 2 — war.app trimmed it, it did not refuse;
+  #292 had let an arrival be the guard), nor a commander; each army
   moving once; mutual destruction leaves one defender; Order Priority makes its player the first
   mover for the turn; commanders as 7). What the wiki does not state is assumed and named in the
   result (an order sends what is left; an order from a territory captured first does nothing;

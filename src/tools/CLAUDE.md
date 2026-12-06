@@ -923,9 +923,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `player`, and refuses when that account cannot be determined), validates on the live board
   (own deploys and sources — under Multi-Attack a move, never a deploy, may also go from a territory an
   earlier move in the list enters; each move out counts the armies moved in earlier in the list, an upper
-  bound; without Multi-Attack an army moved in earlier never stands guard (VERIFIED live play 2026-12-06: 3 of its own
-  plus 1 transferred in, ordered to attack with 3, sent 2; #292's preview warning that let its source send all its own
-  is gone), so its source sends at most its own armies and deploys less one and more is refused; an attack-only move into my own territory or a transfer-only one into a territory not mine
+  bound; without Multi-Attack an army moved in earlier never stands guard (verified for a transfer arrival, live play
+  2026-12-06: 3 of its own plus 1 transferred in, ordered to attack with 3, sent 2; #292's preview warning that let its
+  source send all its own is gone), so its source sends at most its own armies and deploys less one and more is refused
+  — war.app itself accepts such orders and trims them silently, so the refusal is ours, to stop that shortfall; an attack-only move into my own territory or a transfer-only one into a territory not mine
   arrives nowhere (no guard, no move on, no chain) — adjacent moves, armies ≤ armies + deployed − 1, deploys = planner income —
   the server's error 11 otherwise; only a preview warning when `incomeUncertainties` names a
   setting the income model does not compute or does not verify in full (the army cap: war.app pays

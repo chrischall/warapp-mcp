@@ -933,7 +933,8 @@ export function validateTurn(args: {
   // went in (`chained`). Each source's total sent so far is held against its armies, its deploys and, under
   // Multi-Attack, every army moved in earlier in the list (an attack, a transfer in, then another attack is fine).
   // Without Multi-Attack, armies moved in do not move on this turn, and none of them stands guard: the guard is one of
-  // the source's own armies (VERIFIED live play 2026-12-06; #292 had let an arrival be the guard), so a source sends
+  // the source's own armies (verified for a transfer arrival, live play 2026-12-06; Airlift arrivals and a failed
+  // attack's survivors follow by the same rule, inferred, not verified; #292 had let an arrival be the guard), so a source sends
   // at most its own armies and deploys less one, arrivals or not.
   const sends = sendCheck({
     moves: moves.map((m) => ({ from: m.from.id, to: m.to.id, armies: m.armies, ...(m.percent ? { percent: true } : {}), ...(m.mode ? { mode: m.mode } : {}) })),
@@ -1038,6 +1039,7 @@ export function validateTurn(args: {
     }
   }
   if (sends.over) {
+    // War.app itself accepts an over-send and silently sends fewer (live 2026-12-06); we refuse to stop that shortfall.
     const { index, armies, max, arrived } = sends.over;
     const from = moves[index]!.from;
     throw new McpToolError(

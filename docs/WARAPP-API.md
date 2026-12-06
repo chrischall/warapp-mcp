@@ -309,15 +309,20 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
   off). The planner and the validator assume it does (the whole stack less the guard), and the
   plan says so in a warning.
 
-## One Army Must Stand Guard — the guard is one of the territory's own armies, VERIFIED live 2026-12-06
+## One Army Must Stand Guard — an arrival never stands guard: verified for a transfer (live play 2026-12-06)
 
 - `settings.OneArmyStandsGuard` (boolean) is read into `GameSettings.oneArmyStandsGuard`; on, one army stays
   behind on every territory a move leaves.
-- **Verified in live play, 2026-12-06 (no Multi-Attack):** a territory holding 3 of its own armies received 1 by a
-  transfer earlier in the order list, then was ordered to attack with 3; war.app sent 2 (its own 3 less 1) and the
-  attack failed. An army moved in earlier in the turn never stands guard: the guard comes out of the territory's own
-  armies and deploys, and the arrived army cannot move again. #292's assumption (an arrival may be the guard, so the
-  source may send all of its own) was wrong. `warapp_submit_turn` refuses such orders, `warapp_check_plan`'s turn
+- **Verified for a transfer arrival in live play, 2026-12-06 (no Multi-Attack):** a territory holding 3 of its own
+  armies received 1 by a transfer earlier in the order list, then was ordered to attack with 3. War.app did NOT refuse
+  the orders: it accepted them and silently sent one fewer, 2 (its own 3 less 1), and the attack failed. An army
+  transferred in earlier in the turn never stands guard: the guard comes out of the territory's own armies and
+  deploys, and the arrived army cannot move again. #292's assumption (an arrival may be the guard, so the source may
+  send all of its own) was wrong. Airlift arrivals and a failed attack's survivors follow by the same rule, inferred,
+  not verified.
+- **War.app trims, this server refuses.** Because war.app accepts such an order and sends fewer than asked with no
+  error, `warapp_submit_turn` refuses it before sending, so a planned attack is never silently shortened; the refusal
+  is ours, not war.app's. `warapp_submit_turn` refuses such orders, `warapp_check_plan`'s turn
   simulator sends what has not moved less the guard, and the planner never counted arrivals toward what a source
   sends (its `avail` is its own armies and deploys less the guard; golden unchanged).
 - Under Multi-Attack the submit still counts armies moved in earlier in the list as an upper bound; the simulator
@@ -389,7 +394,7 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
 - A percentage order's armies are worked out when it runs: the client rounds `percent/100 ×
   available` to nearest (a half rounds down) and never sends more than is available (from the
   bundle). What "available" counts — the guard left out, armies that moved in excluded (and never the guard:
-  verified live 2026-12-06, above) — is assumed from the rules, not read; `warapp_check_plan` resolves it that way and says so.
+  verified for a transfer arrival, live play 2026-12-06, above) — is assumed from the rules, not read; `warapp_check_plan` resolves it that way and says so.
 - Attack teammates has no game setting; `warapp_submit_turn` refuses it outside a team game.
 - A commander moves only with an order that carries it (`docs/WEB-PROTOCOL.md`, Orders). No
   setting other than `Commanders` gates it.

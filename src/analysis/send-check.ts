@@ -5,9 +5,10 @@
 // Each source's total sent so far is held against its armies when the moves start (its standing armies, its deploys,
 // less what it airlifts out: the caller's `atMoves`), less the guard, and under Multi-Attack every army moved in
 // earlier in the list (an upper bound: an attack's survivors are fewer). Without Multi-Attack armies moved in do not
-// move on, and none of them stands guard: the guard comes out of the territory's own armies and deploys (VERIFIED live
-// play 2026-12-06: 3 of its own plus 1 transferred in earlier in the list, ordered to attack with 3, sent 2). #292 had
-// assumed an arrival could be the guard. A percentage order (#165) never over-sends.
+// move on, and none of them stands guard: the guard comes out of the territory's own armies and deploys (verified for a
+// transfer arrival, live play 2026-12-06: 3 of its own plus 1 transferred in earlier in the list, ordered to attack
+// with 3, sent 2; Airlift arrivals and a failed attack's survivors follow by the same rule, inferred, not verified).
+// #292 had assumed an arrival could be the guard. A percentage order (#165) never over-sends.
 
 /** #292: an attack-only move into a friendly territory, or a transfer-only move into one not friendly, moves nothing. */
 export type SendMode = 'attack-only' | 'transfer-only' | 'attack-transfer';
@@ -27,7 +28,7 @@ export interface OverSend {
   /** The source's running total, this move included. */
   armies: number;
   max: number;
-  /** Without Multi-Attack, armies moved in earlier in the list landed on the source: they never stand guard (verified live 2026-12-06). */
+  /** Without Multi-Attack, armies moved in earlier in the list landed on the source: they never stand guard (verified for a transfer arrival, live play 2026-12-06). */
   arrived: boolean;
 }
 

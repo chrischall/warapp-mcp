@@ -29,9 +29,10 @@
 //     survivors stay where they started. When both sides are wiped out the attack fails and one
 //     defender stands again.
 //   - One army stands guard on every territory unless the game turns that off. It is one of the
-//     armies that have not moved: an army that arrived this turn (a transfer, an Airlift, back from
-//     a failed attack) is never the guard (VERIFIED live play 2026-12-06: 3 of its own plus 1
-//     transferred in, ordered to attack with 3, sent 2), and a commander cannot be (the developer's
+//     armies that have not moved: an army that arrived this turn is never the guard — verified
+//     for a transfer arrival (live play 2026-12-06: 3 of its own plus 1 transferred in, ordered
+//     to attack with 3, sent 2); Airlift arrivals and a failed attack's survivors follow by the
+//     same rule, inferred, not verified — and a commander cannot be (the developer's
 //     2022 update note: to attack out of a commander's territory with no armies, deploy two).
 //   - Each army moves once a turn: armies that arrived (by a transfer, by a capture, or back from
 //     a failed attack) cannot be ordered on. Under Multi-Attack armies may attack any number of
