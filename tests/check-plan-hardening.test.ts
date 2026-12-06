@@ -80,6 +80,9 @@ describe('override_reason and override_by on prepare_submit', () => {
     const p = payload<Prepared>(await check({ prepare_submit: true, override_reason: 'Bob looks weak; stack 159.', override_by: 'agent' }));
     expect(typeof p.submit.confirmToken).toBe('string');
     expect(p.submit.approval).toMatch(/override_reason/);
+    // The preview shows the "why" the token binds and the log will keep (names scrubbed, as logged).
+    expect(p.submit.preview.override).toMatchObject({ by: 'agent', reason: `Player ${BOB.feed} looks weak; stack 159.` });
+    expect(JSON.stringify(p.submit.preview)).not.toMatch(/\bBob\b/);
     // Nothing logged by the check.
     expect((await readDecisionLog(dir, GAME))?.turns['3']?.override).toBeUndefined();
     const done = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken, expect_tool: 'warapp_submit_turn' }));
@@ -107,6 +110,9 @@ describe('override_reason and override_by on prepare_submit', () => {
     const s = await harness({ dataDir: dir });
     const fields = { override_reason: 'Entered by hand.', override_by: 'hand' };
     const p = payload<Prepared>(await check({ prepare_submit: true, ...fields }));
+    // submit_turn's own preview (no token) shows the override too.
+    const own = payload<Phase1>(await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD, ...fields }));
+    expect(own.preview.override).toMatchObject({ by: 'hand', reason: 'Entered by hand.' });
     const ok = payload<Record<string, unknown>>(
       await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD, ...fields, confirmToken: p.submit.confirmToken }),
     );

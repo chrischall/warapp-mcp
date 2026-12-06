@@ -23,6 +23,7 @@ import { BRIDGE_DOMAINS } from '../transport-bridge.js';
 import { hostedSession } from '../direct/session.js';
 import { isHosted } from '../hosted.js';
 import { createGameFacts, type GameFacts } from './game-facts.js';
+import { currentWriteCall } from './write-call.js';
 
 export interface LiveContext {
   client: WarappClient;
@@ -350,12 +351,25 @@ export function writeAccount(token: number | string | undefined): string | undef
 
 /**
  * The second read of the signed-in account when the first one in a write's execute step reads nothing: after
- * `delayMs`, once. `sleep` is replaceable so tests never wait.
+ * `delayMs`, once, and only when that first read failed fast (within `fastFailMs`): a slow failure — a bridged read
+ * timing out at 30 s — is not waited on again, or the confirm could outlast the client's own timeout. `sleep` and
+ * `now` (milliseconds) are replaceable so tests never wait.
  */
-export const ACCOUNT_READ_RETRY: { delayMs: number; sleep: (ms: number) => Promise<void> } = {
+export const ACCOUNT_READ_RETRY: { delayMs: number; fastFailMs: number; sleep: (ms: number) => Promise<void>; now: () => number } = {
   delayMs: 500,
+  fastFailMs: 5_000,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: () => performance.now(),
 };
+
+/** The refusal's hint when the account cannot be read: the token and the turn path named only where they apply. */
+function unreadAccountHint(): string {
+  const call = currentWriteCall();
+  const tab = 'Make sure a signed-in war.app tab is open and paired (or the linked session is current), then preview the action again';
+  if (!call?.byToken) return `${tab}.`;
+  const turn = call.tool === 'warapp_submit_turn' ? ' (for a turn: warapp_check_plan with prepare_submit: true, or warapp_submit_turn without the token)' : '';
+  return `The confirmToken is used up: do not retry warapp_confirm with it. ${tab}${turn}, and confirm the new token.`;
+}
 
 /**
  * Refuse a write's execute step unless the signed-in account is still the one
@@ -371,20 +385,16 @@ export async function requireApprovedAccount(
   approved: string | undefined,
 ): Promise<void> {
   if (approved === undefined) return;
+  const started = ACCOUNT_READ_RETRY.now();
   let now = await ctx.myInviteToken({ fresh: true });
-  // An unreadable account is read once more after a short wait (a confirm once failed on one dropped read); a read
-  // of another account is never retried.
-  if (now === undefined) {
+  // An unreadable account is read once more after a short wait when the read failed fast (a confirm once failed on one
+  // dropped read); a slow failure is not retried, nor is a read of another account.
+  if (now === undefined && ACCOUNT_READ_RETRY.now() - started <= ACCOUNT_READ_RETRY.fastFailMs) {
     await ACCOUNT_READ_RETRY.sleep(ACCOUNT_READ_RETRY.delayMs);
     now = await ctx.myInviteToken({ fresh: true });
   }
   if (now === undefined) {
-    throw new McpToolError('Could not confirm which war.app account is signed in (read twice), so nothing was sent.', {
-      hint:
-        'The confirmToken is used up: do not retry warapp_confirm with it. Make sure a signed-in war.app tab is open and ' +
-        'paired (or the linked session is current), then preview the action again — for a turn, warapp_check_plan with ' +
-        'prepare_submit: true (or warapp_submit_turn) — and confirm the new token.',
-    });
+    throw new McpToolError('Could not confirm which war.app account is signed in, so nothing was sent.', { hint: unreadAccountHint() });
   }
   if (String(now) !== approved) {
     throw new McpToolError('The signed-in war.app account changed since this action was previewed, so nothing was sent.', {

@@ -73,6 +73,7 @@ import { withToolConfig } from './hints.js';
 import { HOST_SIGN_IN_ADVICE } from '../direct/transport.js';
 import { failureText, type LiveContext } from './live-context.js';
 import { resolvePlayer } from './resolve.js';
+import { runWriteCall } from './write-call.js';
 
 /** Refuse a write (or a read) before anything is sent. */
 export function refuse(message: string, hint: string): never {
@@ -264,7 +265,10 @@ export function settled(result: unknown): never {
   throw new SettledWrite(result);
 }
 
-/** `server`, with the handler each registration passes answering a {@link SettledWrite} as its result. */
+/**
+ * `server`, with the handler each registration passes answering a {@link SettledWrite} as its result, and running as a
+ * {@link runWriteCall} scope (the tool, and whether the call carries a confirmToken).
+ */
 function settlingServer(server: McpServer): McpServer {
   return new Proxy(server, {
     get(target, prop, receiver) {
@@ -272,8 +276,10 @@ function settlingServer(server: McpServer): McpServer {
       const original = Reflect.get(target, prop, receiver) as (...args: unknown[]) => unknown;
       return (name: unknown, config: unknown, handler: (...a: unknown[]) => unknown) =>
         original.call(target, name, config, async (...a: unknown[]) => {
+          const input = a[0];
+          const byToken = typeof input === 'object' && input !== null && typeof (input as { confirmToken?: unknown }).confirmToken === 'string';
           try {
-            return await handler(...a);
+            return await runWriteCall({ tool: String(name), byToken }, () => handler(...a));
           } catch (e) {
             if (e instanceof SettledWrite) return respond(undefined, ['compact'], () => e.result);
             throw e;
