@@ -210,6 +210,12 @@ export function enemyDeployEstimates(
     damping?: number | undefined;
     /** #775: hold the lift back on an opponent I lead ({@link trackCalibrationLeadGateFor}). */
     leadGate?: boolean | undefined;
+    /**
+     * In a team game (which gets no fog prior), the enemy seats still playing: thin evidence's upper bound is then an
+     * even share of the hidden board among them ({@link EnemyDeployEstimate.thinEvidence}'s `teamShare`), not the
+     * whole map's bonuses. Ignored with a prior.
+     */
+    teamSeats?: number | undefined;
   } = {},
 ): EnemyDeployEstimate[] {
   const owner = new Map<number, number>();
@@ -308,6 +314,13 @@ export function enemyDeployEstimates(
     const priorCap =
       prior && k > 0
         ? Math.min(couldEarn, territoryIncome(held + Math.ceil((couldHold - held) / k), minimum, per) + possibleOwn + Math.ceil((possible - possibleOwn) / k))
+        : null;
+    // In a team game (no prior) thin evidence's upper bound takes the same even share, among the enemy seats still
+    // playing: under team fog `couldEarn` is close to the whole map's bonuses (a 3v3 read one tracked at 13 at ~342).
+    const teamK = !prior && (when.teamSeats ?? 0) > 0 ? when.teamSeats! : 0;
+    const teamCap =
+      teamK > 0
+        ? Math.min(couldEarn, territoryIncome(held + Math.ceil((couldHold - held) / teamK), minimum, per) + possibleOwn + Math.ceil((possible - possibleOwn) / teamK))
         : null;
     const priorFull = prior && fogBeside ? Math.min(Math.max(0, Math.floor(priorBase!)), priorCap ?? couldEarn) : null;
     // #444: incomes other players stated scale this one's prior down by their ratio to mine (never up).
@@ -511,7 +524,8 @@ export function enemyDeployEstimates(
         // #419: the top of its range is the larger of the prior and the past winners' pace (#731: not past a 7+ seat
         // free-for-all's cap, which tops the pace too).
         const paceUsed = priorCapped ? null : paceTop;
-        const upper = Math.max(lower, Math.min(couldEarn, paceUsed ?? priorWorked ?? couldEarn));
+        // In a team game with no prior: an even share among the enemy seats still playing (`teamCap`).
+        const upper = Math.max(lower, Math.min(couldEarn, paceUsed ?? priorWorked ?? teamCap ?? couldEarn));
         const midpoint = lower + Math.ceil((upper - lower) / 2 - 1e-9);
         // What the evidence gives without thin evidence (the track, or #235's prior shrunk toward it),
         // never below the lower bound: the figure meets it at LOW_COVERAGE, so it does not jump there.
@@ -543,6 +557,8 @@ export function enemyDeployEstimates(
                   },
                 }
               : {}),
+            // Named only where the share cuts below what it could earn (one enemy seat left shares nothing).
+            ...(teamCap !== null && teamCap < couldEarn && priorWorked === null && paceUsed === null ? { teamShare: { seats: teamK, cap: teamCap } } : {}),
           };
       }
     }

@@ -1324,7 +1324,8 @@ export interface EnemyDeployEstimate {
    * tracked figure rose two turns running (`rising`: as of each of its last three consecutive observed
    * turns, {@link risingTracked}). `lower` is the most of its visible income, `tracked` and the trend's
    * next step (`trend`: the newest figure plus the mean rise of the last two turns); `upper` the fog prior
-   * (`prior`, whole: never shrunk toward the track), else `couldEarn`, never below `lower`; `midpoint` the
+   * (`prior`, whole: never shrunk toward the track), else — in a team game — an even share among the enemy seats
+   * still playing (`teamShare`), else `couldEarn`, never below `lower`; `midpoint` the
    * middle of the two (rounded up); `toward` what the evidence gives without thin evidence (`tracked`, or
    * #235's prior shrunk toward it, `priorBlend`), never below `lower`. Under {@link LOW_COVERAGE} the
    * estimate is `figure` = `toward` + `weight` × (`midpoint` − `toward`), `weight` = 1 − coverage ÷
@@ -1348,6 +1349,12 @@ export interface EnemyDeployEstimate {
     figure: number;
     /** #419: the past winners' pace that set `upper` above the prior (its figure, capped and scaled as the prior). */
     pace?: { figure: number; basis: FogPace['basis']; afterTurn: number; games: number; ratio?: number };
+    /**
+     * In a team game (no fog prior), the cap on `upper`: an even share, among the `seats` enemy seats still playing,
+     * of the territories the board hides and of the bonuses it could still hold (its own in full), never above what
+     * it could earn. Absent outside team games.
+     */
+    teamShare?: { seats: number; cap: number };
   } | null;
   /**
    * #235: in a free-for-all (`EnemyIncomePrior.opponents`), the cap on the prior: its visible

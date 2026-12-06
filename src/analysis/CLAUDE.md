@@ -770,7 +770,20 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `MIN_PACE_GAMES` (3) or more), else my income × the median winner ÷ mine over every map's games of the format
   (`formatPaceAt`), else none; the warning names the basis (`thinEvidence.pace`). Measured leave-one-out on the
   calibration inputs (every record so far a loss): 27 of 164 plan estimates rose, 19 closer to truth, geoMean
-  0.600 → 0.609, over-1.5 share unchanged; golden unchanged (no input carries a pace). **A known income (#368,
+  0.600 → 0.609, over-1.5 share unchanged; golden unchanged (no input carries a pace). **In a team game thin evidence
+  is capped at an even share (2026-12-05):** a team game gets no fog prior, so the upper bound fell to the most it could
+  earn — base plus every positive bonus no other player visibly holds, under team fog close to the whole map's (a 3v3 on
+  turn 9 read an opponent tracked at 13 at ~342, range 13–3248, 40% read). Now `planEnemyEstimates` passes the enemy seats
+  still playing (off my team, not a static seat; `enemySeatsInTeamGame` → `teamSeats`) and the upper bound is #235's
+  even share among them (`priorCap`'s shape: its visible territories and its own bonuses in full, plus 1/k of the hidden
+  territories and of the bonuses it could still hold; a bonus another player — its teammate included — visibly holds a
+  member of was already out), never above what it could earn (`thinEvidence.teamShare`; the warning names it). A
+  free-for-all and a 1v1 are unchanged (a prior there tops the range; without one, `couldEarn` as before). The outlook
+  floor (#753) takes a team-share figure as before; a thin figure with no prior and no team share — in any format: an
+  uneven-start free-for-all, a 1v1 or free-for-all opponent not beside the fog — is no floor (src/tools/CLAUDE.md). `teamShare` is set only where the
+  share is below what it could earn (one enemy seat left shares nothing). Golden: 3 of 6253 plans changed (synthetic
+  team boards: a lower thin-evidence upper bound and its warning; no order or estimate changed in the dumped plans).
+  **A known income (#368,
   `PlanInput.knownIncome`, warapp_plan_turn's and warapp_check_plan's `known_income`, by GameFeed id)**
   replaces that opponent's estimate (`applyKnown`, after Sanctions and the army price; a Reinforcement card
   the clock adds stays on top; `EnemyDeployEstimate.known`), with a warning; `enemy_deploy` wins over it,
