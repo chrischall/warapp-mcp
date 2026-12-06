@@ -109,7 +109,7 @@ import type { EnemyDeployEstimate, KnownIncome, TurnPlan } from '../analysis/pla
 import { alternativePlans, STRATEGY_NOTE, stressSummary, turnOptions } from '../analysis/options.js';
 import { FACT_PARTS, FACTS_AVAILABLE, type FactPart, MORE_ON_REQUEST, OWN_PLAN_STEPS, pickFacts, type Situation, situation } from '../analysis/situation.js';
 import { stressPlan } from '../analysis/stress.js';
-import { baitAttackWarning } from './bait.js';
+import { baitAttackWarning, staticInGameOwners } from './bait.js';
 import { breaksInOrders } from '../mod-alliances.js';
 import { allyAttackLine, attacksOnAllies, MOD_ALLIANCES_NOTE, modAllianceWarnings, modPacts, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
 import { adviseCards, cardGame, cardPieceOption, giftInOrders, intelOrders, handOwners, opponentCanHold, TEAM_HAND } from './card-advice.js';
@@ -5482,6 +5482,8 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           name: (id) => ({ id, name: map.territories.find((t) => t.id === id)?.name ?? String(id) }),
           teammates,
           player: (id) => { const p = game.players.find((q) => inGameOf(q) === id); return p ? (p.feedId ?? p.id) : undefined; },
+          // #971: a static seat (out, no AI on it) never moves its stacks, as #270 reads it everywhere else.
+          staticOwners: staticInGameOwners(game.players, staticSeats(game.players, game.endRules, me.id)),
         });
         if (bait) warnings.push(bait);
         // #275 (c): a border of a held bonus these orders leave falling to a deploy below my own income.

@@ -526,8 +526,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   and then it stays an opponent. A static seat's territories stay on the board (seen live), but it
   deploys and attacks nothing, so the planner (`planTurn`'s first step, `planningInput`),
   `planEnemyEstimates`, `warapp_check_plan`'s board and replies, the border guess, the tracker and the
-  outlook (`TrackGame.staticSeats`, `staticSeatsFor`) read them as neutrals — targets priced like a
-  wasteland, no hold beside them, never the standing or the strike stack's direction. Never me or a
+  outlook (`TrackGame.staticSeats`, `staticSeatsFor`), the submit preview's bait warning (#971) read them as neutrals — targets priced like a
+  wasteland, no hold beside them, never the standing or the strike stack's direction; `warapp_get_game` flags the seat `staticSeat` (#971). Never me or a
   teammate. The board cache keeps what war.app showed. #281: the planner keeps which neutrals a seat
   left (`PlanInput.vacated` → `BoardCtx.vacated`, set by `planTurn`); one costing at most
   `VACATED_MAX_COST` (3; #417 raised it from 2 to what `VACATED_FOG_ARMIES` (2) defenders cost) beside a live stack that can take it with what stands there

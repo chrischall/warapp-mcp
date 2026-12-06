@@ -974,7 +974,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   teammate); their encoding follows the client bundle, golden-pinned but UNVERIFIED live.
   The preview warns of bait (#593 5c, `baitAttackWarning` in `src/tools/bait.ts`): an attack on a player's territory
   that its owner's stacks beside it (in view, each less its guard) can reinforce first so that it fails before any
-  deploy (#617: never a neutral's — the live board's owner 0, `OWNER_NEUTRAL` — whose stacks never move); no deploy
+  deploy (#617: never a neutral's — the live board's owner 0, `OWNER_NEUTRAL` — whose stacks never move; #971: nor a
+  static seat's, #270, by in-game id, `staticInGameOwners`); no deploy
   estimate is read there, `warapp_check_plan`'s `gather` reply adds it. A warning, never a refusal. A stack's figure is
   its armies less the guard, said "N movable" (live-play 9c: "with 13" beside a 14 read as a misread). Live-play 9c: it
   reads `planFirstMover` (nothing written; the award read only, from the board cache's history): with a verified first

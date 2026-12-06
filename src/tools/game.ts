@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { WarappClient } from '../client.js';
 import { leavers, type Game, type GameSettings } from '../normalize.js';
+import { isStaticSeat } from '../analysis/static-seats.js';
 import { recordFinalResult } from '../outlook-log.js';
 import { historyWindow, type HistoryWindow } from '../history-window.js';
 import { historyReport } from '../trend.js';
@@ -43,16 +44,18 @@ function soonestBoot(p: { autoBootInMinutes?: number; directBootInMinutes?: numb
  */
 export const MAX_LISTED_PLAYERS = 40;
 
-function playerRow(p: Game['players'][number]): Record<string, unknown> {
+function playerRow(p: Game['players'][number], endRules: Game['endRules']): Record<string, unknown> {
   const row: Record<string, unknown> = { id: p.id, name: p.name, state: p.state ?? null, committed: p.hasCommittedOrders };
   if (p.isAI) row.ai = true;
   if (p.humanTurnedIntoAI) row.turnedIntoAI = true;
+  // #971 (#270): out and no AI plays the seat: its armies stand still, and every turn tool reads its land as neutral.
+  if (isStaticSeat(p, endRules)) row.staticSeat = true;
   return row;
 }
 
 /** `players` (and, past {@link MAX_LISTED_PLAYERS} seats, `playersOmitted`). `me`: the decision log's account, when known. */
 function listedPlayers(game: Game, me: number | undefined): Record<string, unknown> {
-  if (game.players.length <= MAX_LISTED_PLAYERS) return { players: game.players.map(playerRow) };
+  if (game.players.length <= MAX_LISTED_PLAYERS) return { players: game.players.map((p) => playerRow(p, game.endRules)) };
   const listed = game.players.filter((p) => p.state === 'Playing').slice(0, MAX_LISTED_PLAYERS);
   const mine = me === undefined ? undefined : game.players.find((p) => p.id === me);
   if (mine && !listed.includes(mine)) listed.push(mine);
@@ -60,7 +63,7 @@ function listedPlayers(game: Game, me: number | undefined): Record<string, unkno
   const byState: Record<string, number> = {};
   for (const p of omitted) byState[p.state ?? 'unknown'] = (byState[p.state ?? 'unknown'] ?? 0) + 1;
   return {
-    players: listed.map(playerRow),
+    players: listed.map((p) => playerRow(p, game.endRules)),
     playersOmitted: {
       count: omitted.length,
       byState,
@@ -159,7 +162,7 @@ export function registerGameTool(
       title: 'Get a war.app (Warzone) game',
       description: untrustedDescription(
         'Look up one war.app (Warzone) multiplayer game by id: its state (lobby, distributing, playing, finished), ' +
-          'the turn being played (`turn`; `turnsCompleted` counts the finished ones), the players and who has committed orders (who the game is waiting on; ' +
+          'the turn being played (`turn`; `turnsCompleted` counts the finished ones), the players (`staticSeat`: out, no AI on the seat, its land read as neutral) and who has committed orders (who the game is waiting on; ' +
           `over ${MAX_LISTED_PLAYERS} seats compact lists the first ${MAX_LISTED_PLAYERS} still playing, mine too, and \`playersOmitted\` counts the rest by state, ` +
           '`waitingOn` still naming every human to commit), and a digest of ' +
           'its settings — fog, kill rates, luck, rounding, base income, army cap, enabled cards — plus which map it ' +

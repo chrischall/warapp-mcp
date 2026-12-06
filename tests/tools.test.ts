@@ -75,6 +75,23 @@ describe('warapp_get_game', () => {
     expect(p.waitingOn).toHaveLength(8);
   });
 
+  it('#971: a surrendered seat reads as out, flagged static when no AI plays it, and is never waited on or near a boot', async () => {
+    const f = playingFixture();
+    const players = (f.players as Array<Record<string, string>>).map((p, i) => (i === 0 ? { ...p, state: 'SurrenderAccepted' } : p));
+    h = await harnessFor({ ...f, players });
+    const p = payload(await h.call('warapp_get_game', { game_id: GAME }));
+    const rows = p.players as Array<Record<string, unknown>>;
+    expect(rows[0]).toEqual({ id: 1000, name: 'Player 1', state: 'SurrenderAccepted', committed: false, staticSeat: true });
+    expect(rows[2]).not.toHaveProperty('staticSeat');
+    expect(p.waitingOn).not.toContain('Player 1');
+    expect((p.leavers as { players: Array<Record<string, unknown>> }).players.map((x) => x.id)).not.toContain(1000);
+    // A game whose surrendered seats an AI plays: still out, but not static.
+    await h.harness.close();
+    h = await harnessFor({ ...f, players, settings: { ...(f.settings as Record<string, unknown>), SurrenderedPlayersTurnIntoAIs: 'True' } });
+    const q = payload(await h.call('warapp_get_game', { game_id: GAME }));
+    expect((q.players as Array<Record<string, unknown>>)[0]).not.toHaveProperty('staticSeat');
+  });
+
   it('compact reads the end-of-game settings and lists the players close to a boot, saying lastTurnTime is unverified (#178)', async () => {
     h = await harnessFor(playingFixture());
     const p = payload(await h.call('warapp_get_game', { game_id: GAME }));
