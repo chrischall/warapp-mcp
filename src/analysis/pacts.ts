@@ -123,7 +123,11 @@ export function pairwiseView(a: Agreement, me: number, partner: number): Agreeme
   const view: Agreement = { ...rest, with: partner, history };
   // An exception that names its partners covers those alone; one that names none covers every partner.
   if (a.exceptions) {
-    const exceptions = a.exceptions.filter((e) => e.parties === undefined || e.parties.includes(partner));
+    // One whose partners the store could not read: a `mine` one reaches nobody (the truce binds); a `theirs` one stays in
+    // every view, opening nothing, so a take there reads as open, never a break (`breachWatch`).
+    const exceptions = a.exceptions.filter((e) =>
+      e.partiesUnread ? e.direction === 'theirs' : e.parties === undefined || e.parties.includes(partner),
+    );
     if (exceptions.length) view.exceptions = exceptions;
     else delete view.exceptions;
   }

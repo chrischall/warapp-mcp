@@ -202,7 +202,7 @@ function exceptionOf(v: unknown): AgreementException | undefined {
   if (typeof v.direction !== 'string' || !(EXCEPTION_DIRECTIONS as readonly string[]).includes(v.direction)) return undefined;
   const territories = ints(v.territories);
   if (!territories?.length || !isInt(v.fromTurn) || !isInt(v.toTurn) || v.fromTurn > v.toTurn || !isInt(v.recordedTurn)) return undefined;
-  const { id: _i, direction: _d, territories: _t, fromTurn: _f, toTurn: _o, recordedTurn: _r, note: _n, leave: _l, parties: _p, ...extras } = v;
+  const { id: _i, direction: _d, territories: _t, fromTurn: _f, toTurn: _o, recordedTurn: _r, note: _n, leave: _l, parties: _p, partiesUnread: _u, ...extras } = v;
   const e: AgreementException = {
     ...extras,
     id: v.id,
@@ -219,6 +219,8 @@ function exceptionOf(v: unknown): AgreementException | undefined {
   if ('parties' in v) {
     const parties = ints(v.parties);
     e.parties = parties?.length ? [...new Set(parties)].sort((x, y) => x - y) : [];
+    // Marked, so a `theirs` one taken is never read as a break (see `AgreementException.partiesUnread`).
+    if (!parties?.length) e.partiesUnread = true;
   }
   return e;
 }

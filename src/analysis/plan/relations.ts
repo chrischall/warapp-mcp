@@ -744,6 +744,10 @@ export function reportTruce(
       warnings.push(
         `${name}: player ${r.player} took ${r.handover.territories.map(label).join(', ')} on turn ${r.handover.turn}, which my own orders had thinned to at most 1 — it reads like an agreed handover, so the truce still stands (#726). If it was agreed, record a \`theirs\` exception with warapp_record_agreement; if not, record it broken-by-them.`,
       );
+    if (r.partiesUnread)
+      warnings.push(
+        `${name}: player ${r.player} took or hit ${r.partiesUnread.territories.map(label).join(', ')} on turn ${r.partiesUnread.turn}, which exception ${r.partiesUnread.exceptions.join(', ')}'s partners could not be read for (the ledger's \`parties\` is unreadable) — it may be the handover agreed, so the truce still stands. Record the exception again with its \`parties\` (warapp_record_agreement), or record it broken-by-them.`,
+      );
     if (st === 'broken' && r.breach)
       warnings.push(
         `${name} is broken by them: ${r.breach.term} on turn ${r.breach.turn}${r.breach.territories.length ? ` (${r.breach.territories.map(label).join(', ')})` : ''} — ${r.breach.evidence}. Player ${r.player} is planned as an ordinary opponent from this turn (T8). ${RECORD_BROKEN(r)}`,

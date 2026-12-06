@@ -561,7 +561,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   exception `parties` (partners of the pact other than me; refused otherwise, before any write) scopes one the same way —
   `pairwiseView` drops it from every other partner's view; `warapp_get_relations` shows the `parties`; a
   `warapp_send_chat` exception commitment takes `parties` too (only they must read the message); disclosure warnings treat
-  the other parties as not knowing it; an unusable `parties` on disk covers no partner (fail safe).
+  the other parties (and the pact's `knownTo`) as not knowing it; an unusable `parties` on disk opens nothing for anyone,
+  and a take under such a `theirs` exception is an open flag with a plan warning, never a break (`partiesUnread`).
   `warapp_get_relations` lists every agreement with `source` and `includesMe` — a pact I am in with `partners` (each one's
   state, flags, trust and record from its pairwise view), `leaving` / `left` / `notices` — and `pactsBetweenOthers`
   (`pactsWithoutMe`: reported, one I left, `card`, `mod`), each watched over my boards (#686, `pactBreachWatch`: `flags`
