@@ -553,7 +553,8 @@ describe('B2 T4: the partner is no second front', () => {
     income: 11,
     settings: STD,
     game: { players: FFA, turn: 6 },
-    options: { opponents: 2, enemyDeploy: 5, reserve: 6, adapt: true, sureStrikes: false },
+    // #954 would take T5 (B822, +8 for 3) as a cheap completion: off here, to keep testing B2 T4's second front.
+    options: { opponents: 2, enemyDeploy: 5, reserve: 6, adapt: true, sureStrikes: false, cheapCompletions: false },
     ...(relations ? { relations } : {}),
   });
 

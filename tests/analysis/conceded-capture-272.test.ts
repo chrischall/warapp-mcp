@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardState, TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { planTurn, type PlanGameContext, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
+import { planTurn, type PlanGameContext, type PlannerSettings, type PlanOptions, type TurnPlan } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board } from './helpers.js';
 
@@ -62,13 +62,14 @@ const field = (four = 0, five = 0, owner: number | 'neutral' = WEAK, three = 3):
     at(14, 9, WEAK),
     at(15, 9, WEAK),
   ]);
-const plan = (b: BoardState): TurnPlan => planTurn({ graph: g, board: b, me: ME, income: 34, settings: OFF, game: GAME });
+const plan = (b: BoardState, options?: PlanOptions): TurnPlan => planTurn({ graph: g, board: b, me: ME, income: 34, settings: OFF, game: GAME, ...(options ? { options } : {}) });
 const attacksFrom = (p: TurnPlan, from: number) =>
   p.moves.filter((m) => m.kind === 'attack' && m.from === from).map((m) => m.to).sort((a, b) => a - b);
 
 describe('#272 item 1: a conceded border attacks out for a free step into a bonus before it withdraws', () => {
   it('the live shape: both empty members are taken from the border, the bonus completes, and the border is kept', () => {
-    const p = plan(field());
+    // #954 would take both empty members as a cheap completion before the border concedes: off here, to keep testing #272.
+    const p = plan(field(), { cheapCompletions: false });
     expect(attacksFrom(p, 3)).toEqual([4, 5]);
     const text = p.rationale.join('\n');
     expect(text).toMatch(/Attack out of conceded T3 \(#3\) before withdrawing: T\d \(#\d\) holds 0, and 1 of the armies leaving the border anyway take it, advancing bonus B900 \(#900\) \(\+4\) \(#272\)/);

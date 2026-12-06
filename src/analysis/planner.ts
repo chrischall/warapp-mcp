@@ -10,6 +10,7 @@
 //   1. defence, 1t. trend ....................................... plan/threats.ts
 //   1a. triage, 1k. my commander, 1h, 1b, 1c, 1g / #122, #172 .. plan/holds.ts
 //   2. targets, 4. bonus scoring, 4d. frontier cost, 4f / #101 .. plan/targets.ts
+//   #430 retakes, #954 cheap completions (opponents' members) .. plan/targets.ts
 //   R3 / 4b, No-Split, 3a. combined, 3b / #121, passes 1 and 2 .. plan/captures.ts
 //   1e, 1s, #165, 0p.3c strike stack, #102 spend, #167 lead ..... plan/strike.ts
 //   #276 guard off: second line, raids, free retakes ........... plan/guard-off.ts
@@ -862,6 +863,12 @@
 //     (5) × its value — behind (the profile's standing), at most RETAKE_BEHIND_VALUE_TURNS (1) × its value,
 //     a retake that repays within a turn (#661); it ranks as any completion, so a stronger hold
 //     funds first (plan/targets.ts, `retakeMembers`).
+//     #954 (2026-12-06): the same holds for a bonus I did not hold, when completing it through an opponent's
+//     territory costs at most CHEAP_COMPLETION_VALUE_TURNS (1) × its value (a completion that repays within a
+//     turn; never through a territory my attacks failed on, #240, nor a stockpile's all-in member, #421)
+//     (`cheapMembers`). Before, such a member broke no bonus and was no target, so the completion was never a
+//     candidate and the income went to plain expansion. `cheapCompletions: false` or
+//     `experiments: ['legacy-completions']` turns it off.
 //  3. Capture cost (#126): the fewest armies whose exact `winChance` reaches the capture's
 //     chance — certain (chance 1) means every roll and rounding takes it: `armiesToTake` at 0%
 //     luck under straight rounding, one army more where weighted-random rounding could round a
