@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardState, TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
 import { planTurn, type PlanOptions, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
-import { skippedCompletionLine } from '../../src/analysis/plan/skipped.js';
+import { armiesReason, skippedCompletionLine } from '../../src/analysis/plan/skipped.js';
 import { leanSkipped } from '../../src/tools/plan-lean.js';
 import { SKIPPED_COMPLETIONS_MAX, type SkippedCompletion } from '../../src/analysis/plan/shared.js';
 import type { GameMap } from '../../src/normalize.js';
@@ -124,13 +124,29 @@ describe('skippedCompletionLine', () => {
     );
   });
   it('every other reason has its own words', () => {
-    const texts = (['dropped', 'enemy-member', 'armies-elsewhere', 'uneconomic'] as const).map((reason) =>
+    const texts = (['dropped', 'enemy-member', 'no-armies', 'uneconomic'] as const).map((reason) =>
       skippedCompletionLine({ ...base, reason, holdCost: 4 }, label, name),
     );
     expect(texts[0]).toMatch(/dropped after failed attempts: dropped after repeated failed attempts \(#298\); holding it next turn would need 4 more against \+10 a turn/);
     expect(texts[1]).toMatch(/enemy member: a missing member is an enemy's/);
     expect(texts[2]).toMatch(/no armies left: the armies went to holds and other orders/);
     expect(texts[3]).toMatch(/uneconomic: it loses more armies than it repays in income/);
+  });
+  it('the fallback never claims the armies ran out: it names what the plan spent them on', () => {
+    const line = skippedCompletionLine(
+      { ...base, reason: 'armies-elsewhere', holdCost: 0, spent: { deploys: 12, moves: 3, armies: 20 } },
+      label,
+      name,
+    );
+    expect(line).toBe(
+      'Skipped completion: bonus B9 (#9) (+10) for 2 armies — not chosen: no rule refused it; the plan spent its armies elsewhere (deploys 12, moves 3 with 20 armies); nothing in view could retake it next turn (report only).',
+    );
+    expect(line).not.toMatch(/no armies left/);
+  });
+  it('no-armies only when the armies left (undeployed plus movable beside its members) are short of its cost', () => {
+    expect(armiesReason(1, 2)).toBe('no-armies');
+    expect(armiesReason(2, 2)).toBe('armies-elsewhere');
+    expect(armiesReason(9, 2)).toBe('armies-elsewhere');
     expect(skippedCompletionLine({ ...base, reason: 'uneconomic', holdCost: 0 }, label, name)).toMatch(/; nothing in view could retake it next turn \(report only\)\.$/);
   });
   it('caps at a small number', () => {

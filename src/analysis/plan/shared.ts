@@ -1019,7 +1019,9 @@ export type SkippedReason =
   | 'dropped'
   /** A bonus scored higher took the armies first. */
   | 'ranked-below'
-  /** The armies went to holds and other orders. */
+  /** The armies ran out: the deploys left plus the movable armies beside its members, after every order, are short of its cost. */
+  | 'no-armies'
+  /** The fallback: no rule refused it and armies were left, but the plan spent its armies on other orders. */
   | 'armies-elsewhere';
 
 export interface SkippedCompletion {
@@ -1035,6 +1037,8 @@ export interface SkippedCompletion {
   nextIncome?: number;
   /** `ranked-below`: the bonus that took the armies first. */
   rankedBelow?: number;
+  /** `armies-elsewhere`: what the plan spent its armies on — the armies deployed, the moves and the armies they send. */
+  spent?: { deploys: number; moves: number; armies: number };
   /** The member likeliest to be retaken next turn: by whom, with how many armies, out of the force it brings. */
   retakenBy?: { player: number; territory: number; take: number; brings: number };
 }

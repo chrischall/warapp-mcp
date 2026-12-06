@@ -8,7 +8,9 @@
 // territories beside them (a minimal capture available, as the brief's free captures read it). The reason is the
 // first that applies: R3's refusal (`hold-cost`), #298's drop, a truce or avoid on a member, the economy test (not
 // among the scored bonus plans), an enemy member the plan does not attack for a bonus, a bonus scored higher that took
-// the armies first, else the armies went elsewhere.
+// the armies first, the armies truly gone (`no-armies`: the deploys left plus the movable armies beside its members,
+// after every order, short of its cost), else `armies-elsewhere` — the fallback, which never claims the armies ran
+// out: it names what the plan spent them on.
 import { bonusTerritories } from '../bonuses.js';
 import { straightKills } from '../combat.js';
 import { neighborsOf } from '../graph.js';
@@ -25,7 +27,8 @@ const REASON_TEXT: Record<SkippedReason, string> = {
   'truce-or-avoid': 'truce or avoid',
   dropped: 'dropped after failed attempts',
   'ranked-below': 'ranked below another bonus',
-  'armies-elsewhere': 'no armies left',
+  'no-armies': 'no armies left',
+  'armies-elsewhere': 'not chosen',
 };
 
 /** The rationale line for one skipped completion. `label` names a territory, `bonusName` a bonus. */
@@ -48,8 +51,10 @@ export function skippedCompletionLine(
         return `dropped after repeated failed attempts (#298)`;
       case 'ranked-below':
         return `bonus ${e.rankedBelow !== undefined ? bonusName(e.rankedBelow) : '?'} scored higher and took the armies first`;
-      case 'armies-elsewhere':
+      case 'no-armies':
         return `the armies went to holds and other orders`;
+      case 'armies-elsewhere':
+        return `no rule refused it; the plan spent its armies elsewhere${e.spent ? ` (deploys ${e.spent.deploys}, moves ${e.spent.moves} with ${e.spent.armies} armies)` : ''}`;
     }
   })();
   const hold =
@@ -58,6 +63,15 @@ export function skippedCompletionLine(
     ? `; player ${e.retakenBy.player} could retake ${label(e.retakenBy.territory)} with ${e.retakenBy.take} of the ~${e.retakenBy.brings} it brings`
     : '';
   return `Skipped completion: bonus ${bonusName(e.bonus)} (+${e.value}) for ${e.cost} armies — ${REASON_TEXT[e.reason]}: ${why}${hold}${retake} (report only).`;
+}
+
+/**
+ * Whether a completion no rule refused ran out of armies: `left` (the deploys still unplaced plus the movable armies
+ * on my territories beside its missing members, after every order) short of its `cost`; else the plan chose to spend
+ * them elsewhere.
+ */
+export function armiesReason(left: number, cost: number): 'no-armies' | 'armies-elsewhere' {
+  return left < cost ? 'no-armies' : 'armies-elsewhere';
 }
 
 /** The completions within reach the plan does not make, with why, the most valuable first, at most {@link SKIPPED_COMPLETIONS_MAX}. */
@@ -70,7 +84,12 @@ export function skippedCompletions(
   completed: readonly number[],
 ): SkippedCompletion[] {
   const { g, mineSet, territories: state, armiesOf, guard, costAt, defenceAt, rates, income, truce } = pc;
-  const { captured } = ps;
+  const { captured, avail, deployed, moves } = ps;
+  const spent = {
+    deploys: [...deployed.values()].reduce((n, x) => n + x, 0),
+    moves: moves.length,
+    armies: moves.reduce((n, m) => n + m.armies, 0),
+  };
   const { targets, plans, finishCost, bonusDropped } = tgt;
   const done = new Set(completed);
   const out: SkippedCompletion[] = [];
@@ -129,7 +148,7 @@ export function skippedCompletions(
               ? 'enemy-member'
               : ahead !== undefined
                 ? 'ranked-below'
-                : 'armies-elsewhere';
+                : armiesReason(Math.max(0, ps.budget) + [...sources].reduce((n, x) => n + Math.max(0, avail.get(x) ?? 0), 0), cost);
     const worst = refused ? refused.worst : worstOf(exposed);
     out.push({
       bonus: b.id,
@@ -140,6 +159,7 @@ export function skippedCompletions(
       holdCost: refused ? refused.holdCost : exposed.reduce((n, e) => n + Math.max(0, e.need), 0),
       ...(refused ? { nextIncome: refused.nextIncome } : {}),
       ...(reason === 'ranked-below' ? { rankedBelow: ahead! } : {}),
+      ...(reason === 'armies-elsewhere' ? { spent } : {}),
       ...(worst ? { retakenBy: { player: worst.player, territory: worst.id, take: worst.take, brings: worst.threat } } : {}),
     });
   }

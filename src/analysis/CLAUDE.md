@@ -1832,11 +1832,15 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
       added for it). Reasons, the first that applies: `hold-cost` (R3's `notCompleted`, now carrying `holdCost`,
       `nextIncome` and `worst`), `dropped` (#298), `truce-or-avoid` (a member `truce.noTarget`), `uneconomic` (not
       among the scored `plans`), `enemy-member` (a plan not `completable`), `ranked-below` (a plan scored ahead that
-      captured or completed: `rankedBelow`), else `armies-elsewhere`. At most `SKIPPED_COMPLETIONS_MAX` (3), most
+      captured or completed: `rankedBelow`), `no-armies` (`armiesReason`: the deploys still unplaced plus the movable
+      `avail` on my territories beside its members, after every order, short of its cost: "no armies left"), else
+      `armies-elsewhere` — the fallback, which never claims the armies ran out: "not chosen: no rule refused it; the plan
+      spent its armies elsewhere (deploys D, moves M with A armies)", the plan's totals in `spent`. At most `SKIPPED_COMPLETIONS_MAX` (3), most
       valuable first, also kept as `TurnPlan.skippedCompletions` (`SkippedCompletion`); `planTurn` drops an entry and
       its line when a later step (#813's sure strikes) completes it after all. No order reads it. Golden (corpus
       frozen, not refreshed: the owner decides): 339 of 6253 plans changed (164 synthetic, 175 suite), all in that line
-      and field alone — 0 orders, warnings or other rationale lines changed (GOLDEN_DUMP before/after).
+      and field alone — 0 orders, warnings or other rationale lines changed (GOLDEN_DUMP before/after); by reason
+      uneconomic 157, no-armies 60, enemy-member 45, ranked-below 36, hold-cost 34, armies-elsewhere 30.
     - **Combined attacks (#17).** A target no single source can afford may be taken by two or
       more of my start-of-turn stacks in a fixed order (the first attacks only wear it down),
       with exact arithmetic — only at 0% luck under straight rounding (else skipped with a
