@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, type WriteDefinition } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { paidCompletions } from '../analysis/bonuses.js';
 import {
   CARD_BLOCKADE,
   CARD_ORDER_DELAY,
@@ -2559,7 +2560,7 @@ async function airliftPlanView(a: {
       orders,
       expected: {
         captures: best.plan.expected.captures,
-        bonusesCompleted: best.plan.expected.bonusesCompleted,
+        bonusesCompleted: paidCompletions(a.setup.input.graph, best.plan.expected.bonusesCompleted),
         nextIncome: best.plan.expected.nextIncome,
         ...(best.plan.expected.nextIncomeIfConcededFall !== undefined ? { nextIncomeIfConcededFall: best.plan.expected.nextIncomeIfConcededFall } : {}),
       },
@@ -2570,8 +2571,8 @@ async function airliftPlanView(a: {
         captures: best.score.captures - best.plainScore.captures,
         borders: { saved: minus(a.plan.conceded, best.plan.conceded), conceded: minus(best.plan.conceded, a.plan.conceded) },
         bonuses: {
-          completed: minus(best.plan.expected.bonusesCompleted, a.plan.expected.bonusesCompleted),
-          notCompleted: minus(a.plan.expected.bonusesCompleted, best.plan.expected.bonusesCompleted),
+          completed: paidCompletions(a.setup.input.graph, minus(best.plan.expected.bonusesCompleted, a.plan.expected.bonusesCompleted)),
+          notCompleted: paidCompletions(a.setup.input.graph, minus(a.plan.expected.bonusesCompleted, best.plan.expected.bonusesCompleted)),
           saved: minus(atRisk(a.plan), atRisk(best.plan)),
           atRisk: minus(atRisk(best.plan), atRisk(a.plan)),
         },
@@ -2647,7 +2648,7 @@ async function bombPlanView(a: Parameters<typeof airliftPlanView>[0]): Promise<R
       orders,
       expected: {
         captures: best.plan.expected.captures,
-        bonusesCompleted: best.plan.expected.bonusesCompleted,
+        bonusesCompleted: paidCompletions(a.setup.input.graph, best.plan.expected.bonusesCompleted),
         nextIncome: best.plan.expected.nextIncome,
         ...(best.plan.expected.nextIncomeIfConcededFall !== undefined ? { nextIncomeIfConcededFall: best.plan.expected.nextIncomeIfConcededFall } : {}),
       },
@@ -3593,7 +3594,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // #298: this turn's attempts on contested bonuses and its drops join the memory (never on a what-if
       // plan; planning the turn again replaces them).
       if (ctx.dataDir && turn !== null && !whatIf) {
-        const attempts = rememberBonusAttempts(setup.input.bonusAttempts, turn, graph, setup.input.board, me.id, plan.expected.bonusesCompleted, plan.bonusPush);
+        const attempts = rememberBonusAttempts(setup.input.bonusAttempts, turn, graph, setup.input.board, me.id, paidCompletions(graph, plan.expected.bonusesCompleted), plan.bonusPush);
         if (attempts.bonuses.length || setup.input.bonusAttempts) await writeBonusAttempts(ctx.dataDir, game.id, me.id, attempts);
       }
       // B2: what each honoured truce freed this turn and what a break would have cost (T6), for "has it
@@ -3955,7 +3956,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
               settings,
               deploys: plan.deploys,
               moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
-              completing: plan.expected.bonusesCompleted,
+              completing: paidCompletions(graph, plan.expected.bonusesCompleted),
               ...(reportScope ? { scope: reportScope } : {}),
               // #844 item 7: a strike's sureWithDeploy is capped at what can land at its source.
               ...(settings.localDeployments ? { localDeployments: true } : {}),
@@ -4508,7 +4509,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         })),
         expected: {
           captures: plan.expected.captures.map(name),
-          bonusesCompleted: plan.expected.bonusesCompleted.map((id) => {
+          // A bonus worth 0 or less in this game is no completion (paidCompletions), whatever the plan leaves held.
+          bonusesCompleted: paidCompletions(graph, plan.expected.bonusesCompleted).map((id) => {
             const b = map.bonuses.find((x) => x.id === id)!;
             return { id, name: b.name, value: b.value };
           }),

@@ -1117,7 +1117,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `warapp_recent_events` never calls an empty list complete when the push socket did not cover what was asked:
   `eventsUnreadReason` (`push-not-started`, `push-not-connected`, `no-games-watched`, `game-not-watched` — a game is
   listened to once its Subscribe went through, the listener's `listeningSince`, reset on a reconnect) gives
-  `eventsUnread: { reason, since, line }`, and with `game_id` `lastTurn` (`lastTurnFromCache`, no request: the two
+  `eventsUnread: { reason, since, line }`, and with `game_id` `lastTurn` (`lastTurnFromCache`, no request; its `bonusesBroken`
+  at the game's values — the settings read, else those kept with the board cache, `readGameRecord` — never the map's base: the two
   newest consecutive cached boards through `sinceLastTurn`, territories lost and gained, bonuses broken, `current`; the
   map GameFeed attached, else the stored one). A live socket listening to it gives a plain list and `listening.since`.
   With `game_id` it also makes one GameFeed read (settings, `map: false`, a cached map attached) to see

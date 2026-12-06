@@ -19,6 +19,15 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   one (`unknown` the union), reads `holdable: null` unless what is seen already does not fit (`false` whatever the fog
   hides) — before, a bonus bordered only by fog or owner-only land read `holdable: true` at cost 0. The tool passes the
   Reinforcement card armies the plan plays this turn (`BriefArgs.cardArmies`, #808 item 5) into the income it judges.
+- **A bonus worth 0 or less is never reported as a completion (live report 2026-12-06).** Values are the game's
+  (`mapOf` applies `OverriddenBonuses`; a bonus the overrides leave out keeps the map's value), and the planner never
+  aims at one (rule 4e skips it, a negative one's members are never plain expansion). But `expected.bonusesCompleted`
+  lists every bonus the plan leaves held in full whatever its value, and the golden corpus hashes it (filtering it there
+  re-hashes 84 plans), so every report goes through `paidCompletions` (`src/analysis/bonuses.ts`): warapp_plan_turn's
+  `expected.bonusesCompleted`, the brief's `completing`, the bonus-attempt memory, the Airlift and Bomb plans, check_plan's
+  alternatives, the team brief and the truce price. The brief's free captures say `completes` only for a positive bonus
+  (`freeCapturesView`), so the lean view no longer keeps a −4 completion as one. Known, left in the planner: report.ts's
+  "Bonus N (+V) completes with a P% chance" line can still name a bonus worth 0 or less under luck (golden).
 - **The elimination route (#818, `src/analysis/elimination-route.ts`, pure, report only: golden unchanged).**
   `eliminationRoute`: for one opponent, up to `ELIMINATION_HORIZON` (4) turns, it deploys its whole estimate each turn
   on its biggest stack beside my land (before my attacks); I take its territories beside my land cheapest first, each
