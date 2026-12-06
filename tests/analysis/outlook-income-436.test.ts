@@ -57,6 +57,9 @@ describe('outlook incomes (#436)', () => {
     expect(o.turns.map((t) => [t.state, t.lean])).toEqual([['even', 'behind'], ['even', 'behind'], ['even', 'behind']]);
     expect(o.surrenderLine).toMatchObject({ crossed: true, turnsBelow: SURRENDER_TURNS, myIncome: 5, theirIncome: 10, playerId: FOE });
     expect(o.surrenderLine!.advice).toMatch(/advice only/);
+    // Owner 2026-12-06 ("reword"): a crossed line is a warning, never a call to surrender now.
+    expect(o.surrenderLine!.advice).toMatch(/a warning, not a call to surrender now/);
+    expect(o.surrenderLine!.advice).toMatch(/alliances.*way back/);
     expect(o.basis).toMatch(/Surrender line crossed/);
   });
 
