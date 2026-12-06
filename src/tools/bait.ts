@@ -5,8 +5,14 @@
 // deployed. The submit preview has no deploy estimate (warapp_check_plan's `gather` reply adds it):
 // this counts only the armies there and what its stacks beside it can move in, so whatever it
 // names is short before a single army is deployed.
+//
+// Live-play 9c: who moves first decides whether its stacks can move at all before my attack. With a verified first
+// mover the snake (src/analysis/move-timing.ts, verified) says how many of its moves run before my k-th: none before my
+// first move when I move first, so that attack is never bait; any other attack keeps the warning. Unknown or
+// unverified, every attack is warned of as before, and the line says the order is not known.
 import { armiesToTake, COMMANDER_STRENGTH, specialUnitStrength } from '../analysis/combat.js';
 import { neighborsOf, type MapGraph } from '../analysis/graph.js';
+import { moveTiming } from '../analysis/move-timing.js';
 import type { PlannerSettings } from '../analysis/plan/shared.js';
 import { OWNER_NEUTRAL, type LiveTerritory } from '../live.js';
 import type { MoveMode } from './order-options.js';
@@ -27,6 +33,17 @@ export interface BaitInput {
   teammates?: ReadonlySet<number>;
   /** The owner's GameFeed id for an in-game id (every other preview line names players by it); undefined keeps the in-game id. */
   player?: (inGameId: number) => number | string | undefined;
+  /**
+   * Who moves first this turn, as warapp_plan_turn resolves it (`planFirstMover`); `verified` sizes holds (`knownFirst`).
+   * Absent or null: unknown.
+   */
+  firstMover?: { who: 'me' | 'opponent'; verified: boolean } | null;
+}
+
+/** How many of an opponent's moves run before my `k`-th move (1-based) under a verified first mover. */
+function theirMovesBefore(who: 'me' | 'opponent', k: number): number {
+  const against = moveTiming({ moves: [k], players: [{ player: 0, relation: who === 'me' ? 'after' : 'before' }] }).moves[0]!.players[0]!;
+  return typeof against.theirMovesBefore === 'number' ? against.theirMovesBefore : k;
 }
 
 /** The preview's warning, or `undefined` when no attack can be met that way. */
@@ -43,18 +60,25 @@ export function baitAttackWarning(input: BaitInput): string | undefined {
    * My attacks by target, in the order first listed: a player's visible territory, not a teammate's unless asked.
    * Never a neutral's (#617: the live board's owner 0, whose stacks never move) or a hidden or pickable one (below 0).
    */
-  const byTarget = new Map<number, { from: Place; to: Place; armies: number }>();
-  for (const m of input.moves) {
+  const known = input.firstMover?.verified ? input.firstMover.who : undefined;
+  const byTarget = new Map<number, { from: Place; to: Place; armies: number; k: number; before: number }>();
+  for (const [i, m] of input.moves.entries()) {
     const t = standing.get(m.to.id);
     if (m.mode === 'transfer-only' || !t || t.fogged || t.owner === me || t.owner <= OWNER_NEUTRAL) continue;
     if (teammates.has(t.owner) && m.attackTeammates !== true) continue;
     const power = m.armies + (m.commander ? COMMANDER_STRENGTH : 0);
     const g = byTarget.get(m.to.id);
-    if (g) g.armies += power;
-    else byTarget.set(m.to.id, { from: m.from, to: m.to, armies: power });
+    // Its moves run before my (i + 1)-th move: every one but its last can reinforce under an unknown order.
+    const before = known ? theirMovesBefore(known, i + 1) : Infinity;
+    if (g) {
+      g.armies += power;
+      if (g.before === 0 && before > 0) Object.assign(g, { k: i + 1, before });
+    } else byTarget.set(m.to.id, { from: m.from, to: m.to, armies: power, k: i + 1, before });
   }
   const parts: string[] = [];
   for (const [id, a] of byTarget) {
+    // A verified first mover: no move of its runs before any of these attacks, so nothing moves in first.
+    if (a.before === 0) continue;
     const target = standing.get(id)!;
     const owner = target.owner;
     const stacks = neighborsOf(graph, id)
@@ -67,14 +91,18 @@ export function baitAttackWarning(input: BaitInput): string | undefined {
     const needs = armiesToTake(defenders, rates);
     if (needs !== null && a.armies >= needs) continue;
     parts.push(
-      `${label(a.from)} → ${label(a.to)} with ${a.armies}: player ${input.player?.(owner) ?? owner}'s stacks beside it can move in first (${stacks
-        .map((s) => `${label(name(s.id))} ${s.moves}`)
+      `${label(a.from)} → ${label(a.to)} with ${a.armies}${
+        known ? ` (your move ${a.k}; its ${a.before === 1 ? 'move 1 runs' : `moves 1–${a.before} run`} first)` : ''
+      }: player ${input.player?.(owner) ?? owner}'s stacks beside it can move in first (${stacks
+        .map((s) => `${label(name(s.id))} ${s.moves} movable`)
         .join(', ')}), ${defenders} defenders before any deploy, which ${needs === null ? 'no attack can take' : `needs ${needs}`}`,
     );
   }
   if (!parts.length) return undefined;
-  return (
-    `Possible bait (#593): ${parts.join('; ')}. That happens when it moves first, or when its moves run before the attack in the zigzag. ` +
-    'warapp_check_plan tries it with its deploy too (the `gather` reply).'
-  );
+  const order = known
+    ? `${known === 'me' ? 'You move' : 'It moves'} first this turn (verified): the moves named run before the attack in the zigzag. `
+    : `That happens when it moves first, or when its moves run before the attack in the zigzag. Who moves first this turn is ${
+        input.firstMover ? `not verified (read as ${input.firstMover.who === 'me' ? 'you' : 'it'} first)` : 'not known'
+      }. `;
+  return `Possible bait (#593): ${parts.join('; ')}. ${order}warapp_check_plan tries it with its deploy too (the \`gather\` reply).`;
 }
