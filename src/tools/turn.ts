@@ -1640,11 +1640,15 @@ export interface PlanLogRead {
 export function planIncomesFor(
   log: Pick<DecisionLog, 'turns'> | undefined,
   turn: number,
-  estimates: readonly Pick<EnemyDeployEstimate, 'playerId' | 'estimate' | 'card'>[],
+  estimates: readonly (Pick<EnemyDeployEstimate, 'playerId' | 'estimate' | 'card'> & Partial<Pick<EnemyDeployEstimate, 'thinEvidence' | 'known'>>)[],
 ): Map<number, Map<number, number>> {
   const out = loggedPlanIncomes(log);
   for (const t of [...out.keys()]) if (t >= turn) out.delete(t);
-  if (estimates.length) out.set(turn, new Map(estimates.map((e) => [e.playerId, Math.max(0, e.estimate - (e.card?.armies ?? 0))])));
+  // A figure thin evidence moved with no prior behind its upper bound is no floor (as `thinWithoutPrior` reads the
+  // logged turns): the outlook keeps its own figure.
+  const thinNoPrior = (e: (typeof estimates)[number]) => !!e.thinEvidence && e.thinEvidence.prior === null && e.thinEvidence.weight > 0 && !e.known;
+  if (estimates.length)
+    out.set(turn, new Map(estimates.filter((e) => !thinNoPrior(e)).map((e) => [e.playerId, Math.max(0, e.estimate - (e.card?.armies ?? 0))])));
   return out;
 }
 

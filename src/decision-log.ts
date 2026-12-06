@@ -234,6 +234,11 @@ export interface EstimateStages {
   blend: number | null;
   /** #368's thin-evidence figure. */
   thin: number | null;
+  /**
+   * #368: how far thin evidence moved the figure from the evidence toward its midpoint (1 − coverage ÷ LOW_COVERAGE;
+   * 0 on a rising track read from enough of its frontier). Present only with `thin`; absent in entries written before.
+   */
+  thinWeight?: number;
   /** A known income (#368) that replaced the estimate. */
   known: number | null;
   /** The Reinforcement card the clock added (0: none). */
@@ -250,6 +255,7 @@ export function estimateStages(e: EnemyDeployEstimate): EstimateStages {
     stated: e.stated ? e.stated.scaled : null,
     blend: e.priorBlend ? e.priorBlend.figure : null,
     thin: e.thinEvidence ? e.thinEvidence.figure : null,
+    ...(e.thinEvidence ? { thinWeight: e.thinEvidence.weight } : {}),
     known: e.known ? e.known.income : null,
     card: e.card ? e.card.armies : 0,
   };
@@ -1910,9 +1916,23 @@ export function loggedPlanIncomes(log: Pick<DecisionLog, 'turns'> | undefined): 
   for (const turn of turnKeys(log.turns)) {
     const estimates = log.turns[String(turn)]?.decision?.estimates;
     if (!estimates?.length) continue;
-    out.set(turn, new Map(estimates.map((e) => [e.player, Math.max(0, e.estimate - (e.stages?.card ?? 0))])));
+    out.set(
+      turn,
+      new Map(estimates.filter((e) => !thinWithoutPrior(e.stages)).map((e) => [e.player, Math.max(0, e.estimate - (e.stages?.card ?? 0))])),
+    );
   }
   return out;
+}
+
+/**
+ * Whether an estimate rests on #368's thin evidence with no fog prior behind its upper bound (a team game, or a game
+ * that started uneven): thin evidence moved it (`thinWeight` > 0, or unrecorded) and no prior or known income set
+ * it. Such a figure is no floor for the outlook (#753's `planIncomes`): its upper bound was what the opponent could
+ * earn on the board, so the outlook keeps its own figure. Absent stages: false.
+ */
+export function thinWithoutPrior(stages: EstimateStages | undefined): boolean {
+  if (!stages || stages.thin === null || stages.prior !== null || stages.known !== null) return false;
+  return stages.thinWeight === undefined || stages.thinWeight > 0;
 }
 
 /**

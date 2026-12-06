@@ -107,6 +107,17 @@ function fogPrior(
   };
 }
 
+/**
+ * In a team game, the enemy seats still playing (off my team, not a static seat, #270): thin evidence's upper bound
+ * is an even share among them of what the board hides. 0 outside a team game or without a player list.
+ */
+function enemySeatsInTeamGame(me: number, list: readonly ProfilePlayer[] | undefined, seats: ReadonlyMap<number, string>): number {
+  const players = (list ?? []).filter((p) => holdsSeat(p.state));
+  if (!isTeamGame(players)) return 0;
+  const allies = alliesOf(me, players);
+  return players.filter((p) => p.id !== me && !allies.has(p.id) && !seats.has(p.id)).length;
+}
+
 /** The players on `me`'s team (#128), from the game's player list; none in a no-team game. */
 export function alliesOf(me: number, players: readonly ProfilePlayer[] | undefined): Set<number> {
   const mine = players?.find((p) => p.id === me);
@@ -153,6 +164,7 @@ export function planEnemyEstimates(input: {
   const prior = statedScale(fog.prior, board, input.me, input.known ?? []);
   const skipped = fog.skipped;
   const turn = input.turn ?? ctx.turn ?? null;
+  const teamSeats = enemySeatsInTeamGame(input.me, ctx.players, seats);
   const estimates = enemyDeployEstimates(input.graph, board, input.me, input.settings ?? {}, previousBoard, tracks, prior, {
     turn,
     fog: ctx.fog,
@@ -162,6 +174,7 @@ export function planEnemyEstimates(input: {
     ...(ctx.trackCalibration ? { calibration: ctx.trackCalibration } : {}),
     ...(ctx.trackCalibrationDamping !== undefined ? { damping: ctx.trackCalibrationDamping } : {}),
     ...(ctx.trackCalibrationLeadGate ? { leadGate: true } : {}),
+    ...(teamSeats > 0 ? { teamSeats } : {}),
   });
   const priced = applyKnown(
     applyArmyPrice(applySanctions(estimates, input.sanctions ?? [], turn), input.settings?.armyCostMultiplier ?? 0),

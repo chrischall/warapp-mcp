@@ -1454,7 +1454,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   turn's income estimate under fog (capped at what it could earn; `income.planned`, `surrenderLine.planned`, the basis
   says "the plan's own estimate"): a 6-seat game read `even` for five turns while the plan put the leader at 1632–2001
   against my 306–367. The calibrated-only rule still holds. The planner reads the outlook before it, so no order
-  changes. `GameOutlook.pace` is the pace line (both incomes
+  changes. A figure #368's thin evidence moved (weight > 0) with no prior or known income behind it is no floor
+  (`thinWithoutPrior` on the logged stages, `thinEvidence` this turn; a logged entry without `stages.thinWeight` counts
+  as moved): its upper bound was what the opponent could earn, and a 3v3 read `even` beside a strongest side of 368 on one. `GameOutlook.pace` is the pace line (both incomes
   and their change per turn) and `surrenderLine` — ADVICE ONLY, the server never acts on it — is present while my
   income is under ⅔ of the strongest estimate, `crossed` after `SURRENDER_TURNS` (3) turns running with no bonus in
   reach closing the gap (`bonusesInReach`: every missing member beside my land, its visible defenders below my

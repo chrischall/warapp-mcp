@@ -1376,7 +1376,9 @@ export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src:
                 : `my income × ${t.pace.ratio}, the median past winner's pace against mine after turn ${t.pace.afterTurn} in this format, ${t.pace.games} games (fewer than 3 on this map) (#419)`
               : t.prior !== null && t.upper === Math.min(e.couldEarn, t.prior)
                 ? 'the fog prior, not shrunk toward the track'
-                : 'the most it could earn';
+                : t.teamShare && t.upper === t.teamShare.cap
+                  ? `an even share among the ${t.teamShare.seats} enemy seats still playing of what the board hides, in a team game`
+                  : 'the most it could earn';
           const sized = thin
             ? `it is sized between the lower bound ${lowerIs} and the upper bound ~${t.upper} (${upperIs}): the midpoint ~${t.midpoint}, moved toward what the evidence gives, ~${t.toward}, as more of its frontier is read (${Math.round(t.weight * 100)}% of the way from that to the midpoint)`
             : `its lower bound is ${lowerIs.startsWith('~') ? lowerIs.slice(1) : lowerIs}, read from enough of its frontier to plan on it`;
