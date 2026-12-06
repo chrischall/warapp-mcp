@@ -261,6 +261,7 @@ import {
   leanWarnings,
 } from './plan-lean.js';
 import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
+import { sendCheck } from '../analysis/send-check.js';
 
 const VIEWS = ['compact', 'full'] as const;
 
@@ -919,23 +920,28 @@ export function validateTurn(args: {
     const t = standing.get(id);
     return t !== undefined && !t.fogged && t.owner === myInGameId;
   };
-  // #292: whether a move's armies arrive at its target, given the territories moves earlier in the
-  // list went into: Attack Only between my own territories and Transfer Only into one not mine move nothing.
-  const lands = (m: (typeof moves)[number], entered: ReadonlySet<number>) => {
-    const ours = mine(m.to.id) || entered.has(m.to.id);
-    return m.mode === 'attack-only' ? !ours : m.mode === 'transfer-only' ? ours : true;
-  };
-  // Under Multi-Attack a territory not mine at the start may move on once a move earlier in the list went in.
-  const chained = new Set<number>();
-  if (args.multiAttack) {
-    const reached = new Set<number>();
-    const movedOut = new Set<number>();
-    for (const m of moves) {
-      if (!mine(m.from.id) && !movedOut.has(m.from.id) && reached.has(m.from.id)) chained.add(m.from.id);
-      movedOut.add(m.from.id);
-      if (lands(m, reached)) reached.add(m.to.id);
-    }
-  }
+  const deployedOn = new Map<number, number>();
+  for (const d of deploys) deployedOn.set(d.territory.id, (deployedOn.get(d.territory.id) ?? 0) + d.armies);
+  // What can move from a territory when the moves start: its armies and deploys, less what it airlifts out.
+  // Armies airlifted in cannot move again that turn (the wiki's Airlift Card), so they add nothing.
+  const airlifted = new Map<number, number>();
+  for (const a of args.airlifts ?? []) airlifted.set(a.from, (airlifted.get(a.from) ?? 0) - a.armies);
+  const atMoves = (id: number) => (standing.get(id)?.armies ?? 0) + (deployedOn.get(id) ?? 0) + (airlifted.get(id) ?? 0);
+  // #292 and #130: the walk over the moves in list order (src/analysis/send-check.ts, shared with the planner's
+  // invariant test). Under Multi-Attack a territory not mine at the start may move on once a move earlier in the list
+  // went in (`chained`). Each source's total sent so far is held against its armies, its deploys and, under
+  // Multi-Attack, every army moved in earlier in the list (an attack, a transfer in, then another attack is fine).
+  // Without Multi-Attack, armies moved in do not move on this turn, but one of them can stand guard (#292: the wiki's
+  // guard, turn-sim and the bundle's validator), so a source with an arrival earlier in the list may send all of its
+  // own — a warning, since whether war.app accepts it live is unverified.
+  const sends = sendCheck({
+    moves: moves.map((m) => ({ from: m.from.id, to: m.to.id, armies: m.armies, ...(m.percent ? { percent: true } : {}), ...(m.mode ? { mode: m.mode } : {}) })),
+    mine,
+    atMoves,
+    guard: args.guard,
+    ...(args.multiAttack ? { multiAttack: true } : {}),
+  });
+  const { chained, inflow } = sends;
   // Deploys land before any attack, so only a move's source may be a territory captured earlier in the list.
   const notMine = [
     ...deploys.map((d) => d.territory).filter((t) => !mine(t.id)),
@@ -1014,13 +1020,6 @@ export function validateTurn(args: {
       )}`,
     });
   }
-  const deployedOn = new Map<number, number>();
-  for (const d of deploys) deployedOn.set(d.territory.id, (deployedOn.get(d.territory.id) ?? 0) + d.armies);
-  // What can move from a territory when the moves start: its armies and deploys, less what it airlifts out.
-  // Armies airlifted in cannot move again that turn (the wiki's Airlift Card), so they add nothing.
-  const airlifted = new Map<number, number>();
-  for (const a of args.airlifts ?? []) airlifted.set(a.from, (airlifted.get(a.from) ?? 0) - a.armies);
-  const atMoves = (id: number) => (standing.get(id)?.armies ?? 0) + (deployedOn.get(id) ?? 0) + (airlifted.get(id) ?? 0);
   if (args.localDeployments) {
     const held = new Set(board.filter((t) => mine(t.territoryId)).map((t) => t.territoryId));
     const over = poolOverspend(graph, held, income, deployedOn);
@@ -1037,39 +1036,9 @@ export function validateTurn(args: {
       }
     }
   }
-  // Walk the moves in order: each source's total sent so far against its armies, its deploys and,
-  // under Multi-Attack, every army moved in earlier in the list (an attack, a transfer in, then
-  // another attack is fine). Without Multi-Attack, armies moved in do not move on this turn, but
-  // one of them can stand guard (#292: the wiki's guard, turn-sim and the bundle's validator), so a
-  // source with an arrival earlier in the list may send all of its own — a warning, since whether
-  // war.app accepts it live is unverified.
-  const sent = new Map<number, number>();
-  const inflow = new Map<number, number>();
-  const arrived = new Map<number, number>();
-  const guardedByArrival = new Map<number, number>();
-  let over: { from: { id: number; name: string }; armies: number; max: number; arrivalGuard: boolean } | undefined;
-  const entered = new Set<number>();
-  for (const m of moves) {
-    const start = chained.has(m.from.id) ? 0 : atMoves(m.from.id);
-    const strict = start + (inflow.get(m.from.id) ?? 0) - (args.guard ? 1 : 0);
-    const arrivalGuard = args.guard && !args.multiAttack && (arrived.get(m.from.id) ?? 0) > 0;
-    const max = arrivalGuard ? start : strict;
-    // A percentage order takes a share of what is left when it runs: it never over-sends, and what
-    // it moves on is at most what the source could move (#165).
-    const moved = m.percent ? Math.max(0, strict - (sent.get(m.from.id) ?? 0)) : m.armies;
-    if (!m.percent) {
-      const armies = (sent.get(m.from.id) ?? 0) + m.armies;
-      sent.set(m.from.id, armies);
-      if (armies > max && !over) over = { from: m.from, armies, max, arrivalGuard };
-      else if (armies > strict) guardedByArrival.set(m.from.id, armies);
-    }
-    if (!lands(m, entered)) continue;
-    entered.add(m.to.id);
-    if (args.multiAttack) inflow.set(m.to.id, (inflow.get(m.to.id) ?? 0) + moved);
-    else if (moved > 0) arrived.set(m.to.id, (arrived.get(m.to.id) ?? 0) + moved);
-  }
-  if (over) {
-    const { from, armies, max, arrivalGuard } = over;
+  if (sends.over) {
+    const { index, armies, max, arrivalGuard } = sends.over;
+    const from = moves[index]!.from;
     throw new McpToolError(
       `These orders send ${armies} armies from ${label(from)}, which can send at most ${max} this turn` +
         `${arrivalGuard ? ' (an army moved in earlier in the list may stand guard)' : args.guard ? ' (one army stands guard)' : ''}` +
@@ -1078,7 +1047,7 @@ export function validateTurn(args: {
       { hint: 'A territory sends at most its armies plus what is deployed there this turn.' },
     );
   }
-  for (const [id, armies] of guardedByArrival)
+  for (const [id, armies] of sends.guardedByArrival)
     warnings.push(
       `Territory ${id} sends all ${armies} of its own armies: this relies on an army moved in earlier in the list ` +
         'standing guard there, as the game rules allow (unverified live). If war.app keeps one of its own armies back, ' +

@@ -152,6 +152,29 @@ export interface SimInput {
 
 type SimSkipReason = 'source-lost' | 'no-armies' | 'not-adjacent' | 'attack-only' | 'transfer-only';
 
+/**
+ * 9d: what cut an order short — it sent fewer armies than asked, or none (a percentage order only when it sent none).
+ * Report only: the orders are never changed. `source-lost`, `not-adjacent`, `attack-only` and `transfer-only` are the
+ * skips of the same name; the rest say why a territory could move fewer than asked when the order ran:
+ *   - `fewer-armies`: it never held that many (its armies, deploys and arrivals, less the guard);
+ *   - `guard`: it held them, but one stays as its guard;
+ *   - `emptied`: earlier orders had already moved armies out of it;
+ *   - `attacked`: it lost armies defending earlier in the turn;
+ *   - `arrived`: armies that arrived this turn (a transfer, an Airlift) cannot move again;
+ *   - `multi-attack-off`: armies that attacked into it or back onto it this turn cannot move again without Multi-Attack.
+ */
+export type SimLimit =
+  | 'source-lost'
+  | 'not-adjacent'
+  | 'attack-only'
+  | 'transfer-only'
+  | 'fewer-armies'
+  | 'guard'
+  | 'emptied'
+  | 'attacked'
+  | 'arrived'
+  | 'multi-attack-off';
+
 export interface SimEvent {
   player: number;
   /** The order's place in that player's list (0-based). */
@@ -164,6 +187,8 @@ export interface SimEvent {
   kind: 'attack' | 'transfer' | 'none';
   result: 'captured' | 'failed' | 'transferred' | 'skipped' | 'unknown';
   reason?: SimSkipReason;
+  /** 9d: why it sent fewer than asked, or nothing (absent when nothing limited it); {@link limitLine} says it in words. */
+  limitedBy?: SimLimit;
   /** Attacks: ordinary armies killed on each side, and the attacking armies left alive. */
   defendersKilled?: number;
   attackersKilled?: number;
@@ -213,6 +238,44 @@ interface Cell extends SimTerritory {
   moved: number;
   /** The commander here has used its move. */
   commanderMoved?: boolean;
+  /** 9d: armies sent out of here earlier this turn. */
+  out: number;
+  /** 9d: armies lost here defending earlier this turn. */
+  lost: number;
+  /** 9d: armies here whose move an attack used (a capture's survivors, a failed attack's back home); 0 under Multi-Attack. */
+  attacked: number;
+}
+
+/**
+ * 9d: why a territory could move fewer than `want` armies when an order ran. The binding limit is the armies that
+ * have not moved (some arrived, or attacked under no Multi-Attack) or the armies less the guard; the latter is the
+ * guard's doing when the territory held `want`, else armies sent out, lost defending, or never there.
+ */
+function limitOf(c: Cell, want: number, unmoved: number, guard: number): SimLimit {
+  if (c.moved > 0 && unmoved < want && unmoved <= c.armies - guard) return c.attacked > 0 ? 'multi-attack-off' : 'arrived';
+  if (c.armies >= want) return guard > 0 ? 'guard' : 'fewer-armies';
+  if (c.out > 0) return 'emptied';
+  if (c.lost > 0) return 'attacked';
+  return 'fewer-armies';
+}
+
+/** 9d: an order's {@link SimEvent.limitedBy} in one line, by territory id (undefined when nothing limited it). */
+export function limitLine(e: SimEvent): string | undefined {
+  if (!e.limitedBy) return undefined;
+  const head = `Order ${e.index + 1} (territory ${e.from} → ${e.to}) ${e.sent > 0 ? `sent ${e.sent} of ${e.ordered}` : 'did nothing'}: `;
+  const why: Record<SimLimit, string> = {
+    'source-lost': `territory ${e.from} was no longer mine when it ran.`,
+    'not-adjacent': `territory ${e.to} does not border territory ${e.from}.`,
+    'attack-only': `it is attack-only and territory ${e.to} was friendly when it ran.`,
+    'transfer-only': `it is transfer-only and territory ${e.to} was not friendly when it ran.`,
+    'fewer-armies': `territory ${e.from} never held that many (its armies, deploys and arrivals, less the guard).`,
+    guard: `one army stays on territory ${e.from} as its guard.`,
+    emptied: `earlier orders had already moved armies out of territory ${e.from}.`,
+    attacked: `territory ${e.from} lost armies defending earlier in the turn.`,
+    arrived: `armies that arrived on territory ${e.from} this turn cannot move again.`,
+    'multi-attack-off': `Multi-Attack is off, so armies that attacked into or back onto territory ${e.from} this turn cannot move again.`,
+  };
+  return head + why[e.limitedBy];
 }
 
 /** The board as the resolver sees it: hidden territories are `unknown` with no armies. */
@@ -253,7 +316,7 @@ export function simulateTurn(input: SimInput): SimResult {
   const cells = new Map<number, Cell>();
   const ownerAtStart = new Map<number, SimOwner>();
   for (const [id, t] of input.start ?? simTerritories(input.board)) {
-    cells.set(id, { ...t, moved: 0 });
+    cells.set(id, { ...t, moved: 0, out: 0, lost: 0, attacked: 0 });
     ownerAtStart.set(id, t.owner);
   }
   const assumptions = new Set<string>();
@@ -294,6 +357,7 @@ export function simulateTurn(input: SimInput): SimResult {
     if (!src || !dst || a.from === a.to || src.owner !== a.player || !friendly(dst.owner, a.player)) continue;
     const sent = Math.max(0, Math.min(Math.floor(a.armies), src.armies));
     src.armies -= sent;
+    src.out += sent;
     dst.armies += sent;
     dst.moved += sent;
     if (a.commander && src.commander === a.player && dst.owner === a.player) {
@@ -319,8 +383,8 @@ export function simulateTurn(input: SimInput): SimResult {
   /** Carry out one order; `true` when armies (or a commander) actually moved. */
   const execute = (player: number, index: number, o: SimOrder): boolean => {
     const base = { player, index, from: o.from, to: o.to, ordered: o.armies };
-    const skip = (reason: SimSkipReason): boolean => {
-      log.push({ ...base, sent: 0, kind: 'none', result: 'skipped', reason });
+    const skip = (reason: SimSkipReason, limitedBy?: SimLimit): boolean => {
+      log.push({ ...base, sent: 0, kind: 'none', result: 'skipped', reason, limitedBy: limitedBy ?? (reason as SimLimit) });
       return false;
     };
     const src = cells.get(o.from);
@@ -344,18 +408,24 @@ export function simulateTurn(input: SimInput): SimResult {
     if (o.byPercent) assumptions.add(ASSUME_PERCENT);
     const sent = Math.min(want, movable);
     if (sent < want && sent > 0) assumptions.add(ASSUME_FEWER);
-    if (sent <= 0 && !takesCommander) return skip('no-armies');
+    // 9d: what held it back, when it sent fewer than asked (a percentage order: when it sent none).
+    const limited = o.byPercent ? sent === 0 && asked > 0 : sent < asked;
+    const limitedBy = limited ? limitOf(src, Math.max(o.byPercent ? 1 : want, sent + 1), unmoved, guard) : undefined;
+    const lim = limitedBy ? { limitedBy } : {};
+    if (sent <= 0 && !takesCommander) return skip('no-armies', limitedBy);
 
     if (dst.owner === 'unknown') {
       // Its defenders are hidden: the armies leave, and what becomes of them is not known.
       src.armies -= sent;
+      src.out += sent;
       if (takesCommander) delete src.commander;
-      log.push({ ...base, sent, kind: 'attack', result: 'unknown', targetOwner: 'unknown' });
+      log.push({ ...base, sent, kind: 'attack', result: 'unknown', targetOwner: 'unknown', ...lim });
       return true;
     }
 
     if (isTransfer) {
       src.armies -= sent;
+      src.out += sent;
       dst.armies += sent;
       dst.moved += sent;
       if (takesCommander) {
@@ -363,7 +433,7 @@ export function simulateTurn(input: SimInput): SimResult {
         dst.commander = player;
         dst.commanderMoved = true;
       }
-      log.push({ ...base, sent, kind: 'transfer', result: 'transferred', targetOwner: dst.owner });
+      log.push({ ...base, sent, kind: 'transfer', result: 'transferred', targetOwner: dst.owner, ...lim });
       return true;
     }
 
@@ -383,8 +453,9 @@ export function simulateTurn(input: SimInput): SimResult {
     const survivors = sent - attackersKilled;
     const attackLives = survivors > 0 || (takesCommander && !attCommanderDies);
 
-    const event: SimEvent = { ...base, sent, kind: 'attack', result: 'failed', defendersKilled, attackersKilled, survivors, targetOwner };
+    const event: SimEvent = { ...base, sent, kind: 'attack', result: 'failed', defendersKilled, attackersKilled, survivors, targetOwner, ...lim };
     src.armies -= sent;
+    src.out += sent;
     if (takesCommander) delete src.commander;
 
     if (defenceGone && attackLives) {
@@ -392,6 +463,9 @@ export function simulateTurn(input: SimInput): SimResult {
       dst.owner = player;
       dst.armies = survivors;
       dst.moved = s.multiAttack ? 0 : survivors;
+      dst.out = 0;
+      dst.lost = 0;
+      dst.attacked = s.multiAttack ? 0 : survivors;
       delete dst.commander;
       delete dst.commanderMoved;
       if (takesCommander && !attCommanderDies) {
@@ -403,6 +477,7 @@ export function simulateTurn(input: SimInput): SimResult {
       // (under Multi-Attack they may attack again).
       src.armies += survivors;
       src.moved += s.multiAttack ? 0 : survivors;
+      src.attacked += s.multiAttack ? 0 : survivors;
       if (takesCommander && !attCommanderDies) {
         src.commander = player;
         src.commanderMoved = !s.multiAttack;
@@ -410,11 +485,13 @@ export function simulateTurn(input: SimInput): SimResult {
       if (defenceGone) {
         // Both sides wiped out: one defender stands again and the territory is kept.
         if (guard === 0) assumptions.add(ASSUME_WIPE);
+        dst.lost += dst.armies;
         dst.armies = 1;
         dst.moved = Math.min(dst.moved, 1);
       } else {
         if (dst.moved > 0 && defendersKilled > 0) assumptions.add(ASSUME_LOSSES);
         dst.armies -= defendersKilled;
+        dst.lost += defendersKilled;
         dst.moved = Math.min(dst.moved, dst.armies);
       }
     }

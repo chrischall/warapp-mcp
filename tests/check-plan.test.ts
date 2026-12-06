@@ -96,7 +96,7 @@ interface CheckPayload {
     captures: Named[];
     failedAttacks: Named[];
     softened: Named[];
-    shortOrders: Array<{ order: number; ordered: number; sent: number; result: string; reason?: string }>;
+    shortOrders: Array<{ order: number; ordered: number; sent: number; result: string; reason?: string; limitedBy?: string; why?: string }>;
     orders?: unknown[];
   };
   worst: ReplyView | null;
@@ -376,6 +376,26 @@ describe('warapp_check_plan', () => {
     h = await live(at(4, 20, 3));
     const p = await check({ orders: [{ kind: 'move', from: 159, to: 161, armies: 9 }] });
     expect(p.plan.shortOrders).toEqual([expect.objectContaining({ order: 1, ordered: 9, sent: 3, result: 'transferred' })]);
+    // 9d: and why: territory 159 never held 9.
+    expect(p.plan.shortOrders[0]).toMatchObject({
+      limitedBy: 'fewer-armies',
+      why: 'Order 1 (territory 159 → 161) sent 3 of 9: territory 159 never held that many (its armies, deploys and arrivals, less the guard).',
+    });
+  });
+
+  it('9d: a short order says what limited it: the guard, an earlier order that emptied its source', async () => {
+    h = await live(at(4, 20, 3));
+    const guard = await check({ orders: [{ kind: 'move', from: 159, to: 161, armies: 4 }] });
+    expect(guard.plan.shortOrders).toEqual([expect.objectContaining({ order: 1, sent: 3, limitedBy: 'guard' })]);
+    const emptied = await check({
+      orders: [
+        { kind: 'move', from: 159, to: 161, armies: 3 },
+        { kind: 'move', from: 159, to: 158, armies: 2 },
+      ],
+    });
+    expect(emptied.plan.shortOrders).toEqual([
+      expect.objectContaining({ order: 2, sent: 0, limitedBy: 'emptied', why: expect.stringContaining('earlier orders had already moved armies out of territory 159') }),
+    ]);
   });
 
   it('carries order options to the resolver, and warns when the game would refuse one (#165)', async () => {
@@ -807,6 +827,29 @@ describe('warapp_check_plan alternatives (#791 item 5)', () => {
     expect(b!.deployed).toBe(5);
     expect(c).toEqual({ ...a, plan: 'alternatives[1]' });
     expect(p.compareNote).toMatch(/same board/);
+  });
+
+  it('9d: a row names each order that was cut short and why, by id; a row with none leaves the field out', async () => {
+    h = await live(at(20, 20, 3));
+    const short = [
+      { kind: 'deploy', territory: 161, armies: 5 },
+      { kind: 'move', from: 161, to: 157, armies: 30 },
+    ];
+    const [a, b] = await rowsOf({ orders: hold, alternatives: [short] });
+    expect(a).not.toHaveProperty('limitedBy');
+    const row = b as unknown as { shortOrders: number; limitedBy: unknown[] };
+    expect(row.shortOrders).toBe(1);
+    expect(row.limitedBy).toEqual([
+      {
+        order: 1,
+        from: 161,
+        to: 157,
+        ordered: 30,
+        sent: 24,
+        limitedBy: 'fewer-armies',
+        why: 'Order 1 (territory 161 → 157) sent 24 of 30: territory 161 never held that many (its armies, deploys and arrivals, less the guard).',
+      },
+    ]);
   });
 
   // #808 item 2: a row carries the single check's warnings as short codes with territory ids.
