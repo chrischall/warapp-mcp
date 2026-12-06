@@ -28,6 +28,16 @@ export interface BonusAnalysis {
 
 const byNum = (a: number, b: number) => a - b;
 
+/**
+ * The bonuses of `ids` that pay: worth more than 0 at the values `bonuses` carries (the game's, with its overrides —
+ * the tools' `mapOf`). A bonus worth 0 pays nothing and one worth less costs income, so neither is ever reported as a
+ * completion. The planner's own `expected.bonusesCompleted` lists every bonus the plan leaves held in full whatever its
+ * value (the golden corpus hashes it), so every report of completions goes through this. Order kept.
+ */
+export function paidCompletions(bonuses: { readonly bonusById: ReadonlyMap<number, { value: number }> }, ids: readonly number[]): number[] {
+  return ids.filter((id) => (bonuses.bonusById.get(id)?.value ?? 0) > 0);
+}
+
 const flattened = new WeakMap<MapGraph, Map<number, readonly number[]>>();
 
 /**

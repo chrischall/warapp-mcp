@@ -14,7 +14,7 @@
 // see, or hit while another player or the fog also borders it) is `massing`, never `broken`.
 import type { BoardState, TerritoryState } from '../board.js';
 import { carriesTeam, teammatesOf } from '../teams.js';
-import { bonusTerritories } from './bonuses.js';
+import { bonusTerritories, paidCompletions } from './bonuses.js';
 import { bfsDistances, neighborsOf, type MapGraph } from './graph.js';
 import type { MyOrders, TurnBoard } from './opponents.js';
 import {
@@ -1390,8 +1390,8 @@ export function priceTruce(
     armiesFreed: view?.armiesFreed ?? 0,
     capturesGained: minus(withPlan.expected.captures, without.expected.captures),
     capturesLost: minus(without.expected.captures, withPlan.expected.captures),
-    bonusesGained: minus(withPlan.expected.bonusesCompleted, without.expected.bonusesCompleted),
-    bonusesLost: minus(without.expected.bonusesCompleted, withPlan.expected.bonusesCompleted),
+    bonusesGained: paidCompletions(input.graph, minus(withPlan.expected.bonusesCompleted, without.expected.bonusesCompleted)),
+    bonusesLost: paidCompletions(input.graph, minus(without.expected.bonusesCompleted, withPlan.expected.bonusesCompleted)),
     incomeGained: withPlan.expected.nextIncome - without.expected.nextIncome,
     concededAvoided: minus(without.conceded, withPlan.conceded),
     concededAdded: minus(withPlan.conceded, without.conceded),

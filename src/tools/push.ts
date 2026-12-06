@@ -23,6 +23,8 @@ import { sinceLastTurn } from '../analysis/since-last.js';
 import type { BoardState } from '../board.js';
 import type { GameMap } from '../normalize.js';
 import { readGameMapId, readStoredMap } from '../map-store.js';
+import { readGameRecord } from '../replay.js';
+import { applyBonusOverrides } from '../analysis/overrides.js';
 import { gameStarted } from './game-facts.js';
 import { surrenderOwed } from '../surrender-pending.js';
 import { fetchDetailsSeats, readPendingSurrenders, SURRENDER_PENDING_NOTE, surrenderOwedLine, type PendingSurrenderView } from './surrender-pending.js';
@@ -631,7 +633,11 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
       // map GameFeed attached, else the stored one).
       let lastTurn: Awaited<ReturnType<typeof lastTurnFromCache>>;
       if (unreadReason && only !== undefined) {
-        const map = game?.map ?? (await storedMapOf(ctx.dataDir, only));
+        const base = game?.map ?? (await storedMapOf(ctx.dataDir, only));
+        // At the game's bonus values (its OverriddenBonuses): the settings read now, else those kept beside the board
+        // cache. Without either, the map's own values.
+        const settings = game?.settings ?? (ctx.dataDir ? (await readGameRecord(ctx.dataDir, only))?.settings : undefined);
+        const map = base ? applyBonusOverrides(base, settings) : undefined;
         lastTurn = await lastTurnFromCache(ctx.dataDir, only, map, game ? currentTurn(game) : null);
       }
       const eventsUnread = unreadReason

@@ -78,6 +78,23 @@ describe('warapp_recent_events: an empty list it could not know is never complet
     });
   });
 
+  it("the board cache's broken bonuses are judged at the game's values: a bonus the game overrides to 0 is never broken", async () => {
+    // Bonus 118 (+2 on the map) is 159, 161 and 157: all Ann's on turn 2, 157 the other's on turn 3.
+    const run = async (overrides: unknown[]) => {
+      socket?.close();
+      await h?.harness.close();
+      socket = fakeSocketIo();
+      const g = game();
+      h = await liveHarness({ feed: [{ ...g, settings: { ...(g.settings as Record<string, unknown>), OverriddenBonuses: overrides } }], pages: ME_PAGE, socket });
+      await writeBoardCache(h.dataDir, GAME, ANN_ID, 2, { source: 'browser', verified: true, territories: [held(159, ANN_ID), held(161, ANN_ID), held(157, ANN_ID)] });
+      await writeBoardCache(h.dataDir, GAME, ANN_ID, 3, { source: 'browser', verified: true, territories: [held(159, ANN_ID), held(161, ANN_ID), held(157, OTHER)] });
+      return payload(await h.call('warapp_recent_events', { game_id: GAME })).lastTurn as { bonusesBroken: { bonusId: number; value: number }[] };
+    };
+    expect((await run([])).bonusesBroken).toEqual([{ bonusId: 118, value: 2 }]);
+    expect((await run([{ bonusID: 118, value: 5 }])).bonusesBroken).toEqual([{ bonusId: 118, value: 5 }]);
+    expect((await run([{ bonusID: 118, value: 0 }])).bonusesBroken).toEqual([]);
+  });
+
   it('with game_id and no cached boards, says there is nothing to fall back on', async () => {
     socket = fakeSocketIo();
     h = await liveHarness({ feed: [game()], pages: ME_PAGE, socket });
