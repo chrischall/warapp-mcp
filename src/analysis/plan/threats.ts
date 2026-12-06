@@ -743,8 +743,7 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
     // deploy, no trend, its Multi-Attack chains from the armies standing; `full` asks for the hold
     // the truce relaxed.
     const truced = o.full ? undefined : ps.truce?.relaxed.get(t);
-    // `seenOnly`: no Multi-Attack chain (a worst case, not the expected attack).
-    let chain = o.seenOnly ? undefined : chainAt(t, gone);
+    let chain = chainAt(t, gone);
     if (chain && truced === chain.player) chain = chainAt(t, gone, true);
     if (!byPlayer.size) return chain ? chainForce(t, chain) : null;
     const each = [...byPlayer]
@@ -853,7 +852,7 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
   /**
    * The expected attack on my `t` from what is in view: {@link expectedAt} without the worst-case
    * stacks — no #164 lost stack or hidden pool (a stack whose armies the fog hides moves nothing, its
-   * owner's deploy still counts) and no Multi-Attack chain. Rule 1b keeps a conceded border's stack
+   * owner's deploy still counts); a Multi-Attack chain from stacks in view still counts. Rule 1b keeps a conceded border's stack
    * when this cannot take it. A stack this plan attacks still counts: its owner may deploy there and
    * strike before my attack lands.
    */

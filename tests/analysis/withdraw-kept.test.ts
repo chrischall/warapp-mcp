@@ -112,4 +112,32 @@ describe('a conceded border keeps its armies when the expected attack cannot tak
     expect(plan.cardAdvice).not.toBe('order-priority');
     expect(plan.rationale.join('\n')).toMatch(/T1 \(#1\) \(not withdrawn\): it is a border of held bonus B101/);
   });
+
+  it('a border conceded on a visible Multi-Attack chain still withdraws: the chain is part of the expected attack', () => {
+    // 5 ─ 1 ─ 2 ─ 3 ─ 4: my 2 (6 armies) touches no enemy stack, but the enemy's 40 on 4 can take the
+    // neutral 3 and go on into 2 in one turn.
+    const edges: [number, number][] = [[5, 1], [1, 2], [2, 3], [3, 4]];
+    const map: GameMap = {
+      id: 1,
+      name: 'Chainway',
+      territories: [1, 2, 3, 4, 5].map((id) => ({
+        id,
+        name: `T${id}`,
+        connectedTo: edges.filter(([a, b]) => a === id || b === id).map(([a, b]) => (a === id ? b : a)),
+      })),
+      bonuses: [],
+      distributionModes: [],
+    };
+    const plan = planTurn({
+      graph: buildGraph(map),
+      board: board([mine(1, 3), mine(2, 6), neutral(3, 1), foe(4, 40), neutral(5, 2)]),
+      me: ME,
+      income: 3,
+      settings: { ...STD, multiAttack: true },
+      options: { enemyDeploy: 4, holdsOrderPriority: true },
+    });
+    expect(plan.conceded).toContain(2);
+    expect(out(plan, 2)).toEqual([expect.objectContaining({ from: 2, to: 1, armies: 5, kind: 'transfer' })]);
+    expect(plan.rationale.join('\n')).not.toMatch(/T2 \(#2\) \(not withdrawn\)/);
+  });
 });
