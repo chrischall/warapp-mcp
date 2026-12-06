@@ -3,6 +3,7 @@
 // opponent could make with its estimated deploy, and the replies that cost something are
 // reported, worst first (src/analysis/stress.ts, on the turn resolver src/analysis/turn-sim.ts).
 // Read-only on war.app, and it writes nothing but its verdict to the decision log (#437): not the board cache.
+import type { EnvSource } from '@chrischall/mcp-utils';
 import { bonusDelayWarning } from '../analysis/bonus-delay.js';
 import { armyCapPoolsUncertainty, boardIncome, gameBaseIncome, incomeRules } from '../analysis/player.js';
 import type { MapGraph } from '../analysis/graph.js';
@@ -191,7 +192,7 @@ export const CHECK_PLAN_NOT_COVERED = [
   'cards, apart from your own Order Priority, Airlifts, Bombs, Emergency Blockades and Blockades',
 ] as const;
 
-export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void {
+export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource } = {}): void {
   server.registerTool(
     'warapp_check_plan',
     {
@@ -401,9 +402,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
       const opening = openingThreat(award, game, graph, seen, turn);
       const settings = plannerSettings(game.settings);
       // #419: the past winners' pace, as warapp_plan_turn reads it (thin evidence's upper bound).
-      const mapPace = await fogPaceFor(ctx.dataDir, undefined, game.settings?.mapId ?? map.id, mapMatchOf(profileFormatOf(game.players), game.settings), turn === null ? null : turn - 1);
+      const mapPace = await fogPaceFor(ctx.dataDir, opts.env, game.settings?.mapId ?? map.id, mapMatchOf(profileFormatOf(game.players), game.settings), turn === null ? null : turn - 1);
       // #568: past games' calibration of the tracked figures, as warapp_plan_turn reads it.
-      const trackCalibration = await trackCalibrationFor(ctx.dataDir, undefined, profileFormatOf(game.players));
+      const trackCalibration = await trackCalibrationFor(ctx.dataDir, opts.env, profileFormatOf(game.players));
       const plays = await readReinforcementPlays(ctx.dataDir, game, me, info, turn);
 
       const s = game.settings;
@@ -981,7 +982,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext): void
           ...(airlifts.length ? { airlifts } : {}),
         });
         // #275 pattern 3: each border these orders leave below what the default plan leaves there (one plan per call).
-        const belowPlan = await bordersBelowPlan(ctx, { game, map, me, turn, territories, info, history, teamsKnown, given: { deploys, moves } });
+        const belowPlan = await bordersBelowPlan(ctx, { game, map, me, turn, territories, info, history, teamsKnown, given: { deploys, moves }, ...(opts.env ? { env: opts.env } : {}) });
         // #375: an order into a territory to avoid, or one an avoided player holds.
         const avoidT = new Set((intel.avoidTerritories ?? []).map((t) => resolveTerritory(map, t).id));
         const avoidP = new Set(intel.avoidPlayers ?? []);
