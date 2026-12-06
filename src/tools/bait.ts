@@ -14,7 +14,8 @@ import { armiesToTake, COMMANDER_STRENGTH, specialUnitStrength } from '../analys
 import { neighborsOf, type MapGraph } from '../analysis/graph.js';
 import { moveTiming } from '../analysis/move-timing.js';
 import type { PlannerSettings } from '../analysis/plan/shared.js';
-import { OWNER_NEUTRAL, type LiveTerritory } from '../live.js';
+import { inGameOf, OWNER_NEUTRAL, type LiveTerritory } from '../live.js';
+import type { Player } from '../normalize.js';
 import type { MoveMode } from './order-options.js';
 
 type Place = { id: number; name: string };
@@ -38,6 +39,21 @@ export interface BaitInput {
    * Absent or null: unknown.
    */
   firstMover?: { who: 'me' | 'opponent'; verified: boolean } | null;
+  /**
+   * #971: in-game ids of the static seats (#270, src/analysis/static-seats.ts): players out of the game whose seat no AI
+   * plays. Their stacks never move, so an attack on their land is no bait, as a neutral's is not.
+   */
+  staticOwners?: ReadonlySet<number>;
+}
+
+/** #971: the in-game ids (the live board's owners) of `seats`, the static seats keyed by player id (`staticSeats`). */
+export function staticInGameOwners(players: ReadonlyArray<Pick<Player, 'id' | 'feedId'>>, seats: ReadonlyMap<number, unknown>): Set<number> {
+  const out = new Set<number>();
+  for (const p of players) {
+    const id = seats.has(p.id) ? inGameOf(p) : undefined;
+    if (id !== undefined) out.add(id);
+  }
+  return out;
 }
 
 /** How many of an opponent's moves run before my `k`-th move (1-based) under a verified first mover. */
@@ -50,6 +66,7 @@ function theirMovesBefore(who: 'me' | 'opponent', k: number): number {
 export function baitAttackWarning(input: BaitInput): string | undefined {
   const { graph, board, me, settings, label, name } = input;
   const teammates = input.teammates ?? new Set<number>();
+  const staticOwners = input.staticOwners ?? new Set<number>();
   const standing = new Map(board.map((t) => [t.territoryId, t]));
   const guard = settings.oneArmyStandsGuard === false ? 0 : 1;
   const rates = {
@@ -58,7 +75,8 @@ export function baitAttackWarning(input: BaitInput): string | undefined {
   };
   /**
    * My attacks by target, in the order first listed: a player's visible territory, not a teammate's unless asked.
-   * Never a neutral's (#617: the live board's owner 0, whose stacks never move) or a hidden or pickable one (below 0).
+   * Never a neutral's (#617: the live board's owner 0, whose stacks never move), a static seat's (#971: out, no AI on it)
+   * or a hidden or pickable one (below 0).
    */
   const known = input.firstMover?.verified ? input.firstMover.who : undefined;
   const byTarget = new Map<number, { from: Place; to: Place; armies: number; k: number; before: number }>();
@@ -66,6 +84,7 @@ export function baitAttackWarning(input: BaitInput): string | undefined {
     const t = standing.get(m.to.id);
     if (m.mode === 'transfer-only' || !t || t.fogged || t.owner === me || t.owner <= OWNER_NEUTRAL) continue;
     if (teammates.has(t.owner) && m.attackTeammates !== true) continue;
+    if (staticOwners.has(t.owner)) continue;
     const power = m.armies + (m.commander ? COMMANDER_STRENGTH : 0);
     const g = byTarget.get(m.to.id);
     // Its moves run before my (i + 1)-th move: every one but its last can reinforce under an unknown order.

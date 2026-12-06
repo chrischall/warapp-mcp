@@ -100,6 +100,13 @@ describe('baitAttackWarning (#593 5c)', () => {
     expect(baitAttackWarning({ graph, board, me: ME, moves, settings: STD, label, name: P })).toBeUndefined();
   });
 
+  it('says nothing for a target a static seat holds: a player out, no AI on its seat, never moves (#971)', () => {
+    const board = [t(1, ME, 4), t(2, FOE, 1), t(3, FOE, 24), t(4, FOE, 1)];
+    expect(warn(board, 3, { staticOwners: new Set([FOE]) })).toBeUndefined();
+    // Another out seat leaves a player still in the game warned of as before.
+    expect(warn(board, 3, { staticOwners: new Set([7]) })).toMatch(/player 2's stacks/);
+  });
+
   describe('who moves first (live-play 9c)', () => {
     const board = [t(1, ME, 9), t(2, FOE, 1), t(3, FOE, 24), t(4, FOE, 1), t(5, ME, 3)];
     const G2 = buildGraph({ ...MAP, territories: [...MAP.territories.map((x) => (x.id === 1 ? { ...x, connectedTo: [2, 5] } : x)), { id: 5, name: 'Macau', connectedTo: [1] }] });

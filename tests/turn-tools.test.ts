@@ -3965,6 +3965,24 @@ describe('the submit preview sizes each attack (#130)', () => {
     expect(warning).toMatch(/\(135\) 23 movable/);
   });
 
+  it('#971: no bait warning for an attack on a player out of the game whose seat no AI plays (a static seat)', async () => {
+    const bait = BOARD.map((t) => (t.id === 158 ? { ...t, armies: 1 } : t.id === 135 ? { ...t, fogLevel: 1, owner: BOB.inGame, armies: 24, fogged: false } : t));
+    const players = (game('Playing').players as Array<Record<string, string>>).map((p) => (p.id === BOB.feed ? { ...p, state: 'SurrenderAccepted' } : p));
+    const orders = [
+      { kind: 'deploy', territory: 161, armies: 5 },
+      { kind: 'move', from: 159, to: 158, armies: 4 },
+    ];
+    const baitFor = async (settings: Record<string, unknown>) => {
+      await h?.harness.close();
+      h = await liveHarness({ feed: [game('Playing', { settings, players })], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: board(bait) }) });
+      const p = payload<{ preview: { warnings?: string[] } }>(await h.call('warapp_submit_turn', { game_id: GAME, orders }));
+      return p.preview.warnings?.find((w) => w.startsWith('Possible bait'));
+    };
+    expect(await baitFor(modelledSettings())).toBeUndefined();
+    // An AI plays a surrendered seat when the game says so: its stacks still move, so the warning stays.
+    expect(await baitFor({ ...modelledSettings(), SurrenderedPlayersTurnIntoAIs: 'True' })).toContain(`player ${BOB.feed}'s stacks`);
+  });
+
   it('live-play 9c: no bait warning for my first move when I verifiably move first', async () => {
     const bait = BOARD.map((t) => (t.id === 158 ? { ...t, armies: 1 } : t.id === 135 ? { ...t, fogLevel: 1, owner: BOB.inGame, armies: 24, fogged: false } : t));
     const players = (game('Playing').players as unknown[]).slice(0, 2);
