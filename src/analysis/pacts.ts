@@ -112,7 +112,8 @@ export function pactState(a: Agreement, turn: number, players: readonly Relation
  * earlier, mine on a tie), `notice-by-me` or `notice-by-them` from that turn; the history without the other
  * parties' notices. A third party's notice whose `rest` is `end` ends the truce with this partner too: its
  * `terms.untilTurn` is capped at the turn before that notice runs, so it ends on its own (`until-turn`) without
- * crediting the partner with a notice it never gave. Everything else (id, terms, exceptions, caps, turns) is the pact's.
+ * crediting the partner with a notice it never gave. Exceptions are the pact's that name no partners or name this one
+ * (`AgreementException.parties`), the key dropped when none are left. Everything else (id, terms, caps, turns) is the pact's.
  */
 export function pairwiseView(a: Agreement, me: number, partner: number): Agreement {
   const { parties: _p, notices, source: _s, ...rest } = a;
@@ -120,6 +121,12 @@ export function pairwiseView(a: Agreement, me: number, partner: number): Agreeme
     .filter((h) => h.by === undefined || h.by === me || h.by === partner)
     .map(({ by: _by, ...h }) => h);
   const view: Agreement = { ...rest, with: partner, history };
+  // An exception that names its partners covers those alone; one that names none covers every partner.
+  if (a.exceptions) {
+    const exceptions = a.exceptions.filter((e) => e.parties === undefined || e.parties.includes(partner));
+    if (exceptions.length) view.exceptions = exceptions;
+    else delete view.exceptions;
+  }
   if (view.status === 'agreed') {
     const mine = notices?.find((n) => n.player === me);
     const theirs = notices?.find((n) => n.player === partner);

@@ -409,6 +409,13 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `exceptedOn` drops them from `truceBreaksIn` (mine), `breachWatch` (theirs: no `broken`) and the plan's covered sets
   (`PlanRelation.exceptions`); `warapp_record_agreement` `exceptions` adds them in any status, `warapp_submit_turn`
   `partner_approved` records a one-turn `mine` one once committed (`recordPartnerApproved`; with `break_agreement`: refused);
+  on a pact an exception may name the partners it covers (`AgreementException.parties`, GameFeed ids ascending; absent =
+  every partner, as before; owner 2026-12-05): `pairwiseView` keeps for each partner only the exceptions naming none or
+  naming it (the key dropped when none are left), so every reader of the pairwise views (`planRelationsFrom`,
+  `truceBreaksIn`, `breachWatch`, check_plan, plan_turn, the diplomacy board, the player record) sees it for those
+  partners alone; `record_agreement`'s `parties` must be partners other than me (on an `a<n>` truce only the partner,
+  then not stored), refused before any write; `partner_approved` on a pact records `parties: [with]`, the partner hit;
+  disclosure scoping still reads the raw pact (conservative);
   the player record counts them apart (`exceptionsMine` / `exceptionsTheirs`, absent in older tallies = 0). **Coordination
   notes** (`RelationsLedger.coordination`, `src/analysis/coordination.ts`: `{id k<n>, with, target, mine, theirs, turn?,
   recordedTurn, doneTurn?, note?}`, ≤50 per game) are report only: `warapp_record_agreement` `coordination` /

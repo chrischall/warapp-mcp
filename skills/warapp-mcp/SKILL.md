@@ -1044,9 +1044,12 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   guess from chat tone), record it with `warapp_record_agreement` `exceptions` (`territories`, `turns`:
   one turn or `[from, to]` inclusive, `direction` `mine` — I may attack its covered territories — or
   `theirs` — it may attack or take mine, so the board watch raises no `broken` for it — and an optional
-  `note`, names scrubbed; any status), or pass `partner_approved: true` (optional `note`) to
+  `note`, names scrubbed; any status; on a pact, `parties` names the partners it covers — default every
+  partner — so a swap agreed with one partner does not open the land to the others), or pass
+  `partner_approved: true` (optional `note`) to
   `warapp_submit_turn`, which records a one-turn `mine` exception for the territories hit once the orders
-  are committed (`exceptionsRecorded`; the preview's `truceExceptions` names agreement and territories).
+  are committed (`exceptionsRecorded`; the preview's `truceExceptions` names agreement and territories; on a
+  pact it covers the partner whose land was hit alone).
   Never together with `break_agreement` (refused as ambiguous); with no covered target it is ignored.
   An exception in force makes those territories normal targets in `warapp_plan_turn` and is listed under
   `relations` (`exceptions`) there and in `warapp_check_plan`; once its turns are over the truce binds
