@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.37.1](https://github.com/chrischall/warapp-mcp/compare/v0.37.0...v0.37.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **cards:** a hand with no cards earned yet reads as empty on turn 1, not unreadable ([#917](https://github.com/chrischall/warapp-mcp/issues/917)) ([5995ac7](https://github.com/chrischall/warapp-mcp/commit/5995ac74ac047f1c27559b4603af81f057d64799))
+* **cards:** team hands read as empty on turn 1 too, and starting pieces are marked inferred ([#923](https://github.com/chrischall/warapp-mcp/issues/923)) ([f8f9a70](https://github.com/chrischall/warapp-mcp/commit/f8f9a7015b4658f69d667afc6bc74e8b49765d24))
+* **check-plan:** a territory taken by a later order is no longer listed as a failed attack ([#919](https://github.com/chrischall/warapp-mcp/issues/919)) ([568d1ff](https://github.com/chrischall/warapp-mcp/commit/568d1ff19bb69c9e140bc78ee58ba01cc6c50a8d))
+* **check-plan:** enemy deploy estimates match warapp_plan_turn's on the same board ([#918](https://github.com/chrischall/warapp-mcp/issues/918)) ([cac4ccc](https://github.com/chrischall/warapp-mcp/commit/cac4ccca8fb48298430ffe6926546922bdec0ff9))
+* **check-plan:** prepare_submit carries override_reason and override_by to the decision log ([#920](https://github.com/chrischall/warapp-mcp/issues/920)) ([5db59ab](https://github.com/chrischall/warapp-mcp/commit/5db59ab808c230ebd268a5747d960e93fa13ed3f))
+* **turn:** restore the isTeamGame import the submit's hand check uses ([#922](https://github.com/chrischall/warapp-mcp/issues/922)) ([5c16b41](https://github.com/chrischall/warapp-mcp/commit/5c16b41af2f59287e63ad3b3890ad30733596aa4))
+
 ## [0.37.0](https://github.com/chrischall/warapp-mcp/compare/v0.36.1...v0.37.0) (2026-12-05)
 
 
