@@ -120,7 +120,7 @@ export function withdrawals(
   const { warnings, rationale, avail, locked, moves, incoming } = ps;
   const { coverOf, orderOf, warnSplit, pools, valueOf } = book;
   const local = pools !== null && pools.bonuses.length > 0;
-  const { expectedAt, borders } = threats;
+  const { expectedAt, expectedSeenAt, borders } = threats;
   const { conceded, units } = hb;
   const { stayAt, unitBorders } = prev;
   // ---- 1b. withdraw from conceded borders ----
@@ -221,6 +221,23 @@ export function withdrawals(
           `${label(t)} is conceded and has nowhere to withdraw to${capped ? ' (a truce caps the armies on the borders beside it)' : ''}: its ${n} movable armies stay.`,
         );
         continue;
+      }
+      // #59 for every conceded border: a border is conceded on its worst case (a #164 lost stack, a
+      // hidden pool, a Multi-Attack chain, #201's joint FFA threat), but when the expected attack
+      // (the stacks in view plus the deploy estimate, `expectedSeenAt`) cannot take its whole stack,
+      // withdrawing it gives the territory away for nothing — and asks for Order Priority to do so.
+      if (!held.length) {
+        const whole = stays + unitsAt(t);
+        const wholeTake = toTake(whole) ?? Infinity;
+        const seen = expectedSeenAt(t);
+        if (wholeTake > seen) {
+          locked.add(t);
+          stood.add(t);
+          rationale.push(
+            `Keep the ${n} movable arm${n === 1 ? 'y' : 'ies'} on ${label(t)} (not withdrawn): it is conceded on the worst case, but the expected ~${seen} attack (the stacks in view + its whole deploy estimate) cannot take it: its ${whole} armies need ${wholeTake === Infinity ? 'more than any attack' : wholeTake} to take.`,
+          );
+          continue;
+        }
       }
       // #118: a border of a bonus I hold in full keeps its garrison — those armies kill attackers
       // where they stand — unless withdrawing them makes another valued border hold this turn.

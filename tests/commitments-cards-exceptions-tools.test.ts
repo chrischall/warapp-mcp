@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
+import { newAgreement } from '../src/analysis/relations.js';
 import { emptyLedger, readLedger, writeLedger } from '../src/relations-store.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticCard, type SyntheticTerritory } from './protocol/live-bundle.js';
@@ -227,5 +228,34 @@ describe('warapp_diplomacy_board: a card promise', () => {
     await seed();
     const d = payload<{ data: Board }>(await h!.call('warapp_diplomacy_board', { game_ids: [GAME] })).data;
     expect(d.games[0]!.orders?.checks).toEqual([{ item: 'c1', verdict: 'missing' }]);
+  });
+});
+
+describe("warapp_send_chat: a pact exception for some partners only (its `parties`)", () => {
+  const pact = async () => {
+    const ids = [ANN, BOB, CAT].map((p) => Number(p.feed));
+    const p = { ...newAgreement('p1', ids[1]!, 'agreed', 1, { scope: 'all', noticeTurns: 1 }), parties: ids };
+    expect(await writeLedger(h!.dataDir, { ...emptyLedger(GAME, ids[0]!), pacts: [p] })).toBe(true);
+  };
+
+  it('sent privately to Bob alone: recorded on the exception and the commitment with parties [Bob]', async () => {
+    await start();
+    await pact();
+    await confirmed([{ kind: 'exception', agreement: 'p1', territories: [161], turns: TURN, parties: ['Bob'] }]);
+    const l = await ledger();
+    expect(l?.pacts?.[0]?.exceptions).toEqual([expect.objectContaining({ id: 'e1', territories: [161], parties: [Number(BOB.feed)] })]);
+    expect(l?.commitments).toEqual([
+      { id: 'c1', sentTurn: TURN, kind: 'exception', agreement: 'p1', with: Number(BOB.feed), exception: 'e1', parties: [Number(BOB.feed)] },
+    ]);
+  });
+
+  it('refused before any send when a named partner would not read it, or the name is no partner', async () => {
+    const s = await start();
+    await pact();
+    expect(textOf(await send([{ kind: 'exception', agreement: 'p1', territories: [161], turns: TURN, parties: ['Cat'] }]))).toMatch(
+      new RegExp(`player ${CAT.feed}, a party to the truce, would never read it`),
+    );
+    expect(textOf(await send([{ kind: 'exception', agreement: 'p1', territories: [161], turns: TURN, parties: ['Ann'] }]))).toMatch(/is you/);
+    expect(s.sent).toEqual([]);
   });
 });

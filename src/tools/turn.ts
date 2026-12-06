@@ -172,7 +172,7 @@ import {
 } from '../trend.js';
 import { writeGameRecord } from '../replay.js';
 import { gameOutlook } from '../analysis/outlook.js';
-import { farSummary, opponentScope } from '../analysis/scale.js';
+import { farSummary, nearPlayers, opponentScope } from '../analysis/scale.js';
 import { atWarWith, coalitionAdvice, leaderBonuses, surrenderStreak } from '../analysis/coalition.js';
 import { holdsSeat } from '../player-states.js';
 import { neutralizeSeats, staticSeats } from '../analysis/static-seats.js';
@@ -245,7 +245,21 @@ import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartner
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { historyAskedRecently } from './game-facts.js';
-import { LEAN_MORE, leanCardPlans, leanCards, leanFogWarnings, leanIntel, leanLists, leanMods, leanRationale, leanRelations } from './plan-lean.js';
+import {
+  LEAN_MORE,
+  leanCardPlans,
+  leanCards,
+  leanContact,
+  leanFogWarnings,
+  leanIntel,
+  leanLists,
+  leanMods,
+  leanRationale,
+  leanRelations,
+  leanStakes,
+  leanStrategy,
+  leanWarnings,
+} from './plan-lean.js';
 import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
 
 const VIEWS = ['compact', 'full'] as const;
@@ -497,8 +511,8 @@ interface TurnState {
   cardPlayCheck?: string;
   /** B2: the agreements these orders break (`break_agreement: true`), recorded broken-by-me once committed. */
   breaks?: string[];
-  /** `partner_approved: true`: the one-turn exceptions to record once committed (territories hit, the note scrubbed). */
-  exceptions?: { agreement: string; territories: number[]; note?: string }[];
+  /** `partner_approved: true`: the one-turn exceptions to record once committed (the partner who agreed, territories hit, the note scrubbed). */
+  exceptions?: { agreement: string; with: number; territories: number[]; note?: string }[];
   /** The Diplomacy and Sanctions plays sent (card, players by GameFeed id): once committed they mark the card promises they keep fulfilled. */
   cardPlays?: { card: string; players: number[] }[];
   /** #274: the commander risk accepted with `accept_commander_risk`, recorded in the result. */
@@ -2772,6 +2786,8 @@ export async function commanderCheck(
     tripwires?: readonly Tripwire[];
     /** Whether the teams are known (`resolveTeams`); false: no tripwire runs. Default true. */
     teamsKnown?: boolean;
+    /** Where `WARAPP_PLAYER_PROFILE` is read for the pace and calibration, as the plan reads it; default the process environment. */
+    env?: EnvSource;
   } & Omit<CommanderCheckInput, 'graph' | 'me' | 'settings' | 'so' | 'income' | 'untrusted'>,
 ): Promise<CommanderCheck | undefined> {
   if (myCommanderTerritory(a.seen, a.me.id) === undefined) return undefined;
@@ -2783,9 +2799,9 @@ export async function commanderCheck(
   ]);
   const opening = openingThreat(award, a.game, graph, a.seen, a.turn);
   // #419: the past winners' pace, as the plan reads it.
-  const mapPace = await fogPaceFor(ctx.dataDir, undefined, a.game.settings?.mapId ?? a.map.id, mapMatchOf(profileFormatOf(a.game.players), a.game.settings), a.turn === null ? null : a.turn - 1);
+  const mapPace = await fogPaceFor(ctx.dataDir, a.env, a.game.settings?.mapId ?? a.map.id, mapMatchOf(profileFormatOf(a.game.players), a.game.settings), a.turn === null ? null : a.turn - 1);
   // #568: past games' calibration of the tracked figures, as the plan reads it.
-  const trackCalibration = await trackCalibrationFor(ctx.dataDir, undefined, profileFormatOf(a.game.players));
+  const trackCalibration = await trackCalibrationFor(ctx.dataDir, a.env, profileFormatOf(a.game.players));
   const plays = await readReinforcementPlays(ctx.dataDir, a.game, a.me, a.info, a.turn);
   // stressOpponents reads a static seat's territories as neutrals (#270), on its own `board` too.
   const so = stressOpponents({
@@ -3082,6 +3098,8 @@ export async function bordersBelowPlan(
     given: HoldOrders;
     /** `history` is the board cache alone (`boardHistory`'s `cacheOnly`). */
     cacheOnly?: boolean;
+    /** The server's env, as warapp_plan_turn passes it (`livePlanSetup`'s `env`); default the process environment. */
+    env?: EnvSource;
   },
 ): Promise<BelowPlan | undefined> {
   try {
@@ -3117,7 +3135,8 @@ export async function bordersBelowPlan(
             .filter((k) => !held.has(k))
             .sort((x, y) => x - y)
         : [];
-    // #505: the same default plan, compared for the nearest bonus's finish turn (one more plan per order set, only when a capture toward it is dropped).
+    // #505: the same default plan, compared for every bonus either order set finishes or advances, weighed by income to
+    // the turn + 4 (one more plan per order set, only when a capture toward the nearest bonus is dropped).
     let delay: BonusDelay | undefined;
     try {
       delay = bonusDelay({ input: setup.input, plan, given });
@@ -3191,9 +3210,10 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '`cards` (what the plan plays, discards or advises: `cards.advice` holds Order Delay, Blockade, Bomb, Diplomacy, ' +
           'Sanctions, Airlift, Gift and spy-card advice, each with an `order` to pass to warapp_submit_turn, never added to ' +
           '`orders`, save a completing Gift and a Reconnaissance); `airliftPlan`, `bombPlan` and `blockadePlan` (an ' +
-          'alternative beside the plan when you hold that card; the plain `orders` never change); `warnings` (whole: the ' +
-          'first ones lead with what must not be missed — unread private chat to you, a surrender waiting on your acceptance, ' +
-          'a commander left takeable, the surrender or coalition advice); `rationale`. ' +
+          'alternative beside the plan when you hold that card; the plain `orders` never change; the default answer keeps only the card plays of a plain Blockade, `cardOrders`); `warnings` (repeated ones folded, ' +
+          '`warningsOmitted` counting them, the safety lines always whole; the first ones lead with what must not be missed — ' +
+          'unread private chat to you, a surrender waiting on your acceptance, ' +
+          'a commander left takeable, the surrender or coalition advice); `rationale` (folded likewise, `rationaleOmitted`). ' +
           'With no `goal` the game profile picks it (defend when behind outside a 1v1, else balanced; in an FFA with two or ' +
           `more opponents no second front; ahead in a 1v1, fog pressure up to ${AHEAD_PRESSURE_FACTOR}× a typical neutral ` +
           'capture). An opponent next to the fog may be pressured: each of its visible territories attacked, sized for its ' +
@@ -3724,6 +3744,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // free-for-all lead and Order Priority, each reply at the larger of its estimate and my income), so
       // the block never calls safe what the submit would refuse; enemy_deploy only raises the replies.
       const checked = await commanderCheck(ctx, {
+        ...(opts.env ? { env: opts.env } : {}),
         game,
         me,
         map,
@@ -3795,6 +3816,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           submit = 'warapp_submit_turn refuses these orders unless accept_commander_risk is true.';
         } else {
           const plain = await commanderCheck(ctx, {
+            ...(opts.env ? { env: opts.env } : {}),
             game,
             me,
             map,
@@ -3824,6 +3846,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // takeable where the plan's orders do not, warapp_submit_turn would refuse it: no guess then.
       if (guess && checked) {
         const drawn = await commanderCheck(ctx, {
+          ...(opts.env ? { env: opts.env } : {}),
           game,
           me,
           map,
@@ -4111,6 +4134,17 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             const hits = game.players.filter((p) => p.name === n);
             return hits.length === 1 ? hits[0]!.id : undefined;
           };
+          // Owner, 2026-12-05: repeated warning and reasoning lines fold (the safety lines whole), counted in *Omitted.
+          // A border's worth is the larger of the bonus value behind it (every bonus hold it borders) and the armies
+          // at stake on it after the plan (my commander counted high); a territory my orders move from is never folded.
+          // Contact: every opponent a border hold, a strike or a "could be taken" warning names (the brief's rows,
+          // before the lean caps), and every one with land within two steps of mine (one move away).
+          const behind = new Map<number, number>();
+          for (const hold of brief.bonuses) for (const bd of hold.borders) behind.set(bd.territory, (behind.get(bd.territory) ?? 0) + hold.value);
+          const { stakeOf, pinned } = leanStakes(setup.board, me.id, plan.deploys, plan.moves.filter((m) => !gift.drops(m)));
+          const warningsLean = leanWarnings(leanFogWarnings(warnings, idOfName), { bonusValueOf: (t) => behind.get(t) ?? 0, stakeOf, pinned });
+          const contact = leanContact({ borders: brief.borders, strikes: brief.strikes }, warnings, nearPlayers(setup.graph, setup.board, me.id));
+          const rationaleLean = leanRationale(coordLines.length ? [...plan.rationale, ...coordLines] : plan.rationale, { contact });
           return {
             game: { id: game.id, turn: currentTurn(game) },
             player: { id: me.id },
@@ -4137,10 +4171,12 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             ...(setup.commerce ? { commerce: setup.commerce } : {}),
             ...(cardsLean ? { cards: cardsLean } : {}),
             ...leanCardPlans([airlift, bomb, wallPlan]),
-            ...(strategyView ? { strategy: strategyView } : {}),
+            ...(strategyView ? { strategy: leanStrategy(strategyView) } : {}),
             ...(factsView ? { facts: factsView } : {}),
-            warnings: leanFogWarnings(warnings, idOfName),
-            rationale: leanRationale(coordLines.length ? [...plan.rationale, ...coordLines] : plan.rationale),
+            warnings: warningsLean.lines,
+            ...(warningsLean.omitted ? { warningsOmitted: warningsLean.omitted } : {}),
+            rationale: rationaleLean.lines,
+            ...(rationaleLean.omitted ? { rationaleOmitted: rationaleLean.omitted } : {}),
             more: LEAN_MORE,
           };
         });
@@ -5293,6 +5329,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const commanderChecked =
           game.settings?.commanders === true
             ? await commanderCheck(ctx, {
+                ...(opts.env ? { env: opts.env } : {}),
                 game,
                 me,
                 map,
@@ -5409,6 +5446,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         // #275 pattern 3: a border these orders leave below what the default plan leaves there (one plan, a warning).
         const belowRows = await bordersBelowPlan(ctx, {
           game, map, me, turn: turnNumber, territories, info, teamsKnown,
+          ...(opts.env ? { env: opts.env } : {}),
           // The board cache alone (warapp_plan_turn writes it each turn): no GameFeed request is added here.
           // A turn it lacks, which warapp_plan_turn would read from GameFeed's history, is named in the warning.
           history: await boardHistory(ctx, game, me, turnNumber, { cacheOnly: true }),
@@ -5508,6 +5546,16 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
               ...(headroom.omittedPartners ? { headroomOmittedPartners: headroom.omittedPartners } : {}),
               ...(chatWarnings.length ? { chatWarnings } : {}),
               ...(game_note !== undefined ? { gameNote: { text: cleanNote(game_note), saved: 'once the orders are sent' } } : {}),
+              // The "why" the token binds, as the decision log will keep it (names scrubbed).
+              ...(override_reason !== undefined || override_by !== undefined
+                ? {
+                    override: {
+                      ...(override_by !== undefined ? { by: override_by } : {}),
+                      ...(override_reason !== undefined ? { reason: scrubNames(override_reason, game.players) } : {}),
+                      logged: 'once the orders are sent (dropped when they match the logged plan)',
+                    },
+                  }
+                : {}),
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
           },
@@ -5525,7 +5573,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
             ...(placedDelays.length ? { orderDelayCheck: orderDelayCheck(placedDelays.map((p) => placedAt(p)!)) } : {}),
             ...(unverifiedPlays.length ? { cardPlayCheck: cardPlayCheck(unverifiedPlays) } : {}),
             ...(breaks.length && !approved.length ? { breaks: breaks.map((b) => b.agreement) } : {}),
-            ...(approved.length ? { exceptions: approved.map(({ with: _with, ...x }) => x) } : {}),
+            ...(approved.length ? { exceptions: approved } : {}),
             ...(promisedPlays.length && ledger?.commitments?.some((c) => c.kind === 'card-play') ? { cardPlays: promisedPlays } : {}),
             ...(commanderRisk ? { commanderRisk: commanderRisk.risk } : {}),
             checks,

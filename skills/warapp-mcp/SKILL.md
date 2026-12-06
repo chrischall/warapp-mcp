@@ -248,7 +248,8 @@ Results that carry third-party text say so up front. Names, messages, titles, de
 - **"Plan my turn"** → `warapp_plan_turn` (defaults to the signed-in account; `goal` balanced
   (default) / expand / complete-bonus / defend, `focus` bonuses, `reserve`, `enemy_deploy`, `min_win_chance` — default certain with no luck, 0.95 with luck on, applied to a bonus's captures together, `first_mover` — `me` or `opponent`, pass it when the user knows who moves first this turn, as the cycle has it, not as a card changed it; in a two-player game under a cyclic order it is remembered and later turns default to it, alternated, and `firstMover` says who the plan took to move first and its `source` — `explicit`, `award`, `remembered`, or `turn-order` when read from every seat's turn order (it was `inferred` before 0.37.0)). By default a lean answer: `orders`, income and next
   income, opponents' estimates, weak borders, free captures, bonus holds that need a decision,
-  strikes, the outlook, warnings and reasoning (lists capped, the rest counted); `view: "full"` or
+  strikes, the outlook, warnings and reasoning (lists capped, the rest counted; repeated warning and reasoning
+  lines folded, counted in `warningsOmitted` / `rationaleOmitted`, the safety lines always whole); `view: "full"` or
   `structured: false` adds deploys and moves by name and id, the expected captures and the fields
   named below as plan_turn's. It is read-only and refuses outside a turn phase. Review the plan and its
   warnings with the user before anything is submitted. A player who is out (surrendered, booted,
@@ -1044,9 +1045,15 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   guess from chat tone), record it with `warapp_record_agreement` `exceptions` (`territories`, `turns`:
   one turn or `[from, to]` inclusive, `direction` `mine` — I may attack its covered territories — or
   `theirs` — it may attack or take mine, so the board watch raises no `broken` for it — and an optional
-  `note`, names scrubbed; any status), or pass `partner_approved: true` (optional `note`) to
+  `note`, names scrubbed; any status; on a pact, `parties` names the partners it covers — default every
+  partner — so a swap agreed with one partner does not open the land to the others; a `warapp_send_chat`
+  `exception` commitment takes the same `parties`, and only they need read the message; naming such an
+  exception's territories to any other player, the pact's other parties included, draws a disclosure
+  warning), or pass
+  `partner_approved: true` (optional `note`) to
   `warapp_submit_turn`, which records a one-turn `mine` exception for the territories hit once the orders
-  are committed (`exceptionsRecorded`; the preview's `truceExceptions` names agreement and territories).
+  are committed (`exceptionsRecorded`; the preview's `truceExceptions` names agreement and territories; on a
+  pact it covers the partner whose land was hit alone).
   Never together with `break_agreement` (refused as ambiguous); with no covered target it is ignored.
   An exception in force makes those territories normal targets in `warapp_plan_turn` and is listed under
   `relations` (`exceptions`) there and in `warapp_check_plan`; once its turns are over the truce binds

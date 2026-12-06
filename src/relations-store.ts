@@ -194,14 +194,15 @@ function capOf(v: unknown): AgreementCap | undefined {
 
 /**
  * A partner-approved exception read back, or `undefined` when it is unusable (files before it have none). Fields this
- * build does not know are kept as written (forward compatibility); an unusable `leave` is dropped.
+ * build does not know are kept as written (forward compatibility); an unusable `leave` is dropped, and an unusable
+ * `parties` reads as `[]` (covering no partner: fail safe).
  */
 function exceptionOf(v: unknown): AgreementException | undefined {
   if (!isRecord(v) || typeof v.id !== 'string' || !/^e\d{1,9}$/.test(v.id)) return undefined;
   if (typeof v.direction !== 'string' || !(EXCEPTION_DIRECTIONS as readonly string[]).includes(v.direction)) return undefined;
   const territories = ints(v.territories);
   if (!territories?.length || !isInt(v.fromTurn) || !isInt(v.toTurn) || v.fromTurn > v.toTurn || !isInt(v.recordedTurn)) return undefined;
-  const { id: _i, direction: _d, territories: _t, fromTurn: _f, toTurn: _o, recordedTurn: _r, note: _n, leave: _l, ...extras } = v;
+  const { id: _i, direction: _d, territories: _t, fromTurn: _f, toTurn: _o, recordedTurn: _r, note: _n, leave: _l, parties: _p, ...extras } = v;
   const e: AgreementException = {
     ...extras,
     id: v.id,
@@ -213,15 +214,24 @@ function exceptionOf(v: unknown): AgreementException | undefined {
   };
   if (typeof v.note === 'string' && v.note.length) e.note = v.note.slice(0, MAX_EXCEPTION_NOTE);
   if (v.direction === 'theirs' && isInt(v.leave) && v.leave >= 0) e.leave = v.leave;
+  // A pact exception's partners (distinct, ascending). Fail safe: a `parties` present but unusable (not a list of ids,
+  // or empty) covers no partner, so the truce still binds every one; only an absent field means every partner.
+  if ('parties' in v) {
+    const parties = ints(v.parties);
+    e.parties = parties?.length ? [...new Set(parties)].sort((x, y) => x - y) : [];
+  }
   return e;
 }
 
 const COMMITMENT_ID = /^c(\d{1,9})$/;
 
-/** #685: a pact commitment's other parties (2+ distinct ids, ascending); nothing when absent or unusable. */
-function partiesOf(v: unknown): { parties?: number[] } {
+/**
+ * #685: a pact commitment's other parties (2+ distinct ids, ascending; `min` 1 for an exception, which may be for one
+ * partner of a pact only); nothing when absent or unusable.
+ */
+function partiesOf(v: unknown, min = 2): { parties?: number[] } {
   const ids = ints(v);
-  return ids && ids.length >= 2 && ids.length < MAX_PARTIES && new Set(ids).size === ids.length ? { parties: [...ids].sort((x, y) => x - y) } : {};
+  return ids && ids.length >= min && ids.length < MAX_PARTIES && new Set(ids).size === ids.length ? { parties: [...ids].sort((x, y) => x - y) } : {};
 }
 
 /** A commitment read back, or `undefined` when it is unusable. */
@@ -258,7 +268,7 @@ export function commitmentOf(v: unknown): RecordedCommitment | undefined {
     }
     case 'exception':
       if (typeof v.agreement !== 'string' || !isInt(v.with) || typeof v.exception !== 'string' || !/^e\d{1,9}$/.test(v.exception)) return undefined;
-      return { ...base, kind: 'exception', agreement: v.agreement, with: v.with, exception: v.exception, ...partiesOf(v.parties), ...(v.backfilled === true ? { backfilled: true as const } : {}) };
+      return { ...base, kind: 'exception', agreement: v.agreement, with: v.with, exception: v.exception, ...partiesOf(v.parties, 1), ...(v.backfilled === true ? { backfilled: true as const } : {}) };
     case 'notice':
       if (typeof v.agreement !== 'string' || !isInt(v.with) || !isInt(v.endsTurn)) return undefined;
       return { ...base, kind: 'notice', agreement: v.agreement, with: v.with, ...partiesOf(v.parties), endsTurn: v.endsTurn };

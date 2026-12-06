@@ -14,7 +14,7 @@ import {
   pairwiseView,
   trucesWithMe,
 } from '../../src/analysis/pacts.js';
-import { newAgreement, planRelationsFrom, truceBreaksIn, type Agreement, type AgreementTerms, type RelationPlayer } from '../../src/analysis/relations.js';
+import { breachWatch, newAgreement, planRelationsFrom, truceBreaksIn, withExceptions, type Agreement, type AgreementTerms, type RelationPlayer } from '../../src/analysis/relations.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board, mine, neutral } from './helpers.js';
 
@@ -103,6 +103,61 @@ describe('pairwiseView and trucesWithMe', () => {
       ['p1', A, [2]],
       ['p1', B, [3]],
     ]);
+  });
+});
+
+// A pact's territory exception can name the partners it covers; absent, it covers every partner.
+describe('a pact exception scoped to some partners', () => {
+  const graph = buildGraph(lineMap());
+  const ex = (parties?: number[]) => ({
+    direction: 'theirs' as const,
+    territories: [2],
+    fromTurn: 4,
+    toTurn: 4,
+    recordedTurn: 4,
+    ...(parties ? { parties } : {}),
+  });
+  const scoped = withExceptions(pact([ME, B, C]), [ex([B])]);
+
+  it('pairwiseView keeps it for a named partner and drops it for the rest', () => {
+    expect(pairwiseView(scoped, ME, B).exceptions).toEqual([expect.objectContaining({ id: 'e1', territories: [2], parties: [B] })]);
+    expect(pairwiseView(scoped, ME, C)).not.toHaveProperty('exceptions');
+    const both = withExceptions(pact([ME, B, C]), [ex([B]), ex()]);
+    expect(pairwiseView(both, ME, C).exceptions!.map((e) => e.id)).toEqual(['e2']);
+  });
+
+  it('with no parties every partner keeps it, as before', () => {
+    const all = withExceptions(pact([ME, B, C]), [ex()]);
+    expect(pairwiseView(all, ME, B).exceptions).toEqual(all.exceptions);
+    expect(pairwiseView(all, ME, C).exceptions).toEqual(all.exceptions);
+  });
+
+  it('breachWatch: the named partner taking it is no break; another partner taking it is', () => {
+    const before = { turn: 4, board: board([mine(1, 5), mine(2, 3), mine(3, 3, B), mine(4, 3, C)]) };
+    const takenBy = (p: number) => ({ turn: 5, board: board([mine(1, 5), mine(2, 2, p), mine(3, 3, B), mine(4, 3, C)]) });
+    const watch = (partner: number) =>
+      breachWatch({ agreement: pairwiseView(scoped, ME, partner), graph, me: ME, boards: [before, takenBy(partner)] }).map((f) => f.kind);
+    expect(watch(B)).not.toContain('broken');
+    expect(watch(C)).toContain('broken');
+  });
+
+  it('planRelationsFrom keeps the territory covered for the partner it does not name', () => {
+    const b = board([mine(1, 5), mine(2, 3), mine(3, 3, B), mine(4, 3, C)]);
+    const { relations } = planRelationsFrom({
+      agreements: trucesWithMe([], [scoped], ME),
+      graph,
+      board: b,
+      boards: [{ turn: 4, board: b }],
+      me: ME,
+      turn: 4,
+      players: players(),
+      incomes: { mine: 10, opponents: new Map([[A, 5], [B, 5], [C, 5], [D, 5]]) },
+    });
+    const of = (p: number) => relations.find((r) => r.player === p)!;
+    expect(of(B).coveredMine).not.toContain(2);
+    expect(of(B).exceptions).toEqual([{ direction: 'theirs', territories: [2] }]);
+    expect(of(C).coveredMine).toContain(2);
+    expect(of(C)).not.toHaveProperty('exceptions');
   });
 });
 

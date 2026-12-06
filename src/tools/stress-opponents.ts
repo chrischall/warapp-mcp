@@ -90,11 +90,18 @@ export function stressOpponents(input: StressOpponentsInput) {
   // #332: in a commerce game, the armies my gold buys (as warapp_plan_turn and warapp_submit_turn have it).
   const commerce = commerceDeployOf(game, me, info, incomeOnBoard.income);
   const income = commerce ? commerce.armies : incomeOnBoard.income;
-  const earnedIncome = incomeOnBoard.cap ? incomeOnBoard.cap.uncapped : income;
   // PLAN-TEAMS D3: the cards in effect the decoder is sure of.
   const effect = boardCardsInEffect(game, me, turn, info);
   const sanctioned = sanctionMyIncome(incomeOnBoard.income, effect, { localDeployments: settings.localDeployments === true }).income;
   const estimateIncome = commerce ? commerceDeployOf(game, me, info, sanctioned)!.armies : sanctioned;
+  // My income as the planner's standing reads it (the profile's `income` in plan/estimates.ts, which its FFA ranking
+  // and leader test use): after the Sanctions on me, with the army cap's cut added back, and without my own
+  // Reinforcement card (#427: a one-off deploy, as an opponent's is). The planner's `committed` (#813's sure strikes)
+  // is taken off its income and added back, so it cancels and is not read here. In a commerce game `estimateIncome`
+  // is armies bought while `capCut` is in territory-income units; the planner adds the two the same way, so the
+  // figures agree. #180's leader test compares this with the estimates (tests/estimate-parity.test.ts pins it).
+  const capCut = incomeOnBoard.cap ? Math.max(0, Math.floor(incomeOnBoard.cap.uncapped - incomeOnBoard.cap.received)) : 0;
+  const earnedIncome = estimateIncome + capCut;
   const previousOrders = previous && turn !== null ? input.boards.find((b) => b.turn === turn - 1)?.orders : undefined;
   const estimateArgs: Parameters<typeof planEnemyEstimates>[0] = {
     graph,

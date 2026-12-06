@@ -1,7 +1,9 @@
 // warapp_plan_turn's default answer (owner, 2026-12-04, from a usage audit: the play loop reads a handful of fields
 // and the old compact answer had a median of 29 KB). Built from the `structured: true` answer (src/tools/plan-brief.ts),
 // so the figures are the same ones, slimmed: ids and `Name (id)` strings, the lists capped with what was left out
-// counted. Pure; report only (the plan and its orders are the same in every view).
+// counted. Pure; report only (the plan and its orders are the same in every view). Owner, 2026-12-05 (a 12-seat FFA's
+// default answer was 94K characters, 89% of it warnings and rationale): repeated warning and reasoning lines fold by
+// family, counted in `warningsOmitted` / `rationaleOmitted`; the safety lines (`SAFETY`) are never folded.
 import type { IntelReport } from '../analysis/intel.js';
 import type { PlanRelation, PlanRelationView } from '../analysis/plan/shared.js';
 import type { AgreementScope } from '../analysis/relations.js';
@@ -36,22 +38,339 @@ const cutLine = (l: string): string => {
   return cps.length > LEAN_RATIONALE_LINE_MAX ? `${cps.slice(0, LEAN_RATIONALE_LINE_MAX).join('')}…` : l;
 };
 
+/** The most rationale lines the default answer keeps once the repeated ones are folded (the rest counted). */
+export const LEAN_RATIONALE_MAX = 40;
+/** The most out-of-view stacks, and players out of sight, the default answer's warnings keep (the largest; the rest counted). */
+export const LEAN_STACKS_MAX = 3;
+/** The most ids a fold's summary line names before it counts the rest. */
+const FOLD_IDS_MAX = 20;
+
+/** What the default answer left out of a list of lines: how many, by family (owner, 2026-12-05). */
+export interface LeanOmitted {
+  count: number;
+  byKind: Record<string, number>;
+}
+
+/** Lines with what was folded or cut away counted; `omitted` absent when every line is kept whole. */
+export interface LeanLines {
+  lines: string[];
+  omitted?: LeanOmitted;
+}
+
 /**
- * The rationale with the idle-interior transfer lines (each one an order) folded into one count, and each line cut to
- * {@link LEAN_RATIONALE_LINE_MAX} characters. Warnings are never cut.
+ * One family's fold: the indices of its lines left out, the summary line and the index after whose line (or in whose
+ * place, when that line is left out too) the summary goes.
  */
-export function leanRationale(lines: readonly string[]): string[] {
-  const idle = lines.filter((l) => IDLE_TRANSFER.test(l)).length;
+interface Fold {
+  kind: string;
+  drop: readonly number[];
+  summary: string;
+  anchor: number;
+}
+
+/** The lines with each fold applied (every other line whole and in order), and the count of what was left out. */
+function applyFolds(lines: readonly string[], folds: readonly Fold[]): LeanLines {
+  const live = folds.filter((f) => f.drop.length);
+  if (!live.length) return { lines: [...lines] };
+  const dropped = new Set(live.flatMap((f) => f.drop));
   const out: string[] = [];
-  let said = false;
-  for (const l of lines) {
-    if (idle < 2 || !IDLE_TRANSFER.test(l)) out.push(cutLine(l));
-    else if (!said) {
-      out.push(`${idle} transfers move idle interior armies toward the front (each is in the orders).`);
-      said = true;
-    }
-  }
+  lines.forEach((l, i) => {
+    if (!dropped.has(i)) out.push(l);
+    for (const f of live) if (f.anchor === i) out.push(f.summary);
+  });
+  const byKind: Record<string, number> = {};
+  for (const f of live) byKind[f.kind] = (byKind[f.kind] ?? 0) + f.drop.length;
+  return { lines: out, omitted: { count: dropped.size, byKind } };
+}
+
+/** Two counts of what was left out, added by family. */
+function addOmitted(a: LeanOmitted | undefined, b: LeanOmitted | undefined): LeanOmitted | undefined {
+  if (!a || !b) return a ?? b;
+  const byKind = { ...a.byKind };
+  for (const [k, n] of Object.entries(b.byKind)) byKind[k] = (byKind[k] ?? 0) + n;
+  return { count: a.count + b.count, byKind };
+}
+
+/** Up to {@link FOLD_IDS_MAX} of `ids`, then how many more. */
+const idList = (ids: readonly (string | number)[]): string =>
+  ids.length > FOLD_IDS_MAX ? `${ids.slice(0, FOLD_IDS_MAX).join(', ')} and ${ids.length - FOLD_IDS_MAX} more` : ids.join(', ');
+const uniq = <T>(xs: readonly T[]): T[] => [...new Set(xs)];
+
+/** Each line's match of `re`, with its index (lines that do not match left out). */
+function matching(lines: readonly string[], re: RegExp, skip?: (l: string) => boolean): { i: number; m: RegExpExecArray }[] {
+  const out: { i: number; m: RegExpExecArray }[] = [];
+  lines.forEach((l, i) => {
+    if (skip?.(l)) return;
+    const m = re.exec(l);
+    if (m) out.push({ i, m });
+  });
   return out;
+}
+
+/** A family folded whole into one summary at its first line's place, when it has two lines or more. */
+function foldAll(kind: string, hits: readonly { i: number; m: RegExpExecArray }[], summary: (ms: RegExpExecArray[]) => string): Fold | undefined {
+  if (hits.length < 2) return undefined;
+  return { kind, drop: hits.map((h) => h.i), summary: summary(hits.map((h) => h.m)), anchor: hits[0]!.i };
+}
+
+/**
+ * A family cut to its `max` most important lines (by `rank`, lower first; ties in the planner's order), kept in the
+ * planner's order, with the summary after the last one kept. None when it has `max` lines or fewer.
+ */
+function keepTop(
+  kind: string,
+  hits: readonly { i: number; m: RegExpExecArray }[],
+  max: number,
+  rank: (m: RegExpExecArray) => readonly number[],
+  summary: (rest: RegExpExecArray[]) => string,
+): Fold | undefined {
+  if (hits.length <= max) return undefined;
+  const order = [...hits].sort((a, b) => {
+    const [ra, rb] = [rank(a.m), rank(b.m)];
+    for (let k = 0; k < ra.length; k++) if (ra[k] !== rb[k]) return ra[k]! - rb[k]!;
+    return a.i - b.i;
+  });
+  const kept = new Set(order.slice(0, max).map((h) => h.i));
+  const rest = hits.filter((h) => !kept.has(h.i));
+  return { kind, drop: rest.map((h) => h.i), summary: summary(rest.map((h) => h.m)), anchor: Math.max(...kept) };
+}
+
+/**
+ * The warnings the default answer never folds (owner, 2026-12-05): an unread private message, a surrender (owed, the
+ * surrender line), a stand-in, the coalition, a truce or pact, my commander, cards that must be played, orders already
+ * committed and an unreadable hand. A line of a folded family that reads as one of these stays whole, in its place.
+ */
+const SAFETY = /private message|surrender|stand-in|stand in|coalition|truce|\bpacts?\b|commander|must be played|committed|could not be read|unreadable/i;
+
+/** holds.ts's "could be taken next turn" line: the territory, the player and the armies that would take it. */
+const TAKEABLE = /^.+? \(#(\d+)\) \(\d+ armies[^)]*\) could be taken next turn: player (\d+) .*?, and (\d+) would do/;
+/** threats.ts's enemy deploy estimate, one per opponent. */
+const ENEMY_DEPLOY = /^Enemy deploy estimate for player (\d+): /;
+/** threats.ts's #731 fog prior cut. */
+const FOG_PRIOR = /^Player (\d+)'s fog prior ~(\d+) is (?:capped|halved) to ~(\d+)/;
+/** threats.ts's #568 tracked income raised. */
+const TRACK_RAISED = /^Player (\d+)'s tracked income ~(\d+) is raised to ~(\d+)/;
+/** threats.ts's #775 tracked income held back. */
+const TRACK_NOT_RAISED = /^Player (\d+)'s tracked income ~(\d+) is not raised to ~(\d+)/;
+/** threats.ts's stack out of view a turn ahead. */
+const STACK_OUT_OF_VIEW = /^Player (\d+)'s stack of (\d+) armies last seen on .+ is out of view and can stand on /;
+/** The tracker's out-of-sight line, once {@link leanFogWarnings} folded it one per player. */
+const PLAYER_OUT_OF_SIGHT = /^Player (.+?) has been out of sight .+? and has received at least (\d+) armies: /;
+
+/**
+ * The default answer's warnings (owner, 2026-12-05, from a 12-seat game whose warnings were 29K characters), each
+ * family folded only past its threshold, every other line whole and in order, and never a {@link SAFETY} line:
+ * - "could be taken next turn" past {@link LEAN_LIST_MAX}: the worst {@link LEAN_LIST_MAX} — the most at stake, the
+ *   larger of the bonus value behind the border (`bonusValueOf`) and the armies I would lose there (`stakeOf`, my
+ *   commander {@link LEAN_COMMANDER_STAKE}), then the smallest take — and "…and N more" naming the rest's territory ids
+ *   (`weakBorders` lists them too); a territory my orders move from (`pinned`) is never folded nor counted toward the cap;
+ * - two or more enemy deploy estimates: one line naming the players and pointing to `opponents[]` (estimate, source,
+ *   range), where each one's figures already are;
+ * - two or more fog priors capped or halved (#731), tracked incomes raised (#568) or not raised (#775): one line each,
+ *   with each player's figures;
+ * - stacks out of view (#428's a turn ahead) and players out of sight past {@link LEAN_STACKS_MAX}: the largest, and
+ *   "…and N more" naming the players.
+ * `omitted` counts the lines left out by family. Pure; the other views keep every line.
+ */
+export function leanWarnings(
+  lines: readonly string[],
+  opts: { bonusValueOf?: (territory: number) => number; stakeOf?: (territory: number) => number; pinned?: ReadonlySet<number> } = {},
+): LeanLines {
+  const safe = (l: string) => SAFETY.test(l);
+  const bonusValueOf = opts.bonusValueOf ?? (() => 0);
+  const stakeOf = opts.stakeOf ?? (() => 0);
+  const pinned = opts.pinned ?? new Set<number>();
+  const worth = (t: number) => Math.max(bonusValueOf(t), stakeOf(t));
+  const folds = [
+    keepTop(
+      'takeable',
+      matching(lines, TAKEABLE, safe).filter((h) => !pinned.has(Number(h.m[1]))),
+      LEAN_LIST_MAX,
+      (m) => [-worth(Number(m[1])), Number(m[3])],
+      (rest) =>
+        `…and ${rest.length} more borders could be taken next turn (${idList(rest.map((m) => `#${m[1]}`))}; players ${idList(uniq(rest.map((m) => m[2]!)))}); view "full" has each line.`,
+    ),
+    foldAll(
+      'enemyDeploy',
+      matching(lines, ENEMY_DEPLOY, safe),
+      (ms) =>
+        `Enemy deploy estimates for players ${idList(uniq(ms.map((m) => m[1]!)))}: each one's figure is opponents[].estimate, its basis opponents[].source and its spread opponents[].range; view "full" has each line.`,
+    ),
+    foldAll(
+      'fogPrior',
+      matching(lines, FOG_PRIOR, safe),
+      (ms) => `Fog priors capped or halved (#731) for players ${idList(ms.map((m) => `${m[1]} ~${m[2]}→~${m[3]}`))}; view "full" says why for each.`,
+    ),
+    foldAll(
+      'trackRaised',
+      matching(lines, TRACK_RAISED, safe),
+      (ms) => `Tracked incomes raised by past games' calibration (#568, draft) for players ${idList(ms.map((m) => `${m[1]} ~${m[2]}→~${m[3]}`))}; view "full" says why for each.`,
+    ),
+    foldAll(
+      'trackNotRaised',
+      matching(lines, TRACK_NOT_RAISED, safe),
+      (ms) => `Tracked incomes not raised (#775) for players ${idList(ms.map((m) => `${m[1]} ~${m[2]}`))}; view "full" says why for each.`,
+    ),
+    keepTop(
+      'stacksOutOfView',
+      matching(lines, STACK_OUT_OF_VIEW, safe),
+      LEAN_STACKS_MAX,
+      (m) => [-Number(m[2])],
+      (rest) =>
+        `…and ${rest.length} more stacks out of view could stand beside my borders by next turn (players ${idList(uniq(rest.map((m) => m[1]!)))}); view "full" has each line.`,
+    ),
+    keepTop(
+      'outOfSight',
+      matching(lines, PLAYER_OUT_OF_SIGHT, safe),
+      LEAN_STACKS_MAX,
+      (m) => [-Number(m[2])],
+      (rest) =>
+        `…and ${rest.length} more players out of sight could be banking stacks (players ${idList(uniq(rest.map((m) => m[1]!)))}); view "full" has each line.`,
+    ),
+  ].filter((f): f is Fold => f !== undefined);
+  return applyFolds(lines, folds);
+}
+
+/** targets.ts's fogged bonus members costed at what was last seen of them (#428, #201 picking board, #417 vacated land). */
+const FOGGED_MEMBER = /^(.+?): .+? \(#\d+\), fogged now, .+\(#(?:428|201|417)\)[.:]/;
+/** targets.ts's #167 wasteland surcharge per bonus. */
+const WASTELAND = /^.+? \(#\d+\): its \d+ fogged members? may be (?:a wasteland|wastelands) \(.+\): \+(\d+) armies expected\.$/;
+/** The planner's per-opponent analysis lines (threats.ts, report.ts), each naming one player by GameFeed id. */
+const OPPONENT_LINES: readonly RegExp[] = [
+  /^Player (\d+) deploys its ~\d+ in one place \(#420\)/,
+  /^Player (\d+) has put at most /,
+  /^Observed deploy for player (\d+),/,
+  /^Player (\d+)'s growth by stack,/,
+  /^Tracked income for player (\d+):/,
+  /^Each of the \d+ borders held against player (\d+) /,
+  /^Cover odds against player (\d+) /,
+  /^Player (\d+)'s stack of \d+ armies last seen on .+ left view: /,
+];
+const opponentOf = (l: string): number | undefined => {
+  for (const re of OPPONENT_LINES) {
+    const m = re.exec(l);
+    if (m) return Number(m[1]);
+  }
+  return undefined;
+};
+
+/** What my commander counts for when ranking the borders that could be taken: more than any stack, so never cut. */
+export const LEAN_COMMANDER_STAKE = 1_000_000;
+
+/**
+ * The armies at stake on each territory of mine after the plan (its armies on `board`, a hidden count as 0, plus its
+ * deploys and the armies moved in by transfers, less the armies moved out), my commander's territory after its walk
+ * counting {@link LEAN_COMMANDER_STAKE}; and the territories my orders move from (`pinned`: an attack's or a transfer's
+ * source, which an agent changing the orders needs; a deploy target is not pinned, its deploy counts in its stake).
+ * For {@link leanWarnings}. Pure.
+ */
+export function leanStakes(
+  board: { territories: readonly { territoryId: number; owner: { kind: string; playerId?: number }; armies: number | null; specialUnits?: readonly { kind: string; playerId: number }[] }[] },
+  me: number,
+  deploys: readonly { territoryId: number; armies: number }[],
+  moves: readonly { from: number; to: number; armies: number; kind: 'attack' | 'transfer'; commander?: true }[],
+): { stakeOf: (territory: number) => number; pinned: Set<number> } {
+  const armies = new Map<number, number>();
+  const commanders = new Set<number>();
+  for (const t of board.territories) {
+    if (t.owner.kind !== 'player' || t.owner.playerId !== me) continue;
+    armies.set(t.territoryId, t.armies ?? 0);
+    if (t.specialUnits?.some((u) => u.kind === 'commander' && u.playerId === me)) commanders.add(t.territoryId);
+  }
+  const add = (t: number, n: number) => {
+    if (armies.has(t)) armies.set(t, armies.get(t)! + n);
+  };
+  const pinned = new Set<number>();
+  for (const d of deploys) {
+    if (d.armies <= 0) continue;
+    add(d.territoryId, d.armies);
+  }
+  for (const m of moves) {
+    pinned.add(m.from);
+    add(m.from, -m.armies);
+    if (m.kind === 'transfer') add(m.to, m.armies);
+    if (m.commander && commanders.delete(m.from)) commanders.add(m.to);
+  }
+  const stakeOf = (t: number) => (commanders.has(t) ? LEAN_COMMANDER_STAKE : Math.max(0, armies.get(t) ?? 0));
+  return { stakeOf, pinned };
+}
+
+/**
+ * The opponents in contact this turn, by GameFeed id: those the border holds and the strikes name (the `structured:
+ * true` answer's `borders` and `strikes`, before the lean caps), those a "could be taken next turn" warning names, and
+ * those `near` holds — the caller passes `nearPlayers` (src/analysis/scale.ts): land within two steps of mine, one
+ * move away. Pure.
+ */
+export function leanContact(s: Rec, warnings: readonly string[], near: Iterable<number> = []): Set<number> {
+  const out = new Set<number>(near);
+  for (const b of arr(s.borders)) if (typeof b.opponent === 'number') out.add(b.opponent);
+  for (const r of arr(s.strikes)) if (typeof r.owner === 'number') out.add(r.owner);
+  for (const { m } of matching(warnings, TAKEABLE)) out.add(Number(m[2]));
+  return out;
+}
+
+/**
+ * The default answer's rationale (owner, 2026-12-05, from a 12-seat game whose rationale was 55K characters):
+ * - the idle-interior transfer lines (each one an order) folded into one count;
+ * - two or more fogged bonus members costed at what was last seen of them (#428) into one line naming the bonuses;
+ * - two or more #167 wasteland lines into one count;
+ * - with `contact`, the per-opponent analysis lines kept only for opponents in it, the rest folded into one line naming
+ *   the players (without it, all kept);
+ * - every order's reason kept; each line cut to {@link LEAN_RATIONALE_LINE_MAX} characters, and at most
+ *   {@link LEAN_RATIONALE_MAX} lines, the rest counted (`cap`).
+ * `omitted` counts the lines left out by family. Pure; the other views keep every line.
+ */
+export function leanRationale(lines: readonly string[], opts: { contact?: ReadonlySet<number> } = {}): LeanLines {
+  const idle = matching(lines, IDLE_TRANSFER);
+  const fogged = matching(lines, FOGGED_MEMBER);
+  const waste = matching(lines, WASTELAND);
+  const far = opts.contact
+    ? lines.flatMap((l, i) => {
+        const p = opponentOf(l);
+        return p !== undefined && !opts.contact!.has(p) ? [{ i, p }] : [];
+      })
+    : [];
+  const bonusesOf = (ms: RegExpExecArray[]) => {
+    const all = uniq(ms.flatMap((m) => m[1]!.match(/[^,]+? \(#\d+\)/g) ?? []).map((b) => b.trim()));
+    return all.length > 6 ? `${all.slice(0, 6).join(', ')} and ${all.length - 6} more bonuses` : all.join(', ');
+  };
+  const folds = [
+    foldAll('idleTransfers', idle, (ms) => `${ms.length} transfers move idle interior armies toward the front (each is in the orders).`),
+    foldAll(
+      'foggedMembers',
+      fogged,
+      (ms) => `${ms.length} fogged bonus members are costed at what was last seen of them (#428), in ${bonusesOf(ms)}; view "full" names each.`,
+    ),
+    foldAll(
+      'wastelands',
+      waste,
+      (ms) =>
+        `${ms.length} bonuses have fogged members that may be wastelands (#167): +${ms.reduce((n, m) => n + Number(m[1]), 0)} armies expected in all; view "full" has each.`,
+    ),
+    far.length
+      ? {
+          kind: 'opponentsNotInContact',
+          drop: far.map((f) => f.i),
+          summary: `${far.length} lines on players ${idList(uniq(far.map((f) => f.p)))} (not in contact this turn; view "full").`,
+          anchor: far[0]!.i,
+        }
+      : undefined,
+  ].filter((f): f is Fold => f !== undefined);
+  const folded = applyFolds(lines, folds);
+  const cut = folded.lines.map(cutLine);
+  if (cut.length <= LEAN_RATIONALE_MAX) return { lines: cut, ...(folded.omitted ? { omitted: folded.omitted } : {}) };
+  const over = cut.length - LEAN_RATIONALE_MAX;
+  return { lines: cut.slice(0, LEAN_RATIONALE_MAX), omitted: addOmitted(folded.omitted, { count: over, byKind: { cap: over } })! };
+}
+
+/** The default answer's pointer for what `strategy: true`'s static text says (view "full" keeps it). */
+export const LEAN_STRATEGY_MORE =
+  'The parts `facts` can name, the steps to build your own plan and the note on these options: view "full" with strategy: true.';
+
+/** `strategy: true`'s block in the default answer: its options and alternatives, the static menu text one pointer. Pure. */
+export function leanStrategy(v: Rec): Rec {
+  const { available: _a, steps: _s, note: _n, ...rest } = v;
+  return { ...rest, more: LEAN_STRATEGY_MORE };
 }
 
 /**
@@ -157,15 +476,24 @@ export function leanCards(c: { plays: unknown[]; discards: unknown[]; playRequir
   };
 }
 
-/** A card plan beside the plain one (`airliftPlan`, `bombPlan`, `blockadePlan`) without its static note; none when it found none. */
+/**
+ * A card plan beside the plain one (`airliftPlan`, `bombPlan`, `blockadePlan`) without its static note; none when it
+ * found none. The Airlift and Bomb plans, and an Emergency Blockade's, are planned again on a changed board, so their
+ * deploys and moves are their own: their `orders` stay whole (#932). Only a plain Blockade's `orders` are the plain
+ * plan's plus its card play (owner, 2026-12-05): there only the card plays stay, as `cardOrders`, with `orderCount` the
+ * orders it would send in all (view "full" has them).
+ */
 export function leanCardPlans(plans: readonly (Rec | undefined)[]): Rec {
   const out: Rec = {};
   for (const p of plans) {
     if (!p) continue;
     for (const [k, v] of Object.entries(p)) {
       if (!k.endsWith('Plan') || !isRecord(v)) continue;
-      const { note: _note, ...rest } = v;
-      out[k] = rest;
+      const { note: _note, orders, ...rest } = v;
+      const repeatsPlain = k === 'blockadePlan' && v.card === 'Blockade' && Array.isArray(orders);
+      out[k] = repeatsPlain
+        ? { ...rest, cardOrders: arr(orders).filter((o) => o.kind === 'card'), orderCount: (orders as unknown[]).length }
+        : { ...rest, ...(orders !== undefined ? { orders } : {}) };
     }
   }
   return out;

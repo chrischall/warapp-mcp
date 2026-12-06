@@ -186,7 +186,7 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerBeginTurnTool(server, live);
   registerScoutTool(server, live, deps.env ? { env: deps.env } : {});
   registerTurnTools(server, live, deps.env ? { env: deps.env } : {});
-  registerCheckPlanTool(server, live);
+  registerCheckPlanTool(server, live, deps.env ? { env: deps.env } : {});
   registerBuildOrdersTool(server, live);
   registerOpponentsTool(server, live, deps.env ? { env: deps.env } : {});
   // Reads the map statistics cache only when they are on (WARAPP_STATS=1, never hosted).

@@ -112,7 +112,16 @@ export type Commitment =
   /** `with`: the player promised (optional); `players` fixed targets, `among` the partner's pick of one. */
   | { kind: 'card-play'; card: PromisedCard; with?: number; players?: number[]; among?: number[]; due: CardPlayDue }
   /** The partner on `agreement` may take `territories` (mine) on turns `fromTurn`–`toTurn`; `leave`: at most N armies kept there. */
-  | { kind: 'exception'; agreement: string; territories: number[]; fromTurn: number; toTurn: number; leave?: number };
+  | {
+      kind: 'exception';
+      agreement: string;
+      territories: number[];
+      fromTurn: number;
+      toTurn: number;
+      leave?: number;
+      /** On a pact: the partners it covers (absent: every partner); kept on the exception, and only they need read the message. On a truce: only its partner. */
+      parties?: number[];
+    };
 
 /** A commitment as the ledger keeps it: name-free, with the turn it was sent and the turns it binds. */
 export type RecordedCommitment = { id: string; sentTurn: number } & (
@@ -473,7 +482,22 @@ function exceptionChange(c: Extract<Commitment, { kind: 'exception' }>, o: Agree
   if (c.leave !== undefined && (!Number.isInteger(c.leave) || c.leave < 0)) return { refused: '`leave` is a count of armies, 0 or more' };
   const territories = [...new Set(c.territories)].sort((x, y) => x - y);
   if (!territories.length) return { refused: 'an exception names one or more territories' };
-  const agreement = withExceptions(a, [{ direction: 'theirs', territories, fromTurn: c.fromTurn, toTurn: c.toTurn, recordedTurn: turn, ...(c.leave !== undefined ? { leave: c.leave } : {}) }]);
+  // Its partners, as warapp_record_agreement takes them: on a pact, partners other than me (kept on the exception, so
+  // `pairwiseView` drops it from the rest); on a truce, only its partner (nothing to keep).
+  let parties: number[] | undefined;
+  if (c.parties !== undefined) {
+    const partners = pact ? partnersOf(pact, me) : [a.with];
+    const ids = [...new Set(c.parties)].sort((x, y) => x - y);
+    const bad = ids.find((p) => !partners.includes(p));
+    if (bad !== undefined || !ids.length)
+      return {
+        refused: `an exception's \`parties\` must be ${pact ? `partners of pact ${pact.id}` : `the partner of agreement ${a.id}`}: ${bad === undefined ? 'none given' : `player ${bad} is ${bad === me ? 'you' : 'not one'}`}`,
+      };
+    if (pact) parties = ids;
+  }
+  const agreement = withExceptions(a, [
+    { direction: 'theirs', territories, fromTurn: c.fromTurn, toTurn: c.toTurn, recordedTurn: turn, ...(c.leave !== undefined ? { leave: c.leave } : {}), ...(parties ? { parties } : {}) },
+  ]);
   return { agreement, before: a, created: false };
 }
 
@@ -639,18 +663,20 @@ export function checkCommitments(
       if (notMine !== undefined) return out({ refused: `territory ${notMine} is not yours on your board: an exception gives the partner only territory of yours` });
       const outside = e.territories.find((t) => !covered.has(t));
       if (outside !== undefined) return out({ refused: `${agreementName(a, me)} does not cover territory ${outside}: there is nothing to except` });
-      for (const p of partners) {
+      // An exception for some partners only goes to them: the rest need not read it (nor should, if it is private).
+      const told = e.parties ?? partners;
+      for (const p of told) {
         const unread = audienceRefusal(audience, p, players, pactOne ? 'a party to the truce' : undefined);
         if (unread) return out({ refused: unread });
       }
       if (pactOne) pacts = [...pacts.filter((x) => x.id !== a.id), a];
       else agreements = [...agreements.filter((x) => x.id !== a.id), a];
-      const who = pactOne ? `players ${listIds(partners)}` : `player ${a.with}`;
+      const who = pactOne ? `${told.length === 1 ? 'player' : 'players'} ${listIds(told)}` : `player ${a.with}`;
       return out({
         carried:
           `${agreementName(a, me)}: ${who} may take ${e.territories.length === 1 ? 'territory' : 'territories'} ${listIds(e.territories)} on turns ${e.fromTurn}–${e.toTurn} ` +
           `(a \`theirs\` exception ${e.id}, no break)${e.leave !== undefined ? `, with at most ${e.leave} ${e.leave === 1 ? 'army' : 'armies'} left on each` : ''}; later orders are warned on when they leave more or attack one`,
-        record: { sentTurn: turn, kind: 'exception', agreement: a.id, with: a.with, exception: e.id, ...(pactOne ? { parties: partners } : {}) },
+        record: { sentTurn: turn, kind: 'exception', agreement: a.id, with: pactOne ? told[0]! : a.with, exception: e.id, ...(pactOne ? { parties: told } : {}) },
         change,
       });
     }

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { withPathLock } from '../src/path-lock.js';
-import { entryKey, legacyEntryKey, playerRecordPath } from '../src/player-record-store.js';
+import { entryKey, legacyEntryKey, playerRecordPath, readPlayerRecord } from '../src/player-record-store.js';
 import { withLedgerLock } from '../src/relations-store.js';
 import { Method } from '../src/protocol/methods.js';
 import { PRIVATE_MESSAGING_OFF, PRIVATE_MESSAGING_UNREAD } from '../src/private-messaging.js';
@@ -805,6 +805,70 @@ describe('truce exceptions the partner approved', () => {
       exceptions: [{ id: 'e1', direction: 'mine', territories: [158], fromTurn: 3, toTurn: 3, note: `Player ${BOB.feed} agreed in chat` }],
     });
     expect(tallies()).toMatchObject({ brokenByMe: 0, exceptionsMine: 1 });
+  });
+
+  // A pact's exception can name the partners it covers (the owner, 2026-12-05): the others still see the territory covered.
+  type PactFile = { pacts?: Array<{ id: string; exceptions?: Array<Ex & { parties?: number[] }> }> };
+  const pactFile = () => ledgerFile() as unknown as PactFile;
+  const talliesOf = async (id: string) => {
+    const r = await readPlayerRecord(h!.dataDir, Number(id));
+    if (r === null || r === 'off' || r === 'unreadable') throw new Error(`no record for ${id}`);
+    return r.tallies;
+  };
+
+  it('warapp_record_agreement: a pact exception with `parties` covers those partners only, shown and counted for them alone', async () => {
+    h = await liveHarness({ feed: [game('2')] });
+    payload(await record({ parties: ['Ann', 'Bob', 'Cat'], status: 'agreed' }));
+    payload(await record({ agreement_id: 'p1', exceptions: [{ territories: [161], turns: 3, direction: 'theirs', parties: ['Bob'] }] }));
+    expect(pactFile().pacts![0]!.exceptions).toEqual([
+      { id: 'e1', direction: 'theirs', territories: [161], fromTurn: 3, toTurn: 3, recordedTurn: 3, parties: [Number(BOB.feed)] },
+    ]);
+    const rel = payload<{ agreements: Array<{ id: string; exceptions?: Array<{ parties?: Array<{ id: number }> }> }> }>(
+      await h.call('warapp_get_relations', { game_id: GAME, player: 'Ann' }),
+    );
+    expect(rel.agreements.find((a) => a.id === 'p1')!.exceptions![0]!.parties).toEqual([expect.objectContaining({ id: Number(BOB.feed) })]);
+    expect((await talliesOf(BOB.feed)).exceptionsTheirs).toBe(1);
+    expect((await talliesOf(CAT.feed)).exceptionsTheirs).toBe(0);
+  });
+
+  it('warapp_record_agreement refuses `parties` naming me or a player not in the pact, before anything is written', async () => {
+    h = await liveHarness({ feed: [game('2')] });
+    payload(await record({ parties: ['Ann', 'Bob', 'Cat'], status: 'agreed' }));
+    const before = readFileSync(join(h.dataDir, 'relations', `${GAME}-${ANN.feed}.json`), 'utf8');
+    expect(textOf(await record({ agreement_id: 'p1', exceptions: [{ territories: [161], turns: 3, direction: 'theirs', parties: ['Ann'] }] }))).toMatch(
+      /`parties` must be partners of pact p1: player \d+ is you.*nothing was recorded/s,
+    );
+    expect(textOf(await record({ agreement_id: 'p1', exceptions: [{ territories: [161], turns: 3, direction: 'theirs', parties: ['Bob', 1003] }] }))).toMatch(
+      /`parties` must be partners of pact p1: player 1003 is not one.*nothing was recorded/s,
+    );
+    expect(readFileSync(join(h.dataDir, 'relations', `${GAME}-${ANN.feed}.json`), 'utf8')).toBe(before);
+  });
+
+  it('warapp_record_agreement on a two-party truce takes `parties` only as its partner', async () => {
+    h = await liveHarness({ feed: [game('2')] });
+    payload(await record({ with: 'Bob', status: 'agreed' }));
+    expect(textOf(await record({ agreement_id: 'a1', exceptions: [{ territories: [158], turns: 3, parties: ['Cat'] }] }))).toMatch(
+      /`parties` must be the partner of agreement a1: player \d+ is not one.*nothing was recorded/s,
+    );
+    expect(ledgerFile().agreements[0]!.exceptions).toBeUndefined();
+    payload(await record({ agreement_id: 'a1', exceptions: [{ territories: [158], turns: 3, parties: ['Bob'] }] }));
+    expect(ledgerFile().agreements[0]!.exceptions).toEqual([{ id: 'e1', direction: 'mine', territories: [158], fromTurn: 3, toTurn: 3, recordedTurn: 3 }]);
+  });
+
+  it('partner_approved on a pact records the exception for the partner who agreed alone', async () => {
+    const sent: unknown[] = [];
+    h = await liveHarness({ feed: [game('2'), game('2'), game('2'), game('3')], pages: ME_PAGE, warapp: withOrders(sent) });
+    payload(await record({ parties: ['Ann', 'Bob', 'Cat'], status: 'agreed' }));
+    const preview = payload<{ confirmToken: string; preview: { truceExceptions: unknown[] } }>(await submit({ partner_approved: true }));
+    expect(preview.preview.truceExceptions).toEqual([{ agreement: 'p1', with: Number(BOB.feed), turn: 3, territories: [expect.objectContaining({ id: 158 })] }]);
+    const done = payload<{ outcome: string; exceptionsRecorded: unknown[] }>(await submit({ partner_approved: true, confirmToken: preview.confirmToken }));
+    expect(done.outcome).toBe('confirmed');
+    expect(done.exceptionsRecorded).toEqual([expect.objectContaining({ agreement: 'p1', ledger: 'recorded', id: 'e1' })]);
+    expect(pactFile().pacts![0]!.exceptions).toEqual([
+      { id: 'e1', direction: 'mine', territories: [158], fromTurn: 3, toTurn: 3, recordedTurn: 3, parties: [Number(BOB.feed)] },
+    ]);
+    expect((await talliesOf(BOB.feed)).exceptionsMine).toBe(1);
+    expect((await talliesOf(CAT.feed)).exceptionsMine).toBe(0);
   });
 
   it('partner_approved with break_agreement is refused as ambiguous; with no covered target it is ignored with a note', async () => {

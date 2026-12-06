@@ -13,7 +13,8 @@ import {
 } from '../src/tools/live-context.js';
 import { withToolConfig } from '../src/tools/hints.js';
 import { mockWarappBridge } from './bridge-mock.js';
-import { payload } from './helpers.js';
+import { runWriteCall } from '../src/tools/write-call.js';
+import { payload, textOf } from './helpers.js';
 import { GAME, GOOD, harness as turnHarness } from './turn-calls-fixture.js';
 
 const INVITE = 'https://war.app/InviteToken';
@@ -329,15 +330,59 @@ describe("requireApprovedAccount (a write's execute step)", () => {
     expect(waits).toEqual([500]);
   });
 
-  it('unreadable twice: refused after two reads, the hint saying to preview again rather than retry warapp_confirm', async () => {
-    const r = reading([undefined, undefined]);
-    const e = await requireApprovedAccount(r.ctx, '3312345644').catch((x: unknown) => x);
+  const refusal = async (p: Promise<void>) => {
+    const e = await p.catch((x: unknown) => x);
     expect(e).toBeInstanceOf(McpToolError);
     expect((e as McpToolError).message).toMatch(/Could not confirm which war.app account is signed in.*nothing was sent/);
-    expect((e as McpToolError).hint).toMatch(/used up/);
-    expect((e as McpToolError).hint).toMatch(/do not retry warapp_confirm/);
-    expect((e as McpToolError).hint).toMatch(/warapp_check_plan with prepare_submit/);
+    return (e as McpToolError).hint ?? '';
+  };
+
+  it('unreadable twice outside a token confirm (an ungated write, an elicitation): refused after two reads, a neutral hint', async () => {
+    const r = reading([undefined, undefined]);
+    const hint = await refusal(requireApprovedAccount(r.ctx, '3312345644'));
+    expect(hint).toMatch(/preview the action again/);
+    expect(hint).not.toMatch(/confirmToken|warapp_confirm|warapp_check_plan/);
     expect(r.calls).toHaveLength(2);
+    const ungated = reading([undefined, undefined]);
+    const hint2 = await refusal(runWriteCall({ tool: 'warapp_mark_chat_read', byToken: false }, () => requireApprovedAccount(ungated.ctx, '3312345644')));
+    expect(hint2).toBe(hint);
+  });
+
+  it('unreadable twice on a token confirm: the hint says the token is used up, and names the turn path only for submit_turn', async () => {
+    const other = await refusal(
+      runWriteCall({ tool: 'warapp_surrender', byToken: true }, () => requireApprovedAccount(reading([undefined, undefined]).ctx, '3312345644')),
+    );
+    expect(other).toMatch(/used up/);
+    expect(other).toMatch(/do not retry warapp_confirm/);
+    expect(other).not.toMatch(/warapp_check_plan/);
+    const turn = await refusal(
+      runWriteCall({ tool: 'warapp_submit_turn', byToken: true }, () => requireApprovedAccount(reading([undefined, undefined]).ctx, '3312345644')),
+    );
+    expect(turn).toMatch(/used up/);
+    expect(turn).toMatch(/warapp_check_plan with prepare_submit/);
+  });
+
+  it('a slow failed read (over the fast-failure bound, a bridged timeout) is not read again', async () => {
+    let clock = 0;
+    ACCOUNT_READ_RETRY.now = () => clock;
+    const calls: number[] = [];
+    const ctx = {
+      myInviteToken: async () => {
+        calls.push(clock);
+        clock += ACCOUNT_READ_RETRY.fastFailMs + 1;
+        return undefined;
+      },
+    };
+    await refusal(requireApprovedAccount(ctx, '3312345644'));
+    expect(calls).toHaveLength(1);
+    expect(waits).toEqual([]);
+    expect(original.fastFailMs).toBe(5_000);
+    // One just within the bound is read again.
+    clock = 0;
+    const fast = { myInviteToken: async () => ((clock += ACCOUNT_READ_RETRY.fastFailMs), undefined) };
+    await refusal(requireApprovedAccount(fast, '3312345644'));
+    expect(waits).toEqual([500]);
+    expect(typeof original.now()).toBe('number');
   });
 
   it('a read of a different account is refused at once, with no second read', async () => {
@@ -358,10 +403,9 @@ describe("requireApprovedAccount (a write's execute step)", () => {
     expect(r.calls).toEqual([]);
   });
 
-  it("end to end: an account read that fails once in warapp_confirm's execute step still commits, sent once", async () => {
-    // Each InviteToken read during the confirm notes how many SendOrders had gone out; `failAt` (1-based) answers
-    // nothing once.
-    const run = async (failAt?: number) => {
+  // Each InviteToken read during the confirm notes how many SendOrders had gone out; the reads `failAt` lists (1-based)
+  // answer nothing.
+  const run = async (...failAt: number[]) => {
       const s = await turnHarness();
       const page = s.pages[INVITE];
       const reads: number[] = [];
@@ -371,7 +415,7 @@ describe("requireApprovedAccount (a write's execute step)", () => {
         get: () => {
           if (!counting) return page;
           reads.push(s.sent.length);
-          return reads.length === failAt ? undefined : page;
+          return failAt.includes(reads.length) ? undefined : page;
         },
       });
       try {
@@ -384,7 +428,9 @@ describe("requireApprovedAccount (a write's execute step)", () => {
       } finally {
         await s.h.harness.close();
       }
-    };
+  };
+
+  it("end to end: an account read that fails once in warapp_confirm's execute step still commits, sent once", async () => {
     const baseline = await run();
     expect(baseline.sent).toBe(1);
     // The execute step's read is the last one before SendOrders went out.
@@ -395,5 +441,16 @@ describe("requireApprovedAccount (a write's execute step)", () => {
     expect(r.sent).toBe(1);
     expect(r.reads.filter((sent) => sent === 0)).toHaveLength(executeRead + 1);
     expect(waits).toEqual([500]);
+  });
+
+  it('end to end: both reads failing in warapp_confirm refuses, nothing sent, with the token-confirm turn hint', async () => {
+    const baseline = await run();
+    const executeRead = baseline.reads.lastIndexOf(0) + 1;
+    const r = await run(executeRead, executeRead + 1);
+    expect(r.done.isError).toBe(true);
+    expect(textOf(r.done)).toMatch(/Could not confirm which war.app account/);
+    expect(textOf(r.done)).toMatch(/used up/);
+    expect(textOf(r.done)).toMatch(/warapp_check_plan with prepare_submit/);
+    expect(r.sent).toBe(0);
   });
 });

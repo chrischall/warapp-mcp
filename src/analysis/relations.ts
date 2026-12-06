@@ -234,6 +234,12 @@ export interface AgreementException {
    * runs (owner decision: "at most N" — more is warned on, fewer never). Absent: no count promised.
    */
   leave?: number;
+  /**
+   * A pact only: the partners (GameFeed ids, ascending) it covers — the player meant it for these alone; each
+   * other partner's pairwise view leaves it out (`pairwiseView`). Absent: every partner (a two-party truce's
+   * one partner, or every party of a pact).
+   */
+  parties?: number[];
 }
 
 /** The next exception id on `a`: `e1`, `e2`, … */

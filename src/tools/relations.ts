@@ -299,6 +299,8 @@ function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, run
             inForce: e.fromTurn <= turn && turn <= e.toTurn,
             recordedTurn: e.recordedTurn,
             ...(e.leave !== undefined ? { leave: e.leave } : {}),
+            // A pact exception for some partners only: those (absent: every partner).
+            ...(e.parties !== undefined ? { parties: e.parties.map(player) } : {}),
             ...(e.note !== undefined ? { note: untrustedText(e.note) } : {}),
             ...((link) => (link ? { commitment: link.id, ...(link.kind === 'exception' && link.backfilled ? { backfilled: true } : {}) } : {}))(linkOf(e.id)),
           })),
@@ -548,8 +550,8 @@ export interface ExceptionRecorded {
 
 /**
  * `warapp_submit_turn`'s `partner_approved`: record, once the orders are committed, a one-turn `mine`
- * exception on each agreement the orders hit (its territories hit, the note already scrubbed) — under the
- * ledger's lock, then the partner's player record (D5: an exception, never a break). Never throws.
+ * exception on each agreement the orders hit (its territories hit, the note already scrubbed; on a pact for `with`,
+ * the partner who agreed, alone: `parties: [with]`) — under the ledger's lock, then the partner's player record (D5: an exception, never a break). Never throws.
  */
 export async function recordPartnerApproved(o: {
   dir: string;
@@ -557,7 +559,7 @@ export async function recordPartnerApproved(o: {
   game: Game;
   me: Player;
   map: GameMap;
-  exceptions: readonly { agreement: string; territories: readonly number[]; note?: string }[];
+  exceptions: readonly { agreement: string; with?: number; territories: readonly number[]; note?: string }[];
   turn: number;
 }): Promise<ExceptionRecorded[]> {
   const { dir, env, game, me, map, turn } = o;
@@ -573,8 +575,16 @@ export async function recordPartnerApproved(o: {
         const territories = [...new Set(x.territories)].sort((a, b) => a - b);
         const pact = ledger.pacts?.find((a) => a.id === x.agreement);
         if (pact) {
-          // #680: a pact's exception applies to every partner's view of it.
-          const ex: Omit<AgreementException, 'id'> = { direction: 'mine', territories, fromTurn: turn, toTurn: turn, recordedTurn: turn, ...(x.note ? { note: x.note } : {}) };
+          // #680: on a pact the exception covers the partner who agreed (`with`) alone; with none named, every partner.
+          const ex: Omit<AgreementException, 'id'> = {
+            direction: 'mine',
+            territories,
+            fromTurn: turn,
+            toTurn: turn,
+            recordedTurn: turn,
+            ...(x.note ? { note: x.note } : {}),
+            ...(x.with !== undefined ? { parties: [x.with] } : {}),
+          };
           const moved = withExceptions(pact, [ex]);
           const next = { ...ledger, pacts: [...(ledger.pacts ?? []).filter((a) => a.id !== pact.id), moved] };
           if (!(await writeLedger(dir, next))) {
@@ -682,7 +692,15 @@ export async function recordCommitments(o: {
               ? { sentTurn: turn, kind: 'notice', agreement: a.id, with: a.with, ...parties, endsTurn: record.kind === 'notice' ? record.endsTurn : turn + a.terms.noticeTurns }
               : c.kind === 'exception'
                 ? // The exception's id as the ledger now numbers it (a `theirs` exception, linked from the commitment).
-                  { sentTurn: turn, kind: 'exception', agreement: a.id, with: a.with, exception: a.exceptions!.at(-1)!.id, ...parties }
+                  // An exception for some partners only is linked to them alone (the warnings read its holders from them).
+                  ((e) => ({
+                    sentTurn: turn,
+                    kind: 'exception' as const,
+                    agreement: a.id,
+                    with: e.parties?.[0] ?? a.with,
+                    exception: e.id,
+                    ...(e.parties ? { parties: e.parties } : parties),
+                  }))(a.exceptions!.at(-1)!)
                 : { sentTurn: turn, kind: c.kind, agreement: a.id, with: a.with, ...parties };
           out.push({ index, kind: c.kind, agreement: { id: a.id, status: a.status } });
         } else {
@@ -1057,11 +1075,21 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
                 .optional()
                 .describe('mine (default): the partner agreed I may attack these; theirs: I agreed the partner may attack or take these of mine.'),
               note: z.string().max(MAX_EXCEPTION_NOTE).optional().describe("The owner's own words on what was agreed (player names are scrubbed)."),
+              parties: z
+                .array(playerRef)
+                .min(1)
+                .max(MAX_PARTIES)
+                .optional()
+                .describe(
+                  'A pact: the partners (names or GameFeed ids) it covers — each a party other than you; the other partners still see the territories covered. Omit: every partner. On a two-party truce only its partner.',
+                ),
             }),
           )
           .max(10)
           .optional()
-          .describe('Partner-approved exceptions to add: attacks the partner agreed to, which are no break. Any status.'),
+          .describe(
+            'Partner-approved exceptions to add: attacks the partner agreed to, which are no break. Any status. On a pact, `parties` names the partners it covers (default every partner).',
+          ),
         coordination: z
           .array(
             z.object({
@@ -1190,11 +1218,27 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
         return t;
       };
 
-      /** The exceptions `args` add, resolved and checked: territories by id, turns in order, the note scrubbed. */
-      const exceptionsFrom = (): Omit<AgreementException, 'id'>[] =>
+      /**
+       * The exceptions `args` add to `a`, resolved and checked: territories by id, turns in order, the note scrubbed, and
+       * `parties` — on a pact each a party other than me (kept, ascending); on a two-party truce only its partner (then
+       * dropped: the one partner is every partner).
+       */
+      const exceptionsFrom = (a: Agreement): Omit<AgreementException, 'id'>[] =>
         (args.exceptions ?? []).map((x) => {
           const [fromTurn, toTurn] = typeof x.turns === 'number' ? [x.turns, x.turns] : [x.turns[0]!, x.turns[1]!];
           if (fromTurn > toTurn) refuse(`An exception's turns [${fromTurn}, ${toTurn}] run backwards`, 'Give [from, to] with from ≤ to, or one turn.');
+          let parties: number[] | undefined;
+          if (x.parties !== undefined) {
+            const partners = a.parties ? a.parties.filter((p) => p !== me.id) : [a.with];
+            const ids = [...new Set(x.parties.map((r) => resolvePlayer(game.players, r).id))].sort((p, q) => p - q);
+            for (const id of ids)
+              if (!partners.includes(id))
+                refuse(
+                  `An exception's \`parties\` must be ${a.parties ? `partners of pact ${a.id}` : `the partner of agreement ${a.id}`}: player ${id} is ${id === me.id ? 'you' : 'not one'}`,
+                  `Name ${a.parties ? 'the partners it covers' : `player ${a.with}, or omit \`parties\``} (${partners.join(', ')}).`,
+                );
+            if (a.parties) parties = ids;
+          }
           const note = exceptionNote(x.note, game);
           return {
             direction: x.direction ?? 'mine',
@@ -1203,6 +1247,7 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
             toTurn,
             recordedTurn: turn,
             ...(note ? { note } : {}),
+            ...(parties ? { parties } : {}),
           };
         });
 
@@ -1381,7 +1426,7 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           if (pact.status !== 'broken-by-me') refuse('`retaliated` applies only after broken-by-me', 'Record it on the agreement you broke.');
           pact = { ...pact, retaliated: args.retaliated };
         }
-        if (args.exceptions?.length) pact = withExceptions(pact, exceptionsFrom());
+        if (args.exceptions?.length) pact = withExceptions(pact, exceptionsFrom(pact));
         if (capsGiven) {
           if (TERMINAL_STATUSES.has(pact.status))
             refuse(`Agreement ${pact.id} is ${pact.status}: caps apply only while it is proposed, agreed or in notice`, 'Record a new agreement to promise a cap.');
@@ -1448,7 +1493,7 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
             agreement = { ...agreement, retaliated: args.retaliated };
           }
         }
-        if (args.exceptions?.length) agreement = withExceptions(agreement, exceptionsFrom());
+        if (args.exceptions?.length) agreement = withExceptions(agreement, exceptionsFrom(agreement));
         if (capsGiven) {
           if (TERMINAL_STATUSES.has(agreement.status))
             refuse(`Agreement ${agreement.id} is ${agreement.status}: caps apply only while it is proposed, agreed or in notice`, 'Record a new agreement to promise a cap.');

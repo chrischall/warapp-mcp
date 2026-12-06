@@ -101,6 +101,15 @@ const exceptionArg = z
       .union([z.coerce.number().int().min(1), z.array(z.coerce.number().int().min(1)).length(2)])
       .describe('One turn, or [from, to] (inclusive), from this turn on.'),
     leave: z.coerce.number().int().min(0).optional().describe('The most armies you keep on each while it runs ("at most N"; more is warned on, fewer never).'),
+    parties: z
+      .array(ref)
+      .min(1)
+      .max(MAX_PARTIES - 1)
+      .optional()
+      .describe(
+        'On a pact: the partners (names or GameFeed ids) it is for, not you; the others stay bound there, and only these need read the ' +
+          'message. Absent: every partner. On a two-party truce only its partner.',
+      ),
   })
   .describe(
     "A territory handover: recorded as a `theirs` exception on the agreement (the partner's take is no break), linked from the " +
@@ -279,6 +288,7 @@ export function resolveCommitments(game: Game, map: GameMap, args: readonly Comm
           fromTurn,
           toTurn,
           ...(a.leave !== undefined ? { leave: a.leave } : {}),
+          ...(a.parties !== undefined ? { parties: a.parties.map(pid) } : {}),
         };
       }
     }

@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { pairwiseView } from '../src/analysis/pacts.js';
 import { newAgreement } from '../src/analysis/relations.js';
 import { commitmentOf, nextCommitmentId, readLedger, readLedgerForWrite, recordCardPlaysFulfilled, relationsPath, writeLedger } from '../src/relations-store.js';
 
@@ -74,6 +75,37 @@ describe('forward compatibility', () => {
     expect(written.commitments[1]).toEqual({ id: 'c2', sentTurn: 3, kind: 'future-kind', with: P, whatever: [1, 2] });
     expect(written.agreements[0].exceptions[0].future).toEqual({ x: 1 });
     expect((await readLedger(dir, GAME, ME))?.commitments?.map((c) => c.id)).toEqual(['c1', 'c3', 'c4']);
+  });
+});
+
+describe("a pact exception's parties", () => {
+  it('survive a write and a read; an older file without them still reads; unusable ones cover no partner', async () => {
+    const dir = tmp();
+    const pact = { ...newAgreement('p1', P, 'agreed', 2, { scope: 'all', noticeTurns: 1 }), parties: [ME, P, 3333] };
+    const ex = { direction: 'theirs' as const, territories: [4], fromTurn: 3, toTurn: 4, recordedTurn: 3 };
+    expect(
+      await writeLedger(dir, { gameId: GAME, playerId: ME, agreements: [], pacts: [{ ...pact, exceptions: [{ id: 'e1', ...ex, parties: [P] }, { id: 'e2', ...ex }] }], usage: {} }),
+    ).toBe(true);
+    const read = await readLedger(dir, GAME, ME);
+    expect(read?.pacts?.[0]!.exceptions).toEqual([{ id: 'e1', ...ex, parties: [P] }, { id: 'e2', ...ex }]);
+    // Fail safe: unusable parties (not ids, none, not a list) cover no partner — the truce still binds — never every one.
+    const file = JSON.parse(readFileSync(relationsPath(dir, GAME, ME), 'utf8'));
+    file.pacts[0].exceptions = [
+      { id: 'e1', ...ex, parties: ['x'] },
+      { id: 'e2', ...ex, parties: [] },
+      { id: 'e3', ...ex, parties: [3333, P, P] },
+      { id: 'e4', ...ex, parties: 'everyone' },
+      { id: 'e5', ...ex, parties: null },
+      { id: 'e6', ...ex },
+    ];
+    writeFileSync(relationsPath(dir, GAME, ME), JSON.stringify(file));
+    const again = await readLedger(dir, GAME, ME);
+    const read2 = again!.pacts![0]!;
+    expect(read2.exceptions!.map((e) => e.parties)).toEqual([[], [], [P, 3333], [], [], undefined]);
+    expect(read2.exceptions![5]).not.toHaveProperty('parties');
+    // In use: an exception covering no partner leaves every partner's view, so the truce still binds them all.
+    expect(pairwiseView(read2, ME, P).exceptions!.map((e) => e.id)).toEqual(['e3', 'e6']);
+    expect(pairwiseView(read2, ME, 3333).exceptions!.map((e) => e.id)).toEqual(['e3', 'e6']);
   });
 });
 
