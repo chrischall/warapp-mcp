@@ -44,9 +44,15 @@ describe('warapp_check_plan prepare_submit', () => {
     expect(p.submit.approval).toMatch(/expect_tool/);
     expect(p.submit.approval).toMatch(/not permission/);
     expect(p.submit.approval).toMatch(/owner/);
-    // The same preview submit_turn shows for the same orders.
+    // The same preview submit_turn shows for the same orders: whole in view "full"; by default the attacks sure to win
+    // are counted, not listed (owner, 2026-12-06), and nothing else of it changes.
     const own = payload<Phase1>(await h!.call('warapp_submit_turn', { game_id: GAME, orders: GOOD }));
-    expect(p.submit.preview).toEqual(own.preview);
+    const ownPreview = own.preview as Record<string, unknown>;
+    expect({ ...p.submit.preview, attacks: ownPreview.attacks }).toEqual(ownPreview);
+    expect((p.submit as unknown as { previewFolded: Record<string, unknown> }).previewFolded).toMatchObject({ attacks: { sure: expect.any(Number) } });
+    const full = payload<Prepared>(await check({ prepare_submit: true, view: 'full' }));
+    expect(full.submit.preview).toEqual(own.preview);
+    expect(full.submit).not.toHaveProperty('previewFolded');
     expect(s.sent).toEqual([]);
     // The token-only confirm sends the checked orders once.
     const done = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken, expect_tool: 'warapp_submit_turn' }));

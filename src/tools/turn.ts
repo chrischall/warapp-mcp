@@ -3387,7 +3387,8 @@ function planTurnInput() {
               "this plan and the planner under the goals expand and defend, each with its orders, what it expects and its stress test " +
               "against the opponents' replies (safe, harmful replies, the worst one); `available` — the raw facts you can ask for " +
               'with `facts`; and `steps`. Choose, combine or build your own, then check with warapp_check_plan; ' +
-              'warapp_submit_turn keeps an override reason in the decision log. Default false.',
+              'warapp_submit_turn keeps an override reason in the decision log. By default the lists are capped and counted ' +
+              '(the default plan\'s orders are `orders`, another plan\'s its difference from them); view "full" has all. Default false.',
           ),
         facts: z
           .array(z.enum(FACT_PARTS))
