@@ -1093,6 +1093,8 @@ interface AttackSize {
    * own chances taken as independent).
    */
   winChance: number;
+  /** Set when the chance is exactly 1 before rounding ({@link winChance} is rounded to 3 places, so a 1 there may be 0.9995). */
+  sure?: true;
   /** Set when several moves attack this target this turn: how many, and their armies together. */
   combined?: { attacks: number; armies: number };
   /** With {@link combined}: the defenders this attack meets once the earlier attacks on the target have run (#250). */
@@ -1196,6 +1198,8 @@ export function attackSizes(
       defenders,
       expectedKills: Math.round(expectedKills(power(m), off) * 10) / 10,
       winChance: Math.round(chance * 1000) / 1000,
+      // Exactly 1 before rounding (a rounded 1 may be 0.9995): the one row the folded prepared preview may count away.
+      ...(chance === 1 ? { sure: true as const } : {}),
       ...(group.attacks > 1 ? { combined: { ...group } } : {}),
       ...(sequence ? { facing: sequence.facing[at]! } : {}),
       ...(sequence && sequence.captor !== undefined && at < sequence.captor ? { softener: true as const } : {}),
@@ -3390,7 +3394,8 @@ function planTurnInput() {
               "this plan and the planner under the goals expand and defend, each with its orders, what it expects and its stress test " +
               "against the opponents' replies (safe, harmful replies, the worst one); `available` — the raw facts you can ask for " +
               'with `facts`; and `steps`. Choose, combine or build your own, then check with warapp_check_plan; ' +
-              'warapp_submit_turn keeps an override reason in the decision log. Default false.',
+              'warapp_submit_turn keeps an override reason in the decision log. By default the lists are capped and counted ' +
+              '(the default plan\'s orders are `orders`, another plan\'s its difference from them); view "full" has all. Default false.',
           ),
         facts: z
           .array(z.enum(FACT_PARTS))

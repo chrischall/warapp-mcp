@@ -790,7 +790,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   one submit_turn's gate mints (same binding, single use, expiry); the submit's arguments replace the check's in the
   pending store, so warapp_confirm replays warapp_submit_turn. The answer's `submit` is that phase-1 answer (`preview`,
   `confirmToken`, `expiresAt`, `confirmTool`) plus `approval` (`NOT_APPROVAL`: a token is not permission; where the
-  owner approves turns, his yes comes first); a submit refusal is `submit.refused` (+ `hint`), never thrown. It sends
+  owner approves turns, his yes comes first); a submit refusal is `submit.refused` (+ `hint`), never thrown. By default
+  the answer folds to fit the client (`leanPreparedCheck`, "Result size" below; view "full" shows the whole preview). It sends
   nothing, so the tool keeps its read-only annotation (two more reads: the submit plan's GameFeed and board). An
   elicitation-capable client is still prompted when it confirms. tests/check-plan-prepare-submit.test.ts. `game_note`
   (gameplay review of #886) rides into the kept submit arguments (its preview shows it; saved, as submit_turn saves it, once
@@ -997,7 +998,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   Blockade's keep their `orders` whole: they are planned again on a changed board, so their deploys and moves are their
   own, #932; a plain Blockade's are the plain orders plus its card, so only its card plays stay, `cardOrders` and
   `orderCount`), `strategy: true`'s options and alternatives with its static text one
-  pointer (`leanStrategy`), the warnings and rationale folded (below), and `more`
+  pointer and its lists folded (`leanStrategy`, below), the warnings and rationale folded (below), and `more`
   (`LEAN_MORE`, which also points to view "full" for siege, reads, pace and surrenderPending). It reads no mods view (one
   GetGameSettings saved on a mod game) and no elimination route. Gameplay review of #894: `relations` (`leanRelations`,
   from the plan's own `relations` — the full view's — plus the planner input and the ledger already read, no request):
@@ -1045,6 +1046,37 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   decision logs (planner warnings and rationale only, not the 94K game, whose state is not kept locally): an 11-seat
   game's turn 49K → 20K with the first folds, 20.8K with the move sources kept (23.5K with deploy targets too); a 5-seat
   2,253-territory game's turn 46K → 19K, 19.8K (23.2K with deploy targets too).
+  **`strategy: true` and check_plan's `prepare_submit` fold too (owner decision 2026-12-06, "Fold both": live, an 11-seat,
+  ~760-territory game on turn 25 answered 86K and 52K characters, over the client's cap).** Default view only; view
+  "full" (and plan_turn's `structured` views) keep everything, and nothing the planner, the stress test or the gate
+  computes changes (golden unchanged). `leanStrategy` (`src/tools/plan-lean.ts`): the capture and hold options keep their
+  first `LEAN_OPTIONS_MAX` (8) as ranked, each with its `LEAN_OPTION_PARTS_MAX` (3) most telling sources (most to spare),
+  advances (most valuable), foes (largest stacks) and protected bonuses (most valuable), the rest counted (`capturesMore`,
+  `fromMore`, …); the default alternative's orders are the answer's `orders` (`orders` pointer, `deployCount`,
+  `moveCount`), another alternative's are `vsDefault` — the orders it adds and drops against the default (strings
+  `deploy N on T`, `F->T N kind`; a multiset difference, so default + added − dropped is the whole plan), each side capped
+  at `LEAN_ALT_ORDERS_MAX` (25) and counted; captures, concessions and stress losses capped at 10. `leanPreparedCheck`
+  (`src/tools/check-lean.ts`, only with `prepare_submit` and not view "full"): the verdict, `summary` and `worst` stay
+  (its attack list cut), `otherReplies` becomes `otherRepliesMore`, `exposedNextTurn`, `headroom`, `atRisk`'s lists,
+  `jointFalls`, `dodges`, `belowPlan` and `staging` keep `LEAN_CHECK_ROWS` (3) — the worst first, as the check orders
+  them — and `blindBorders`, `blindCaptures`, `unseenOpponents` and the plan's captures and softeners `LEAN_CHECK_IDS`
+  (10), each cut added to its `…More`; `failedAttacks` and `shortOrders` stay whole; the warnings fold as plan_turn's
+  (`leanWarnings`); `folded` (`LEAN_PREPARED_MORE`) says so. The submit (`leanSubmitPreview`): the preview's warnings fold
+  by family (`leanSubmitWarnings`: `leanWarnings`' families plus the per-order #292 "sends all of its own armies" and
+  percentage lines, one line each from two; `SAFETY` lines and every unknown line whole and in order) and `attacks` keeps
+  all but the rows submit_turn marks `sure` (`attackSizes`: a win chance of exactly 1 before rounding — a shown 1 may be
+  0.9995, and such a row stays), the sure ones counted; a row with my commander, combined, a softener or one that cannot
+  capture is never folded;
+  `submit.previewFolded` says what was left out (absent, and the preview the same object, when nothing was). Never
+  touched: `status`, `action`, `confirmToken`, `expiresAt`, `confirmTool`, `expectTool`, `approval`, `willSend` (every
+  order), `account`, a refusal; the gate hashes submit_turn's own preview, not this copy, so the token shown confirms
+  this preview's orders; every prepare_submit call mints a new token, so view "full" is a new preview and token (the
+  fold notes say so). With no `default` alternative, each alternative keeps its `deploys` and `moves` whole. Measured (`tests/plan-default-view.test.ts`, a late 11-seat 792-territory
+  game, turns 23–25, `FOLD_BOUND` 24,000): plan_turn `strategy: true` 26,748 → 22,279 at most (the `strategy` block
+  8,851 → 4,382: options 5,287 → 3,056, alternatives 3,400 → 1,043); check_plan `prepare_submit` 19,788 → 12,318
+  (`exposedNextTurn` 4,319 → 1,294, `headroom` 3,715 → 1,134, `otherReplies` 1,127 → a count, the preview 4,675 →
+  3,914 with its 30-odd sure attacks counted). The synthetic boards fire few warning families; the live game's state is
+  not kept locally, so the 86K/52K answers were not replayed.
 - **The turn tools' descriptions are short; the play loop is in the server instructions (owner, 2026-12-04).**
   warapp_plan_turn, warapp_check_plan and warapp_submit_turn's descriptions went from 33,212 to about 13,300 characters
   (bounded each in `tests/turn-tool-descriptions.test.ts`, which also pins the safety lines: review with the user, chat

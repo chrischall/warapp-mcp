@@ -71,8 +71,22 @@ const feedOf = (i: number) => (i === 0 ? ANN.feed : `10${inGameOf(i)}10`);
  * turns completed and (when given) grows every seat's stacks by `turn × (seat mod 3)`; `fogFar` hides every seat but
  * mine, my neighbour's and the last one's. Ids and names are made up.
  */
+/**
+ * A late-game seat layout for {@link largeGame}'s `myCols` (owner decision 2026-12-06, "Fold both"): I hold the first
+ * `myCols` columns whole (every row, so many bonuses held and long borders), the other seats bands of three columns in
+ * the top 12 rows, stacks grown by `turn × (seat mod 3)`; `fogFar` hides every seat but my neighbour's and the last.
+ */
+function lateGameTerritory(id: number, c: number, r: number, myCols: number, cols: number, seats: number, turn: number, fogFar: boolean): SyntheticTerritory {
+  const seat = c < myCols ? 0 : 1 + Math.floor((c - myCols) / Math.max(1, Math.floor((cols - myCols) / (seats - 1))));
+  if (seat >= seats) return { id, fogLevel: 1, owner: 0, armies: 2 };
+  if (fogFar && seat > 1 && seat !== seats - 1) return { id, fogLevel: 4, owner: -1, armies: 0, fogged: true };
+  if (r >= 12 && seat !== 0) return { id, fogLevel: 1, owner: 0, armies: 2 };
+  const edge = seat === 0 ? c === myCols - 1 || r === 17 : (c - myCols) % 3 === 0 || r === 11;
+  return { id, fogLevel: 1, owner: inGameOf(seat), armies: (edge ? 4 + ((id * 7) % 9) : 1) + turn * (seat % 3) };
+}
+
 function largeGame(
-  o: { seats?: number; cols?: number; turn?: number; fogFar?: boolean } = {},
+  o: { seats?: number; cols?: number; turn?: number; fogFar?: boolean; myCols?: number } = {},
 ): { feed: Record<string, unknown>; board: SyntheticTerritory[] } {
   const cols = o.cols ?? 24;
   const rows = 18;
@@ -95,6 +109,7 @@ function largeGame(
   const board: SyntheticTerritory[] = graph.map.territories.map((t) => {
     const c = (t.id - 1) % cols;
     const r = Math.floor((t.id - 1) / cols);
+    if (o.myCols !== undefined) return lateGameTerritory(t.id, c, r, o.myCols, cols, seats, turn, o.fogFar === true);
     const seat = Math.floor(c / 4);
     if (o.fogFar && seat > 1 && seat !== seats - 1) return { id: t.id, fogLevel: 4, owner: -1, armies: 0, fogged: true };
     // Rows 0–11 held by the band's seat; the bottom rows neutral.
@@ -133,6 +148,11 @@ const LARGE_BOUND = 13_000;
  * 14,936 once the borders my orders move from are kept outside the cap).
  */
 const TWELVE_SEAT_BOUND = 15_000;
+/**
+ * The late 11-seat game with `strategy: true` and check_plan's `prepare_submit` (2026-12-06: before the folds at most
+ * 26,748 and 19,788 characters, after 22,279 and 12,318; the target is about 25K, the client's cap).
+ */
+const FOLD_BOUND = 24_000;
 
 describe('warapp_plan_turn answers with the lean structured view by default', () => {
   it('carries every field the play loop reads, the same orders as every other view, and a pointer to the rest', async () => {
@@ -255,6 +275,49 @@ describe('warapp_plan_turn answers with the lean structured view by default', ()
       h = undefined;
     }
   }, 120_000);
+
+  it('a late 11-seat game: strategy: true and check_plan prepare_submit fit the client by default; view "full" keeps all', async () => {
+    // Owner decision 2026-12-06 ("Fold both"): live, 86K and 52K characters. 792 territories, turns 23–25, fog from 24.
+    const seats = 11;
+    const ids = Array.from({ length: seats }, (_, i) => inGameOf(i));
+    let dataDir: string | undefined;
+    for (const [turn, fogFar] of [[23, false], [24, true], [25, true]] as const) {
+      const { feed, board } = largeGame({ seats, cols: 44, turn, fogFar, myCols: 12 });
+      h = await liveHarness({
+        ...(dataDir ? { dataDir } : {}),
+        feed: [feed],
+        pages: SIGNED_IN,
+        warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
+          if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, board, [ANN.inGame]) };
+          if (req.method === Method.GameRefresh) return { body: (w) => writeGameDetailsAndChat(w, null, ids.map((id) => ({ id }))) };
+          throw new Error(`unexpected method ${req.method}`);
+        },
+      });
+      dataDir = h.dataDir;
+      const res = await call({ strategy: true });
+      expect(textOf(res).length, `plan turn ${turn}`).toBeLessThanOrEqual(FOLD_BOUND);
+      const d = payload<{ orders: Rec[]; strategy: { options: Rec; alternatives: Rec[] } }>(res);
+      expect(d.strategy.alternatives[0]).toMatchObject({ name: 'default', orders: "the plan's `orders`" });
+      const fullPlan = await call({ strategy: true, view: 'full' });
+      const fs = payload<{ orders: Rec[]; strategy: { alternatives: Rec[]; steps: unknown } }>(fullPlan).strategy;
+      expect(fs).toHaveProperty('steps');
+      expect(fs.alternatives[0]).toHaveProperty('moves');
+      expect(textOf(fullPlan).length).toBeGreaterThan(textOf(res).length);
+      const chk = await h.call('warapp_check_plan', { game_id: GAME, orders: d.orders, prepare_submit: true });
+      expect(textOf(chk).length, `check turn ${turn}`).toBeLessThanOrEqual(FOLD_BOUND);
+      const c = payload<{ folded: string; submit: { confirmToken: string; preview: { willSend: { orders: unknown[] } } } }>(chk);
+      expect(c.folded).toMatch(/view "full"/);
+      expect(c.submit.confirmToken).toEqual(expect.any(String));
+      const fullChk = payload<{ otherReplies: unknown[]; submit: { preview: { willSend: { orders: unknown[] } } } }>(
+        await h.call('warapp_check_plan', { game_id: GAME, orders: d.orders, prepare_submit: true, view: 'full' }),
+      );
+      // Every order is in the folded preview, as in the whole one.
+      expect(c.submit.preview.willSend.orders).toEqual(fullChk.submit.preview.willSend.orders);
+      expect(fullChk).toHaveProperty('otherReplies');
+      await h.harness.close();
+      h = undefined;
+    }
+  }, 180_000);
 
   it('the small game stays under its bound', async () => {
     h = await harnessFor(smallGame(), SMALL_BOARD, [ANN.inGame, BOB.inGame]);
@@ -759,8 +822,12 @@ describe('the lean default folds repeated warning and reasoning lines (pure)', (
     expect([...leanContact({}, [], new Set([12, 13]))].sort()).toEqual([12, 13]);
   });
 
-  it('strategy: the static menu text becomes one pointer; the options and alternatives stay', () => {
+  it('strategy: the static menu text becomes one pointer; the options and alternatives stay (the default plan pointing to `orders`)', () => {
     const v = { options: { captures: [] }, alternatives: [{ name: 'default' }], available: { me: 'x' }, steps: ['a', 'b'], note: 'long' };
-    expect(leanStrategy(v)).toEqual({ options: { captures: [] }, alternatives: [{ name: 'default' }], more: LEAN_STRATEGY_MORE });
+    expect(leanStrategy(v)).toEqual({
+      options: { captures: [] },
+      alternatives: [{ name: 'default', orders: "the plan's `orders`", deployCount: 0, moveCount: 0 }],
+      more: LEAN_STRATEGY_MORE,
+    });
   });
 });
