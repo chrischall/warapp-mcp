@@ -1046,7 +1046,10 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   one turn or `[from, to]` inclusive, `direction` `mine` — I may attack its covered territories — or
   `theirs` — it may attack or take mine, so the board watch raises no `broken` for it — and an optional
   `note`, names scrubbed; any status; on a pact, `parties` names the partners it covers — default every
-  partner — so a swap agreed with one partner does not open the land to the others), or pass
+  partner — so a swap agreed with one partner does not open the land to the others; a `warapp_send_chat`
+  `exception` commitment takes the same `parties`, and only they need read the message; naming such an
+  exception's territories to any other player, the pact's other parties included, draws a disclosure
+  warning), or pass
   `partner_approved: true` (optional `note`) to
   `warapp_submit_turn`, which records a one-turn `mine` exception for the territories hit once the orders
   are committed (`exceptionsRecorded`; the preview's `truceExceptions` names agreement and territories; on a

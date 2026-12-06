@@ -415,7 +415,11 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `truceBreaksIn`, `breachWatch`, check_plan, plan_turn, the diplomacy board, the player record) sees it for those
   partners alone; `record_agreement`'s `parties` must be partners other than me (on an `a<n>` truce only the partner,
   then not stored), refused before any write; `partner_approved` on a pact records `parties: [with]`, the partner hit;
-  disclosure scoping still reads the raw pact (conservative);
+  a `warapp_send_chat` `exception` commitment takes the same `parties` (validated the same way in `exceptionChange`;
+  only those partners must read the message, and the linking commitment's `parties` are them); `detectDisclosures`
+  counts only them (and `knownTo`) as knowing a scoped exception, so its territories named to any other reader, a party
+  of the pact included, warn (`coveredOf` leaves scoped exceptions out; owner's keep-side-deals-private rule); on disk
+  a `parties` present but unusable reads as `[]`, covering no partner (fail safe: the truce binds), absent as every partner;
   the player record counts them apart (`exceptionsMine` / `exceptionsTheirs`, absent in older tallies = 0). **Coordination
   notes** (`RelationsLedger.coordination`, `src/analysis/coordination.ts`: `{id k<n>, with, target, mine, theirs, turn?,
   recordedTurn, doneTurn?, note?}`, ≤50 per game) are report only: `warapp_record_agreement` `coordination` /
