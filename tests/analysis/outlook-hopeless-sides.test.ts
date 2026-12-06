@@ -34,7 +34,7 @@ const none = () => [] as number[];
 describe('hopeless counts alliances (owner 2026-12-06)', () => {
   const plain = outlook();
   const singleText =
-    /surrender only when the game is hopeless \(below a third of player 2's income, now ~3\.33, for 3 turns running, on a solid read, with no bonus or ally path back\)\.$/;
+    /surrender only when the game is hopeless \(below a third of player 2's income, now ~3\.33, for 3 turns running, on a solid read, with no bonus or ally path back\)\. Hopeless check \(0 of 3 solid turns so far\): not met\.$/;
 
   it('crosses on the fixture (the line itself compares the strongest single player)', () => {
     expect(plain.surrenderLine).toMatchObject({ crossed: true, myIncome: 5, theirIncome: 10, playerId: LEADER, line: 6.67 });

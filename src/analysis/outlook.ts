@@ -365,6 +365,88 @@ export interface LoggedIncomeTurn {
   surrenderThin?: true;
   /** #304: each opponent's frontier coverage, to tell a thin read on a turn logged before `surrenderThin` was. */
   evidence?: { opponents: readonly { playerId: number; coverage: number | null }[] };
+  /** #955: the turn's hopeless check (absent on turns logged before it); read through {@link loggedHopeless}. */
+  hopeless?: unknown;
+}
+
+/**
+ * #955 (owner rule 2026-12-06): how one turn's hopeless check was read. `opening`: a turn of the opening
+ * ({@link surrenderOpeningTurns}); `thin`: below a third on an estimate the evidence does not back ({@link hopelessThin});
+ * else `solid`. A thin or opening turn neither counts toward the streak nor resets it.
+ */
+export type HopelessRead = 'solid' | 'thin' | 'opening';
+
+/** #955: one turn's hopeless check, as the outlook makes it and the outlook log keeps it (ids and figures only). */
+export interface HopelessCheck {
+  /** My side's income: mine plus my active allies' (my team's in a team game). */
+  mySide: number;
+  /** The strongest side's income estimate (the leader and the players at peace with it; an enemy team). */
+  theirSide: number;
+  /** mySide ÷ theirSide, rounded to 2 places (`null` when theirSide is 0). */
+  ratio: number | null;
+  /** The strongest side's frontier coverage (the lowest of its players'; `null`: not measured). */
+  coverage: number | null;
+  read: HopelessRead;
+  /** mySide below {@link SURRENDER_HOPELESS_RATIO} × theirSide. */
+  below: boolean;
+  members: { mine: number[]; theirs: number[] };
+}
+
+/**
+ * #955: the hopeless streak (ADVICE ONLY; nothing acts on it): the latest turn's check and the consecutive solid turns
+ * below a third, ending at the latest turn ({@link hopelessStreak}).
+ */
+export interface HopelessStreak extends HopelessCheck {
+  turn: number;
+  streak: number;
+  needed: number;
+  solid: boolean;
+  /** The streak is at least `needed`, the latest turn solid and below, and no bonus in reach closes the gap to a third. */
+  hopeless: boolean;
+  /** The largest bonus in reach that would bring my side to a third. */
+  closer?: BonusInReach;
+  /**
+   * My active allies still in the game (an agreement active or in notice): never surrender while one stands (owner rule
+   * 2026-12-01), so a `hopeless` streak with allies is not a go. Absent with none.
+   */
+  allied?: number[];
+}
+
+/**
+ * #955: a turn below a third is a thin read when the strongest side's estimate is lifted above its tracked (or visible)
+ * figure, its frontier coverage is under {@link SURRENDER_EVIDENCE_COVERAGE} (or unmeasured), and the tracked figure
+ * alone would not put me below a third: the surrender line's own gate ({@link thinLineRead}) at a third. Pure.
+ */
+export const hopelessThin = (mySide: number, theirs: { estimate: number; low: number }, coverage: number | null): boolean =>
+  mySide < SURRENDER_HOPELESS_RATIO * theirs.estimate &&
+  theirs.estimate > theirs.low &&
+  (coverage === null || coverage < SURRENDER_EVIDENCE_COVERAGE) &&
+  !(mySide < SURRENDER_HOPELESS_RATIO * theirs.low);
+
+const HOPELESS_READS: readonly string[] = ['solid', 'thin', 'opening'];
+
+/** #955: a logged check's read, or `undefined` when absent or unusable (a bad entry is ignored, never trusted). */
+export function loggedHopeless(x: unknown): Pick<HopelessCheck, 'read' | 'below'> | undefined {
+  if (typeof x !== 'object' || x === null) return undefined;
+  const { read, below } = x as Record<string, unknown>;
+  return typeof read === 'string' && HOPELESS_READS.includes(read) && typeof below === 'boolean' ? { read: read as HopelessRead, below } : undefined;
+}
+
+/**
+ * #955: the consecutive solid turns below a third, ending at `latest`: walking back over `checkAt(turn)`, a solid turn
+ * below counts, a solid turn at or above a third ends the streak, a thin or opening turn is skipped (neither counted nor
+ * ending it), and a turn with no check (not planned, or logged before #955) ends it. Pure.
+ */
+export function hopelessStreak(checkAt: (turn: number) => Pick<HopelessCheck, 'read' | 'below'> | undefined, latest: number): number {
+  let n = 0;
+  for (let t = latest; t >= 0; t--) {
+    const c = checkAt(t);
+    if (!c) break;
+    if (c.read !== 'solid') continue;
+    if (!c.below) break;
+    n++;
+  }
+  return n;
 }
 
 /**
@@ -666,6 +748,13 @@ export interface GameOutlook {
   pace?: OutlookPace;
   /** #436: ADVICE ONLY — present when the latest turn's income is under the line. */
   surrenderLine?: SurrenderLine;
+  /**
+   * #955: ADVICE ONLY — the hopeless streak on the latest turn, made every turn the outlook is read (not only once the
+   * line crossed). Absent with no income figure on the latest turn.
+   */
+  hopeless?: HopelessStreak;
+  /** #955: each judged turn's hopeless check, oldest first (the outlook log keeps them). */
+  hopelessChecks?: (HopelessCheck & { turn: number })[];
 }
 
 interface OutlookInput {
@@ -904,6 +993,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
   };
 
   let latestOpponents: OpponentIncome[] | undefined;
+  /** #955: per turn of a free-for-all, every opponent's income estimate and its frontier coverage (the hopeless check). */
+  const turnOpponents = new Map<number, (OpponentIncome & { coverage: number | null })[]>();
   /** Owner decision 2026-12-06: per turn, the surrender line's side's players and frontier coverage. */
   const lineEvidence = new Map<number, { players: number[]; coverage: number | null }>();
   // The tracker over my boards up to each turn of the run, fed a board at a time (`all` ascends).
@@ -1306,15 +1397,21 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const theirs = strongestIncome(rows, evidenceRows);
     // #445: on the latest turn of a free-for-all, every opponent's income estimate, near or far (the surrender
     // line's coalition check reads them; nothing in the outlook does).
-    if (turn === run.at(-1) && !teamGame) {
+    // #955: every turn, for the hopeless check's sides.
+    if (!teamGame) {
       const allRows = scope.large && scope.far.length ? [...rows, ...scope.far.map(rowOf)] : rows;
       const allEv = scope.large && scope.far.length ? allRows.map(evidenceRowOf) : evidenceRows;
-      latestOpponents = allRows
+      const figures = allRows
         .map((r) => {
           const x = incomeOf(r, allEv);
-          return { playerId: r.playerId, low: Math.min(x.low, x.estimate), estimate: x.estimate, calibrated: x.factor !== undefined };
+          return {
+            opponent: { playerId: r.playerId, low: Math.min(x.low, x.estimate), estimate: x.estimate, calibrated: x.factor !== undefined },
+            coverage: allEv.find((e) => e.playerId === r.playerId)?.coverage ?? null,
+          };
         })
-        .sort((a, b) => a.playerId - b.playerId);
+        .sort((a, b) => a.opponent.playerId - b.opponent.playerId);
+      turnOpponents.set(turn, figures.map((f) => ({ ...f.opponent, coverage: f.coverage })));
+      if (turn === run.at(-1)) latestOpponents = figures.map((f) => f.opponent);
     }
     // Owner decision (2026-11-23, #530): the surrender line keeps judging the strongest opponent ANYWHERE, every
     // opponent's estimate included, so a runaway leader far from my land still counts. Only in a large game does
@@ -1643,6 +1740,77 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
   // carry it (`surrenderLog`, the same test). Without a thin turn the window alone counts, as before.
   if (windowRun.open && input.surrenderLog && turns[0] && turns.some((t) => t.surrenderThin))
     turnsBelow += surrenderStreak(input.surrenderLog, turns[0].turn - 1).turns;
+  // #955 (owner rule 2026-12-06): the hopeless check, every turn judged: my side (mine and my active allies'; my team's)
+  // against the strongest side (the leader and those at peace with it, hopelessSides; an enemy team), on the line's own
+  // figures, read `opening`, `thin` (hopelessThin) or `solid`. Advice only.
+  const inGame = (id: number) => stillPlaying(id) && !seats.has(id) && players.some((x) => x.id === id);
+  const myMates = teamGame ? players.filter((x) => x.id !== me && ally(x.id) && stillPlaying(x.id)).map((x) => x.id).sort((a, b) => a - b) : [];
+  const hopelessCheckOf = (t: OutlookTurn): (HopelessCheck & { turn: number }) | undefined => {
+    const x = lineSide(t);
+    if (!x) return undefined;
+    const lineCoverage = lineEvidence.get(t.turn)?.coverage ?? null;
+    let side = {
+      mySide: x.mine,
+      theirSide: x.theirs.estimate,
+      low: x.theirs.low,
+      coverage: lineCoverage,
+      members: { mine: [me, ...myMates], theirs: x.theirs.players ? [...x.theirs.players] : [x.theirs.playerId] },
+    };
+    const opps = turnOpponents.get(t.turn);
+    if (!teamGame && x.theirs.team === undefined && input.alliances && opps) {
+      const leader = x.theirs.playerId;
+      const sides = hopelessSides(input.alliances, { me, mine: x.mine, leader, theirs: x.theirs.estimate, figures: opps, inGame });
+      if (sides) {
+        const of = (id: number) => opps.find((o) => o.playerId === id);
+        const covs = sides.members.theirs.map((id) => (id === leader ? lineCoverage : (of(id)?.coverage ?? null)));
+        const coverage = covs.some((c) => c === null) ? null : Math.min(...(covs as number[]));
+        side = {
+          mySide: sides.mySide,
+          theirSide: sides.theirSide,
+          low: round2(sides.members.theirs.reduce((n, id) => n + (id === leader ? x.theirs.low : (of(id)?.low ?? 0)), 0)),
+          coverage,
+          members: sides.members,
+        };
+      }
+    }
+    const below = side.theirSide > 0 && side.mySide < SURRENDER_HOPELESS_RATIO * side.theirSide;
+    const read: HopelessRead =
+      t.turn <= openingTurns ? 'opening' : hopelessThin(side.mySide, { estimate: side.theirSide, low: side.low }, side.coverage) ? 'thin' : 'solid';
+    return {
+      turn: t.turn,
+      mySide: round2(side.mySide),
+      theirSide: round2(side.theirSide),
+      ratio: side.theirSide > 0 ? round2(side.mySide / side.theirSide) : null,
+      coverage: side.coverage,
+      read,
+      below,
+      members: side.members,
+    };
+  };
+  const hopelessChecks = turns.map(hopelessCheckOf).filter((c): c is HopelessCheck & { turn: number } => !!c);
+  const lastCheck = last ? hopelessChecks.find((c) => c.turn === last.turn) : undefined;
+  let hopelessView: HopelessStreak | undefined;
+  if (last && lastCheck) {
+    // A logged check (made with that turn's alliances) wins over the window's; a turn with neither ends the streak.
+    const windowCheck = new Map(hopelessChecks.map((c) => [c.turn, c]));
+    const checkAt = (turn: number) =>
+      turn === last.turn ? lastCheck : (loggedHopeless(input.surrenderLog?.[String(turn)]?.hopeless) ?? windowCheck.get(turn));
+    const streak = hopelessStreak(checkAt, last.turn);
+    const closer = (last.bonusesInReach ?? []).find((b) => lastCheck.mySide + b.value >= SURRENDER_HOPELESS_RATIO * lastCheck.theirSide);
+    const solid = lastCheck.read === 'solid';
+    const { turn: _t, ...check } = lastCheck;
+    const allied = [...(input.alliances?.mine ?? [])].filter(inGame).sort((a, b) => a - b);
+    hopelessView = {
+      turn: last.turn,
+      ...check,
+      streak,
+      needed: SURRENDER_TURNS,
+      solid,
+      hopeless: streak >= SURRENDER_TURNS && solid && lastCheck.below && !closer,
+      ...(closer ? { closer } : {}),
+      ...(allied.length ? { allied } : {}),
+    };
+  }
   let surrenderLine: SurrenderLine | undefined;
   const lastSide = last ? lineSide(last) : undefined;
   const lastThin = last?.surrenderThin;
@@ -1673,7 +1841,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
             leader: lastIncome.theirs.playerId,
             theirs: lastIncome.theirs.estimate,
             figures: latestOpponents,
-            inGame: (id) => stillPlaying(id) && !seats.has(id) && players.some((x) => x.id === id),
+            inGame,
           })
         : undefined;
     const sideText = (ids: readonly number[], first: string) =>
@@ -1687,7 +1855,15 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const advice = thinText
       ? thinText
       : crossed
-      ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap. This is a warning, not a call to surrender now: look for alliances and a way back first, and surrender only when the game is ${hopelessText}`
+      ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap. This is a warning, not a call to surrender now: look for alliances and a way back first, and surrender only when the game is ${hopelessText}${
+          hopelessView ? ` Hopeless check (${hopelessView.streak} of ${SURRENDER_TURNS} solid turns so far): ${
+              hopelessView.hopeless
+                ? hopelessView.allied
+                  ? `met, but an active truce or alliance (${hopelessView.allied.map((id) => `player ${id}`).join(', ')}): do not surrender`
+                  : 'met'
+                : 'not met'
+            }.` : ''
+        }`
       : closer
         ? `Under the surrender line for ${turnsBelow} turn${turnsBelow === 1 ? '' : 's'} (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}), but bonus ${closer.bonus} (+${closer.value}) is in reach and would close the gap.`
         : `Under the surrender line for ${turnsBelow} of the ${SURRENDER_TURNS} turns it needs (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}).`;
@@ -1852,5 +2028,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     ...(leaning ? { leaning } : {}),
     ...(pace ? { pace } : {}),
     ...(surrenderLine ? { surrenderLine } : {}),
+    ...(hopelessView ? { hopeless: hopelessView } : {}),
+    ...(hopelessChecks.length ? { hopelessChecks } : {}),
   };
 }
