@@ -21,6 +21,7 @@ import type { LiveContext } from '../src/tools/live-context.js';
 import { stressOpponents, type StressOpponentsInput } from '../src/tools/stress-opponents.js';
 import { readReinforcementPlays } from '../src/tools/estimate-context.js';
 import { livePlanSetup } from '../src/tools/turn.js';
+import { planTurn } from '../src/analysis/planner.js';
 
 // Every band reads 0.4× the truth in this format's past games (n 20): a lift of 0.4 ** damping.
 const CALIBRATION: OutlookCalibration = {
@@ -266,5 +267,26 @@ describe('the stress test\'s free-for-all leader (#180) reads the income the pla
     expect(cut.leader).toBe(cut.opponents.filter((o) => cut.inView.has(o.id)).every((o) => cut.earnedIncome > cut.estimateOf(o.id)));
     expect(plain.leader).toBe(true);
     expect(cut.leader).toBe(false);
+  });
+
+  it('on a turn I play a Reinforcement card my income is read without it, as the planner\'s standing reads it (#427)', async () => {
+    const s = setup('ffa', 30, true, { ReinforcementCard: REIN });
+    // My hand: one Reinforcement card worth 8 (type 1), which the plan plays this turn.
+    const info = {
+      $type: 'warlight.shared.LatestGameInfo',
+      b: {
+        $type: 'warlight.shared.GameStanding',
+        q1: [[ME.in, { $type: 'x.PlayerCards', z1: ME.in, z2: [], z3: [['ab'.repeat(16), { $type: 'warlight.shared.ReinforcementCardInstance', c1: 'ab'.repeat(16), c2: 8, c3: 1 }]] }]],
+        q2: [],
+      },
+    };
+    const { plan, so } = await both(s, { info });
+    const cardArmies = plan.input.cardArmies ?? 0;
+    expect(cardArmies).toBe(8);
+    // The planner's FFA ranking (#167, its leader test) reads my income without my card: `committed` (#813's sure
+    // strikes) cancels out in its earned income, and no army cap is in play here.
+    const ranked = planTurn(plan.input).profile.ranking?.players.find((r) => r.playerId === ME.feed);
+    expect(ranked?.income).toBe(plan.input.income - cardArmies);
+    expect(so.earnedIncome).toBe(ranked?.income);
   });
 });
