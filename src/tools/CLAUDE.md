@@ -1534,6 +1534,22 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   strength (`lineStrength`: its likely high under fog, its exact strength in full view). Both unmeasured; from a
   25-player game surrendered on turn 4 with 790 armies against 94 of the leader's in view, the estimate read
   off 16% of its frontier.
+  **The line gates on evidence (owner decision 2026-12-06, "no surrender advice on a thin read").** A turn counts below
+  the line only when the figure it judges against is backed: the side's estimate is its tracked or visible figure, or
+  its frontier coverage (the lowest of its players') is at least `SURRENDER_EVIDENCE_COVERAGE` (0.4). A turn under the
+  line on an estimate lifted above that figure (#419 calibration, or #753's plan estimate — the fog prior or thin
+  evidence's upper range) with coverage under 0.4 or unmeasured, where the tracked figure alone would not put me under
+  the line (`thinLineRead`), is a thin read: `surrenderThin` {players, coverage, reason `calibrated` | `plan-estimate`,
+  tracked} on the turn (the log keeps `surrenderThin: true`), not counted and NOT ending the streak (`surrenderRun`: the
+  streak is held; the owner's preference). On the latest turn the line is reported with `thin` and a "Thin read, not
+  judged" advice, never `crossed`. Since the outlook judges only `OUTLOOK_TURNS` (3) turns, a held streak runs on into
+  the outlook log's earlier turns (`OutlookInput.surrenderLog`, read by `livePlanSetup`; `surrenderStreak`) — only when
+  a thin turn is in the window, so without one nothing changes. A logged turn with no mark is told thin from its logged
+  figures and the judged player's evidence row when the log has them (`loggedThin`; a team side, or a far side with no
+  row, is judged as before). The coalition (#445) needs a crossed line, so it follows the gate; its crossing turn is the
+  third counted turn of the streak (thin turns skipped). `warapp_my_games`' triage and the turn queue's compact outlook
+  carry `surrenderLine.thin`. The live case: my 90 against a leader tracked at ~112 off ~20% of its frontier, the plan's
+  ~300 (line 200), read below 2 of 3 turns on a close game. The rest of the outlook is unchanged; golden unchanged.
 - **The running version is reported (chrischall/mcp-utils#453, the fleet standard).** `warapp_healthcheck` (every arm, ok or
   failing) and `warapp_session_status` (every shape, local and hosted) carry `server: { name, version }` from
   `SERVER_INFO` (`src/version.ts`, the `VERSION` release-please bumps): a caller tells which release answers in one call.

@@ -2140,6 +2140,8 @@ export async function livePlanSetup(
   // lean and the surrender line only; the planner acts on winning and losing, which never read it).
   const calibration = await outlookCalibrationFor(ctx.dataDir, a.env, profileFormatOf(game.players));
   const trackCalibration = await trackCalibrationFor(ctx.dataDir, a.env, profileFormatOf(game.players));
+  // Owner decision 2026-12-06: the outlook log's earlier turns carry a surrender streak a thin read holds.
+  const outlookLog = turn !== null && ctx.dataDir ? await readOutlookLog(ctx.dataDir, game.id, me.id) : undefined;
   const outlookInput = {
     graph,
     me: me.id,
@@ -2150,6 +2152,7 @@ export async function livePlanSetup(
     // #205: what the card clock lets cards add, so a fogged card game can still be bounded.
     ...(cardArmies ? { cardArmies } : {}),
     ...(calibration ? { calibration } : {}),
+    ...(outlookLog ? { surrenderLog: outlookLog.turns } : {}),
   };
   // The plan reads the outlook (#201: winning or losing only); #218 then feeds the outlook the
   // plan's main front, so its front forecast and the plan's front outlook are one computation.
@@ -3227,7 +3230,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '(completing this turn, or held and not holdable); `skippedCompletions` (completions in reach not made: why in the rationale); `strikes` (enemy stacks a stack of yours takes: `need`, ' +
           '`needIfReinforced`, `sure`, `eliminates`); `bonusesAtRisk`, `conceded`; `commander` in a Commanders game ' +
           '(`safe`, `needs`); `outlook` (`state` winning/losing/even/stalemate, `lean`, your income against the strongest ' +
-          '`strongest` estimate, and `surrenderLine`: advice only, never acted on); in a free-for-all past that line, ' +
+          '`strongest` estimate, and `surrenderLine`: advice only, never acted on; `thin`: a thin read, not judged); in a free-for-all past that line, ' +
           '`coalition` (partners, and `propose` drafts that are never sent); `firstMover` (who moves first, its `source`, `verified`); ' +
           '`committed` (whether your orders are already in this turn); `gameNote` (your strategy note); `chat.unread`; ' +
           '`relations` (each truce or pact partner that binds this turn: kind, state, scope, watch flags), `intel` (stored avoid ' +

@@ -25,7 +25,7 @@ import { NO_PUBLIC_COALITION_DRAFT, PRIVATE_MESSAGING_OFF, privateMessagingField
 import { bonusTerritories } from './bonuses.js';
 import { specialUnitStrength } from './combat.js';
 import { neighborsOf, type MapGraph } from './graph.js';
-import { underSurrenderLine, SURRENDER_TURNS, type OpponentIncome } from './outlook.js';
+import { SURRENDER_TURNS, type OpponentIncome } from './outlook.js';
 import type { ChatAutomation } from '../chat-automation.js';
 
 /** Owner decision of 2026-11-23: the coalition attempt gets this many turns once the surrender line is crossed. */
@@ -79,32 +79,8 @@ export function leaderBonuses(graph: MapGraph, board: BoardState, leader: number
   return out.sort((a, b) => b.value - a.value || a.bonus - b.bonus);
 }
 
-/** The logged turns' incomes, as the outlook log keeps them (`src/outlook-log.ts`). */
-export interface LoggedIncomeTurn {
-  income?: { mine: number; low: number; estimate: number };
-  surrender?: { low: number; estimate: number };
-  /** #623: under the line on the incomes but not counted toward it (the opening, or my strength at least theirs). */
-  surrenderHeld?: 'opening' | 'strength';
-}
-
-/**
- * The consecutive turns, ending at `latest`, the outlook log shows under the surrender line (the outlook's own
- * test, {@link underSurrenderLine}, against the side it judges: the strongest anywhere when logged, else the
- * outlook's). A turn the outlook held back (#623, `surrenderHeld`) ends the streak, as it does the line's.
- * With each one's lead: the side's estimate minus my income. Pure.
- */
-export function surrenderStreak(turns: Readonly<Record<string, LoggedIncomeTurn>>, latest: number): { turns: number; leads: Map<number, number> } {
-  const leads = new Map<number, number>();
-  let n = 0;
-  for (let t = latest; ; t--) {
-    const x = turns[String(t)];
-    const side = x?.surrender ?? x?.income;
-    if (!x?.income || !side || x.surrenderHeld || !underSurrenderLine(x.income.mine, side)) break;
-    leads.set(t, side.estimate - x.income.mine);
-    n++;
-  }
-  return { turns: n, leads };
-}
+// The outlook log's surrender streak lives beside the line it counts (the outlook reads it too).
+export { loggedThin, surrenderStreak, type LoggedIncomeTurn } from './outlook.js';
 
 export interface CoalitionPartner {
   playerId: number;
@@ -247,7 +223,10 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
         ? 'after-break'
         : undefined;
   const graceTurn = Math.max(1, input.turnsBelow - SURRENDER_TURNS + 1);
-  const crossingTurn = input.turn - (graceTurn - 1);
+  // The crossing turn is the SURRENDER_TURNS-th counted turn: a thin read skipped in the streak (owner decision
+  // 2026-12-06) is no turn of the count, so it is read from the counted turns when the leads hold the whole streak.
+  const counted = input.leads ? [...input.leads.keys()].sort((a, b) => a - b) : [];
+  const crossingTurn = counted.length === input.turnsBelow && counted.length >= SURRENDER_TURNS ? counted[SURRENDER_TURNS - 1]! : input.turn - (graceTurn - 1);
   const leadNow = leader.estimate - input.myIncome;
   const atCrossing = input.leads?.get(crossingTurn) ?? leadNow;
   const growing = graceTurn > 1 && leadNow > atCrossing;

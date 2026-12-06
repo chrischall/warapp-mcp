@@ -65,6 +65,11 @@ export interface OutlookLogTurn {
   surrender?: { playerId: number; team?: number; low: number; estimate: number; calibrated: boolean };
   /** #623: under the surrender line on the incomes, but not counted toward it (`opening` or `strength`). */
   surrenderHeld?: 'opening' | 'strength';
+  /**
+   * Owner decision 2026-12-06: under the surrender line on a thin read (the outlook's `surrenderThin`): not judged, so
+   * the streak skips it. Absent on turns logged before it (`surrenderStreak` then tells from the evidence when it can).
+   */
+  surrenderThin?: true;
 }
 
 /** #304: {@link OutlookEvidence} as logged: name-free, without the words. */
@@ -95,7 +100,7 @@ export interface OutlookLog {
     basis: string;
     evidence?: LoggedEvidence;
     /** #436: the surrender line (advice only) on the newest turn, when under it. */
-    surrenderLine?: { crossed: boolean; turnsBelow: number; line: number };
+    surrenderLine?: { crossed: boolean; turnsBelow: number; line: number; thin?: true };
   };
   /** My GameFeed state once the game was seen finished (e.g. `Won`, `Eliminated`, `SurrenderAccepted`). */
   result?: string;
@@ -216,6 +221,7 @@ function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
           }
         : {}),
       ...(t.surrenderHeld ? { surrenderHeld: t.surrenderHeld } : {}),
+      ...(t.surrenderThin ? { surrenderThin: true as const } : {}),
       ...(t.surrenderSide
         ? {
             surrender: {
@@ -244,7 +250,14 @@ function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
       ...(outlook.evidence ? { evidence: logged(outlook.evidence) } : {}),
       // #436: the surrender line as it stood (advice only), figures only.
       ...(outlook.surrenderLine
-        ? { surrenderLine: { crossed: outlook.surrenderLine.crossed, turnsBelow: outlook.surrenderLine.turnsBelow, line: outlook.surrenderLine.line } }
+        ? {
+            surrenderLine: {
+              crossed: outlook.surrenderLine.crossed,
+              turnsBelow: outlook.surrenderLine.turnsBelow,
+              line: outlook.surrenderLine.line,
+              ...(outlook.surrenderLine.thin ? { thin: true as const } : {}),
+            },
+          }
         : {}),
     };
   return log;
