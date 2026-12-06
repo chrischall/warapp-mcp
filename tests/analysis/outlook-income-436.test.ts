@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { gameOutlook, INCOME_AHEAD_RATIO, INCOME_BEHIND_RATIO, SURRENDER_TURNS, type GameOutlook } from '../../src/analysis/outlook.js';
+import { gameOutlook, INCOME_AHEAD_RATIO, INCOME_BEHIND_RATIO, SURRENDER_HOPELESS_RATIO, SURRENDER_TURNS, type GameOutlook } from '../../src/analysis/outlook.js';
 import { planTurn } from '../../src/analysis/planner.js';
 import type { TurnBoard } from '../../src/analysis/opponents.js';
 import type { GameMap } from '../../src/normalize.js';
@@ -57,6 +57,12 @@ describe('outlook incomes (#436)', () => {
     expect(o.turns.map((t) => [t.state, t.lean])).toEqual([['even', 'behind'], ['even', 'behind'], ['even', 'behind']]);
     expect(o.surrenderLine).toMatchObject({ crossed: true, turnsBelow: SURRENDER_TURNS, myIncome: 5, theirIncome: 10, playerId: FOE });
     expect(o.surrenderLine!.advice).toMatch(/advice only/);
+    // Owner 2026-12-06 ("reword"): a crossed line is a warning, never a call to surrender now.
+    expect(o.surrenderLine!.advice).toMatch(/a warning, not a call to surrender now/);
+    expect(o.surrenderLine!.advice).toMatch(/alliances.*way back/);
+    // Owner 2026-12-06: hopeless is defined in the advice, at a third of the leader's income for SURRENDER_TURNS turns.
+    expect(SURRENDER_HOPELESS_RATIO).toBeCloseTo(1 / 3);
+    expect(o.surrenderLine!.advice).toMatch(/hopeless \(below a third of .* for 3 turns running, on a solid read, with no bonus or ally path back\)/);
     expect(o.basis).toMatch(/Surrender line crossed/);
   });
 
@@ -169,7 +175,10 @@ describe('outlook incomes (#436)', () => {
     const inc = o.turns.at(-1)!.income!;
     expect(inc).toMatchObject({ mine: 5, theirs: { low: 7, estimate: 10 }, calibrated: true, lean: 'behind' });
     expect(inc.calibratedOnly).toBeUndefined();
-    expect(o.surrenderLine).toMatchObject({ crossed: false, turnsBelow: 2, calibrated: true });
+    // Owner decision 2026-12-06 ("gate on evidence"): read from under 40% of the foe's frontier, and the tracked 7
+    // alone not putting me under the line, the calibrated figure judges nothing: a thin read, not counted.
+    expect(o.surrenderLine).toMatchObject({ crossed: false, turnsBelow: 0, calibrated: true, thin: { players: [FOE], reason: 'calibrated', tracked: 7 } });
+    expect(o.turns.slice(1).every((t) => t.surrenderThin)).toBe(true);
   });
 
   it('gives a pace line: both incomes and their change per turn', () => {

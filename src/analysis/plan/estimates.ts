@@ -60,7 +60,8 @@ import { sanctionedIncome } from '../cards-in-effect.js';
 import { skirtedNeutrals, truceOf } from './relations.js';
 import { teamFocusOf } from './team.js';
 import { neutralizeSeats, staticSeats } from '../static-seats.js';
-import { commanderPlace } from './commander.js';
+import { commanderPlace, guardOwed, type CommanderPlace } from './commander.js';
+import { chargeDeploys, deployPools } from '../local-deploy.js';
 import { fogVacated, VACATED_FOG_ARMIES } from './vacated.js';
 
 /**
@@ -646,7 +647,21 @@ function boardCtx(input: PlanInput, o: OpponentsCtx): BoardCtx {
     .filter((t) => t.owner.kind === 'unknown' || t.armies === null || (t.owner.kind === 'player' && t.owner.playerId !== me && !o.allies.has(t.owner.playerId)))
     .map((t) => t.territoryId);
   const place = myCommanderHomes.length === 1 ? commanderPlace(g, myCommanderHomes[0]!, (t) => mineSet.has(t), hostile) : undefined;
-  const commanderAt = place && o.opts.commanderWalks === false ? { territory: place.territory, distance: place.distance, pinned: true as const } : place;
+  // Owner 2026-12-06: with the guard on, a walk off a territory with no army needs one deployed there first (the deploy
+  // book pays it before any other deploy, `guardOwed`); when nothing can be deployed there, the commander stays.
+  const owed = place?.retreat ? guardOwed((s.oneArmyStandsGuard ?? true) !== false, armiesOf(place.territory)) : 0;
+  const guardPayable = (id: number, n: number) => {
+    if (income < n) return false;
+    if (!s.localDeployments) return true;
+    const pools = deployPools(g, mineSet, income);
+    return !pools.bonuses.length || chargeDeploys(pools, new Map([[id, n]])).anywhereUsed <= pools.anywhere;
+  };
+  const commanderAt: CommanderPlace | undefined =
+    place && o.opts.commanderWalks === false
+      ? { territory: place.territory, distance: place.distance, pinned: true as const }
+      : place?.retreat && owed > 0 && !guardPayable(place.territory, owed)
+        ? { territory: place.territory, distance: place.distance, guardless: { to: place.retreat.to } }
+        : place;
   const leaving = commanderAt?.retreat?.from;
   /**
    * The armies the special units on `id` fight as (a commander: {@link COMMANDER_STRENGTH}); #274: my

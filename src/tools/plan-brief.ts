@@ -107,7 +107,7 @@ export function freeCapturesView(rows: readonly FreeCapture[], map: GameMap, max
       movable: r.movable,
       deploy: r.deploy,
       ...(r.attackersIfReinforced !== undefined ? { attackersIfReinforced: r.attackersIfReinforced } : {}),
-      bonuses: r.bonuses.map((b) => ({ ...bonus(b.id), value: b.value, missingAfter: b.missingAfter, completes: b.missingAfter === 0 })),
+      bonuses: r.bonuses.map((b) => ({ ...bonus(b.id), value: b.value, missingAfter: b.missingAfter, completes: b.missingAfter === 0 && b.value > 0 })),
       exposes: r.exposes.map((x) => ({ territory: name(x.territory), player: x.player })),
       ...(r.foggedBeside ? { foggedBeside: r.foggedBeside } : {}),
     })),

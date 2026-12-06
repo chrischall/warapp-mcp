@@ -12,7 +12,7 @@
 //   and (when the caller passes a stress test) how it fares against the opponents' replies. Identical plans are
 //   listed once.
 import type { BoardState, TerritoryState } from '../board.js';
-import { bonusTerritories } from './bonuses.js';
+import { bonusTerritories, paidCompletions } from './bonuses.js';
 import { armiesToTake } from './combat.js';
 import { neighborsOf, type MapGraph } from './graph.js';
 import { planTurn, type PlanGoal, type PlanInput, type TurnPlan } from './planner.js';
@@ -209,7 +209,7 @@ export function alternativePlans(input: PlanInput, base: TurnPlan, stress?: (p: 
       expected: {
         nextIncome: p.expected.nextIncome,
         captures: p.expected.captures,
-        bonusesCompleted: p.expected.bonusesCompleted,
+        bonusesCompleted: paidCompletions(input.graph, p.expected.bonusesCompleted),
         ...(p.expected.nextIncomeIfConcededFall !== undefined ? { nextIncomeIfConcededFall: p.expected.nextIncomeIfConcededFall } : {}),
       },
       conceded: p.conceded,

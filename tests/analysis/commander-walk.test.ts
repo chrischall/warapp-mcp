@@ -394,3 +394,61 @@ describe('planner: my commander\'s territory is held against the worst case (#27
     expect(plan.rationale).toContain('My commander stays on T1 (#1): it is 3 moves from the nearest enemy or fog, clear at 3 (#274).');
   });
 });
+
+describe('planner: my commander walks only when the territory it leaves keeps its guard (owner 2026-12-06)', () => {
+  // T1 (my commander, 0 armies) beside A's T2 (1); T3 and T4, mine, lead inland.
+  const g = buildGraph(makeMap([1, 2, 3, 4], [[1, 2], [1, 3], [3, 4]]));
+  const b = board([withCommander(mine(1, 0)), enemy(2, 1), mine(3, 2), mine(4, 2)], true);
+  /** What stays on `id` once every move of the plan has gone: its armies, its deploys, less what it sends. */
+  const leftOn = (p: TurnPlan, id: number, armies: number) =>
+    armies + deployedTo(p, id) - p.moves.filter((m) => m.from === id).reduce((n, m) => n + m.armies, 0);
+
+  it('guard on: the army it owes is deployed there first, and the commander walks', () => {
+    const plan = planTurn({ graph: g, board: b, me: ME, income: 5, settings: STD });
+    expect(commanderMoves(plan)).toEqual([expect.objectContaining({ from: 1, to: 3, commander: true })]);
+    expect(leftOn(plan, 1, 0)).toBeGreaterThanOrEqual(1);
+    expect(plan.rationale).toContain(
+      'Deploy 1 to T1 (#1): my commander walks from it this turn (#274), and with One Army Must Stand Guard on a territory keeps one army when its commander leaves, so that army is deployed first.',
+    );
+  });
+
+  it('under No-Split too: the walk sends the stack and the guard stays', () => {
+    const plan = planTurn({ graph: g, board: b, me: ME, income: 5, settings: { ...STD, noSplit: true } });
+    expect(commanderMoves(plan)).toEqual([expect.objectContaining({ from: 1, to: 3 })]);
+    expect(leftOn(plan, 1, 0)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('guard on, nothing to deploy: the commander stays, and the rationale says why', () => {
+    const plan = planTurn({ graph: g, board: b, me: ME, income: 0, settings: STD });
+    expect(commanderMoves(plan)).toEqual([]);
+    expect(plan.warnings.some((w) => w.startsWith('My commander moves'))).toBe(false);
+    expect(plan.rationale).toContain(
+      'My commander stays on T1 (#1), 1 move from the nearest enemy or fog: T3 (#3) is safer, but T1 (#1) has no army to keep as its guard and none can be deployed there this turn (One Army Must Stand Guard), so it holds there (#274).',
+    );
+    // Facing more than it can hold, rule 1k's warning says why it cannot walk away.
+    const pressed = planTurn({
+      graph: g,
+      board: board([withCommander(mine(1, 0)), enemy(2, 30), mine(3, 2), mine(4, 2)], true),
+      me: ME,
+      income: 0,
+      settings: STD,
+    });
+    expect(commanderMoves(pressed)).toEqual([]);
+    expect(pressed.warnings.find((w) => w.startsWith("My commander's territory T1 (#1) cannot be made safe"))).toMatch(
+      /it has no army to keep as its guard and none can be deployed there, so it cannot walk away \(One Army Must Stand Guard\)/,
+    );
+  });
+
+  it('guard off: nothing changes, the walk carries no armies and no guard is deployed for it', () => {
+    const plan = planTurn({ graph: g, board: b, me: ME, income: 5, settings: GUARD_OFF });
+    expect(commanderMoves(plan)).toEqual([expect.objectContaining({ from: 1, to: 3, armies: 0 })]);
+    expect(plan.rationale.some((r) => r.includes('that army is deployed first'))).toBe(false);
+  });
+
+  it('a territory that already keeps its guard deploys nothing for it', () => {
+    const b2 = board([withCommander(mine(1, 3)), enemy(2, 1), mine(3, 2), mine(4, 2)], true);
+    const plan = planTurn({ graph: g, board: b2, me: ME, income: 5, settings: STD });
+    expect(commanderMoves(plan)).toEqual([expect.objectContaining({ from: 1, to: 3 })]);
+    expect(plan.rationale.some((r) => r.includes('that army is deployed first'))).toBe(false);
+  });
+});

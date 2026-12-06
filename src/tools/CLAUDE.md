@@ -790,7 +790,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   one submit_turn's gate mints (same binding, single use, expiry); the submit's arguments replace the check's in the
   pending store, so warapp_confirm replays warapp_submit_turn. The answer's `submit` is that phase-1 answer (`preview`,
   `confirmToken`, `expiresAt`, `confirmTool`) plus `approval` (`NOT_APPROVAL`: a token is not permission; where the
-  owner approves turns, his yes comes first); a submit refusal is `submit.refused` (+ `hint`), never thrown. It sends
+  owner approves turns, his yes comes first); a submit refusal is `submit.refused` (+ `hint`), never thrown. By default
+  the answer folds to fit the client (`leanPreparedCheck`, "Result size" below; view "full" shows the whole preview). It sends
   nothing, so the tool keeps its read-only annotation (two more reads: the submit plan's GameFeed and board). An
   elicitation-capable client is still prompted when it confirms. tests/check-plan-prepare-submit.test.ts. `game_note`
   (gameplay review of #886) rides into the kept submit arguments (its preview shows it; saved, as submit_turn saves it, once
@@ -999,7 +1000,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   Blockade's keep their `orders` whole: they are planned again on a changed board, so their deploys and moves are their
   own, #932; a plain Blockade's are the plain orders plus its card, so only its card plays stay, `cardOrders` and
   `orderCount`), `strategy: true`'s options and alternatives with its static text one
-  pointer (`leanStrategy`), the warnings and rationale folded (below), and `more`
+  pointer and its lists folded (`leanStrategy`, below), the warnings and rationale folded (below), and `more`
   (`LEAN_MORE`, which also points to view "full" for siege, reads, pace and surrenderPending). It reads no mods view (one
   GetGameSettings saved on a mod game) and no elimination route. Gameplay review of #894: `relations` (`leanRelations`,
   from the plan's own `relations` — the full view's — plus the planner input and the ledger already read, no request):
@@ -1047,6 +1048,37 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   decision logs (planner warnings and rationale only, not the 94K game, whose state is not kept locally): an 11-seat
   game's turn 49K → 20K with the first folds, 20.8K with the move sources kept (23.5K with deploy targets too); a 5-seat
   2,253-territory game's turn 46K → 19K, 19.8K (23.2K with deploy targets too).
+  **`strategy: true` and check_plan's `prepare_submit` fold too (owner decision 2026-12-06, "Fold both": live, an 11-seat,
+  ~760-territory game on turn 25 answered 86K and 52K characters, over the client's cap).** Default view only; view
+  "full" (and plan_turn's `structured` views) keep everything, and nothing the planner, the stress test or the gate
+  computes changes (golden unchanged). `leanStrategy` (`src/tools/plan-lean.ts`): the capture and hold options keep their
+  first `LEAN_OPTIONS_MAX` (8) as ranked, each with its `LEAN_OPTION_PARTS_MAX` (3) most telling sources (most to spare),
+  advances (most valuable), foes (largest stacks) and protected bonuses (most valuable), the rest counted (`capturesMore`,
+  `fromMore`, …); the default alternative's orders are the answer's `orders` (`orders` pointer, `deployCount`,
+  `moveCount`), another alternative's are `vsDefault` — the orders it adds and drops against the default (strings
+  `deploy N on T`, `F->T N kind`; a multiset difference, so default + added − dropped is the whole plan), each side capped
+  at `LEAN_ALT_ORDERS_MAX` (25) and counted; captures, concessions and stress losses capped at 10. `leanPreparedCheck`
+  (`src/tools/check-lean.ts`, only with `prepare_submit` and not view "full"): the verdict, `summary` and `worst` stay
+  (its attack list cut), `otherReplies` becomes `otherRepliesMore`, `exposedNextTurn`, `headroom`, `atRisk`'s lists,
+  `jointFalls`, `dodges`, `belowPlan` and `staging` keep `LEAN_CHECK_ROWS` (3) — the worst first, as the check orders
+  them — and `blindBorders`, `blindCaptures`, `unseenOpponents` and the plan's captures and softeners `LEAN_CHECK_IDS`
+  (10), each cut added to its `…More`; `failedAttacks` and `shortOrders` stay whole; the warnings fold as plan_turn's
+  (`leanWarnings`); `folded` (`LEAN_PREPARED_MORE`) says so. The submit (`leanSubmitPreview`): the preview's warnings fold
+  by family (`leanSubmitWarnings`: `leanWarnings`' families plus the per-order #292 "sends all of its own armies" and
+  percentage lines, one line each from two; `SAFETY` lines and every unknown line whole and in order) and `attacks` keeps
+  all but the rows submit_turn marks `sure` (`attackSizes`: a win chance of exactly 1 before rounding — a shown 1 may be
+  0.9995, and such a row stays), the sure ones counted; a row with my commander, combined, a softener or one that cannot
+  capture is never folded;
+  `submit.previewFolded` says what was left out (absent, and the preview the same object, when nothing was). Never
+  touched: `status`, `action`, `confirmToken`, `expiresAt`, `confirmTool`, `expectTool`, `approval`, `willSend` (every
+  order), `account`, a refusal; the gate hashes submit_turn's own preview, not this copy, so the token shown confirms
+  this preview's orders; every prepare_submit call mints a new token, so view "full" is a new preview and token (the
+  fold notes say so). With no `default` alternative, each alternative keeps its `deploys` and `moves` whole. Measured (`tests/plan-default-view.test.ts`, a late 11-seat 792-territory
+  game, turns 23–25, `FOLD_BOUND` 24,000): plan_turn `strategy: true` 26,748 → 22,279 at most (the `strategy` block
+  8,851 → 4,382: options 5,287 → 3,056, alternatives 3,400 → 1,043); check_plan `prepare_submit` 19,788 → 12,318
+  (`exposedNextTurn` 4,319 → 1,294, `headroom` 3,715 → 1,134, `otherReplies` 1,127 → a count, the preview 4,675 →
+  3,914 with its 30-odd sure attacks counted). The synthetic boards fire few warning families; the live game's state is
+  not kept locally, so the 86K/52K answers were not replayed.
 - **The turn tools' descriptions are short; the play loop is in the server instructions (owner, 2026-12-04).**
   warapp_plan_turn, warapp_check_plan and warapp_submit_turn's descriptions went from 33,212 to about 13,300 characters
   (bounded each in `tests/turn-tool-descriptions.test.ts`, which also pins the safety lines: review with the user, chat
@@ -1087,7 +1119,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `warapp_recent_events` never calls an empty list complete when the push socket did not cover what was asked:
   `eventsUnreadReason` (`push-not-started`, `push-not-connected`, `no-games-watched`, `game-not-watched` — a game is
   listened to once its Subscribe went through, the listener's `listeningSince`, reset on a reconnect) gives
-  `eventsUnread: { reason, since, line }`, and with `game_id` `lastTurn` (`lastTurnFromCache`, no request: the two
+  `eventsUnread: { reason, since, line }`, and with `game_id` `lastTurn` (`lastTurnFromCache`, no request; its `bonusesBroken`
+  at the game's values — the settings read, else those kept with the board cache, `readGameRecord` — never the map's base: the two
   newest consecutive cached boards through `sinceLastTurn`, territories lost and gained, bonuses broken, `current`; the
   map GameFeed attached, else the stored one). A live socket listening to it gives a plain list and `listening.since`.
   With `game_id` it also makes one GameFeed read (settings, `map: false`, a cached map attached) to see
@@ -1536,6 +1569,41 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   strength (`lineStrength`: its likely high under fog, its exact strength in full view). Both unmeasured; from a
   25-player game surrendered on turn 4 with 790 armies against 94 of the leader's in view, the estimate read
   off 16% of its frontier.
+  **A crossed line is a warning (owner decisions 2026-12-06, "reword", then hopeless at a third):** its advice says to look for
+  alliances and a way back first and to surrender only when hopeless, which it defines: my side's income below
+  `SURRENDER_HOPELESS_RATIO` (1/3) of the strongest side's for `SURRENDER_TURNS` turns running, on a solid read, with no
+  bonus or ally path back. **Sides count alliances (owner decision 2026-12-06, "hopeless counts alliances"):** in a
+  free-for-all, warapp_plan_turn passes the outlook `alliances` (`outlookAlliances`, from `truceRelations`): my side is
+  my income plus each binding (active or in-notice) truce, pact, Diplomacy card or mod ally's. The strongest side is
+  the largest of every opponent's side, not the income leader's: each opponent still playing, then the players at peace
+  with it through a pact I am not in (`atPeaceWith`: reported, card or mod; a broken pair left out) by figure descending
+  then lowest id, each admitted only when at peace with every member already on the side (so two players who broke with
+  each other never sum on one side: an inflated side would err toward "hopeless", and the owner prefers pushing), summed, the max
+  taken (a tie to the side holding the line's leader, then the lowest id; named the leader first when in it). Anyone out
+  of the game, a static seat, me, a player with no latest-turn estimate, and my own allies are left out of every
+  opposing side; the figures are the crossed line's own `opponents` estimates. With an ally on my side, or a strongest
+  side of more than the leader alone, the text names both sums and their members by id ("my side's income (me with
+  player 5) below a third of the strongest side's (player 9 with player 12), ~A against ~B now …") and the line carries
+  `hopeless` (`mySide`, `theirSide`, `ratio`, `members`); otherwise the single-player text stands. **`hopeless` is
+  computed only once the 2/3 line has crossed:** its absence means not computed, never "not hopeless". A team game keeps
+  its team sides. Text only: the line still crosses at `INCOME_BEHIND_RATIO` on the single strongest player (or team),
+  the outlook is recomputed with `alliances` only after the plan, and nothing acts on either.
+  **The line gates on evidence (owner decision 2026-12-06, "no surrender advice on a thin read").** A turn counts below
+  the line only when the figure it judges against is backed: the side's estimate is its tracked or visible figure, or
+  its frontier coverage (the lowest of its players') is at least `SURRENDER_EVIDENCE_COVERAGE` (0.4). A turn under the
+  line on an estimate lifted above that figure (#419 calibration, or #753's plan estimate — the fog prior or thin
+  evidence's upper range) with coverage under 0.4 or unmeasured, where the tracked figure alone would not put me under
+  the line (`thinLineRead`), is a thin read: `surrenderThin` {players, coverage, reason `calibrated` | `plan-estimate`,
+  tracked} on the turn (the log keeps `surrenderThin: true`), not counted and NOT ending the streak (`surrenderRun`: the
+  streak is held; the owner's preference). On the latest turn the line is reported with `thin` and a "Thin read, not
+  judged" advice, never `crossed`. Since the outlook judges only `OUTLOOK_TURNS` (3) turns, a held streak runs on into
+  the outlook log's earlier turns (`OutlookInput.surrenderLog`, read by `livePlanSetup`; `surrenderStreak`) — only when
+  a thin turn is in the window, so without one nothing changes. A logged turn with no mark is told thin from its logged
+  figures and the judged player's evidence row when the log has them (`loggedThin`; a team side, or a far side with no
+  row, is judged as before). The coalition (#445) needs a crossed line, so it follows the gate; its crossing turn is the
+  third counted turn of the streak (thin turns skipped). `warapp_my_games`' triage and the turn queue's compact outlook
+  carry `surrenderLine.thin`. The live case: my 90 against a leader tracked at ~112 off ~20% of its frontier, the plan's
+  ~300 (line 200), read below 2 of 3 turns on a close game. The rest of the outlook is unchanged; golden unchanged.
 - **The running version is reported (chrischall/mcp-utils#453, the fleet standard).** `warapp_healthcheck` (every arm, ok or
   failing) and `warapp_session_status` (every shape, local and hosted) carry `server: { name, version }` from
   `SERVER_INFO` (`src/version.ts`, the `VERSION` release-please bumps): a caller tells which release answers in one call.

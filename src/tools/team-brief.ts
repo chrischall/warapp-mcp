@@ -12,6 +12,7 @@ import { McpToolError } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { readAward } from '../analysis/award.js';
+import { paidCompletions } from '../analysis/bonuses.js';
 import { planEnemyEstimates, planTurn } from '../analysis/planner.js';
 import { briefAsks, briefConflicts, opponentIncomes, pickOverlap, picksLost } from '../analysis/team-brief.js';
 import { advisedOrderPriority, type Card } from '../cards.js';
@@ -175,7 +176,7 @@ export function registerTeamBriefTool(server: McpServer, ctx: LiveContext): void
         me: me.id,
         allies,
         moves: plan.moves,
-        bonusesCompleted: plan.expected.bonusesCompleted,
+        bonusesCompleted: paidCompletions(graph, plan.expected.bonusesCompleted),
         joint: new Set(joint.map((j) => j.target)),
       });
       const asks = briefAsks({
@@ -225,7 +226,7 @@ export function registerTeamBriefTool(server: McpServer, ctx: LiveContext): void
             ...(m.winChance !== undefined ? { winChance: Math.round(m.winChance * 1000) / 1000 } : {}),
           })),
         conceded: plan.conceded.map(name),
-        bonusesCompleted: plan.expected.bonusesCompleted.map(bonusRef),
+        bonusesCompleted: paidCompletions(graph, plan.expected.bonusesCompleted).map(bonusRef),
         asks: asks.map((a) =>
           a.kind === 'joint-capture'
             ? {

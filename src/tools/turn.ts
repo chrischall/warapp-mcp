@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, type WriteDefinition } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { paidCompletions } from '../analysis/bonuses.js';
 import {
   CARD_BLOCKADE,
   CARD_ORDER_DELAY,
@@ -171,7 +172,7 @@ import {
   type TrendSource,
 } from '../trend.js';
 import { writeGameRecord } from '../replay.js';
-import { gameOutlook } from '../analysis/outlook.js';
+import { gameOutlook, type OutlookAlliances } from '../analysis/outlook.js';
 import { farSummary, nearPlayers, opponentScope } from '../analysis/scale.js';
 import { atWarWith, coalitionAdvice, leaderBonuses, surrenderStreak } from '../analysis/coalition.js';
 import { holdsSeat } from '../player-states.js';
@@ -1089,6 +1090,8 @@ interface AttackSize {
    * own chances taken as independent).
    */
   winChance: number;
+  /** Set when the chance is exactly 1 before rounding ({@link winChance} is rounded to 3 places, so a 1 there may be 0.9995). */
+  sure?: true;
   /** Set when several moves attack this target this turn: how many, and their armies together. */
   combined?: { attacks: number; armies: number };
   /** With {@link combined}: the defenders this attack meets once the earlier attacks on the target have run (#250). */
@@ -1192,6 +1195,8 @@ export function attackSizes(
       defenders,
       expectedKills: Math.round(expectedKills(power(m), off) * 10) / 10,
       winChance: Math.round(chance * 1000) / 1000,
+      // Exactly 1 before rounding (a rounded 1 may be 0.9995): the one row the folded prepared preview may count away.
+      ...(chance === 1 ? { sure: true as const } : {}),
       ...(group.attacks > 1 ? { combined: { ...group } } : {}),
       ...(sequence ? { facing: sequence.facing[at]! } : {}),
       ...(sequence && sequence.captor !== undefined && at < sequence.captor ? { softener: true as const } : {}),
@@ -2136,6 +2141,8 @@ export async function livePlanSetup(
   // lean and the surrender line only; the planner acts on winning and losing, which never read it).
   const calibration = await outlookCalibrationFor(ctx.dataDir, a.env, profileFormatOf(game.players));
   const trackCalibration = await trackCalibrationFor(ctx.dataDir, a.env, profileFormatOf(game.players));
+  // Owner decision 2026-12-06: the outlook log's earlier turns carry a surrender streak a thin read holds.
+  const outlookLog = turn !== null && ctx.dataDir ? await readOutlookLog(ctx.dataDir, game.id, me.id) : undefined;
   const outlookInput = {
     graph,
     me: me.id,
@@ -2146,6 +2153,7 @@ export async function livePlanSetup(
     // #205: what the card clock lets cards add, so a fogged card game can still be bounded.
     ...(cardArmies ? { cardArmies } : {}),
     ...(calibration ? { calibration } : {}),
+    ...(outlookLog ? { surrenderLog: outlookLog.turns } : {}),
   };
   // The plan reads the outlook (#201: winning or losing only); #218 then feeds the outlook the
   // plan's main front, so its front forecast and the plan's front outlook are one computation.
@@ -2548,7 +2556,7 @@ async function airliftPlanView(a: {
       orders,
       expected: {
         captures: best.plan.expected.captures,
-        bonusesCompleted: best.plan.expected.bonusesCompleted,
+        bonusesCompleted: paidCompletions(a.setup.input.graph, best.plan.expected.bonusesCompleted),
         nextIncome: best.plan.expected.nextIncome,
         ...(best.plan.expected.nextIncomeIfConcededFall !== undefined ? { nextIncomeIfConcededFall: best.plan.expected.nextIncomeIfConcededFall } : {}),
       },
@@ -2559,8 +2567,8 @@ async function airliftPlanView(a: {
         captures: best.score.captures - best.plainScore.captures,
         borders: { saved: minus(a.plan.conceded, best.plan.conceded), conceded: minus(best.plan.conceded, a.plan.conceded) },
         bonuses: {
-          completed: minus(best.plan.expected.bonusesCompleted, a.plan.expected.bonusesCompleted),
-          notCompleted: minus(a.plan.expected.bonusesCompleted, best.plan.expected.bonusesCompleted),
+          completed: paidCompletions(a.setup.input.graph, minus(best.plan.expected.bonusesCompleted, a.plan.expected.bonusesCompleted)),
+          notCompleted: paidCompletions(a.setup.input.graph, minus(a.plan.expected.bonusesCompleted, best.plan.expected.bonusesCompleted)),
           saved: minus(atRisk(a.plan), atRisk(best.plan)),
           atRisk: minus(atRisk(best.plan), atRisk(a.plan)),
         },
@@ -2636,7 +2644,7 @@ async function bombPlanView(a: Parameters<typeof airliftPlanView>[0]): Promise<R
       orders,
       expected: {
         captures: best.plan.expected.captures,
-        bonusesCompleted: best.plan.expected.bonusesCompleted,
+        bonusesCompleted: paidCompletions(a.setup.input.graph, best.plan.expected.bonusesCompleted),
         nextIncome: best.plan.expected.nextIncome,
         ...(best.plan.expected.nextIncomeIfConcededFall !== undefined ? { nextIncomeIfConcededFall: best.plan.expected.nextIncomeIfConcededFall } : {}),
       },
@@ -2948,6 +2956,21 @@ async function coalitionFor(
   });
 }
 
+/**
+ * Owner decision 2026-12-06 ("hopeless counts alliances"): the alliances the outlook's crossed-line text counts, from
+ * {@link truceRelations}: my binding (active or in-notice) truces, pacts, cards and mod alliances, and the players at
+ * peace with a player through pacts I am not in (a broken pair left out). `undefined` with none. Text only.
+ */
+export function outlookAlliances(
+  truces: { relations: readonly Pick<PlanRelation, 'player' | 'state'>[]; pacts: readonly KnownPact[] } | undefined,
+): OutlookAlliances | undefined {
+  if (!truces) return undefined;
+  const mine = [...new Set(truces.relations.filter((r) => r.state !== 'broken').map((r) => r.player))].sort((a, b) => a - b);
+  const { pacts } = truces;
+  if (!mine.length && !pacts.length) return undefined;
+  return { mine, peersOf: (player) => atPeaceWith(pacts, player) };
+}
+
 /** My teammates by the plan's team map (`undefined` outside a team game): the `friends` the situation and options read. */
 function setupFriends(setup: Awaited<ReturnType<typeof livePlanSetup>>, me: Player): Set<number> | undefined {
   const teams = setup.teams;
@@ -3223,7 +3246,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '(completing this turn, or held and not holdable); `skippedCompletions` (completions in reach not made: why in the rationale); `strikes` (enemy stacks a stack of yours takes: `need`, ' +
           '`needIfReinforced`, `sure`, `eliminates`); `bonusesAtRisk`, `conceded`; `commander` in a Commanders game ' +
           '(`safe`, `needs`); `outlook` (`state` winning/losing/even/stalemate, `lean`, your income against the strongest ' +
-          '`strongest` estimate, and `surrenderLine`: advice only, never acted on); in a free-for-all past that line, ' +
+          '`strongest` estimate, and `surrenderLine`: advice only, never acted on; `thin`: a thin read, not judged); in a free-for-all past that line, ' +
           '`coalition` (partners, and `propose` drafts that are never sent); `firstMover` (who moves first, its `source`, `verified`); ' +
           '`committed` (whether your orders are already in this turn); `gameNote` (your strategy note); `chat.unread`; ' +
           '`relations` (each truce or pact partner that binds this turn: kind, state, scope, watch flags), `intel` (stored avoid ' +
@@ -3383,7 +3406,8 @@ function planTurnInput() {
               "this plan and the planner under the goals expand and defend, each with its orders, what it expects and its stress test " +
               "against the opponents' replies (safe, harmful replies, the worst one); `available` — the raw facts you can ask for " +
               'with `facts`; and `steps`. Choose, combine or build your own, then check with warapp_check_plan; ' +
-              'warapp_submit_turn keeps an override reason in the decision log. Default false.',
+              'warapp_submit_turn keeps an override reason in the decision log. By default the lists are capped and counted ' +
+              '(the default plan\'s orders are `orders`, another plan\'s its difference from them); view "full" has all. Default false.',
           ),
         facts: z
           .array(z.enum(FACT_PARTS))
@@ -3525,6 +3549,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // outlook's: its income lean and surrender line no longer read even on incomes the plan puts several times
       // mine. After the plan, so no order reads it (the planner acts on winning and losing only, #201).
       const planIncomes = turn !== null ? planIncomesFor(planLog ? await planLog.log : undefined, turn, estimates) : new Map<number, Map<number, number>>();
+      // Owner decision 2026-12-06 ("hopeless counts alliances"): the crossed line's text counts my allies and the
+      // leader's; after the plan, so nothing the plan reads changes (text only).
+      const alliances = outlookAlliances(truces);
       if (turn !== null && (plan.front || plan.profile.standing === 'ahead' || plan.profile.standing === 'behind' || planIncomes.size))
         outlook = gameOutlook({
           ...outlookInput,
@@ -3533,7 +3560,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             : {}),
           standing: plan.profile.standing,
           ...(planIncomes.size ? { planIncomes } : {}),
+          ...(alliances ? { alliances } : {}),
         });
+      else if (alliances && outlook.surrenderLine?.crossed) outlook = gameOutlook({ ...outlookInput, alliances });
       // #194: since last turn — this turn's income (cards aside) against the next income the previous
       // turn's plan expected, and what was lost since the previous board. Read before this turn's write.
       const expectedNow =
@@ -3581,7 +3610,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // #298: this turn's attempts on contested bonuses and its drops join the memory (never on a what-if
       // plan; planning the turn again replaces them).
       if (ctx.dataDir && turn !== null && !whatIf) {
-        const attempts = rememberBonusAttempts(setup.input.bonusAttempts, turn, graph, setup.input.board, me.id, plan.expected.bonusesCompleted, plan.bonusPush);
+        const attempts = rememberBonusAttempts(setup.input.bonusAttempts, turn, graph, setup.input.board, me.id, paidCompletions(graph, plan.expected.bonusesCompleted), plan.bonusPush);
         if (attempts.bonuses.length || setup.input.bonusAttempts) await writeBonusAttempts(ctx.dataDir, game.id, me.id, attempts);
       }
       // B2: what each honoured truce freed this turn and what a break would have cost (T6), for "has it
@@ -3943,7 +3972,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
               settings,
               deploys: plan.deploys,
               moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
-              completing: plan.expected.bonusesCompleted,
+              completing: paidCompletions(graph, plan.expected.bonusesCompleted),
               ...(reportScope ? { scope: reportScope } : {}),
               // #844 item 7: a strike's sureWithDeploy is capped at what can land at its source.
               ...(settings.localDeployments ? { localDeployments: true } : {}),
@@ -4496,7 +4525,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         })),
         expected: {
           captures: plan.expected.captures.map(name),
-          bonusesCompleted: plan.expected.bonusesCompleted.map((id) => {
+          // A bonus worth 0 or less in this game is no completion (paidCompletions), whatever the plan leaves held.
+          bonusesCompleted: paidCompletions(graph, plan.expected.bonusesCompleted).map((id) => {
             const b = map.bonuses.find((x) => x.id === id)!;
             return { id, name: b.name, value: b.value };
           }),

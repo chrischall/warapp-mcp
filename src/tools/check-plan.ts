@@ -56,6 +56,7 @@ import {
 import { resolveTeamsFor } from './team-source.js';
 import { callScoped } from './game-refresh.js';
 import { OWNER_APPROVES_REFUSAL, prepareSubmit } from './prepare-submit.js';
+import { leanPreparedCheck } from './check-lean.js';
 import { ownerApproves } from './game-note.js';
 import { MAX_GAME_NOTE_CHARS } from '../game-note-store.js';
 import { pactPairs } from '../analysis/pacts.js';
@@ -349,7 +350,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
             'true: also return warapp_submit_turn\'s preview of these orders and its confirmToken (`submit`), so the next call ' +
               'can confirm (warapp_confirm with the token and expect_tool). Single `orders` only, never with `alternatives`. Sends nothing; ' +
               'the token is not approval (`submit.approval`). A submit refusal is `submit.refused`; so is any game flagged `owner_approves` ' +
-              '(warapp_set_game_note).',
+              '(warapp_set_game_note). By default the answer folds its lists and the preview\'s repeated warnings (`folded`, ' +
+              '`submit.previewFolded`; the orders and token whole); view "full" has all.',
           ),
         view: viewArg(
           VIEWS,
@@ -1370,7 +1372,11 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // The owner approves this game's turns: no token is minted here; he sees submit_turn's own preview.
         const ownerOnly = def ? await ownerApproves(ctx.dataDir, game.id, me.id) : false;
         const submit = ownerOnly ? { refused: OWNER_APPROVES_REFUSAL } : def ? await prepareSubmit(def, toolCtx, { game_id, orders, ...(player !== undefined ? { player } : {}), ...(givenIncome !== undefined ? { income: givenIncome } : {}), ...(game_note !== undefined ? { game_note } : {}), ...(override_reason !== undefined ? { override_reason } : {}), ...(override_by !== undefined ? { override_by } : {}) }) : undefined;
-        return respond(view, VIEWS, (rung) => ({ ...main.build(rung), ...(submit ? { submit } : {}) }));
+        // Owner decision 2026-12-06 ("Fold both"): the prepared answer folds to fit the client by default; "full" keeps all.
+        return respond(view, VIEWS, (rung) => {
+          const body = { ...main.build(rung), ...(submit ? { submit } : {}) };
+          return submit && rung !== 'full' ? leanPreparedCheck(body) : body;
+        });
       }
       // #791 item 5: two or three order sets side by side; only the first is kept in the decision log.
       const rows = [main.row];

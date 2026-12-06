@@ -115,7 +115,9 @@
 // whose every missing member borders my land and whose visible defenders are fewer than my armies beside them
 // plus my income; it closes the gap when my income plus its value reaches the line). #623: a turn in the opening
 // (`surrenderOpeningTurns`) or with my strength at least the judged side's likely strength (`lineStrength`) does not
-// count (`surrenderHeld`).
+// count (`surrenderHeld`). Owner decision 2026-12-06 ("gate on evidence"): nor does a thin read (`surrenderThin`,
+// {@link thinLineRead}: an estimate lifted above the tracked figure on under SURRENDER_EVIDENCE_COVERAGE of the frontier
+// read, the tracked figure alone not putting me under the line), which also leaves a running streak held, not reset.
 //
 // OUTLOOK_RATIO (2.4×) is borrowed from a published bot's "lost" rule and has never been measured
 // for war.app: the outlook is a basis for a decision, not a verdict. The planner acts on it in one
@@ -203,6 +205,12 @@ export const INCOME_AHEAD_RATIO = 1.5;
 export const ARMY_LEAD_AHEAD_RATIO = 3;
 /** #436: consecutive turns under the line before the surrender line is crossed (owner). */
 export const SURRENDER_TURNS = 3;
+/**
+ * Owner decision 2026-12-06: when a game is hopeless, the one point at which surrender is advised — my income below this
+ * share of the strongest's for {@link SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back.
+ * Stated in the crossed line's advice only (the line itself crosses at {@link INCOME_BEHIND_RATIO}); nothing acts on it.
+ */
+export const SURRENDER_HOPELESS_RATIO = 1 / 3;
 /**
  * #623: turns that never count toward the surrender line, at least. An opening is no evidence of a lost game:
  * nobody has completed much, and the income estimates rest on a sliver of each frontier. Unmeasured.
@@ -293,6 +301,107 @@ export interface OpponentIncome {
 export const underSurrenderLine = (mine: number, theirs: { estimate: number; low: number }): boolean =>
   mine < INCOME_BEHIND_RATIO * theirs.estimate && mine < theirs.low;
 
+/**
+ * Owner decision 2026-12-06 ("gate on evidence"): the share of the judged side's frontier read from which a lifted
+ * estimate (calibrated, or the plan's own) may count a turn under the surrender line. Below it the turn is a thin read.
+ */
+export const SURRENDER_EVIDENCE_COVERAGE = 0.4;
+
+/** Why a turn under the surrender line was a thin read: what lifted the judged side's estimate above its evidence. */
+export type SurrenderThinReason = 'calibrated' | 'plan-estimate';
+
+/** Owner decision 2026-12-06: a turn under the line on a figure the evidence does not back. Not judged. */
+export interface SurrenderThin {
+  /** The judged side's players (one in a free-for-all). */
+  players: number[];
+  /** The side's frontier coverage (the lowest of its players'; `null`: not measured). */
+  coverage: number | null;
+  reason: SurrenderThinReason;
+  /** The side's tracked (or visible) figure, which alone does not put me under the line. */
+  tracked: number;
+}
+
+/**
+ * Owner decision 2026-12-06: a turn under the surrender line is a thin read — not judged: it neither counts toward the
+ * line nor ends a running streak — when the estimate it judges against was lifted above the tracked or visible figure
+ * (calibration, or the plan's estimate under the fog prior or thin evidence's upper range), the side's frontier coverage
+ * is under {@link SURRENDER_EVIDENCE_COVERAGE} (or unmeasured), and the tracked figure alone would not put me under it.
+ * Pure; shared with the coalition's count over the outlook log.
+ */
+export const thinLineRead = (mine: number, theirs: { estimate: number; low: number }, coverage: number | null): boolean =>
+  underSurrenderLine(mine, theirs) &&
+  theirs.estimate > theirs.low &&
+  (coverage === null || coverage < SURRENDER_EVIDENCE_COVERAGE) &&
+  !underSurrenderLine(mine, { estimate: theirs.low, low: theirs.low });
+
+/**
+ * The surrender line's streak over consecutive turns, newest last: the turns counted below, from the newest back to the
+ * first turn neither below nor thin (or a gap in the turns). A thin turn is skipped: not counted, the streak held.
+ * `open`: the walk reached the oldest turn without ending (the streak may run on before it). Pure.
+ */
+export function surrenderRun<T extends { turn: number }>(
+  turns: readonly T[],
+  below: (t: T) => boolean,
+  thin: (t: T) => boolean,
+): { counted: number; open: boolean } {
+  let n = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const t = turns[i]!;
+    if (i < turns.length - 1 && turns[i + 1]!.turn !== t.turn + 1) return { counted: n, open: false };
+    if (thin(t)) continue;
+    if (!below(t)) return { counted: n, open: false };
+    n++;
+  }
+  return { counted: n, open: true };
+}
+
+/** The logged turns' incomes, as the outlook log keeps them (`src/outlook-log.ts`). */
+export interface LoggedIncomeTurn {
+  income?: { mine: number; low: number; estimate: number; playerId?: number; team?: number };
+  surrender?: { low: number; estimate: number; playerId?: number; team?: number };
+  /** #623: under the line on the incomes but not counted toward it (the opening, or my strength at least theirs). */
+  surrenderHeld?: 'opening' | 'strength';
+  /** Owner decision 2026-12-06: a thin read, not judged (the outlook's `surrenderThin`). */
+  surrenderThin?: true;
+  /** #304: each opponent's frontier coverage, to tell a thin read on a turn logged before `surrenderThin` was. */
+  evidence?: { opponents: readonly { playerId: number; coverage: number | null }[] };
+}
+
+/**
+ * Owner decision 2026-12-06: whether a logged turn was a thin read. Marked, it was; unmarked, it is told from the
+ * logged figures and the judged player's coverage ({@link thinLineRead}) when the log carries them (one player, its
+ * evidence row); otherwise judged, as before. Pure.
+ */
+export function loggedThin(x: LoggedIncomeTurn): boolean {
+  if (x.surrenderThin) return true;
+  const side = x.surrender ?? x.income;
+  if (!x.income || !side || side.playerId === undefined || side.team !== undefined) return false;
+  const row = x.evidence?.opponents.find((o) => o.playerId === side.playerId);
+  return !!row && thinLineRead(x.income.mine, side, row.coverage);
+}
+
+/**
+ * The consecutive turns, ending at `latest`, the outlook log shows under the surrender line (the outlook's own
+ * test, {@link underSurrenderLine}, against the side it judges: the strongest anywhere when logged, else the
+ * outlook's). A turn the outlook held back (#623, `surrenderHeld`) ends the streak, as it does the line's; a thin
+ * read ({@link loggedThin}, owner decision 2026-12-06) is skipped: not counted, the streak held.
+ * With each counted one's lead: the side's estimate minus my income. Pure.
+ */
+export function surrenderStreak(turns: Readonly<Record<string, LoggedIncomeTurn>>, latest: number): { turns: number; leads: Map<number, number> } {
+  const leads = new Map<number, number>();
+  let n = 0;
+  for (let t = latest; ; t--) {
+    const x = turns[String(t)];
+    const side = x?.surrender ?? x?.income;
+    if (!x?.income || !side || x.surrenderHeld) break;
+    if (loggedThin(x)) continue;
+    if (!underSurrenderLine(x.income.mine, side)) break;
+    leads.set(t, side.estimate - x.income.mine);
+    n++;
+  }
+  return { turns: n, leads };
+}
+
 /** #436: the surrender line — ADVICE ONLY; the server never acts on it. */
 export interface SurrenderLine {
   crossed: boolean;
@@ -310,12 +419,44 @@ export interface SurrenderLine {
   planned?: true;
   /** The largest bonus in reach that would bring my income to the line. */
   closer?: BonusInReach;
+  /**
+   * Owner decision 2026-12-06: the latest turn is a thin read ({@link thinLineRead}), not judged: never `crossed`, not
+   * counted in `turnsBelow` (a running streak is held, not reset).
+   */
+  thin?: SurrenderThin;
   advice: string;
   /**
    * #445, a free-for-all once crossed: every opponent's income estimate on the latest turn, near or far (the
    * coalition check reads them). Absent otherwise.
    */
   opponents?: OpponentIncome[];
+  /**
+   * Owner decision 2026-12-06 ("hopeless counts alliances"), computed in a free-for-all ONLY once the line has crossed
+   * (absent: not computed, never "not hopeless"), with an ally on my side or a strongest side of more than the leader
+   * ({@link OutlookAlliances}): my side's income (mine and my active allies') against the strongest side's (the largest
+   * of every opponent's side: it and those at peace with it), on the latest turn's estimates. TEXT ONLY: nothing acts on it.
+   */
+  hopeless?: HopelessSides;
+}
+
+/** Owner decision 2026-12-06: the two sides the crossed line's "hopeless" compares (GameFeed ids, me first, the leader first). */
+export interface HopelessSides {
+  mySide: number;
+  theirSide: number;
+  /** mySide ÷ theirSide, rounded to 2 places (`null` when theirSide is 0). */
+  ratio: number | null;
+  members: { mine: number[]; theirs: number[] };
+}
+
+/**
+ * Owner decision 2026-12-06: who is allied with whom, for the crossed line's "hopeless" text only (never the line's
+ * crossing, never the plan). From the tool layer's relations, never invented: `mine` my binding (active or in-notice)
+ * truces, pacts and alliances; `peersOf(player)` the players at peace with `player` through pacts I am not in (a broken
+ * pair left out). A player out of the game, a static seat, me, or one with no income figure is left out here.
+ */
+export interface OutlookAlliances {
+  mine: readonly number[];
+  peersOf: (player: number) => readonly number[];
 }
 
 /** #436: the pace line — both incomes and their change per turn over the turns judged. */
@@ -361,6 +502,11 @@ export interface OutlookTurn {
    * `lineStrength`). Absent on a turn that counts or is not under the line.
    */
   surrenderHeld?: 'opening' | 'strength';
+  /**
+   * Owner decision 2026-12-06: under the surrender line on an estimate the evidence does not back ({@link thinLineRead}):
+   * not judged, so neither counted toward the line nor ending its streak. Absent otherwise.
+   */
+  surrenderThin?: SurrenderThin;
   /** My strength: armies + k × income; in a team game my team's (PLAN-TEAMS C3). */
   mine: number;
   /** PLAN-TEAMS C3, a team game only: the players summed into `mine` (me first, then by id). */
@@ -553,6 +699,13 @@ interface OutlookInput {
    * it moves the income lean and the surrender line, never the state the planner acts on.
    */
   planIncomes?: ReadonlyMap<number, ReadonlyMap<number, number>>;
+  /**
+   * Owner decision 2026-12-06: the outlook log's turns (`src/outlook-log.ts`), read only to carry a surrender streak a
+   * thin turn in the window holds past the window's oldest turn ({@link surrenderStreak}).
+   */
+  surrenderLog?: Readonly<Record<string, LoggedIncomeTurn>>;
+  /** Owner decision 2026-12-06: the alliances the crossed line's "hopeless" text counts ({@link OutlookAlliances}). Text only. */
+  alliances?: OutlookAlliances;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -573,6 +726,56 @@ function ownersOf(g: MapGraph, b: BoardState): Map<number, string> {
     m.set(t.territoryId, t.owner.kind === 'player' ? `p${t.owner.playerId}` : 'n');
   }
   return m;
+}
+
+/**
+ * Owner decision 2026-12-06 ("hopeless counts alliances"): my side (me and my allies still in the game with a figure)
+ * against the strongest side: over every opponent with a figure, its side (itself, then those at peace with it by figure
+ * descending then id, each admitted only at peace with every member already on it; me, my allies, anyone out of the
+ * game and anyone with no figure left out), summed on the latest turn's estimates, the largest
+ * taken (a tie to the side holding the line's leader, then the lowest id). Its members are named the line's leader first
+ * when in it, else its largest figure (then lowest id), the rest ascending. `undefined` when my side has no ally and the
+ * strongest side is the leader alone: the single-player text stands. Pure; text only.
+ */
+function hopelessSides(
+  alliances: OutlookAlliances,
+  a: {
+    me: number;
+    mine: number;
+    leader: number;
+    theirs: number;
+    figures: readonly OpponentIncome[];
+    inGame: (id: number) => boolean;
+  },
+): HopelessSides | undefined {
+  const figure = (id: number) => (id === a.leader ? a.theirs : a.figures.find((x) => x.playerId === id)?.estimate);
+  const counted = (ids: readonly number[], skip: ReadonlySet<number>) =>
+    [...new Set(ids)].filter((id) => !skip.has(id) && a.inGame(id) && figure(id) !== undefined).sort((x, y) => x - y);
+  const myAllies = counted(alliances.mine, new Set([a.me, a.leader]));
+  const anchors = counted([a.leader, ...a.figures.map((x) => x.playerId)], new Set([a.me, ...myAllies]));
+  // A peer joins only at peace with every member already on the side (anchor first, then its peers by figure, then id):
+  // two players who broke with each other never sum on one side, which would err toward "hopeless".
+  const atPeace = (x: number, y: number) => alliances.peersOf(x).includes(y);
+  const sides = anchors.map((id) => {
+    const peers = counted(alliances.peersOf(id), new Set([a.me, id, ...myAllies])).sort((x, y) => figure(y)! - figure(x)! || x - y);
+    const ids = [id];
+    for (const p of peers) if (ids.every((m) => atPeace(m, p))) ids.push(p);
+    return { ids, sum: round2(ids.reduce((n, x) => n + figure(x)!, 0)), leader: ids.includes(a.leader) };
+  });
+  const best = sides.sort((x, y) => y.sum - x.sum || Number(y.leader) - Number(x.leader) || Math.min(...x.ids) - Math.min(...y.ids))[0];
+  if (!best) return undefined;
+  const head = best.leader
+    ? a.leader
+    : [...best.ids].sort((x, y) => figure(y)! - figure(x)! || x - y)[0]!;
+  const theirs = [head, ...best.ids.filter((id) => id !== head).sort((x, y) => x - y)];
+  if (!myAllies.length && theirs.length === 1 && head === a.leader) return undefined;
+  const mySide = round2(myAllies.reduce((n, id) => n + figure(id)!, a.mine));
+  return {
+    mySide,
+    theirSide: best.sum,
+    ratio: best.sum > 0 ? round2(mySide / best.sum) : null,
+    members: { mine: [a.me, ...myAllies], theirs },
+  };
 }
 
 export function gameOutlook(input: OutlookInput): GameOutlook {
@@ -701,6 +904,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
   };
 
   let latestOpponents: OpponentIncome[] | undefined;
+  /** Owner decision 2026-12-06: per turn, the surrender line's side's players and frontier coverage. */
+  const lineEvidence = new Map<number, { players: number[]; coverage: number | null }>();
   // The tracker over my boards up to each turn of the run, fed a board at a time (`all` ascends).
   let tracker: OpponentTracker | undefined;
   let added = 0;
@@ -1044,6 +1249,9 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       estimate: number;
       calibrated: boolean;
       planned: boolean;
+      /** Owner decision 2026-12-06: the lowest frontier coverage among its players (`null`: one not measured). */
+      coverage: number | null;
+      ids: number[];
     };
     // One opponent's income range and estimate (#445 reads them one by one: `opponentIncomes`).
     const incomeOf = (r: (typeof rows)[number], evRows: readonly OutlookEvidenceRow[]) => {
@@ -1066,6 +1274,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const incomeSides = new Map<string, IncomeSide>();
     for (const r of from) {
       const { low, high, estimate, factor, planned } = incomeOf(r, evRows);
+      const cov = evRows.find((x) => x.playerId === r.playerId)?.coverage ?? null;
       const t = teamOf(r.playerId);
       const key = t === undefined ? `p${r.playerId}` : `t${t}`;
       const side = incomeSides.get(key);
@@ -1078,6 +1287,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           estimate,
           calibrated: factor !== undefined,
           planned,
+          coverage: cov,
+          ids: [r.playerId],
         });
       else {
         side.low += Math.min(low, estimate);
@@ -1085,6 +1296,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
         side.estimate += estimate;
         side.calibrated ||= factor !== undefined;
         side.planned ||= planned;
+        side.coverage = side.coverage === null || cov === null ? null : Math.min(side.coverage, cov);
+        side.ids.push(r.playerId);
         side.players!.push(r.playerId);
       }
     }
@@ -1107,9 +1320,11 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     // opponent's estimate included, so a runaway leader far from my land still counts. Only in a large game does
     // that differ from the outlook's own (nearby) comparison.
     let surrenderSide: OutlookTurn['surrenderSide'];
+    let lineSideIncome = theirs;
     if (scope.large && scope.far.length) {
       const allRows = [...rows, ...scope.far.map(rowOf)];
       const all = strongestIncome(allRows, allRows.map(evidenceRowOf));
+      lineSideIncome = all;
       if (all)
         surrenderSide = {
           playerId: all.playerId,
@@ -1121,6 +1336,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           near: scope.near.includes(all.playerId),
         };
     }
+    // Owner decision 2026-12-06: the judged side's frontier coverage, for the surrender line's evidence gate.
+    if (lineSideIncome) lineEvidence.set(turn, { players: [...lineSideIncome.ids].sort((a, b) => a - b), coverage: lineSideIncome.coverage });
     // #623: the judged side's likely strength, beside mine.
     const judged = surrenderSide ?? theirs;
     const judgedRows = judged
@@ -1410,24 +1627,67 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     if (!underLine(t)) continue;
     if (t.turn <= openingTurns) t.surrenderHeld = 'opening';
     else if (t.lineStrength && t.lineStrength.mine >= t.lineStrength.theirs) t.surrenderHeld = 'strength';
+    else {
+      // Owner decision 2026-12-06 ("gate on evidence"): a figure the evidence does not back judges nothing.
+      const x = lineSide(t)!;
+      const ev = lineEvidence.get(t.turn);
+      if (ev && thinLineRead(x.mine, x.theirs, ev.coverage))
+        t.surrenderThin = { players: ev.players, coverage: ev.coverage, reason: x.planned ? 'plan-estimate' : 'calibrated', tracked: x.theirs.low };
+    }
   }
-  const below = (t: OutlookTurn) => !t.surrenderHeld && underLine(t);
-  let turnsBelow = 0;
-  for (let i = turns.length - 1; i >= 0 && below(turns[i]!) && (i === turns.length - 1 || turns[i + 1]!.turn === turns[i]!.turn + 1); i--) turnsBelow++;
+  const below = (t: OutlookTurn) => !t.surrenderHeld && !t.surrenderThin && underLine(t);
+  // A thin turn is not judged: not counted, and the streak around it held (not reset).
+  const windowRun = surrenderRun(turns, below, (t) => !!t.surrenderThin);
+  let turnsBelow = windowRun.counted;
+  // A thin turn in the window holds the streak, so it may run on before the window: the outlook log's earlier turns
+  // carry it (`surrenderLog`, the same test). Without a thin turn the window alone counts, as before.
+  if (windowRun.open && input.surrenderLog && turns[0] && turns.some((t) => t.surrenderThin))
+    turnsBelow += surrenderStreak(input.surrenderLog, turns[0].turn - 1).turns;
   let surrenderLine: SurrenderLine | undefined;
   const lastSide = last ? lineSide(last) : undefined;
-  if (last && lastSide && turnsBelow > 0) {
+  const lastThin = last?.surrenderThin;
+  if (last && lastSide && (turnsBelow > 0 || lastThin)) {
     const lastIncome = lastSide;
     const line = round2(INCOME_BEHIND_RATIO * lastIncome.theirs.estimate);
     const closer = (last.bonusesInReach ?? []).find((b) => lastIncome.mine + b.value >= line);
-    const crossed = turnsBelow >= SURRENDER_TURNS && !closer;
+    const crossed = !lastThin && turnsBelow >= SURRENDER_TURNS && !closer;
     const who = lastIncome.theirs.team !== undefined ? `team ${lastIncome.theirs.team}` : `player ${lastIncome.theirs.playerId}`;
     const est = `${who}'s ~${lastIncome.theirs.estimate} (${lastIncome.planned ? "the plan's own estimate, above the outlook's" : lastIncome.calibrated ? "calibrated on past games' estimate ÷ truth" : 'the tracked figure, uncalibrated'}${
       lastIncome.anywhere ? `; the strongest of every opponent, near or not${'near' in lastIncome.theirs && !lastIncome.theirs.near ? ' — this one is not near your land' : ''}` : ''
     })`;
     const mineText = `my ${teamGame ? "team's " : ''}income ${lastIncome.mine}`;
-    const advice = crossed
-      ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap.`
+    const thinText = lastThin
+      ? `Thin read, not judged (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}), but that figure rests on ${
+          lastThin.reason === 'plan-estimate' ? "the plan's estimate" : 'calibration'
+        } with ${lastThin.coverage === null ? 'none' : `${Math.round(lastThin.coverage * 100)}%`} of its frontier read (under ${Math.round(SURRENDER_EVIDENCE_COVERAGE * 100)}%), and its tracked ~${lastThin.tracked} does not put me under the line: this turn is not counted${
+          turnsBelow ? `; ${turnsBelow} earlier turn${turnsBelow === 1 ? '' : 's'} below stand${turnsBelow === 1 ? 's' : ''}` : ''
+        }. No surrender advice on a thin read.`
+      : undefined;
+    // Owner decision 2026-12-06 ("hopeless counts alliances"): in a free-for-all, my side and the strongest side each
+    // count their allies, on the same latest-turn estimates the line reads. Text only.
+    const hopeless =
+      crossed && !teamGame && lastIncome.theirs.team === undefined && input.alliances && latestOpponents
+        ? hopelessSides(input.alliances, {
+            me,
+            mine: lastIncome.mine,
+            leader: lastIncome.theirs.playerId,
+            theirs: lastIncome.theirs.estimate,
+            figures: latestOpponents,
+            inGame: (id) => stillPlaying(id) && !seats.has(id) && players.some((x) => x.id === id),
+          })
+        : undefined;
+    const sideText = (ids: readonly number[], first: string) =>
+      ids.length > 1 ? `${first} with ${ids.slice(1).map((id) => `player ${id}`).join(', ')}` : `${first} alone`;
+    const hopelessText = hopeless
+      ? `hopeless: my side's income (${sideText(hopeless.members.mine, 'me')}) below a third of the strongest side's (${sideText(
+          hopeless.members.theirs,
+          `player ${hopeless.members.theirs[0]}`,
+        )}), ~${hopeless.mySide} against ~${hopeless.theirSide} now (a third is ~${round2(SURRENDER_HOPELESS_RATIO * hopeless.theirSide)}), for ${SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back.`
+      : `hopeless (below a third of ${who}'s income, now ~${round2(SURRENDER_HOPELESS_RATIO * lastIncome.theirs.estimate)}, for ${SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back).`;
+    const advice = thinText
+      ? thinText
+      : crossed
+      ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap. This is a warning, not a call to surrender now: look for alliances and a way back first, and surrender only when the game is ${hopelessText}`
       : closer
         ? `Under the surrender line for ${turnsBelow} turn${turnsBelow === 1 ? '' : 's'} (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}), but bonus ${closer.bonus} (+${closer.value}) is in reach and would close the gap.`
         : `Under the surrender line for ${turnsBelow} of the ${SURRENDER_TURNS} turns it needs (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}).`;
@@ -1443,8 +1703,10 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       calibrated: lastIncome.calibrated,
       ...(lastIncome.planned ? { planned: true as const } : {}),
       ...(closer ? { closer } : {}),
+      ...(lastThin ? { thin: lastThin } : {}),
       advice,
       ...(crossed && latestOpponents?.length ? { opponents: latestOpponents } : {}),
+      ...(hopeless ? { hopeless } : {}),
     };
   }
   const measure = teamGame

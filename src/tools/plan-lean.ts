@@ -231,6 +231,39 @@ export function leanWarnings(
   return applyFolds(lines, folds);
 }
 
+/** validateTurn's #292 line: a source that sends all its own armies, relying on an army moved in standing guard. */
+const SENDS_ALL_OWN = /^Territory (\d+) sends all \d+ of its own armies: /;
+/** order-options' percentage line, one per percentage order. */
+const PERCENT_ORDER = /^(.+?) sends (\d+)% of the armies .+ can move when it runs: about (\d+) now /;
+
+/**
+ * warapp_submit_turn's preview warnings as warapp_check_plan's `prepare_submit` shows them by default (owner,
+ * 2026-12-06): {@link leanWarnings}' families, then two of the submit's own that repeat once per order — the #292
+ * "sends all of its own armies" line and the percentage-order line — one line each when two or more. Never a
+ * {@link SAFETY} line; every other line whole and in order. Pure; view "full" shows submit_turn's whole preview.
+ */
+export function leanSubmitWarnings(lines: readonly string[]): LeanLines {
+  const safe = (l: string) => SAFETY.test(l);
+  const first = leanWarnings(lines);
+  const folds = [
+    foldAll(
+      'sendsAllOwn',
+      matching(first.lines, SENDS_ALL_OWN, safe),
+      (ms) =>
+        `${ms.length} territories send all of their own armies, relying on an army moved in earlier in the list standing guard (unverified live; war.app may refuse the orders or send one fewer): territories ${idList(ms.map((m) => m[1]!))}.`,
+    ),
+    foldAll(
+      'percentOrders',
+      matching(first.lines, PERCENT_ORDER, safe),
+      (ms) =>
+        `${ms.length} percentage orders send a share of what their source can move when each runs (worked out then): ${idList(ms.map((m) => `${m[1]} ${m[2]}% (~${m[3]} now)`))}.`,
+    ),
+  ].filter((f): f is Fold => f !== undefined);
+  const second = applyFolds(first.lines, folds);
+  const omitted = addOmitted(first.omitted, second.omitted);
+  return { lines: second.lines, ...(omitted ? { omitted } : {}) };
+}
+
 /** targets.ts's fogged bonus members costed at what was last seen of them (#428, #201 picking board, #417 vacated land). */
 const FOGGED_MEMBER = /^(.+?): .+? \(#\d+\), fogged now, .+\(#(?:428|201|417)\)[.:]/;
 /** targets.ts's #167 wasteland surcharge per bonus. */
@@ -363,14 +396,133 @@ export function leanRationale(lines: readonly string[], opts: { contact?: Readon
   return { lines: cut.slice(0, LEAN_RATIONALE_MAX), omitted: addOmitted(folded.omitted, { count: over, byKind: { cap: over } })! };
 }
 
-/** The default answer's pointer for what `strategy: true`'s static text says (view "full" keeps it). */
+/** The default answer's pointer for what `strategy: true`'s static text and folded lists say (view "full" keeps them). */
 export const LEAN_STRATEGY_MORE =
-  'The parts `facts` can name, the steps to build your own plan and the note on these options: view "full" with strategy: true.';
+  "The options past the first few, each option's every source, advance, foe and bonus, each alternative's orders in full, " +
+  'the parts `facts` can name, the steps to build your own plan and the note on these options: view "full" with strategy: true.';
 
-/** `strategy: true`'s block in the default answer: its options and alternatives, the static menu text one pointer. Pure. */
+/** The most capture and hold options `strategy: true`'s default answer keeps of each kind (the rest counted; owner, 2026-12-06). */
+export const LEAN_OPTIONS_MAX = 8;
+/** The most sources, advances, foes faced or bonuses protected one option keeps (the most telling first, the rest counted). */
+export const LEAN_OPTION_PARTS_MAX = 3;
+/** The most orders an alternative plan's difference from the default lists on each side (added, dropped; the rest counted). */
+export const LEAN_ALT_ORDERS_MAX = 25;
+/** The most ids an alternative's captures, concessions or stress losses list (the rest counted). */
+const LEAN_ALT_IDS_MAX = 10;
+
+/** `rows` sorted by `key` (largest first, ties kept in order) and cut to `max`, with `<name>More` when any were cut. */
+function topParts(rows: unknown, name: string, max: number, key: (r: Rec) => number): Rec {
+  if (!Array.isArray(rows)) return {};
+  const all = arr(rows);
+  const sorted = all
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => key(b.r) - key(a.r) || a.i - b.i)
+    .map((x) => x.r);
+  return { [name]: sorted.slice(0, max), ...(all.length > max ? { [`${name}More`]: all.length - max } : {}) };
+}
+
+/** A list cut to `max`, with `<name>More` when any were cut. */
+function capList(v: unknown, name: string, max = LEAN_ALT_IDS_MAX): Rec {
+  if (!Array.isArray(v)) return v === undefined ? {} : { [name]: v };
+  return { [name]: v.slice(0, max), ...(v.length > max ? { [`${name}More`]: v.length - max } : {}) };
+}
+
+/** One capture option of `strategy: true`, its sources (most to spare first) and advances (most valuable first) cut. */
+const leanCaptureOption = (c: Rec): Rec => ({
+  ...c,
+  ...topParts(c.from, 'from', LEAN_OPTION_PARTS_MAX, (f) => num(f.spare)),
+  ...topParts(c.advances, 'advances', LEAN_OPTION_PARTS_MAX, (a) => num(a.value)),
+});
+/** One hold option, the foes it faces (largest stacks first) and the bonuses it protects (most valuable first) cut. */
+const leanHoldOption = (h: Rec): Rec => ({
+  ...h,
+  ...topParts(h.facing, 'facing', LEAN_OPTION_PARTS_MAX, (f) => num(f.stacks)),
+  ...topParts(h.protects, 'protects', LEAN_OPTION_PARTS_MAX, (p) => num(p.value)),
+});
+
+/** An alternative plan's orders, one string each (`deploy N on T`, `F->T N kind`), deploys first. */
+function orderStrings(a: Rec): string[] {
+  return [
+    ...arr(a.deploys).map((d) => `deploy ${String(d.armies)} on ${String(d.territoryId)}`),
+    ...arr(a.moves).map((m) => `${String(m.from)}->${String(m.to)} ${String(m.armies)} ${String(m.kind)}`),
+  ];
+}
+
+/** What is in `a` and not in `b`, counted as a multiset, in `a`'s order. */
+function minus(a: readonly string[], b: readonly string[]): string[] {
+  const left = new Map<string, number>();
+  for (const x of b) left.set(x, (left.get(x) ?? 0) + 1);
+  return a.filter((x) => {
+    const n = left.get(x) ?? 0;
+    if (n > 0) left.set(x, n - 1);
+    return n === 0;
+  });
+}
+
+/**
+ * One alternative plan of `strategy: true`, folded: the default plan's orders are the answer's `orders` (counted here,
+ * not repeated); another plan's are its difference from the default's (`vsDefault`: the orders it adds and drops, each
+ * side capped at {@link LEAN_ALT_ORDERS_MAX} and counted); its captures, concessions and stress losses capped.
+ */
+function leanAlternative(a: Rec, base: readonly string[] | undefined): Rec {
+  const { deploys, moves, expected, conceded, stress, ...rest } = a;
+  const side = (xs: string[], name: string): Rec => ({
+    [name]: xs.slice(0, LEAN_ALT_ORDERS_MAX),
+    ...(xs.length > LEAN_ALT_ORDERS_MAX ? { [`${name}More`]: xs.length - LEAN_ALT_ORDERS_MAX } : {}),
+  });
+  const mine = orderStrings(a);
+  // With no default alternative to point at or diff against, the plan's own orders stay whole.
+  const orders =
+    a.name === 'default'
+      ? { orders: "the plan's `orders`" }
+      : base === undefined
+        ? { deploys, moves }
+        : { vsDefault: { ...side(minus(mine, base), 'added'), ...side(minus(base, mine), 'dropped') } };
+  const worst = isRecord(stress) && isRecord(stress.worst) ? stress.worst : undefined;
+  return {
+    ...rest,
+    ...orders,
+    deployCount: arr(a.deploys).length,
+    moveCount: arr(a.moves).length,
+    ...(isRecord(expected) ? { expected: { ...expected, ...capList(expected.captures, 'captures'), ...capList(expected.bonusesCompleted, 'bonusesCompleted') } } : {}),
+    ...capList(conceded, 'conceded'),
+    ...(isRecord(stress)
+      ? { stress: { ...stress, ...(worst ? { worst: { ...worst, ...capList(worst.lost, 'lost'), ...capList(worst.capturesFailed, 'capturesFailed') } } : {}) } }
+      : {}),
+  };
+}
+
+/** A ranked option list cut to {@link LEAN_OPTIONS_MAX}, each option slimmed, with `<name>More` when any were cut. */
+function leanOptionList(v: unknown, name: string, one: (r: Rec) => Rec): Rec {
+  if (!Array.isArray(v)) return v === undefined ? {} : { [name]: v };
+  const all = arr(v);
+  return { [name]: all.slice(0, LEAN_OPTIONS_MAX).map(one), ...(all.length > LEAN_OPTIONS_MAX ? { [`${name}More`]: all.length - LEAN_OPTIONS_MAX } : {}) };
+}
+
+/**
+ * `strategy: true`'s block in the default answer (owner, 2026-12-05: the static menu text one pointer; 2026-12-06,
+ * "Fold both": a big game's answer was 86K characters). The capture and hold options keep their first
+ * {@link LEAN_OPTIONS_MAX} (as ranked), each with its {@link LEAN_OPTION_PARTS_MAX} most telling sources, advances, foes
+ * and bonuses; the alternatives keep their expectations and stress, the default's orders pointing to `orders` and
+ * another's told as its difference from them. Every cut is counted (`…More`). Pure; view "full" keeps it whole.
+ */
 export function leanStrategy(v: Rec): Rec {
-  const { available: _a, steps: _s, note: _n, ...rest } = v;
-  return { ...rest, more: LEAN_STRATEGY_MORE };
+  const { available: _a, steps: _s, note: _n, options, alternatives, ...rest } = v;
+  const opts = isRecord(options)
+    ? (() => {
+        const { captures, holds, ...other } = options;
+        return { ...other, ...leanOptionList(captures, 'captures', leanCaptureOption), ...leanOptionList(holds, 'holds', leanHoldOption) };
+      })()
+    : options;
+  const alts = arr(alternatives);
+  const def = alts.find((a) => a.name === 'default');
+  const base = def ? orderStrings(def) : undefined;
+  return {
+    ...rest,
+    ...(options !== undefined ? { options: opts } : {}),
+    ...(alternatives !== undefined ? { alternatives: Array.isArray(alternatives) ? alts.map((a) => leanAlternative(a, base)) : alternatives } : {}),
+    more: LEAN_STRATEGY_MORE,
+  };
 }
 
 /**

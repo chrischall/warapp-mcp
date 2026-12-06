@@ -4070,7 +4070,7 @@ describe('the submit preview sizes each attack (#130)', () => {
       }),
     );
     expect(preview.preview.attacks).toEqual([
-      { from: { id: 161, name: untrustedText(mapName(161)) }, to: { id: 157, name: untrustedText(mapName(157)) }, armies: 5, defenders: 2, expectedKills: 3, winChance: 1 },
+      { from: { id: 161, name: untrustedText(mapName(161)) }, to: { id: 157, name: untrustedText(mapName(157)) }, armies: 5, defenders: 2, expectedKills: 3, winChance: 1, sure: true },
     ]);
     expect(JSON.stringify(preview)).not.toMatch(/cannot capture/);
   });
@@ -4107,6 +4107,16 @@ describe('attackSizes: several attacks on one target are sized together (#130)',
     }
     // Each leg's own kills (#250): never the two as one stack (4.2).
     expect(attacks.map((a) => a.expectedKills)).toEqual([1.8, 2.4]);
+  });
+
+  it('`sure` marks a win chance of exactly 1, never one only rounded to 1', () => {
+    // 157 holds 4. With no luck 10 armies are certain; at 50% luck the chance is 0.99990 — shown as 1, not sure.
+    const move = [{ from: T(161), to: T(157), armies: 10 }];
+    const [certain] = attackSizes(live, ANN.inGame, move, {});
+    expect(certain).toMatchObject({ winChance: 1, sure: true });
+    const [rounded] = attackSizes(live, ANN.inGame, move, { luckModifier: 0.5 });
+    expect(rounded!.winChance).toBe(1);
+    expect(rounded!.sure).toBeUndefined();
   });
 
   it('legs that cannot capture even together are all flagged', () => {
