@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { planTurn } from '../src/analysis/planner.js';
+import { stressPlan } from '../src/analysis/stress.js';
 import { openingIncome } from '../src/analysis/picks.js';
 import { readFirstMover } from '../src/move-order.js';
 import { normalizeGame, normalizeMap } from '../src/normalize.js';
@@ -24,6 +25,11 @@ import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bu
 vi.mock('../src/analysis/planner.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/analysis/planner.js')>();
   return { ...actual, planTurn: vi.fn(actual.planTurn) };
+});
+// The same for the stress test: the first mover warapp_check_plan sizes the replies on.
+vi.mock('../src/analysis/stress.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/analysis/stress.js')>();
+  return { ...actual, stressPlan: vi.fn(actual.stressPlan) };
 });
 
 let h: Harness | undefined;
@@ -349,7 +355,8 @@ describe('the opening threat model (#166): the opponent simulated from the start
 describe('warapp_check_plan — the award of picks', () => {
   interface CheckPayload {
     award?: Award;
-    firstMover: string;
+    firstMover: { who: string; source: string; verified: boolean; line: string } | null;
+    firstMoverWhy?: string;
     considered: number;
     enemyDeploy: Array<{ player: Named; deploy: number }>;
     unseenOpponents: Named[];
@@ -364,8 +371,11 @@ describe('warapp_check_plan — the award of picks', () => {
     const p = await check(h);
     expect(p.award).toMatchObject({ awarded: 'first', firstMover: 'opponent' });
     expect(ids(p.award!.assumedOnBoard)).toEqual([158, 157]);
-    // Both move orders are still tried: the award's order is the wiki's rule, not verified live.
-    expect(p.firstMover).toBe('unknown');
+    // Reported as warapp_plan_turn reports it, but both move orders are still tried: the award's order is the
+    // wiki's rule, not verified live (live-play #3).
+    expect(p.firstMover).toMatchObject({ who: 'opponent', source: 'award', verified: false });
+    expect(p.firstMover!.line).toMatch(/^The opponent moves first on turn 1 \(the award of picks\)/);
+    expect(lastStressFirstMover()).toBeUndefined();
     expect(p.enemyDeploy.map((e) => e.player.id)).toEqual([Number(BOB.feed)]);
     expect(p.unseenOpponents).toEqual([]);
     expect(p.considered).toBeGreaterThan(0);
@@ -481,5 +491,67 @@ describe('warapp_plan_turn — a first mover only the award says is not trusted 
     const p = payload<PlanPayload & { firstMover: unknown }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', first_mover: 'me' }));
     expect(p.firstMover).toMatchObject({ who: 'you', source: 'explicit' });
     expect(lastOptions()).toEqual({ movesFirst: true, movesFirstUnverified: undefined });
+  });
+});
+
+/** The first mover the last stress test was sized on (`undefined`: both orders tried). */
+function lastStressFirstMover(): unknown {
+  const calls = vi.mocked(stressPlan).mock.calls;
+  return calls[calls.length - 1]![0].firstMover;
+}
+
+describe('warapp_check_plan — who moves first, resolved as warapp_plan_turn resolves it (live-play #3)', () => {
+  interface Check {
+    firstMover: { who: string; source: string; verified: boolean; line: string; from?: unknown } | null;
+    firstMoverWhy?: string;
+  }
+  const checkOn = async (feed: Record<string, unknown>, dir: string, args: Record<string, unknown> = {}) => {
+    await h?.harness.close();
+    h = await live(board({}, 9), feed, dir);
+    return payload<Check>(await h.call('warapp_check_plan', { game_id: GAME, player: 'Ann', orders: [{ kind: 'deploy', territory: 159, armies: 5 }], ...args }));
+  };
+  const planOn = async (feed: Record<string, unknown>, dir: string, args: Record<string, unknown> = {}) => {
+    await h?.harness.close();
+    h = await live(board({}, 9), feed, dir);
+    return payload<{ firstMover: unknown; firstMoverWhy?: string }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: 'Ann', ...args }));
+  };
+
+  it('a kept explicit turn is verified: reported and the stress test sized on it, with nothing written', async () => {
+    const dir = tmp();
+    await planOn(game(3), dir, { first_mover: 'me' });
+    const p = await checkOn(game(4), dir);
+    expect(p.firstMover).toMatchObject({ who: 'opponent', source: 'remembered', verified: true, from: { turn: 3, source: 'explicit' } });
+    expect(p.firstMover!.line).toMatch(/^The opponent moves first on turn 4/);
+    expect(p).not.toHaveProperty('firstMoverWhy');
+    expect(lastStressFirstMover()).toBe('opponent');
+    // check_plan writes no move order: the kept turn is still turn 3's.
+    expect(await readFirstMover(dir, GAME, ME)).toEqual({ turn: 3, firstMover: 'me', source: 'explicit' });
+  });
+
+  it('first_mover given is reported as explicit and sizes the stress test, never kept', async () => {
+    const dir = tmp();
+    const p = await checkOn(game(3), dir, { first_mover: 'me' });
+    expect(p.firstMover).toMatchObject({ who: 'you', source: 'explicit', verified: true });
+    expect(lastStressFirstMover()).toBe('me');
+    expect(await readFirstMover(dir, GAME, ME)).toBeUndefined();
+  });
+
+  it('nothing resolved: null with a short reason, both orders tried', async () => {
+    const none = await checkOn(game(3), tmp());
+    expect(none.firstMover).toBeNull();
+    expect(none.firstMoverWhy).toBe('no source');
+    expect(lastStressFirstMover()).toBeUndefined();
+    const random = await checkOn(game(3, { MoveOrder: 'Random' }), tmp());
+    expect(random.firstMover).toBeNull();
+    expect(random.firstMoverWhy).toBe('Random move order');
+  });
+
+  it('warapp_plan_turn gives the same reason when its first mover is null', async () => {
+    expect(await planOn(game(3), tmp())).toMatchObject({ firstMover: null, firstMoverWhy: 'no source' });
+    expect(await planOn(game(3, { MoveOrder: 'Random' }), tmp())).toMatchObject({ firstMover: null, firstMoverWhy: 'Random move order' });
+    const lean = payload<{ firstMover: unknown; firstMoverWhy?: string }>(await h!.call('warapp_plan_turn', { game_id: GAME, player: 'Ann' }));
+    expect(lean).toMatchObject({ firstMover: null, firstMoverWhy: 'Random move order' });
+    const known = await planOn(game(3), tmp(), { first_mover: 'me' });
+    expect(known).not.toHaveProperty('firstMoverWhy');
   });
 });

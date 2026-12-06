@@ -47,6 +47,7 @@ import {
   localDeployProblem,
   MAX_OVERRIDE_REASON,
   modsWarning,
+  planFirstMover,
   requirePlayingSeat,
   requireTurnPhase,
   submitTurnDefinition,
@@ -206,7 +207,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           'stack attacking at once, a stack you attack moving out first (`dodges`), two opponents striking one territory ' +
           'together (teammates, a pact between them, or any two in a free-for-all when you lead: `jointFalls`), and under ' +
           'Multi-Attack each stack\'s most damaging chain. Each reply is tried with you moving first and with the opponent ' +
-          'moving first unless `first_mover` says which. ' +
+          'moving first unless a verified first mover says which (`firstMover`, resolved as warapp_plan_turn does; ' +
+          'null with `firstMoverWhy`). ' +
           'Decide on the fields, not on the wording of `summary`: `safe` (true, false, or null when no reply could be ' +
           'tried), the `worst` reply and `otherReplies` that cost you something (territories `lost`, captures that fail or ' +
           'are `retaken`, bonuses, income, your commander), `atRisk` (to some single reply: only one happens), `plan` (what ' +
@@ -224,7 +226,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           'warapp_plan_turn) is tried at the larger of what it implied and your income (`enemyDeploy` source `untrusted`). ' +
           'A Sanctions card in the orders is projected onto next turn (`sanctionsPlayed`). When this server kept your pick ' +
           'list, `award` says what the award of picks showed (the proven starts stand on the board tried) and ' +
-          '`award.firstMover` who moves first under a `Cycle` order: pass it as `first_mover`. `alternatives` compares ' +
+          '`award.firstMover` who moves first under a `Cycle` order. `alternatives` compares ' +
           'several order sets in one call. Exact with no luck and straight rounding; otherwise battles are ' +
           `resolved at their expectation and \`exact\` is false. It does not try: ${CHECK_PLAN_NOT_COVERED.join('; ')}. ` +
           'In a game of more than 16 opponents `unseenOpponents` lists those near your land and `scale` sums the rest. ' +
@@ -304,7 +306,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           .optional()
           .describe(
             'Who moves first this turn, when you know (under cyclic move order it alternates every turn). Omit to ' +
-              'try both.',
+              'use the resolved first mover when verified, else try both.',
           ),
         staging: z
           .boolean()
@@ -400,6 +402,14 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
       const seats = staticSeats(game.players, game.endRules, me.id);
       const board = neutralizeSeats(award?.board ?? seen, seats);
       const opening = openingThreat(award, game, graph, seen, turn);
+      // Live-play #3: who moves first, resolved as warapp_plan_turn resolves it (nothing written). Always reported;
+      // the stress test is sized on it only when verified (`knownFirst`), else it tries both orders.
+      const mover = await planFirstMover(ctx, {
+        game, me, turn, seen, history, award, info, write: false, teamsKnown,
+        ...(first_mover !== undefined ? { given: first_mover } : {}),
+      });
+      const firstMover = mover.firstMover !== undefined && mover.verified ? mover.firstMover : undefined;
+      const firstMoverView = mover.view ? { firstMover: mover.view } : { firstMover: null, firstMoverWhy: mover.why ?? 'no source' };
       const settings = plannerSettings(game.settings);
       // #419: the past winners' pace, as warapp_plan_turn reads it (thin evidence's upper bound).
       const mapPace = await fogPaceFor(ctx.dataDir, opts.env, game.settings?.mapId ?? map.id, mapMatchOf(profileFormatOf(game.players), game.settings), turn === null ? null : turn - 1);
@@ -689,7 +699,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           opponents,
           settings,
           ...(teams.size ? { teams } : {}),
-          ...(first_mover !== undefined ? { firstMover: first_mover } : {}),
+          ...(firstMover !== undefined ? { firstMover } : {}),
           orderPriority,
           ...(airlifts.length ? { airlifts } : {}),
           ...(bombs.length ? { bombs } : {}),
@@ -978,7 +988,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           moves,
           settings,
           ...(teams.size ? { teams } : {}),
-          ...(first_mover !== undefined ? { firstMover: first_mover } : {}),
+          ...(firstMover !== undefined ? { firstMover } : {}),
           orderPriority,
           // #618: the Airlifts land before the moves, as the stress test above carries them out.
           ...(airlifts.length ? { airlifts } : {}),
@@ -1172,7 +1182,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           exact: report.exact,
           // Where the teams came from (GameFeed, else the game list), in a team game only.
           ...(teamSource !== 'none' ? { teamSource } : {}),
-          firstMover: first_mover ?? 'unknown',
+          ...firstMoverView,
           // #166: what the award of picks showed, the move order it implies included (absent with no pick list kept).
           ...(award ? { award: awardView(award, game, turn, name) } : {}),
           orderPriority,
@@ -1368,7 +1378,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
       return respond('compact', VIEWS, () => ({
         game: { id: game.id, name: game.name ?? null, turn },
         player: { id: me.id, name: me.name },
-        firstMover: first_mover ?? 'unknown',
+        ...firstMoverView,
         income,
         compare: rows.map((r, i) => ({ plan: i === 0 ? 'orders' : `alternatives[${i - 1}]`, ...r })),
         compareNote: COMPARE_NOTE,
