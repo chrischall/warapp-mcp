@@ -1261,7 +1261,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     its owner's deploy still counts; a Multi-Attack chain from stacks in view still counts (owner: "count
     chains"); no trend, as there; a stack this plan attacks still counts; and the owner's WHOLE deploy
     estimate on this border, never #420/#603's one-border cap — "withdraw only if it falls", review of
-    #929). A kept border joins `stood`, as #59's do, so it stays conceded but is treated as defended:
+    #929; in a team game an enemy team's stacks and whole deploys together, as `forceAt` combines a team,
+    review of #935 — a free-for-all's players one at a time; a chain is still judged alone, as there). A kept border joins `stood`, as #59's do, so it stays conceded but is treated as defended:
     leftover.ts's revival ("Hold … after all") skips it, rule 4d's frontier cost counts its hold need
     next turn (`targets.ts`), and under Local Deployment its bonus's pool may still land there
     (`leftover.ts`'s `lost` leaves it out). Live: 446 armies withdrawn from a border facing 8, with

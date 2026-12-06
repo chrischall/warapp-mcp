@@ -774,7 +774,8 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
     // on one border in the same turn is a warning, {@link pileOnAt}, not a hold).
     const groups: (typeof each)[] = [];
     for (const e of each) {
-      const team = o.allPlayers ? teamOf.get(e.player) : undefined;
+      // `seenOnly` (rule 1b's keep test): an enemy team attacks together, as with `allPlayers`.
+      const team = o.allPlayers || o.seenOnly ? teamOf.get(e.player) : undefined;
       const mates = team === undefined ? undefined : groups.find((gr) => teamOf.get(gr[0]!.player) === team);
       if (mates) mates.push(e);
       else groups.push([e]);
@@ -854,7 +855,8 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
    * The expected attack on my `t` from what is in view: {@link expectedAt} without the worst-case
    * stacks — no #164 lost stack or hidden pool (a stack whose armies the fog hides moves nothing, its
    * owner's deploy still counts, whole on every border — #420/#603's one-border cap does not apply); a
-   * Multi-Attack chain from stacks in view still counts. Rule 1b keeps a conceded border's stack
+   * Multi-Attack chain from stacks in view still counts; an enemy team's stacks and deploys attack together
+   * (a free-for-all's players one at a time). Rule 1b keeps a conceded border's stack
    * when this cannot take it. A stack this plan attacks still counts: its owner may deploy there and
    * strike before my attack lands.
    */
