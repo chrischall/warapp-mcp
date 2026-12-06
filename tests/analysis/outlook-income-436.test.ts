@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { gameOutlook, INCOME_AHEAD_RATIO, INCOME_BEHIND_RATIO, SURRENDER_TURNS, type GameOutlook } from '../../src/analysis/outlook.js';
+import { gameOutlook, INCOME_AHEAD_RATIO, INCOME_BEHIND_RATIO, SURRENDER_HOPELESS_RATIO, SURRENDER_TURNS, type GameOutlook } from '../../src/analysis/outlook.js';
 import { planTurn } from '../../src/analysis/planner.js';
 import type { TurnBoard } from '../../src/analysis/opponents.js';
 import type { GameMap } from '../../src/normalize.js';
@@ -60,6 +60,9 @@ describe('outlook incomes (#436)', () => {
     // Owner 2026-12-06 ("reword"): a crossed line is a warning, never a call to surrender now.
     expect(o.surrenderLine!.advice).toMatch(/a warning, not a call to surrender now/);
     expect(o.surrenderLine!.advice).toMatch(/alliances.*way back/);
+    // Owner 2026-12-06: hopeless is defined in the advice, at a third of the leader's income for SURRENDER_TURNS turns.
+    expect(SURRENDER_HOPELESS_RATIO).toBeCloseTo(1 / 3);
+    expect(o.surrenderLine!.advice).toMatch(/hopeless \(below a third of .* for 3 turns running, on a solid read, with no bonus or ally path back\)/);
     expect(o.basis).toMatch(/Surrender line crossed/);
   });
 

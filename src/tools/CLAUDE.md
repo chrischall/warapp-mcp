@@ -1567,6 +1567,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   strength (`lineStrength`: its likely high under fog, its exact strength in full view). Both unmeasured; from a
   25-player game surrendered on turn 4 with 790 armies against 94 of the leader's in view, the estimate read
   off 16% of its frontier.
+  **A crossed line is a warning (owner decisions 2026-12-06, "reword", then hopeless at a third):** its advice says to look for
+  alliances and a way back first and to surrender only when hopeless, which it defines: my income below
+  `SURRENDER_HOPELESS_RATIO` (1/3) of the leader's for `SURRENDER_TURNS` turns running, on a solid read, with no bonus or
+  ally path back. Text only: the line still crosses at `INCOME_BEHIND_RATIO`, and nothing acts on either.
   **The line gates on evidence (owner decision 2026-12-06, "no surrender advice on a thin read").** A turn counts below
   the line only when the figure it judges against is backed: the side's estimate is its tracked or visible figure, or
   its frontier coverage (the lowest of its players') is at least `SURRENDER_EVIDENCE_COVERAGE` (0.4). A turn under the

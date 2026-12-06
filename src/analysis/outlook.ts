@@ -206,6 +206,12 @@ export const ARMY_LEAD_AHEAD_RATIO = 3;
 /** #436: consecutive turns under the line before the surrender line is crossed (owner). */
 export const SURRENDER_TURNS = 3;
 /**
+ * Owner decision 2026-12-06: when a game is hopeless, the one point at which surrender is advised — my income below this
+ * share of the strongest's for {@link SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back.
+ * Stated in the crossed line's advice only (the line itself crosses at {@link INCOME_BEHIND_RATIO}); nothing acts on it.
+ */
+export const SURRENDER_HOPELESS_RATIO = 1 / 3;
+/**
  * #623: turns that never count toward the surrender line, at least. An opening is no evidence of a lost game:
  * nobody has completed much, and the income estimates rest on a sliver of each frontier. Unmeasured.
  */
@@ -1581,7 +1587,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const advice = thinText
       ? thinText
       : crossed
-      ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap. This is a warning, not a call to surrender now: look for alliances and a way back first, and surrender only when the game is hopeless.`
+      ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap. This is a warning, not a call to surrender now: look for alliances and a way back first, and surrender only when the game is hopeless (below a third of ${who}'s income, now ~${round2(SURRENDER_HOPELESS_RATIO * lastIncome.theirs.estimate)}, for ${SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back).`
       : closer
         ? `Under the surrender line for ${turnsBelow} turn${turnsBelow === 1 ? '' : 's'} (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}), but bonus ${closer.bonus} (+${closer.value}) is in reach and would close the gap.`
         : `Under the surrender line for ${turnsBelow} of the ${SURRENDER_TURNS} turns it needs (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}).`;
