@@ -1610,6 +1610,24 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   computed only once the 2/3 line has crossed:** its absence means not computed, never "not hopeless". A team game keeps
   its team sides. Text only: the line still crosses at `INCOME_BEHIND_RATIO` on the single strongest player (or team),
   the outlook is recomputed with `alliances` only after the plan, and nothing acts on either.
+  **The hopeless streak is counted every turn (#955, advice only).** `GameOutlook.hopeless` (`HopelessStreak`) is made on
+  every outlook read, crossed or not: per judged turn a check (`hopelessChecks`: `mySide`, `theirSide`, `ratio`,
+  `coverage`, `members`, `below` a third, `read`) on the line's own figures, with `hopelessSides` in a free-for-all or a
+  1v1 when `alliances` are given (plan_turn now always recomputes with them when it has any), the single sides otherwise,
+  and the teams in a team game. `read` is `opening` (`surrenderOpeningTurns`), `thin` (`hopelessThin`: the line's
+  evidence gate at a third — a lifted estimate, coverage under `SURRENDER_EVIDENCE_COVERAGE` or unmeasured, the tracked
+  sum alone not below) or `solid`. `streak` (`hopelessStreak`) walks back from the latest turn: a solid turn below
+  counts, a solid one at or above a third resets, **a thin or opening turn neither counts nor resets** (the gate on
+  evidence), and a turn with no check (not planned, or logged before #955) ends it. Earlier turns come from the outlook
+  log's `turns[n].hopeless` (an earlier turn keeps the check it was logged with, the latest is rewritten; a bad entry is
+  ignored, `loggedHopeless`), else the window's own. `hopeless` is true at `streak` ≥ `SURRENDER_TURNS`, the latest turn
+  solid and below, and no bonus in reach bringing my side to a third (`closer`). plan_turn's lean outlook carries it from
+  a streak of 1, the full view always; the crossed line's advice ends "Hopeless check (N of 3 solid turns so far): met /
+  not met.". With an active ally in the game (`alliances.mine`: active or in notice) it carries `allied` and the advice
+  says "met, but an active truce or alliance (player N): do not surrender." (owner rule 2026-12-01: never surrender in
+  an alliance; the flag alone is not a go). A turn the play loop skipped is no gap while the outlook's window rebuilds
+  it: the window is the latest consecutive turns of plan_turn's boards, GameFeed history filling what the cache lacks,
+  checked on today's alliances; only a turn neither has ends the streak. Not in the hashed plan (the golden corpus reads only the outlook's state and turns): golden unchanged.
   **The line gates on evidence (owner decision 2026-12-06, "no surrender advice on a thin read").** A turn counts below
   the line only when the figure it judges against is backed: the side's estimate is its tracked or visible figure, or
   its frontier coverage (the lowest of its players') is at least `SURRENDER_EVIDENCE_COVERAGE` (0.4). A turn under the

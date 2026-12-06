@@ -90,3 +90,16 @@ describe('pacts between other players in the turn tools (#680, report only)', ()
     expect(p2.reasons.join('\n')).toMatch(/already at peace with player 5523456788 \(a reported pact, p1\)/);
   });
 });
+
+describe('the hopeless streak in warapp_plan_turn (#955, advice only)', () => {
+  it('the full view always carries it; the lean view only from a streak of 1', async () => {
+    h = await liveHarness({ feed: [game('9')], warapp: live });
+    const full = payload<{ outlook: { hopeless?: Record<string, unknown> } }>(
+      await h.call('warapp_plan_turn', { structured: false, game_id: GAME, player: Number(ME.feed), view: 'full' }),
+    );
+    // Three players earning the base income alike: my side is not below a third, so no streak.
+    expect(full.outlook.hopeless).toMatchObject({ streak: 0, needed: 3, below: false, hopeless: false, members: { mine: [Number(ME.feed)] } });
+    const lean = payload<{ outlook: { hopeless?: unknown } }>(await plan());
+    expect(lean.outlook.hopeless).toBeUndefined();
+  });
+});

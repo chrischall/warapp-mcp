@@ -3551,7 +3551,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // mine. After the plan, so no order reads it (the planner acts on winning and losing only, #201).
       const planIncomes = turn !== null ? planIncomesFor(planLog ? await planLog.log : undefined, turn, estimates) : new Map<number, Map<number, number>>();
       // Owner decision 2026-12-06 ("hopeless counts alliances"): the crossed line's text counts my allies and the
-      // leader's; after the plan, so nothing the plan reads changes (text only).
+      // leader's; after the plan, so nothing the plan reads changes (text only). #955: so does the hopeless check, made
+      // every turn, so the outlook is made again with them whenever there are any.
       const alliances = outlookAlliances(truces);
       if (turn !== null && (plan.front || plan.profile.standing === 'ahead' || plan.profile.standing === 'behind' || planIncomes.size))
         outlook = gameOutlook({
@@ -3563,7 +3564,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           ...(planIncomes.size ? { planIncomes } : {}),
           ...(alliances ? { alliances } : {}),
         });
-      else if (alliances && outlook.surrenderLine?.crossed) outlook = gameOutlook({ ...outlookInput, alliances });
+      else if (alliances) outlook = gameOutlook({ ...outlookInput, alliances });
       // #194: since last turn — this turn's income (cards aside) against the next income the previous
       // turn's plan expected, and what was lost since the previous board. Read before this turn's write.
       const expectedNow =
@@ -4313,6 +4314,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
                 ...(outlook.turns.at(-1)?.income ? { income: outlook.turns.at(-1)!.income } : {}),
                 ...(outlook.pace ? { pace: outlook.pace } : {}),
                 ...(outlook.surrenderLine ? { surrenderLine: outlook.surrenderLine } : {}),
+                // #955: the hopeless streak (advice only), once a solid turn below a third counts; full always has it.
+                ...(outlook.hopeless && outlook.hopeless.streak >= 1 ? { hopeless: outlook.hopeless } : {}),
               },
         // Part D: the opponent reads (reported only, never planned on); absent when none is at the bar.
         ...(reads?.filter((r) => inScope(r.id)).length
