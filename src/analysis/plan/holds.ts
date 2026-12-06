@@ -1560,9 +1560,15 @@ export function floorTier(
       deploy(t.id, room);
       // #274: said first. A commander that cannot walk away holds here; one walking here says so first instead.
       const stuck = pc.commanderAt !== undefined && pc.commanderAt.retreat === undefined && !pc.commanderAt.pinned && pc.commanderAt.territory === t.id;
+      // Owner 2026-12-06: kept where it stands because the territory has no army to keep as its guard.
+      const guardless = stuck && pc.commanderAt!.guardless !== undefined;
       warnings.unshift(
         `My commander's territory ${label(t.id)} cannot be made safe this turn: it needs ${t.holdCost} more armies against the ~${t.threat} threat, but only ${room} can be deployed there. ${room ? `All ${room} go there, and` : 'Still,'} nothing leaves it (losing the commander eliminates me; it is never conceded)${
-          stuck ? ': no territory of mine farther from every enemy is reachable through my land, so it cannot walk away' : ''
+          guardless
+            ? ': it has no army to keep as its guard and none can be deployed there, so it cannot walk away (One Army Must Stand Guard)'
+            : stuck
+              ? ': no territory of mine farther from every enemy is reachable through my land, so it cannot walk away'
+              : ''
         }.`,
       );
     }

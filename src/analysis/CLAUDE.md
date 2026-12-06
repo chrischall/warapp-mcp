@@ -122,8 +122,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `multi-attack-off` (a capture's or a failed attack's armies, without Multi-Attack) — and `limitLine` says it in one
   line by id. 7b: `tests/analysis/send-invariant.test.ts` checks the golden corpus's plans (the default set) against
   warapp_submit_turn's over-send rule (`sendCheck`, `src/analysis/send-check.ts`, the walk `validateTurn` runs): no
-  move of armies over-sends. Known: #274's commander-alone move (0 armies) off a territory of 0 armies reads as "sends 0,
-  can send -1" there (suite input 1180), pinned `it.fails` until the submit or the planner is settled. `src/analysis/stress.ts` runs a list of
+  move of armies over-sends, and (since the owner's 2026-12-06 guard decision, rule 1w) no commander-alone move of 0 armies
+  either: suite input 1180's walk off a territory of 0 armies, once "sends 0, can send -1", now stays put. `src/analysis/stress.ts` runs a list of
   orders against each opponent's single-deploy replies (attack from one stack with its commander,
   sit on a territory I attack, every stack at once, spread and concentrated; #593 5c: `gather`, the deploy on a
   territory I attack and every stack of its owner beside it moving in first — the bait — tried with it moving first
@@ -251,7 +251,15 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   threat is now the worst case: per opponent (a team together; the FFA leader's every opponent) its whole deploy,
   at least my income (a what-if `enemyDeploy` as given), plus the movable armies of every stack of its within two
   moves — under Multi-Attack even with no enemy beside it (a chain through my land). `PlanOptions.commanderWalks:
-  false` keeps it where it is (the #61 tests use it). Golden: every commander board changed, no other.
+  false` keeps it where it is (the #61 tests use it). Golden: every commander board changed, no other. **The territory
+  it leaves keeps its guard (owner 2026-12-06, "planner keeps 1 army"):** with One Army Must Stand Guard on, a walk off a
+  territory of 0 armies has its one guard army deployed there first, before any other deploy (`guardOwed`, paid in
+  `deployBook` like #165's sentinel; its other moves keep the guard through `avail`); when the budget or its Local
+  Deployment pool cannot pay it, planContext keeps the commander where it stands (`CommanderPlace.guardless`, a rationale
+  line, and rule 1k's "cannot be made safe" warning says why). Whether war.app lets a commander leave no army behind is
+  UNVERIFIED, and the submit's `sendCheck` (unchanged) refuses it. Deploy-first is the choice because walking is what
+  rule 1w already chose as safer, and one army is the cheapest price: staying puts rule 1k's worst-case hold on that
+  territory. Guard off: unchanged. Golden: suite input 1180 only (income 0: the walk is dropped, the commander stays).
 - **The fog's attackers (mega-game part 5, `src/analysis/commander-fog.ts`, pure).** `PlanOptions.foggedAttackers`
   `{count, stack, starts?}` adds to rule 1k's threat on my commander's territory (`borderAt`; `visibleBorderAt` is the old
   one, which `commanderTransit`'s step reserve keeps, so the transit hold against what is in view comes first): every

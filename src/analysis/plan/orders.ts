@@ -7,6 +7,7 @@ import { bonusTerritories } from '../bonuses.js';
 import { breachBehind, type Breach } from '../breach.js';
 import { neighborsOf } from '../graph.js';
 import { chargeDeploys, deployPools } from '../local-deploy.js';
+import { guardOwed } from './commander.js';
 import { territoryIncome } from '../player.js';
 import { opensIndex, type Opened, type OpensAt } from '../opens.js';
 import type { BoardState } from '../../board.js';
@@ -173,6 +174,17 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
   for (const id of [...sentinel].sort(byNum)) {
     const owed = -avail.get(id)!;
     if (owed > 0) deploy(id, Math.min(owed, roomAt(id)));
+  }
+  // Owner 2026-12-06 (plan/commander.ts `guardOwed`): with the guard on, the territory my commander walks from keeps
+  // one army: one it does not have is deployed there first, before any other deploy (planContext kept the commander
+  // where it stands when this cannot be paid).
+  const walk = ctx.commanderAt?.retreat;
+  const walkOwed = walk ? Math.min(guardOwed(guard > 0, armiesOf(walk.from)), roomAt(walk.from)) : 0;
+  if (walk && walkOwed > 0) {
+    deploy(walk.from, walkOwed);
+    rationale.push(
+      `Deploy ${walkOwed} to ${label(walk.from)}: my commander walks from it this turn (#274), and with One Army Must Stand Guard on a territory keeps one army when its commander leaves, so that army is deployed first.`,
+    );
   }
   // #506: the opening guard is owed the same way: a border beside the opponent short of it is paid from the deploy
   // budget before any capture. When the budget (or a Local Deployment pool) cannot pay every border, the cheapest go
