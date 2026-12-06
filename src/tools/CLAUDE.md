@@ -1572,15 +1572,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `SURRENDER_HOPELESS_RATIO` (1/3) of the strongest side's for `SURRENDER_TURNS` turns running, on a solid read, with no
   bonus or ally path back. **Sides count alliances (owner decision 2026-12-06, "hopeless counts alliances"):** in a
   free-for-all, warapp_plan_turn passes the outlook `alliances` (`outlookAlliances`, from `truceRelations`): my side is
-  my income plus each binding (active or in-notice) truce, pact, Diplomacy card or mod ally's; the strongest side is the
-  leader's plus each player at peace with it through a pact I am not in (`atPeaceWith`: reported, card or mod; a broken
-  pair left out). Anyone out of the game, a static seat, me, a player with no latest-turn estimate, and (on the leader's
-  side) my own allies are left out; the figures are the crossed line's own `opponents` estimates. With an ally on either
-  side the text names both sums and their members by id ("my side's income (me with player 5) below a third of the
-  strongest side's (player 9 with player 12), ~A against ~B now …") and the line carries `hopeless` (`mySide`,
-  `theirSide`, `ratio`, `members`); with none, the single-player text stands. A team game keeps its team sides. Text
-  only: the line still crosses at `INCOME_BEHIND_RATIO` on the single strongest side, the outlook is recomputed with
-  `alliances` only after the plan, and nothing acts on either.
+  my income plus each binding (active or in-notice) truce, pact, Diplomacy card or mod ally's. The strongest side is
+  the largest of every opponent's side, not the income leader's: each opponent still playing plus each player at peace
+  with it through a pact I am not in (`atPeaceWith`: reported, card or mod; a broken pair left out), summed, the max
+  taken (a tie to the side holding the line's leader, then the lowest id; named the leader first when in it). Anyone out
+  of the game, a static seat, me, a player with no latest-turn estimate, and my own allies are left out of every
+  opposing side; the figures are the crossed line's own `opponents` estimates. With an ally on my side, or a strongest
+  side of more than the leader alone, the text names both sums and their members by id ("my side's income (me with
+  player 5) below a third of the strongest side's (player 9 with player 12), ~A against ~B now …") and the line carries
+  `hopeless` (`mySide`, `theirSide`, `ratio`, `members`); otherwise the single-player text stands. **`hopeless` is
+  computed only once the 2/3 line has crossed:** its absence means not computed, never "not hopeless". A team game keeps
+  its team sides. Text only: the line still crosses at `INCOME_BEHIND_RATIO` on the single strongest player (or team),
+  the outlook is recomputed with `alliances` only after the plan, and nothing acts on either.
   **The line gates on evidence (owner decision 2026-12-06, "no surrender advice on a thin read").** A turn counts below
   the line only when the figure it judges against is backed: the side's estimate is its tracked or visible figure, or
   its frontier coverage (the lowest of its players') is at least `SURRENDER_EVIDENCE_COVERAGE` (0.4). A turn under the

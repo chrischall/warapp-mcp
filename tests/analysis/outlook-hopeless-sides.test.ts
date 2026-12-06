@@ -73,8 +73,8 @@ describe('hopeless counts alliances (owner 2026-12-06)', () => {
   });
 
   it('a broken pair is left out of the strongest side', () => {
-    // A three-way pact whose leader–3 pair broke: the leader is still at peace with 4 only.
-    const pacts: KnownPact[] = [{ parties: [LEADER, 3, 4], source: 'reported', agreement: 'p2', brokenPairs: [[LEADER, 3]] }];
+    // A three-way pact whose pairs with 3 both broke: the leader is still at peace with 4 only, and no side counts 3.
+    const pacts: KnownPact[] = [{ parties: [LEADER, 3, 4], source: 'reported', agreement: 'p2', brokenPairs: [[LEADER, 3], [3, 4]] }];
     const o = outlook({ mine: [], peersOf: (id) => atPeaceWith(pacts, id) });
     expect(o.surrenderLine!.advice).toContain("the strongest side's (player 2 with player 4), ~5 against ~15 now");
     expect(o.surrenderLine!.hopeless!.members.theirs).toEqual([LEADER, 4]);
@@ -115,5 +115,64 @@ describe('outlookAlliances: the tool layer\'s alliance facts for the hopeless te
     expect(a.mine).toEqual([4, 7]);
     expect(a.peersOf(LEADER)).toEqual([3]);
     expect(a.peersOf(3)).toEqual([LEADER, 6]);
+  });
+});
+
+describe('hopeless takes the strongest SIDE, not the income leader\'s side (review of #951)', () => {
+  // T1–T10 in a line: me on T1 (5); players 2 and 3 on bonuses worth 10 each (15 apiece); player 4 on one worth 15 (20).
+  const wide: GameMap = {
+    id: 2,
+    name: 'Wide',
+    territories: Array.from({ length: 10 }, (_, i) => i + 1).map((id) => ({
+      id,
+      name: `T${id}`,
+      connectedTo: [id - 1, id + 1].filter((x) => x >= 1 && x <= 10),
+    })),
+    bonuses: [
+      { id: 1, name: 'Two', value: 10, territoryIds: [3, 4], bonusIds: [] },
+      { id: 2, name: 'Three', value: 10, territoryIds: [6, 7], bonusIds: [] },
+      { id: 3, name: 'Four', value: 15, territoryIds: [9, 10], bonusIds: [] },
+    ],
+    distributionModes: [],
+  };
+  const wb = () =>
+    board([mine(1, 10, ME), neutral(2, 2), p(3, 2, 5), p(4, 2, 5), neutral(5, 2), p(6, 3, 5), p(7, 3, 5), neutral(8, 2), p(9, 4, 5), p(10, 4, 5)]);
+  const wideBoards: TurnBoard[] = Array.from({ length: 3 }, (_, i) => ({ turn: 4 + i, board: wb() }));
+  const wideGame = { players: [{ id: ME }, { id: 2 }, { id: 3 }, { id: 4 }] };
+  const wideOutlook = (alliances?: Parameters<typeof gameOutlook>[0]['alliances']) =>
+    gameOutlook({ graph: buildGraph(wide), me: ME, boards: wideBoards, game: wideGame, ...(alliances ? { alliances } : {}) });
+
+  it('a pact of 2 and 3 (15 + 15) outweighs the income leader 4 alone (20): the strongest side is 2+3 at 30', () => {
+    const plain = wideOutlook();
+    expect(plain.surrenderLine).toMatchObject({ crossed: true, playerId: 4, theirIncome: 20 });
+    const pacts: KnownPact[] = [{ parties: [2, 3], source: 'reported', agreement: 'p4' }];
+    const o = wideOutlook({ mine: [], peersOf: (id) => atPeaceWith(pacts, id) });
+    // The line itself still judges the single leader.
+    const { advice: _a, hopeless, ...rest } = o.surrenderLine!;
+    const { advice: _b, ...plainRest } = plain.surrenderLine!;
+    expect(rest).toEqual(plainRest);
+    expect(hopeless).toEqual({ mySide: 5, theirSide: 30, ratio: 0.17, members: { mine: [ME], theirs: [2, 3] } });
+    expect(o.surrenderLine!.advice).toContain("my side's income (me alone) below a third of the strongest side's (player 2 with player 3), ~5 against ~30 now (a third is ~10),");
+  });
+
+  it("a tie goes to the side holding the line's leader", () => {
+    // 2 and 3 on bonuses worth 5 (10 apiece), the leader 4 on one worth 15 (20): a pact of 2 and 3 ties the leader at 20.
+    const tied: GameMap = { ...wide, bonuses: wide.bonuses.map((x) => (x.id === 3 ? x : { ...x, value: 5 })) };
+    const pacts: KnownPact[] = [{ parties: [2, 3], source: 'reported', agreement: 'p5' }];
+    const o = gameOutlook({ graph: buildGraph(tied), me: ME, boards: wideBoards, game: wideGame, alliances: { mine: [], peersOf: (id) => atPeaceWith(pacts, id) } });
+    expect(o.surrenderLine).toMatchObject({ crossed: true, playerId: 4, theirIncome: 20 });
+    // Neither side has more: the leader's side (4 alone) stands, and with no ally on it or mine, the single-player text.
+    expect(o.surrenderLine!.hopeless).toBeUndefined();
+    expect(o.surrenderLine!.advice).toMatch(/hopeless \(below a third of player 4's income, now ~6\.67,/);
+  });
+
+  it('a side of three, the leader in it, is named leader first', () => {
+    const pacts: KnownPact[] = [
+      { parties: [2, 3], source: 'reported', agreement: 'p6' },
+      { parties: [3, 4], source: 'reported', agreement: 'p7' },
+    ];
+    // 2's side 2+3 = 30, 3's side 3+2+4 = 50, 4's side 4+3 = 35: the strongest is 3's, the leader named first.
+    const o = wideOutlook({ mine: [], peersOf: (id) => atPeaceWith(pacts, id) });
+    expect(o.surrenderLine!.hopeless).toEqual({ mySide: 5, theirSide: 50, ratio: 0.1, members: { mine: [ME], theirs: [4, 2, 3] } });
   });
 });

@@ -431,9 +431,10 @@ export interface SurrenderLine {
    */
   opponents?: OpponentIncome[];
   /**
-   * Owner decision 2026-12-06 ("hopeless counts alliances"), a free-for-all once crossed with an ally on either side
-   * ({@link OutlookAlliances}): my side's income (mine and my active allies') against the strongest side's (its player
-   * and those at peace with it), on the latest turn's estimates. TEXT ONLY: the advice states it; nothing acts on it.
+   * Owner decision 2026-12-06 ("hopeless counts alliances"), computed in a free-for-all ONLY once the line has crossed
+   * (absent: not computed, never "not hopeless"), with an ally on my side or a strongest side of more than the leader
+   * ({@link OutlookAlliances}): my side's income (mine and my active allies') against the strongest side's (the largest
+   * of every opponent's side: it and those at peace with it), on the latest turn's estimates. TEXT ONLY: nothing acts on it.
    */
   hopeless?: HopelessSides;
 }
@@ -729,8 +730,11 @@ function ownersOf(g: MapGraph, b: BoardState): Map<number, string> {
 
 /**
  * Owner decision 2026-12-06 ("hopeless counts alliances"): my side (me and my allies still in the game with a figure)
- * and the strongest side (its player and those at peace with it, mine and my side's left out), summed on the latest
- * turn's estimates. `undefined` when neither side has an ally: the single-player text stands. Pure; text only.
+ * against the strongest side: over every opponent with a figure, its side (itself and those at peace with it; me, my
+ * allies, anyone out of the game and anyone with no figure left out), summed on the latest turn's estimates, the largest
+ * taken (a tie to the side holding the line's leader, then the lowest id). Its members are named the line's leader first
+ * when in it, else its largest figure (then lowest id), the rest ascending. `undefined` when my side has no ally and the
+ * strongest side is the leader alone: the single-player text stands. Pure; text only.
  */
 function hopelessSides(
   alliances: OutlookAlliances,
@@ -743,19 +747,28 @@ function hopelessSides(
     inGame: (id: number) => boolean;
   },
 ): HopelessSides | undefined {
-  const figure = (id: number) => a.figures.find((x) => x.playerId === id)?.estimate;
+  const figure = (id: number) => (id === a.leader ? a.theirs : a.figures.find((x) => x.playerId === id)?.estimate);
   const counted = (ids: readonly number[], skip: ReadonlySet<number>) =>
     [...new Set(ids)].filter((id) => !skip.has(id) && a.inGame(id) && figure(id) !== undefined).sort((x, y) => x - y);
   const myAllies = counted(alliances.mine, new Set([a.me, a.leader]));
-  const theirAllies = counted(alliances.peersOf(a.leader), new Set([a.me, a.leader, ...myAllies]));
-  if (!myAllies.length && !theirAllies.length) return undefined;
+  const anchors = counted([a.leader, ...a.figures.map((x) => x.playerId)], new Set([a.me, ...myAllies]));
+  const sides = anchors.map((id) => {
+    const ids = counted([id, ...alliances.peersOf(id)], new Set([a.me, ...myAllies]));
+    return { ids, sum: round2(ids.reduce((n, x) => n + figure(x)!, 0)), leader: ids.includes(a.leader) };
+  });
+  const best = sides.sort((x, y) => y.sum - x.sum || Number(y.leader) - Number(x.leader) || x.ids[0]! - y.ids[0]!)[0];
+  if (!best) return undefined;
+  const head = best.leader
+    ? a.leader
+    : [...best.ids].sort((x, y) => figure(y)! - figure(x)! || x - y)[0]!;
+  const theirs = [head, ...best.ids.filter((id) => id !== head)];
+  if (!myAllies.length && theirs.length === 1 && head === a.leader) return undefined;
   const mySide = round2(myAllies.reduce((n, id) => n + figure(id)!, a.mine));
-  const theirSide = round2(theirAllies.reduce((n, id) => n + figure(id)!, a.theirs));
   return {
     mySide,
-    theirSide,
-    ratio: theirSide > 0 ? round2(mySide / theirSide) : null,
-    members: { mine: [a.me, ...myAllies], theirs: [a.leader, ...theirAllies] },
+    theirSide: best.sum,
+    ratio: best.sum > 0 ? round2(mySide / best.sum) : null,
+    members: { mine: [a.me, ...myAllies], theirs },
   };
 }
 
