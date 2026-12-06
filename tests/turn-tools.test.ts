@@ -18,7 +18,7 @@ import { buildGraph } from '../src/analysis/graph.js';
 import { boardIncome } from '../src/analysis/player.js';
 import { readCachedOrders, readSeenPlays } from '../src/trend.js';
 import { writeAward, writePickList } from '../src/pick-list.js';
-import { writeFirstMover } from '../src/move-order.js';
+import { readFirstMover, writeFirstMover } from '../src/move-order.js';
 import { recordMapGame, type MapEntry } from '../src/lessons-store.js';
 import {
   writeLatestGameInfo,
@@ -3956,10 +3956,36 @@ describe('the submit preview sizes each attack (#130)', () => {
       }),
     );
     const warning = preview.preview.warnings?.find((w) => w.startsWith('Possible bait'));
-    expect(warning).toMatch(/\(135\) 23\), 24 defenders before any deploy, which needs 40/);
+    expect(warning).toMatch(/\(135\) 23 movable\), 24 defenders before any deploy, which needs 40/);
     // The opponent by its GameFeed id, as every other line of the preview names players, never its in-game id.
     expect(warning).toContain(`player ${BOB.feed}'s stacks`);
     expect(warning).not.toContain(`player ${BOB.inGame}`);
+    // Live-play 9c: with no first mover known it says so; "23 movable" is the stack less its guard.
+    expect(warning).toMatch(/Who moves first this turn is not known/);
+    expect(warning).toMatch(/\(135\) 23 movable/);
+  });
+
+  it('live-play 9c: no bait warning for my first move when I verifiably move first', async () => {
+    const bait = BOARD.map((t) => (t.id === 158 ? { ...t, armies: 1 } : t.id === 135 ? { ...t, fogLevel: 1, owner: BOB.inGame, armies: 24, fogged: false } : t));
+    const players = (game('Playing').players as unknown[]).slice(0, 2);
+    const duelFeed = game('Playing', { settings: modelledSettings(), players });
+    const warningsFor = async (dir: string, orders: Array<Record<string, unknown>>) => {
+      await h?.harness.close();
+      h = await liveHarness({ feed: [duelFeed], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: board(bait) }), dataDir: dir });
+      const p = payload<{ preview: { warnings?: string[] } }>(await h.call('warapp_submit_turn', { game_id: GAME, orders }));
+      return p.preview.warnings?.find((w) => w.startsWith('Possible bait'));
+    };
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-bait-first-'));
+    // Turn 3 (two turns completed): Ann was given as moving first on it.
+    await writeFirstMover(dir, GAME, Number(ANN.feed), { turn: 3, firstMover: 'me', source: 'explicit' });
+    const deploy = { kind: 'deploy', territory: 161, armies: 5 };
+    expect(await warningsFor(dir, [deploy, { kind: 'move', from: 159, to: 158, armies: 4 }])).toBeUndefined();
+    // My second move meets its first two (the zigzag reverses in round 2).
+    const second = await warningsFor(dir, [deploy, { kind: 'move', from: 161, to: 159, armies: 2 }, { kind: 'move', from: 159, to: 158, armies: 4 }]);
+    expect(second).toMatch(/your move 2; its moves 1–2 run first/);
+    expect(second).toMatch(/You move first this turn \(verified\)/);
+    // The submit preview writes no move order.
+    expect(await readFirstMover(dir, GAME, Number(ANN.feed))).toEqual({ turn: 3, firstMover: 'me', source: 'explicit' });
   });
 
   it('does not call a combined capture whose softener fails by design impossible (#250)', async () => {

@@ -2106,29 +2106,14 @@ export async function livePlanSetup(
   const award = a.award === false ? undefined : await loadAward(ctx.dataDir, game, me, seen, turn, { write, decisionLog: ctx.decisionLog });
   const board = award?.board ?? seen;
   const opening = openingThreat(award, game, graph, seen, turn);
-  // #127: who moves first — first_mover, else a turn kept for this game alternated, else the award.
-  // #299: my own first order last turn can prove the opponent moved first then.
-  const lastTurn = turn !== null ? history.boards.find((b) => b.turn === turn - 1) : undefined;
-  const rival = game.players.length === 2 ? game.players.find((p) => p.id !== me.id) : undefined;
-  const inferred =
-    turn !== null && lastTurn?.orders && rival
-      ? inferFirstMover({
-          turn: turn - 1,
-          before: lastTurn.board,
-          after: seen,
-          orders: lastTurn.orders,
-          me: me.id,
-          opponent: rival.id,
-          rates: plannerSettings(game.settings),
-          orderPriorityPossible: opponentCanHold(game.settings, 'Order Priority', turn - 1),
-        })
-      : null;
-  const keptMover = await firstMoverFor(ctx.dataDir, game, me, turn, first_mover, award, { write, ...(inferred ? { inferred } : {}) });
-  // #693: the move order of every seat, from the turns kept and this board's last turn (no request). It fills the
-  // first mover only when nothing above gave one and every opponent still playing reads the same way; verified only
-  // under the owner's rule of 2026-12-05 (`turnOrderVerified`: Cycle / No-luck Cycle, no Order Priority/Delay in play).
-  const turnOrder = await turnOrderFor({ dataDir: ctx.dataDir, game, me: me.id, info, ...(a.log ? { log: await a.log } : {}) }).catch(() => undefined);
-  const mover = keptMover.firstMover === undefined && turnOrder?.firstMover ? fromTurnOrder(turnOrder, game.settings, keptMover.warnings) : keptMover;
+  // #127/#299/#693: who moves first, one resolver shared with warapp_check_plan and the submit preview.
+  const mover = await planFirstMover(ctx, {
+    game, me, turn, seen, history, award, info, write,
+    ...(first_mover !== undefined ? { given: first_mover } : {}),
+    ...(a.teamsKnown !== undefined ? { teamsKnown: a.teamsKnown } : {}),
+    ...(a.log ? { log: a.log } : {}),
+  });
+  const turnOrder = mover.turnOrder;
   const settings = plannerSettings(game.settings);
   const rules = cardRules(game.settings);
   // A team shares one hand (#163): mine and my teammates' cards.
@@ -2370,6 +2355,76 @@ export async function livePlanSetup(
     // #693: who moves before me, this turn and the next ones (plan_turn's full view).
     turnOrder,
   };
+}
+
+/** Who moves first, as {@link planFirstMover} resolves it. */
+export type PlanMover = Awaited<ReturnType<typeof firstMoverFor>> & {
+  /** #693: the seats' move order read on the way (no request). */
+  turnOrder: Awaited<ReturnType<typeof turnOrderFor>>;
+  /** Live-play #3: why no source gave a first mover (`view` null), e.g. "Random move order". */
+  why?: string;
+};
+
+/**
+ * Who moves first this turn, from every source warapp_plan_turn reads, best first (#127, src/tools/CLAUDE.md): `given`
+ * (`first_mover`); a turn kept in the move-order store, alternated; last turn inferred from my first order (#299); the
+ * award of picks; last the turn order (#693), verified only under {@link turnOrderVerified}. Shared by
+ * {@link livePlanSetup}, warapp_check_plan and the submit preview's bait warning. Writes the move-order store only with
+ * `write` (warapp_plan_turn); the turn order is never written. Never throws.
+ */
+export async function planFirstMover(
+  ctx: Pick<LiveContext, 'dataDir'>,
+  a: {
+    game: Game;
+    me: Player;
+    turn: number | null;
+    /** The live board as seen (my turn-start board for the #299 inference). */
+    seen: BoardState;
+    history: BoardHistory;
+    award: Awaited<ReturnType<typeof loadAward>> | undefined;
+    info: unknown;
+    write: boolean;
+    given?: 'me' | 'opponent';
+    teamsKnown?: boolean;
+    log?: Promise<DecisionLog | undefined>;
+  },
+): Promise<PlanMover> {
+  const { game, me, turn, history, seen, info } = a;
+  // #299: my own first order last turn can prove the opponent moved first then.
+  const lastTurn = turn !== null ? history.boards.find((b) => b.turn === turn - 1) : undefined;
+  const rival = game.players.length === 2 ? game.players.find((p) => p.id !== me.id) : undefined;
+  const inferred =
+    turn !== null && lastTurn?.orders && rival
+      ? inferFirstMover({
+          turn: turn - 1,
+          before: lastTurn.board,
+          after: seen,
+          orders: lastTurn.orders,
+          me: me.id,
+          opponent: rival.id,
+          rates: plannerSettings(game.settings),
+          orderPriorityPossible: opponentCanHold(game.settings, 'Order Priority', turn - 1),
+        })
+      : null;
+  const keptMover = await firstMoverFor(ctx.dataDir, game, me, turn, a.given, a.award, { write: a.write, ...(inferred ? { inferred } : {}) });
+  // #693: the move order of every seat, from the turns kept and this board's last turn (no request). It fills the
+  // first mover only when nothing above gave one and every opponent still playing reads the same way; verified only
+  // under the owner's rule of 2026-12-05 (`turnOrderVerified`: Cycle / No-luck Cycle, no Order Priority/Delay in play).
+  const turnOrder = await turnOrderFor({ dataDir: ctx.dataDir, game, me: me.id, info, ...(a.log ? { log: await a.log } : {}) }).catch(() => undefined);
+  const mover = keptMover.firstMover === undefined && turnOrder?.firstMover ? fromTurnOrder(turnOrder, game.settings, keptMover.warnings) : keptMover;
+  return { ...mover, turnOrder, ...(mover.view ? {} : { why: firstMoverUnknownWhy(game, a.teamsKnown, turnOrder) }) };
+}
+
+/** Live-play #3: a short reason no first mover was resolved. */
+export function firstMoverUnknownWhy(
+  game: Pick<Game, 'settings'>,
+  teamsKnown: boolean | undefined,
+  turnOrder: Pick<TurnOrderRead, 'perOpponent'> | undefined,
+): string {
+  if (game.settings?.moveOrder === 'Random') return 'Random move order';
+  if (teamsKnown === false) return 'teams unknown';
+  if (turnOrder?.perOpponent.some((p) => p.conflict)) return 'turn orders read conflict';
+  return 'no source';
 }
 
 /** Move orders whose turn order follows the verified cycle rule (docs/WARAPP-API.md: 198 of 198 turn pairs). */
@@ -4094,6 +4149,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           nextIncome: plan.expected.nextIncome,
           ...(incomeLow ? { nextIncomeLow: incomeLow.low } : {}),
           firstMover: mover.firstMover ?? null,
+          ...(mover.view ? {} : { firstMoverWhy: mover.why }),
           opponents: opponentIncomesView(estimates, playerRef, (p) => p !== me.id && !scaleAllies.has(p) && inScope(p)),
           ...borderHoldsView(b.borders, map),
           ...freeCapturesView(b.captures, map),
@@ -4158,6 +4214,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             // Live-play item 6: the completions within reach not made, one line (the rationale says why for each).
             ...(skippedLean ? { skippedCompletions: skippedLean } : {}),
             firstMover: mover.view ? { who: mover.view.who, source: mover.view.source, verified: mover.view.verified } : null,
+            ...(mover.view ? {} : { firstMoverWhy: mover.why }),
             ...(coalition ? { coalition } : {}),
             ...(scope.large ? { scale: { opponents: scope.near.length + scope.far.length, near: scope.near.length } } : {}),
             ...(relationsLean ? { relations: relationsLean } : {}),
@@ -4310,6 +4367,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         })(),
         // #127: who moves first this turn and how it is known; null when unknown.
         firstMover: mover.view,
+        // Live-play #3: why no source gave one (e.g. "Random move order").
+        ...(mover.view ? {} : { firstMoverWhy: mover.why }),
         // #693: who moves before me this turn and the next ones (full view only).
         // A mega game's long id lists are counted (compactTurnOrder; a small game's is unchanged).
         ...(rung === 'full' && setup.turnOrder ? { turnOrder: compactTurnOrder(setup.turnOrder) } : {}),
@@ -5402,8 +5461,16 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         );
         const hopeless = hopelessAttackWarning(attacks, label);
         if (hopeless) warnings.push(hopeless);
+        // The board cache alone (warapp_plan_turn writes it each turn): no GameFeed request is added here.
+        const cachedHistory = await boardHistory(ctx, game, me, turnNumber, { cacheOnly: true });
+        // Live-play 9c: who moves first, resolved as warapp_plan_turn resolves it; nothing written (the award read only).
+        const mover = await planFirstMover(ctx, {
+          game, me, turn: turnNumber, seen: board, history: cachedHistory, info, write: false, teamsKnown,
+          award: await loadAward(ctx.dataDir, game, me, board, turnNumber, { write: false, decisionLog: ctx.decisionLog }),
+        });
         // #593 5c: an attack its stacks beside the target can reinforce before it lands.
         const bait = baitAttackWarning({
+          firstMover: mover.firstMover !== undefined ? { who: mover.firstMover, verified: mover.verified === true } : null,
           graph: graphOf(map),
           board: territories,
           me: playerId,
@@ -5460,9 +5527,8 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const belowRows = await bordersBelowPlan(ctx, {
           game, map, me, turn: turnNumber, territories, info, teamsKnown,
           ...(opts.env ? { env: opts.env } : {}),
-          // The board cache alone (warapp_plan_turn writes it each turn): no GameFeed request is added here.
-          // A turn it lacks, which warapp_plan_turn would read from GameFeed's history, is named in the warning.
-          history: await boardHistory(ctx, game, me, turnNumber, { cacheOnly: true }),
+          // A turn the board cache lacks, which warapp_plan_turn would read from GameFeed's history, is named in the warning.
+          history: cachedHistory,
           cacheOnly: true,
           given: { deploys: givenDeploys, moves: givenMoves },
         });

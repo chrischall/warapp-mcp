@@ -64,7 +64,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   warning; `firstMover` reports `{ who, source, from?, verified, line }` (`line`: "You move first on turn N (…)";
   the lean view `{ who, source, verified }`). The game history is not
   read for it (UNVERIFIED whether an in-progress `GetHistory` carries the orders in the order they ran).
-  `warapp_check_plan` writes no move order and still tries both orders unless `first_mover` is given.
+  **One resolver (live-play #3, owner decision 2026-12-05): `planFirstMover` (`src/tools/turn.ts`)** runs these sources and
+  the turn order below for `livePlanSetup`, `warapp_check_plan` and the submit preview's bait warning; only
+  warapp_plan_turn writes the store (`write`). When none gives a first mover, `firstMover` is null and `firstMoverWhy` a
+  short reason (`firstMoverUnknownWhy`: "Random move order", "teams unknown", "turn orders read conflict", "no source"),
+  in every plan_turn view and in check_plan. `warapp_check_plan` writes no move order, always reports the resolved
+  `firstMover` (`{ who, source, from?, verified, line }`, as plan_turn's full view), and sizes its stress test and
+  `headroom` on it only when verified (`knownFirst`: given, a kept explicit turn, or the turn order under the rule
+  below); unverified, both orders are still tried.
   **Every seat's order (#693, `src/analysis/turn-order.ts` pure, `src/tools/turn-order.ts`).** From the client
   bundle's ServerGame: a Cycle / NoLuckCycle game keeps one `CyclicMoveOrder`, taken forward on even turn counts and
   reversed on odd ones by the seats still playing, re-sorted for its own turn by Order Priority / Order Delay plays;
@@ -99,8 +106,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   turns that placed it, and `fromMoveOrder`); the line then says "from the turn order (Cycle, no Order Priority/Delay in
   play): verified", and one short of the evidence says "one inferred turn for player P: not verified". Otherwise it stays inferred and unverified (it orders moves,
   never sizes a hold). Every `livePlanSetup` caller reads it so (warapp_check_plan's and the submit preview's
-  `belowPlan` default plan, build_orders, team_brief, advise_diplomacy, a chat send's commitments); check_plan's own
-  stress test still takes only `first_mover`.
+  `belowPlan` default plan, build_orders, team_brief, advise_diplomacy, a chat send's commitments), and check_plan's own
+  stress test through `planFirstMover` (above).
   **The diplomacy board (#817, `warapp_diplomacy_board`, read-only; `src/analysis/diplomacy-board.ts` pure, `src/tools/diplomacy-board.ts`).**
   Games: `game_ids` (#829 item 15: an entry that is not a game id is `skipped` with its reason, the rest are read), else (#829
   item 11) my games in play from one `fetchMyGames` and the ledger's games the list does not name (the ledger files of the
@@ -943,7 +950,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   The preview warns of bait (#593 5c, `baitAttackWarning` in `src/tools/bait.ts`): an attack on a player's territory
   that its owner's stacks beside it (in view, each less its guard) can reinforce first so that it fails before any
   deploy (#617: never a neutral's — the live board's owner 0, `OWNER_NEUTRAL` — whose stacks never move); no deploy
-  estimate is read there, `warapp_check_plan`'s `gather` reply adds it. A warning, never a refusal.
+  estimate is read there, `warapp_check_plan`'s `gather` reply adds it. A warning, never a refusal. A stack's figure is
+  its armies less the guard, said "N movable" (live-play 9c: "with 13" beside a 14 read as a misread). Live-play 9c: it
+  reads `planFirstMover` (nothing written; the award read only, from the board cache's history): with a verified first
+  mover the snake (`moveTiming`, src/analysis/move-timing.ts) counts the owner's moves before my k-th move (k among my
+  moves), and an attack none of its moves runs before — my first move when I move first — is not warned of; the others
+  say "(your move k; its moves 1–n run first)" and "You move / It moves first this turn (verified)". Unknown or
+  unverified, every attack is warned of as before, saying who moves first is "not known" or "not verified".
   The optional `override_reason` (≤ 500 chars, names scrubbed) and `override_by` (`'hand' | 'agent'`) change nothing
   sent: after a confirmed send they go into the decision log (#412, below) beside the turn's plan, only when the
   orders differ from it.

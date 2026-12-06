@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { planTurn } from '../src/analysis/planner.js';
+import { stressPlan } from '../src/analysis/stress.js';
+import { firstMoverUnknownWhy } from '../src/tools/turn.js';
 import { knownFirst } from '../src/analysis/plan/withdraw.js';
 import type { PlanCtx } from '../src/analysis/plan/state.js';
 import { recordSeenTurn } from '../src/decision-log.js';
@@ -21,6 +23,11 @@ import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bu
 vi.mock('../src/analysis/planner.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/analysis/planner.js')>();
   return { ...actual, planTurn: vi.fn(actual.planTurn) };
+});
+// The same for the stress test: the first mover warapp_check_plan sizes the replies on (live-play #3).
+vi.mock('../src/analysis/stress.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/analysis/stress.js')>();
+  return { ...actual, stressPlan: vi.fn(actual.stressPlan) };
 });
 
 let h: Harness | undefined;
@@ -166,5 +173,52 @@ describe('warapp_plan_turn — a first mover from the turn order (owner decision
     expect(p.firstMover).toMatchObject({ who: 'opponent', source: 'explicit', verified: true });
     expect(options.movesFirst).toBe(false);
     expect(options.movesFirstUnverified).toBeUndefined();
+  });
+});
+
+describe('warapp_check_plan — the turn order resolves its first mover too (live-play #3)', () => {
+  async function check9(seen: Seen[]) {
+    const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-turn-order-check-'));
+    for (const s of seen) await recordSeenTurn(dir, GAME, ME, s);
+    h = await liveHarness({
+      feed: [game(9)],
+      dataDir: dir,
+      warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
+        if (req.method !== Method.GetLatestGameInfo) throw new Error(`unexpected method ${req.method}`);
+        return { body: (w) => writeLatestGameInfo(w, board, [ANN.inGame]) };
+      },
+    });
+    vi.mocked(stressPlan).mockClear();
+    const p = payload<Payload & { firstMoverWhy?: string }>(
+      await h.call('warapp_check_plan', { game_id: GAME, player: 'Ann', orders: [{ kind: 'deploy', territory: 159, armies: 5 }] }),
+    );
+    const calls = vi.mocked(stressPlan).mock.calls;
+    return { p, stressFirst: calls[calls.length - 1]![0].firstMover, dir };
+  }
+
+  it('verified: reported and the stress test sized on it, never written', async () => {
+    const { p, stressFirst, dir } = await check9(TWO_INFERRED);
+    expect(p.firstMover).toMatchObject({ who: 'you', source: 'turn-order', verified: true });
+    expect(p.firstMover!.line).toMatch(/verified\)\.$/);
+    expect(p).not.toHaveProperty('firstMoverWhy');
+    expect(stressFirst).toBe('me');
+    expect(await readFirstMover(dir, GAME, ME)).toBeUndefined();
+  });
+
+  it('unverified: reported, both orders still tried', async () => {
+    const { p, stressFirst } = await check9([{ turn: 8, orders: [mv(OPP), mv(ME)] }]);
+    expect(p.firstMover).toMatchObject({ who: 'you', source: 'turn-order', verified: false });
+    expect(stressFirst).toBeUndefined();
+  });
+});
+
+describe('firstMoverUnknownWhy (live-play #3)', () => {
+  const g = (moveOrder: string) => ({ settings: { moveOrder } }) as unknown as Parameters<typeof firstMoverUnknownWhy>[0];
+  it('names the reason no source gave a first mover', () => {
+    expect(firstMoverUnknownWhy(g('Random'), true, undefined)).toBe('Random move order');
+    expect(firstMoverUnknownWhy(g('Cycle'), false, undefined)).toBe('teams unknown');
+    const conflict = { perOpponent: [{ player: OPP, thisTurn: null, conflict: true }] } as unknown as Parameters<typeof firstMoverUnknownWhy>[2];
+    expect(firstMoverUnknownWhy(g('Cycle'), true, conflict)).toBe('turn orders read conflict');
+    expect(firstMoverUnknownWhy(g('Cycle'), undefined, { perOpponent: [] })).toBe('no source');
   });
 });
