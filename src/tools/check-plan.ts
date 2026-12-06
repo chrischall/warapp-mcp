@@ -1311,11 +1311,13 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
                         bonus: belowPlan.bonusDelay.bonus,
                         bonusId: belowPlan.bonusDelay.bonusId,
                         dropped: belowPlan.bonusDelay.dropped.map((t) => name(t)),
+                        // #927 review: the bonus the dropped captures advance, beside them.
+                        nearest: { id: belowPlan.bonusDelay.nearestId, name: untrustedText(belowPlan.bonusDelay.nearest) },
                         plannedTurn: belowPlan.bonusDelay.plannedTurn,
                         givenTurn: belowPlan.bonusDelay.givenTurn,
-                        // #505: every bonus the orders move, and the bonus income net by the horizon.
-                        delays: belowPlan.bonusDelay.delays.map(({ bonusId, value, plannedTurn, givenTurn }) => ({ bonusId, value, plannedTurn, givenTurn })),
-                        gains: belowPlan.bonusDelay.gains.map(({ bonusId, value, plannedTurn, givenTurn }) => ({ bonusId, value, plannedTurn, givenTurn })),
+                        // #505: every bonus whose finish the orders move (named; map names are untrusted), and the net by the horizon.
+                        delays: belowPlan.bonusDelay.delays.map((s) => ({ ...s, bonus: untrustedText(s.bonus) })),
+                        gains: belowPlan.bonusDelay.gains.map((s) => ({ ...s, bonus: untrustedText(s.bonus) })),
                         net: belowPlan.bonusDelay.net,
                         horizon: belowPlan.bonusDelay.horizon,
                       },

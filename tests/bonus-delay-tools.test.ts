@@ -61,6 +61,13 @@ describe('orders that delay the nearest bonus (#505)', () => {
     expect(check.warnings.some((w) => DELAY.test(w))).toBe(true);
     expect(check.bonusDelay!.dropped.map((t) => t.id)).toEqual([157]);
     expect(check.bonusDelay!.givenTurn).toBeGreaterThan(check.bonusDelay!.plannedTurn);
+    // #927 review item 3: the nearest bonus beside `dropped`, and every shift named, not only its id.
+    const shown = check.bonusDelay as unknown as { nearest: { id: number; name: string }; delays: Array<{ bonusId: number; bonus: string }> };
+    expect(shown.nearest.id).toBe(118);
+    expect(shown.nearest.name).toMatch(/\S/);
+    expect(shown.delays.length).toBeGreaterThan(0);
+    for (const s of shown.delays) expect(s.bonus).toMatch(/\S/);
+    expect(shown.delays[0]!.bonusId).toBe(118);
     const preview = JSON.stringify(payload(await h.call('warapp_submit_turn', { game_id: GAME, orders: edit })));
     expect(preview).toMatch(DELAY);
     expect(preview).toMatch(/confirmToken/);
