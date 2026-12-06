@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatViewMarks, feedChatLines, fillFromFeed, readCreateGameGroupReply, readGameGroups, readGameRefreshChat, readSendChatReply, type ChatLine } from '../src/chat.js';
+import { chatViewMarks, feedChatLines, fillFromFeed, readCreateGameGroupReply, readGameGroups, readGameRefreshChat, readGameRefreshChatOrWhy, readSendChatReply, type ChatLine } from '../src/chat.js';
 import { Reader, Writer } from '../src/protocol/codec.js';
 import { WarappBundle } from '../src/protocol/bundle.js';
 import {
@@ -171,6 +171,24 @@ describe('readGameRefreshChat', () => {
     expect(readGameRefreshChat(bundle, bytes((w) => w.bool(false)))).toBeUndefined();
     expect(readGameRefreshChat(bundle, bytes((w) => writeGameDetailsAndChat(w, null)))).toBeUndefined();
     expect(readGameRefreshChat(bundle, bytes((w) => writeGameDetailsAndChat(w, [])))).toEqual([]);
+  });
+
+  it('#957: says why there is no chat — no result, no chat list, or a shape not understood', () => {
+    expect(readGameRefreshChatOrWhy(bundle, bytes((w) => w.bool(false)))).toEqual({ failure: 'no-result' });
+    expect(readGameRefreshChatOrWhy(bundle, bytes((w) => writeGameDetailsAndChat(w, null)))).toEqual({ failure: 'no-chat' });
+    expect(readGameRefreshChatOrWhy(bundle, bytes((w) => w.bool(true).bool(true).int32(3)))).toEqual({ failure: 'decode' });
+    expect(readGameRefreshChatOrWhy(bundle, bytes((w) => writeGameDetailsAndChat(w, [])))).toEqual({ lines: [] });
+  });
+
+  it('#957: a message whose text is absent (an image only) reads as empty text, its images kept', () => {
+    const lines = readGameRefreshChat(
+      bundle,
+      bytes((w) => writeGameDetailsAndChat(w, [{ id: 1, date: at(1), from: BOB, text: null, images: ['k1'] }, { id: 2, date: at(2), from: ANN, text: 'hi' }])),
+    );
+    expect(lines?.map((l) => [l.id, l.text, l.images])).toEqual([
+      ['1', '', ['k1']],
+      ['2', 'hi', undefined],
+    ]);
   });
 
   it('never throws: a truncated reply or a bundle without the class is undefined', () => {

@@ -159,8 +159,9 @@ function webLine(m: unknown): ChatLine | undefined {
   if (!(date === null || date instanceof Date) || !isIntOrNull(sender) || !isIntOrNull(group) || !isIntOrNull(to) || !isIntOrNull(turn)) return undefined;
   // A field of another type here means the layout is not 243's.
   if (!(images === null || Array.isArray(images)) || !(reactions === null || Array.isArray(reactions))) return undefined;
-  if (!(id === null || typeof id === 'string' || isInt(id)) || typeof text !== 'string' || !isInt(channel)) return undefined;
-  const line: ChatLine = { sender, text, turn, channel: 'unknown' };
+  // #957: an absent text (a message that is only a shared image, say) reads as empty text, not an unreadable chat.
+  if (!(id === null || typeof id === 'string' || isInt(id)) || !(text === null || typeof text === 'string') || !isInt(channel)) return undefined;
+  const line: ChatLine = { sender, text: text ?? '', turn, channel: 'unknown' };
   if (id !== null) line.id = String(id);
   const shared = images === null ? [] : images.filter((s): s is string => typeof s === 'string' && s !== '');
   if (shared.length) line.images = shared;
@@ -211,22 +212,39 @@ function webLines(list: unknown): ChatLine[] | undefined {
 }
 
 /**
+ * Why a GameRefresh reply gave no chat (#957): `no-result` war.app sent no GameDetailsAndChat, `no-chat` it sent one
+ * with no chat list — both war.app's own answer about the game — and `decode` a reply this server does not understand.
+ */
+export type RefreshChatFailure = 'no-result' | 'no-chat' | 'decode';
+
+/**
+ * The chat of a GameRefresh reply (the body positioned at the result-present flag), oldest first, or why there is
+ * none ({@link RefreshChatFailure}). Never throws.
+ */
+export function readGameRefreshChatOrWhy(bundle: ClassReader, body: Reader): { lines: ChatLine[] } | { failure: RefreshChatFailure } {
+  try {
+    if (!body.bool()) return { failure: 'no-result' };
+    const ret = bundle.readClass(GAME_DETAILS_AND_CHAT, body);
+    if (!isObj(ret) || ret.$type !== GAME_DETAILS_AND_CHAT) return { failure: 'decode' };
+    const rf = fields(ret);
+    const list = rf[0];
+    if (list === null) return { failure: 'no-chat' };
+    const lines = webLines(list);
+    if (!lines) return { failure: 'decode' };
+    applyReactionsDict(lines, rf[GDC_REACTIONS]);
+    return { lines };
+  } catch {
+    return { failure: 'decode' };
+  }
+}
+
+/**
  * The chat of a GameRefresh reply (the body positioned at the result-present flag), oldest first;
  * `undefined` when there is no result, no chat list, or a shape this server does not understand.
  */
 export function readGameRefreshChat(bundle: ClassReader, body: Reader): ChatLine[] | undefined {
-  try {
-    if (!body.bool()) return undefined;
-    const ret = bundle.readClass(GAME_DETAILS_AND_CHAT, body);
-    if (!isObj(ret) || ret.$type !== GAME_DETAILS_AND_CHAT) return undefined;
-    const rf = fields(ret);
-    const list = rf[0];
-    const lines = list === null ? undefined : webLines(list);
-    if (lines) applyReactionsDict(lines, rf[GDC_REACTIONS]);
-    return lines;
-  } catch {
-    return undefined;
-  }
+  const read = readGameRefreshChatOrWhy(bundle, body);
+  return 'lines' in read ? read.lines : undefined;
 }
 
 /**

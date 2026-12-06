@@ -63,6 +63,8 @@ function warapp(
   games: SyntheticGame[],
   chats: Record<number, () => SyntheticMessage[]>,
   fail: number[] = [],
+  /** #957: a game's chat GameRefresh answered with this frame instead (a refusal, no result, no chat list). */
+  answers: Record<number, Partial<ReplyFrame>> = {},
 ) {
   const refreshed: number[] = [];
   const marks: Mark[] = [];
@@ -81,7 +83,9 @@ function warapp(
         const id = req.body.int32();
         // The chat read only: #697's groups read (chat off) is not a chat read.
         if (req.body.bool()) refreshed.push(id);
-        if (fail.includes(id)) return { error: { code: 17, message: 'not in game' } };
+        // A failed request (a frozen tab, the bridge down): no frame at all.
+        if (fail.includes(id)) return BAD_GATEWAY;
+        if (answers[id]) return answers[id]!;
         return { body: (w) => writeGameDetailsAndChat(w, chats[id]?.() ?? []) };
       }
       // The older-message reads (#363, #387): nothing older here.
@@ -92,6 +96,9 @@ function warapp(
     },
   };
 }
+
+/** A reply that is not a frame: the request did not get war.app's answer. */
+const BAD_GATEWAY = { status: 502, body: 'bad gateway', url: 'https://war.app/Services' } as unknown as Partial<ReplyFrame>;
 
 type Inbox = {
   games: Array<{
@@ -505,7 +512,7 @@ describe('warapp_chat_inbox: game-group messages, and a read that missed part of
       if (req.method === Method.GetMyGames) return { body: (w) => writeMyGamesReturn(w, [listed(opts.unread)]) };
       if (req.method === Method.GameRefresh) {
         const chat = opts.chat;
-        if (chat === null) return { error: { code: 17, message: 'not in game' } };
+        if (chat === null) return BAD_GATEWAY;
         return { body: (w) => writeGameDetailsAndChat(w, chat, null, {}, { groups: [group] }) };
       }
       if (req.method === Method.RetrieveGameGroupMessageHistory) {
@@ -558,5 +565,79 @@ describe('warapp_chat_inbox: game-group messages, and a read that missed part of
     const p = payload<Inbox>(await h.call('warapp_chat_inbox', SUMMARY));
     expect(p.quiet).toEqual([701]);
     expect(p.failed).toEqual([]);
+  });
+});
+
+describe('warapp_chat_inbox: a web chat war.app does not give is read from GameFeed quietly (#957)', () => {
+  const ONE = [myGame(101, PLAYING)];
+  const feedWith = (chat: unknown[] = []) => [feedGame(101, 'Playing', { chat })];
+  type Fallback = Inbox & { gamefeedOnly?: Array<{ id: number; reason: string; code?: number }>; summary: Record<string, unknown> };
+
+  const quietCases: Array<[string, Partial<ReplyFrame>, Record<string, unknown>]> = [
+    ['war.app refuses the game (not in the game, 17)', { error: { code: 17, message: 'not in game' } }, { reason: 'refused', code: 17 }],
+    ['war.app refuses with an unnamed server error', { error: { code: 1, message: 'Object reference not set' } }, { reason: 'refused', code: 1 }],
+    ['war.app answers with no result', { body: (w) => w.bool(false) }, { reason: 'no-result' }],
+    ['war.app sends no chat list for the game', { body: (w) => writeGameDetailsAndChat(w, null) }, { reason: 'no-chat' }],
+  ];
+  for (const [what, answer, fallback] of quietCases) {
+    it(`${what}: quiet, not failed, and the inbox is not partial`, async () => {
+      const fake = warapp(ONE, {}, [], { 101: answer });
+      h = await liveHarness({ feed: feedWith(), pages: SIGNED_IN_ANN, warapp: fake.handler });
+      const p = payload<Fallback>(await h.call('warapp_chat_inbox', { all: true }));
+      expect(p.failed).toEqual([]);
+      expect(p.quiet).toEqual([101]);
+      expect(p.summary).not.toHaveProperty('partial');
+      expect(p.summary).not.toHaveProperty('text');
+      // Said once, never as a failure: which games were read from GameFeed alone, and why.
+      expect(p.gamefeedOnly).toEqual([{ id: 101, ...fallback }]);
+      expect(String(p.gamefeedOnlyNote)).toMatch(/GameFeed/);
+    });
+  }
+
+  it("a new message in GameFeed's copy of such a game is still shown", async () => {
+    const fake = warapp(ONE, {}, [], { 101: { error: { code: 17, message: 'not in game' } } });
+    const chat = [{ playerID: BOB.inGame, message: 'hello', date: at(5).toISOString() }];
+    h = await liveHarness({ feed: feedWith(chat), pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Fallback>(await h.call('warapp_chat_inbox'));
+    expect(p.failed).toEqual([]);
+    expect(p.games).toMatchObject([{ id: 101, source: 'gamefeed', newCount: 1 }]);
+    expect(p.gamefeedOnly).toEqual([{ id: 101, reason: 'refused', code: 17 }]);
+  });
+
+  it('a signed-out session (AuthFailed, 3) still fails: it is no answer about the game', async () => {
+    const fake = warapp(ONE, {}, [], { 101: { error: { code: 3, message: 'auth' } } });
+    h = await liveHarness({ feed: feedWith(), pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Fallback>(await h.call('warapp_chat_inbox'));
+    expect(p.quiet).toEqual([]);
+    expect(p.failed).toEqual([{ id: 101, error: expect.stringMatching(/web client's chat could not be read/) }]);
+    expect(p).not.toHaveProperty('gamefeedOnly');
+  });
+
+  it('a request that failed (the bridge, a frozen tab) still fails', async () => {
+    const fake = warapp(ONE, {}, [101]);
+    h = await liveHarness({ feed: feedWith(), pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Fallback>(await h.call('warapp_chat_inbox'));
+    expect(p.quiet).toEqual([]);
+    expect(p.failed).toEqual([{ id: 101, error: expect.stringMatching(/web client's chat could not be read/) }]);
+    expect(p.summary.partial).toMatchObject({ gamesFailed: 1 });
+  });
+
+  it('a reply this server cannot decode still fails, and says it is the shape, not the tab', async () => {
+    // A result flag, then a GameDetailsAndChat cut short.
+    const fake = warapp(ONE, {}, [], { 101: { body: (w) => w.bool(true).bool(true).int32(3) } });
+    h = await liveHarness({ feed: feedWith(), pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Fallback>(await h.call('warapp_chat_inbox'));
+    expect(p.quiet).toEqual([]);
+    expect(p.failed).toEqual([{ id: 101, error: expect.stringMatching(/could not be decoded.*warapp_get_chat/) }]);
+    expect(p.failed[0]!.error).not.toMatch(/frozen/);
+  });
+
+  it('a message with no text (an image only) is read, not a reason to drop the web chat', async () => {
+    const fake = warapp(ONE, { 101: () => [{ id: 1, date: at(1), from: BOB.inGame, text: null, images: ['img-key'], turn: 1 }] });
+    h = await liveHarness({ feed: feedWith(), pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload<Fallback>(await h.call('warapp_chat_inbox'));
+    expect(p.failed).toEqual([]);
+    expect(p.games).toMatchObject([{ id: 101, source: 'web', newCount: 1 }]);
+    expect(p).not.toHaveProperty('gamefeedOnly');
   });
 });
