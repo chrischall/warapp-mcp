@@ -3116,7 +3116,8 @@ export async function bordersBelowPlan(
             .filter((k) => !held.has(k))
             .sort((x, y) => x - y)
         : [];
-    // #505: the same default plan, compared for the nearest bonus's finish turn (one more plan per order set, only when a capture toward it is dropped).
+    // #505: the same default plan, compared for every bonus either order set finishes or advances, weighed by income to
+    // the turn + 4 (one more plan per order set, only when a capture toward the nearest bonus is dropped).
     let delay: BonusDelay | undefined;
     try {
       delay = bonusDelay({ input: setup.input, plan, given });

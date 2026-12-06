@@ -81,3 +81,96 @@ describe('bonusDelay (#505)', () => {
     expect(BONUS_DELAY_LAST_TURN).toBe(4);
   });
 });
+
+// Two bonuses two captures deep off one hub: South America = {2,3} (1-2-3) and Scandinavia = {4,5} (1-4-5).
+// The hub's 6 armies take one 3-army neutral a turn, so the default plan advances the nearest (South America:
+// done turn 2, Scandinavia turn 3) and orders that go north instead swap the two (Scandinavia turn 2, South
+// America turn 3).
+const RACE = (southAmerica: number): PlanInput => {
+  const map: GameMap = {
+    id: 78,
+    name: 'race',
+    territories: [
+      { id: 1, name: 'hub', connectedTo: [2, 4, 6] },
+      { id: 2, name: 's1', connectedTo: [1, 3] },
+      { id: 3, name: 's2', connectedTo: [2] },
+      { id: 4, name: 'n1', connectedTo: [1, 5] },
+      { id: 5, name: 'n2', connectedTo: [4] },
+      { id: 6, name: 'e1', connectedTo: [1, 7] },
+      { id: 7, name: 'e2', connectedTo: [6, 8] },
+      { id: 8, name: 'e3', connectedTo: [7, 9] },
+      { id: 9, name: 'e4', connectedTo: [8] },
+    ],
+    bonuses: [
+      { id: 100, name: 'South America', value: southAmerica, territoryIds: [2, 3], bonusIds: [] },
+      { id: 200, name: 'Scandinavia', value: 3, territoryIds: [4, 5], bonusIds: [] },
+    ],
+    distributionModes: [],
+  };
+  const board: BoardState = {
+    source: 'gamefeed',
+    verified: false,
+    territories: [t(1, ME, 1), ...[2, 3, 4, 5, 6, 7, 8].map((id) => t(id, 'neutral', 3)), t(9, FOE, 5)],
+  };
+  return {
+    graph: buildGraph(map),
+    board,
+    me: ME,
+    income: 5,
+    settings: { baseIncome: 5, luckModifier: 0, roundingMode: 'StraightRound', offensiveKillRate: 60, defensiveKillRate: 70 },
+    turn: 1,
+    game: { players: [{ id: ME, state: 'Playing' }, { id: FOE, state: 'Playing' }], turn: 1, fog: 'NoFog' },
+  };
+};
+const NORTH = { deploys: [{ territoryId: 1, armies: 5 }], moves: [{ from: 1, to: 4, armies: 5 }] };
+
+describe('bonusDelay weighs every bonus the orders finish (#505)', () => {
+  it('the race: the default plan advances South America, the nearest', () => {
+    const plan = planTurn(RACE(3));
+    expect(planCloseness(plan)!.nearest).toBe(100);
+    expect(plan.moves.map((m) => m.to)).toEqual([2]);
+  });
+
+  it('says nothing when the bonus finished sooner earns as much as the one delayed', () => {
+    const i = RACE(3);
+    expect(bonusDelay({ input: i, plan: planTurn(i), given: NORTH })).toBeUndefined();
+  });
+
+  it('names both sides and the net when the delayed bonus is worth more', () => {
+    const i = RACE(5);
+    const d = bonusDelay({ input: i, plan: planTurn(i), given: NORTH })!;
+    expect(d).toMatchObject({ bonusId: 100, bonus: 'South America', plannedTurn: 2, givenTurn: 3, dropped: [2], horizon: 5 });
+    expect(d.delays).toEqual([{ bonusId: 100, bonus: 'South America', value: 5, plannedTurn: 2, givenTurn: 3 }]);
+    expect(d.gains).toEqual([{ bonusId: 200, bonus: 'Scandinavia', value: 3, plannedTurn: 3, givenTurn: 2 }]);
+    // By turn 5: South America pays 2 turns instead of 3 (−5), Scandinavia 3 instead of 2 (+3).
+    expect(d.net).toBe(-2);
+    const w = bonusDelayWarning(d)!;
+    expect(w).toContain(
+      'These orders finish bonus South America on turn 3 instead of turn 2, but bonus Scandinavia on turn 2 instead of turn 3 (#505); net −2 armies of bonus income by turn 5',
+    );
+    expect(w).toContain('territory 2 toward bonus South America');
+    expect(w).not.toMatch(/refus|blocked/i);
+  });
+
+  it('a delay alone warns as before, with no gains and a negative net', () => {
+    const i = input(1);
+    const plan = planTurn(i);
+    const d = bonusDelay({ input: i, plan, given: { deploys: [{ territoryId: 1, armies: 5 }], moves: [] } })!;
+    expect(d.gains).toEqual([]);
+    expect(d.delays.map((x) => x.bonusId)).toEqual([100]);
+    expect(d.net).toBeLessThan(0);
+    const w = bonusDelayWarning(d)!;
+    expect(w).toMatch(/^These orders finish bonus West on turn \d+ instead of turn \d+ \(#505\): they drop the default plan's capture of territory 2 toward it/);
+    expect(w).not.toContain('but bonus');
+    expect(w).not.toContain('net ');
+  });
+
+  it('leaves the default plan unchanged', () => {
+    const i = RACE(5);
+    const plan = planTurn(i);
+    const before = JSON.stringify(plan);
+    bonusDelay({ input: i, plan, given: NORTH });
+    expect(JSON.stringify(plan)).toBe(before);
+    expect(JSON.stringify(planTurn(RACE(5)))).toBe(before);
+  });
+});

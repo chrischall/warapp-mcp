@@ -1313,6 +1313,11 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
                         dropped: belowPlan.bonusDelay.dropped.map((t) => name(t)),
                         plannedTurn: belowPlan.bonusDelay.plannedTurn,
                         givenTurn: belowPlan.bonusDelay.givenTurn,
+                        // #505: every bonus the orders move, and the bonus income net by the horizon.
+                        delays: belowPlan.bonusDelay.delays.map(({ bonusId, value, plannedTurn, givenTurn }) => ({ bonusId, value, plannedTurn, givenTurn })),
+                        gains: belowPlan.bonusDelay.gains.map(({ bonusId, value, plannedTurn, givenTurn }) => ({ bonusId, value, plannedTurn, givenTurn })),
+                        net: belowPlan.bonusDelay.net,
+                        horizon: belowPlan.bonusDelay.horizon,
                       },
                     }
                   : {}),
