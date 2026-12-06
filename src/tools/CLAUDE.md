@@ -1520,7 +1520,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   share is a thin read (`thinRead`: under `SURRENDER_EVIDENCE_COVERAGE` (0.4) or unmeasured; #972, one threshold with
   the surrender line's evidence gate and the hopeless check, so the surrender preview never calls thin a read the
   rule counts as solid — before, `LOW_COVERAGE` (0.5); #522's calibration of the most-earning figure keeps
-  `LOW_COVERAGE`, an estimate band, not this flag). The basis says them after the state ("Incomes compared
+  `LOW_COVERAGE`, an estimate band, not this flag; so do the income range's top — the winners' pace — and the "no lead is
+  claimed" rules, which a 40–49% read still triggers, the play session's #975 review: there the tracker ran 2× low). The basis says them after the state ("Incomes compared
   …", "Frontier read …", and "Thin evidence: … so "even" is not a safe reading"); plan_turn's compact
   outlook, the outlook log (per turn and `latest`, without the coverage's words) and the surrender preview
   carry it. Reporting only: it never changes the state, a ratio or any plan.

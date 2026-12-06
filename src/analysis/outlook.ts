@@ -1018,6 +1018,9 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     while (added < all.length && all[added]! <= turn) tracker.add(byTurn.get(all[added++]!)!);
     return tracker.tracks();
   };
+  // #972 review: the turns whose evidence is low coverage (any opponent's row under LOW_COVERAGE, 0.5): the range's top
+  // and the lead claims keep that threshold (as #522 does); `thin` (SURRENDER_EVIDENCE_COVERAGE) is the reported label.
+  const lowCoverageTurns = new Set<number>();
   const turns: OutlookTurn[] = run.map((turn) => {
     const board = byTurn.get(turn)!.board;
     // #208: what the tracker reads of each opponent's income off my boards up to this turn.
@@ -1370,7 +1373,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       const plan = open ? undefined : input.planIncomes?.get(turn)?.get(r.playerId);
       const estimate = plan !== undefined && plan > own ? capped(Math.round(plan)) : own;
       const planned = estimate > own;
-      const high = open ? low : capped(Math.max(estimate, low, row.thin ? r.paceIncome : low));
+      const lowCov = !open && (tr?.coverage == null || tr.coverage.share < LOW_COVERAGE);
+      const high = open ? low : capped(Math.max(estimate, low, lowCov ? r.paceIncome : low));
       return { low, high, estimate, factor, planned };
     };
     const strongestIncome = (from: readonly (typeof rows)[number][], evRows: readonly OutlookEvidenceRow[]): IncomeSide | undefined => {
@@ -1548,7 +1552,13 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
         })()
       : [];
     // #436: no lead is claimed at low coverage — a win on the likely high alone needs evidence that is not thin.
-    const claimWin = estimated && !evidence.thin;
+    // #972 review: judged at LOW_COVERAGE (0.5), not the label's 0.4: a 40–49% read is where the tracker ran 2× low.
+    const lowCoverage = !open && rows.some((r) => {
+      const c = trackedOf(r.playerId)?.coverage;
+      return c == null || c.share < LOW_COVERAGE;
+    });
+    if (lowCoverage) lowCoverageTurns.add(turn);
+    const claimWin = estimated && !lowCoverage;
     if (income && estimated && !claimWin) income.noLeadClaim = true;
     const state: OutlookState =
       bound || claimWin
@@ -1646,7 +1656,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       inc.byArmyLead = true;
       delete inc.byTrend;
     }
-    if (lean === 'ahead' && t.evidence?.thin && !inc.byArmyLead) {
+    if (lean === 'ahead' && lowCoverageTurns.has(t.turn) && !inc.byArmyLead) {
       lean = 'unknown';
       inc.noLeadClaim = true;
       delete inc.byTrend;

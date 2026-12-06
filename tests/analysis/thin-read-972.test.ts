@@ -68,6 +68,15 @@ describe('one thin-read threshold for the evidence, the surrender line and the h
     expect(o.basis).not.toContain('under 50%');
   });
 
+  it('the label only: a 40% read keeps the low-coverage range top and lead rule (LOW_COVERAGE, as #522 does)', () => {
+    // The play session's review: a 40–49% read is where the tracker ran 2× low, so the winners' pace still tops the
+    // range there and no lead is claimed on the likely high; only the reported `thin` label moved to 0.4.
+    const solid = outlookAt(3).turns.at(-1)!.income!.theirs;
+    const thin = outlookAt(4).turns.at(-1)!.income!.theirs;
+    expect(solid.high).toBeGreaterThan(solid.estimate);
+    expect(solid.high).toBe(thin.high);
+  });
+
   it('thinRead is the one test: the line gate and the hopeless check agree with it at the boundary', () => {
     for (const c of [null, 0, 0.39, SURRENDER_EVIDENCE_COVERAGE, 0.45, 0.5, 1]) {
       const thin = c === null || c < SURRENDER_EVIDENCE_COVERAGE;
