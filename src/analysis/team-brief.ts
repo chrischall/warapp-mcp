@@ -80,7 +80,8 @@ export function briefConflicts(input: {
   board: BoardState;
   me: number;
   allies: ReadonlySet<number>;
-  moves: readonly PlannedMove[];
+  /** My moves (warapp_check_plan passes the orders' attacks, #956). */
+  moves: readonly Pick<PlannedMove, 'kind' | 'to' | 'armies'>[];
   /** The bonuses my plan completes this turn. */
   bonusesCompleted: readonly number[];
   /** Targets the plan reports as joint captures with a teammate. */

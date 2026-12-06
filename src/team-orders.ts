@@ -238,6 +238,49 @@ export function teammateOrdersOf(info: unknown, players: readonly Player[]): Tea
   return [...raw.values()].map((r) => ({ playerId: byInGame.get(r.inGameId)?.id ?? r.inGameId, orders: r.orders, picks: r.picks }));
 }
 
+/** Why a teammate's orders could not be read (#956). */
+export type TeammateOrdersUnavailable = 'ai' | 'out' | 'no-order-list' | 'committed-not-sent' | 'none-entered';
+
+/** One teammate's orders as the tools report them: read, or unavailable with the reason (never left empty, #956). */
+export type TeammateOrdersStatus =
+  | { player: number; committed: boolean; status: 'read'; orders: TeamOrders }
+  | { player: number; committed: boolean; status: 'unavailable'; reason: TeammateOrdersUnavailable; why: string };
+
+const UNAVAILABLE_WHY: Readonly<Record<TeammateOrdersUnavailable, string>> = {
+  ai: 'an AI plays this seat: war.app makes its orders when the turn runs, so none are shared beforehand',
+  out: 'this teammate is no longer playing, so it enters no orders',
+  'no-order-list': "war.app's entry for this teammate carries no order list (its picks only, or nothing)",
+  'committed-not-sent':
+    'this teammate has committed, but war.app sent none of its orders: whether war.app shares a teammate\'s orders ' +
+    'once it commits is UNVERIFIED live (before a commit it does, V5), so they are unknown, not "none"',
+  'none-entered':
+    'war.app sent no orders for this teammate and it has not committed: it has entered none yet (war.app shares a ' +
+    "teammate's entered orders before it commits, V5)",
+};
+
+/**
+ * Each teammate's entered orders (`entries`, `BoardState.teammateOrders`; `undefined` when war.app sent no
+ * teammate orders at all) as read, or unavailable with the reason, in `mates`' order. Pure; never throws.
+ */
+export function teammateOrdersStatus(entries: readonly TeammateOrders[] | undefined, mates: readonly Player[]): TeammateOrdersStatus[] {
+  return mates.map((p) => {
+    const committed = p.hasCommittedOrders;
+    const entry = entries?.find((e) => e.playerId === p.id);
+    if (entry?.orders) return { player: p.id, committed, status: 'read' as const, orders: entry.orders };
+    const reason: TeammateOrdersUnavailable =
+      p.isAI || p.humanTurnedIntoAI
+        ? 'ai'
+        : p.state !== undefined && p.state !== 'Playing'
+          ? 'out'
+          : entry
+            ? 'no-order-list'
+            : committed
+              ? 'committed-not-sent'
+              : 'none-entered';
+    return { player: p.id, committed, status: 'unavailable' as const, reason, why: UNAVAILABLE_WHY[reason] };
+  });
+}
+
 /**
  * `board` with my teammates' entered orders (`BoardState.teammateOrders`, by GameFeed id, my own entry left
  * out) when the decoded LatestGameInfo carries a teammate-orders dict; the board unchanged otherwise (a 1v1 or
