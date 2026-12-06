@@ -27,7 +27,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `expected.bonusesCompleted`, the brief's `completing`, the bonus-attempt memory, the Airlift and Bomb plans, check_plan's
   alternatives, the team brief and the truce price. The brief's free captures say `completes` only for a positive bonus
   (`freeCapturesView`), so the lean view no longer keeps a −4 completion as one. Known, left in the planner: report.ts's
-  "Bonus N (+V) completes with a P% chance" line can still name a bonus worth 0 or less under luck (golden).
+  "Bonus N (+V) completes with a P% chance" line can still name a bonus worth 0 or less under luck (golden). Given
+  orders that complete one are warned of by check_plan and submit_turn's preview (#952, src/tools/CLAUDE.md).
 - **The elimination route (#818, `src/analysis/elimination-route.ts`, pure, report only: golden unchanged).**
   `eliminationRoute`: for one opponent, up to `ELIMINATION_HORIZON` (4) turns, it deploys its whole estimate each turn
   on its biggest stack beside my land (before my attacks); I take its territories beside my land cheapest first, each
