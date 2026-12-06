@@ -130,9 +130,9 @@ const SMALL_BOUND = 7_500;
 const LARGE_BOUND = 13_000;
 /**
  * The 12-seat, 864-territory game over four turns (2026-12-05: at most 15,823 characters before the folds, 14,674 after;
- * 15,211 once the borders my orders use are kept outside the cap — every "could be taken" border here is one).
+ * 14,936 once the borders my orders move from are kept outside the cap).
  */
-const TWELVE_SEAT_BOUND = 15_500;
+const TWELVE_SEAT_BOUND = 15_000;
 
 describe('warapp_plan_turn answers with the lean structured view by default', () => {
   it('carries every field the play loop reads, the same orders as every other view, and a pointer to the rest', async () => {
@@ -235,8 +235,8 @@ describe('warapp_plan_turn answers with the lean structured view by default', ()
       const d = payload<{ warnings: string[]; rationale: string[]; warningsOmitted?: { count: number; byKind: Rec }; orders: Rec[] }>(res);
       expect(textOf(res).length, `turn ${turn}`).toBeLessThanOrEqual(TWELVE_SEAT_BOUND);
       const count = (re: RegExp) => d.warnings.filter((l) => re.test(l)).length;
-      // The territories my orders use are kept outside the cap; the rest are capped.
-      const used = new Set(d.orders.flatMap((o) => (o.kind === 'deploy' && Number(o.armies) > 0 ? [o.territory] : o.kind === 'move' ? [o.from] : [])));
+      // The territories my orders move from are kept outside the cap; the rest are capped.
+      const used = new Set(d.orders.flatMap((o) => (o.kind === 'move' ? [o.from] : [])));
       const takeable = d.warnings.map((l) => / \(#(\d+)\) \(\d+ armies[^)]*\) could be taken next turn: /.exec(l)).filter((m) => m !== null);
       expect(takeable.filter((m) => !used.has(Number(m[1]))).length, `turn ${turn}`).toBeLessThanOrEqual(LEAN_LIST_MAX);
       expect(count(/^Enemy deploy estimate for player /), `turn ${turn}`).toBeLessThanOrEqual(1);
@@ -517,18 +517,24 @@ describe('the lean lists (pure)', () => {
       { kind: 'deploy', territory: 1, armies: 3 },
       { kind: 'move', from: 1, to: 3, armies: 2 },
     ];
+    const plain = [{ kind: 'deploy', territory: 1, armies: 3 }];
     expect(
       leanCardPlans([
         { airliftPlan: { airlifts: [{ from: 'A (1)', to: 'B (2)', armies: 5 }], orders, expected: { nextIncome: 9 }, delta: { nextIncome: 1 }, note: 'static' } },
         undefined,
-        { bombPlan: null, bombPlanNote: 'none found' },
-        { blockadePlan: { wall: { target: 'C (3)' }, orders: [{ kind: 'card', card: 'c2', target: 3 }], delta: { twoTurn: 1 } } },
+        { bombPlan: { bomb: { target: 'D (4)' }, orders, note: 'static' } },
+        { blockadePlan: { card: 'Blockade', wall: { target: 'C (3)' }, orders: [...plain, { kind: 'card', card: 'c2', target: 3 }], delta: { twoTurn: 1 } } },
       ]),
     ).toEqual({
-      // The other orders repeat the plain plan's: only the card plays stay, with how many orders the plan sends in all.
-      airliftPlan: { airlifts: [{ from: 'A (1)', to: 'B (2)', armies: 5 }], cardOrders: [orders[0]], orderCount: 3, expected: { nextIncome: 9 }, delta: { nextIncome: 1 } },
-      blockadePlan: { wall: { target: 'C (3)' }, cardOrders: [{ kind: 'card', card: 'c2', target: 3 }], orderCount: 1, delta: { twoTurn: 1 } },
+      // #932: the Airlift and Bomb plans re-plan a changed board, so their deploys and moves are their own: kept whole.
+      airliftPlan: { airlifts: [{ from: 'A (1)', to: 'B (2)', armies: 5 }], orders, expected: { nextIncome: 9 }, delta: { nextIncome: 1 } },
+      bombPlan: { bomb: { target: 'D (4)' }, orders },
+      // A Blockade adds its card to the plain orders, which it repeats: only the card plays stay, with the count.
+      blockadePlan: { card: 'Blockade', wall: { target: 'C (3)' }, cardOrders: [{ kind: 'card', card: 'c2', target: 3 }], orderCount: 2, delta: { twoTurn: 1 } },
     });
+    // An Emergency Blockade's plan is planned on the walled board: its orders are its own, kept whole.
+    const emergency = { card: 'Emergency Blockade', wall: { target: 'C (3)' }, orders };
+    expect(leanCardPlans([{ blockadePlan: emergency }, { bombPlan: null, bombPlanNote: 'none found' }])).toEqual({ blockadePlan: emergency });
   });
 });
 
@@ -612,7 +618,7 @@ describe('the lean default folds repeated warning and reasoning lines (pure)', (
     expect(plain.some((l) => l.startsWith('T50 '))).toBe(false);
   });
 
-  it('"could be taken": a territory my orders deploy to or move from is never folded and not counted toward the cap', () => {
+  it('"could be taken": a territory my orders move from is never folded and not counted toward the cap', () => {
     const lines = Array.from({ length: LEAN_LIST_MAX + 4 }, (_, i) => takeable(i + 1, 5, 7, 8 + i));
     // 11 and 12 rank last (the largest takes) but my orders use them.
     const { lines: out, omitted } = leanWarnings(lines, { pinned: new Set([11, 12]) });
@@ -633,9 +639,10 @@ describe('the lean default folds repeated warning and reasoning lines (pure)', (
         mine(3, 2),
         { territoryId: 4, owner: { kind: 'player' as const, playerId: 9 }, armies: 7 },
         mine(6, null),
+        mine(7, 1),
       ],
     };
-    const deploys = [{ territoryId: 1, armies: 5 }, { territoryId: 3, armies: 0 }];
+    const deploys = [{ territoryId: 1, armies: 5 }, { territoryId: 3, armies: 0 }, { territoryId: 7, armies: 4 }];
     const moves = [
       { from: 1, to: 4, armies: 12, kind: 'attack' as const },
       { from: 2, to: 3, armies: 0, kind: 'transfer' as const, commander: true as const },
@@ -647,8 +654,10 @@ describe('the lean default folds repeated warning and reasoning lines (pure)', (
     expect(stakeOf(3)).toBe(LEAN_COMMANDER_STAKE); // it walked here
     expect(stakeOf(6)).toBe(1); // a hidden count read as 0, plus the transfer in
     expect(stakeOf(4)).toBe(0); // not mine
-    // Deploy targets (a 0 deploy is none) and every move's source.
+    expect(stakeOf(7)).toBe(5); // a deploy counts in the stake
+    // Only the territories my orders move from (attack or transfer sources); a deploy target alone is not pinned.
     expect([...pinned].sort()).toEqual([1, 2, 3]);
+    expect(pinned.has(7)).toBe(false);
   });
 
   it('enemy deploy estimates: one line naming the ids, pointing to opponents[]; a single one stays whole', () => {

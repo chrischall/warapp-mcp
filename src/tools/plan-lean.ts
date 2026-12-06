@@ -163,7 +163,7 @@ const PLAYER_OUT_OF_SIGHT = /^Player (.+?) has been out of sight .+? and has rec
  * - "could be taken next turn" past {@link LEAN_LIST_MAX}: the worst {@link LEAN_LIST_MAX} — the most at stake, the
  *   larger of the bonus value behind the border (`bonusValueOf`) and the armies I would lose there (`stakeOf`, my
  *   commander {@link LEAN_COMMANDER_STAKE}), then the smallest take — and "…and N more" naming the rest's territory ids
- *   (`weakBorders` lists them too); a territory my orders use (`pinned`) is never folded nor counted toward the cap;
+ *   (`weakBorders` lists them too); a territory my orders move from (`pinned`) is never folded nor counted toward the cap;
  * - two or more enemy deploy estimates: one line naming the players and pointing to `opponents[]` (estimate, source,
  *   range), where each one's figures already are;
  * - two or more fog priors capped or halved (#731), tracked incomes raised (#568) or not raised (#775): one line each,
@@ -260,8 +260,9 @@ export const LEAN_COMMANDER_STAKE = 1_000_000;
 /**
  * The armies at stake on each territory of mine after the plan (its armies on `board`, a hidden count as 0, plus its
  * deploys and the armies moved in by transfers, less the armies moved out), my commander's territory after its walk
- * counting {@link LEAN_COMMANDER_STAKE}; and the territories my orders use (`pinned`: a deploy of 1 or more lands there,
- * or a move leaves from it). For {@link leanWarnings}. Pure.
+ * counting {@link LEAN_COMMANDER_STAKE}; and the territories my orders move from (`pinned`: an attack's or a transfer's
+ * source, which an agent changing the orders needs; a deploy target is not pinned, its deploy counts in its stake).
+ * For {@link leanWarnings}. Pure.
  */
 export function leanStakes(
   board: { territories: readonly { territoryId: number; owner: { kind: string; playerId?: number }; armies: number | null; specialUnits?: readonly { kind: string; playerId: number }[] }[] },
@@ -283,7 +284,6 @@ export function leanStakes(
   for (const d of deploys) {
     if (d.armies <= 0) continue;
     add(d.territoryId, d.armies);
-    pinned.add(d.territoryId);
   }
   for (const m of moves) {
     pinned.add(m.from);
@@ -478,8 +478,10 @@ export function leanCards(c: { plays: unknown[]; discards: unknown[]; playRequir
 
 /**
  * A card plan beside the plain one (`airliftPlan`, `bombPlan`, `blockadePlan`) without its static note; none when it
- * found none. Its `orders` repeat the plain plan's but for the card plays (owner, 2026-12-05): only those stay, as
- * `cardOrders`, with `orderCount` the orders it would send in all (view "full" has them).
+ * found none. The Airlift and Bomb plans, and an Emergency Blockade's, are planned again on a changed board, so their
+ * deploys and moves are their own: their `orders` stay whole (#932). Only a plain Blockade's `orders` are the plain
+ * plan's plus its card play (owner, 2026-12-05): there only the card plays stay, as `cardOrders`, with `orderCount` the
+ * orders it would send in all (view "full" has them).
  */
 export function leanCardPlans(plans: readonly (Rec | undefined)[]): Rec {
   const out: Rec = {};
@@ -488,8 +490,10 @@ export function leanCardPlans(plans: readonly (Rec | undefined)[]): Rec {
     for (const [k, v] of Object.entries(p)) {
       if (!k.endsWith('Plan') || !isRecord(v)) continue;
       const { note: _note, orders, ...rest } = v;
-      const all = arr(orders);
-      out[k] = Array.isArray(orders) ? { ...rest, cardOrders: all.filter((o) => o.kind === 'card'), orderCount: orders.length } : rest;
+      const repeatsPlain = k === 'blockadePlan' && v.card === 'Blockade' && Array.isArray(orders);
+      out[k] = repeatsPlain
+        ? { ...rest, cardOrders: arr(orders).filter((o) => o.kind === 'card'), orderCount: (orders as unknown[]).length }
+        : { ...rest, ...(orders !== undefined ? { orders } : {}) };
     }
   }
   return out;

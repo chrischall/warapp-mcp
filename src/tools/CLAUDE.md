@@ -979,8 +979,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   every capture that completes a bonus kept; bonus holds only `completing` or `held` and not holdable,
   `bonusHoldsOmitted` counting the rest), plus `gameNote`, `committed`, `goal`, `format`, `firstMover` {who, source},
   `coalition`, `scale`, `chat` {unread, chatBlocks lines}, `incomeCapped`, `commerce`, the cards played, discarded or
-  advised (`leanCards`), any Airlift/Bomb/Blockade plan without its note and with only its card plays (`cardOrders`,
-  `orderCount`: the rest repeat the plain orders), `strategy: true`'s options and alternatives with its static text one
+  advised (`leanCards`), any Airlift/Bomb/Blockade plan without its note (the Airlift and Bomb plans and an Emergency
+  Blockade's keep their `orders` whole: they are planned again on a changed board, so their deploys and moves are their
+  own, #932; a plain Blockade's are the plain orders plus its card, so only its card plays stay, `cardOrders` and
+  `orderCount`), `strategy: true`'s options and alternatives with its static text one
   pointer (`leanStrategy`), the warnings and rationale folded (below), and `more`
   (`LEAN_MORE`, which also points to view "full" for siege, reads, pace and surrenderPending). It reads no mods view (one
   GetGameSettings saved on a mod game) and no elimination route. Gameplay review of #894: `relations` (`leanRelations`,
@@ -1006,8 +1008,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   be taken next turn" (holds.ts, duplicating `weakBorders`) keeps the worst `LEAN_LIST_MAX` — the most at stake, the
   larger of the bonus value behind the border (each bonus hold it borders, from the brief) and the armies I would lose
   there (`leanStakes`: my stack after the plan's deploys and moves, my commander's territory after its walk counting
-  `LEAN_COMMANDER_STAKE`), then the smallest take — with "…and N more" naming the rest's ids; a territory my orders use
-  (a deploy lands there or a move leaves from it) is kept outside the cap, never folded (PR #930 review); two or more enemy deploy estimates become one line naming the ids and pointing to `opponents[]` (estimate, source,
+  `LEAN_COMMANDER_STAKE`), then the smallest take — with "…and N more" naming the rest's ids; a territory my orders move
+  from (an attack's or a transfer's source, which an agent changing the orders needs) is kept outside the cap, never
+  folded (PR #930 review; a deploy target is not kept, its deploy counts in its stake instead); two or more enemy deploy estimates become one line naming the ids and pointing to `opponents[]` (estimate, source,
   range); two or more #731 fog priors capped/halved, #568 tracked incomes raised or #775 not raised, one line each with
   the figures; out-of-view stacks (threats.ts, a turn ahead) and players out of sight keep the `LEAN_STACKS_MAX` (3)
   largest and a count. `warningsOmitted: { count, byKind }`. `leanRationale`: two or more fogged members costed at their
@@ -1020,11 +1023,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `LEAN_RATIONALE_MAX` (40) lines; `rationaleOmitted: { count, byKind }` (`cap` for the cut). Measured 2026-12-05: the
   lobby fixture 6,815 → 6,257, the six-seat grid 11,569 → 11,267, a synthetic 12-seat 864-territory game over four turns
   15,823 → 14,674 at most (`TWELVE_SEAT_BOUND`; the synthetic boards fire the takeable and out-of-sight folds, not #428 or
-  the far-opponent lines, so the real game's saving is larger and is in the pure tests' families); 15,211 once the borders
-  my orders use stay outside the cap (every "could be taken" border there is one). Offline, re-planning the kept decision
-  logs (planner warnings and rationale only, not the 94K game, whose state is not kept locally): an 11-seat game's turn 49K
-  → 20K with the first folds, 23.5K with the borders my orders use kept; a 5-seat 2,253-territory game's turn 46K → 19K,
-  23K (45 territories used by its orders, so no "could be taken" line folds there).
+  the far-opponent lines, so the real game's saving is larger and is in the pure tests' families); 14,936 once the borders
+  my orders move from stay outside the cap (15,211 when deploy targets were kept too). Offline, re-planning the kept
+  decision logs (planner warnings and rationale only, not the 94K game, whose state is not kept locally): an 11-seat
+  game's turn 49K → 20K with the first folds, 20.8K with the move sources kept (23.5K with deploy targets too); a 5-seat
+  2,253-territory game's turn 46K → 19K, 19.8K (23.2K with deploy targets too).
 - **The turn tools' descriptions are short; the play loop is in the server instructions (owner, 2026-12-04).**
   warapp_plan_turn, warapp_check_plan and warapp_submit_turn's descriptions went from 33,212 to about 13,300 characters
   (bounded each in `tests/turn-tool-descriptions.test.ts`, which also pins the safety lines: review with the user, chat
