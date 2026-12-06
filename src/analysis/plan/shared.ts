@@ -339,6 +339,12 @@ export interface PlanOptions {
    */
   sureLeftover?: boolean;
   /**
+   * #953 follow-up: `false` keeps the leftover's sure captures on neutrals (plan/sure-leftover.ts `thinEnemies`: an
+   * opponent's territory beside mine on at most 1 army, sized for its owner's deploy there first); tests of other rules
+   * use it. Default on.
+   */
+  sureEnemies?: boolean;
+  /**
    * #954: `false` turns cheap completions through an opponent's territory off (plan/targets.ts `cheapMembers`: under
    * `balanced`, the opponents' members that complete a positive bonus this turn for at most its value are bonus
    * targets); tests of other rules use it. Default on.
