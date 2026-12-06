@@ -157,18 +157,28 @@ describe('simulateTurn: what an order may send', () => {
     expect(r.assumptions.some((x) => /captured first/.test(x))).toBe(true);
   });
 
-  it('lets each army move once: arrivals stay, the armies already there may still leave', () => {
-    // 5 arrive on territory 2; the order out of 2 may send the 4 that started there, and no more:
-    // one of the arrivals is the army that stands guard.
+  it('lets each army move once: arrivals stay, the armies already there may still leave, less the guard', () => {
+    // 5 arrive on territory 2; the order out of 2 may send 3 of the 4 that started there: the guard is one of its
+    // own, never an arrival (verified live 2026-12-06: 3 own + 1 arrived attacked with 2).
     const r = run(3, [own(1, 6, A), own(2, 4, A), own(3, 1, A)], {
       [A]: [
         { from: 1, to: 2, armies: 5 },
         { from: 2, to: 3, armies: 8 },
       ],
     });
-    expect(at(r, 2).armies).toBe(5);
-    expect(at(r, 3).armies).toBe(5);
-    expect(r.log[1]).toMatchObject({ ordered: 8, sent: 4 });
+    expect(at(r, 2).armies).toBe(6);
+    expect(at(r, 3).armies).toBe(4);
+    expect(r.log[1]).toMatchObject({ ordered: 8, sent: 3 });
+  });
+
+  it('the live case: 3 own plus 1 transferred in attacks with 2, not 3 (verified live 2026-12-06)', () => {
+    const r = run(3, [own(1, 2, A), own(2, 3, A), neutral(3, 2)], {
+      [A]: [
+        { from: 1, to: 2, armies: 1 },
+        { from: 2, to: 3, armies: 3 },
+      ],
+    });
+    expect(r.log[1]).toMatchObject({ ordered: 3, sent: 2, limitedBy: 'guard' });
   });
 
   it('the survivors of a failed attack have used their move, except under Multi-Attack', () => {
@@ -181,8 +191,8 @@ describe('simulateTurn: what an order may send', () => {
     };
     const entries = [own(1, 12, A), own(2, 10, B), neutral(3, 1)];
     const normal = run(3, entries, orders, {}, [[1, 3]]);
-    // 12 − 10 sent + 3 back = 5 there, 3 of them spent: the other 2 may go (a survivor stands guard).
-    expect(normal.log[1]).toMatchObject({ sent: 2 });
+    // 12 − 10 sent + 3 back = 5 there, 3 of them spent: of the other 2, one stands guard (never a survivor).
+    expect(normal.log[1]).toMatchObject({ sent: 1 });
     const multi = run(3, entries, orders, { settings: { ...STD, multiAttack: true } }, [[1, 3]]);
     expect(multi.log[1]).toMatchObject({ sent: 4, result: 'captured' });
   });
@@ -194,9 +204,9 @@ describe('simulateTurn: what an order may send', () => {
         { from: 2, to: 3, armies: 5 },
       ],
     }, { settings: { ...STD, multiAttack: true } });
-    // Only the army that started on 2 may go on; the five that arrived stay (one of them as the guard).
-    expect(r.log[1]).toMatchObject({ ordered: 5, sent: 1 });
-    expect(at(r, 2).armies).toBe(5);
+    // Only the army that started on 2 could go on, and it stands guard; the five that arrived stay.
+    expect(r.log[1]).toMatchObject({ ordered: 5, sent: 0 });
+    expect(at(r, 2).armies).toBe(6);
   });
 
   it('does not let the survivors of a capture attack again, except under Multi-Attack', () => {

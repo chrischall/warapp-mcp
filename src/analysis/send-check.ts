@@ -5,8 +5,9 @@
 // Each source's total sent so far is held against its armies when the moves start (its standing armies, its deploys,
 // less what it airlifts out: the caller's `atMoves`), less the guard, and under Multi-Attack every army moved in
 // earlier in the list (an upper bound: an attack's survivors are fewer). Without Multi-Attack armies moved in do not
-// move on, but one of them can stand guard (#292), so a source with an arrival earlier in the list may send all of its
-// own: `guardedByArrival`, a warning in the validator. A percentage order (#165) never over-sends.
+// move on, and none of them stands guard: the guard comes out of the territory's own armies and deploys (VERIFIED live
+// play 2026-12-06: 3 of its own plus 1 transferred in earlier in the list, ordered to attack with 3, sent 2). #292 had
+// assumed an arrival could be the guard. A percentage order (#165) never over-sends.
 
 /** #292: an attack-only move into a friendly territory, or a transfer-only move into one not friendly, moves nothing. */
 export type SendMode = 'attack-only' | 'transfer-only' | 'attack-transfer';
@@ -26,16 +27,14 @@ export interface OverSend {
   /** The source's running total, this move included. */
   armies: number;
   max: number;
-  /** The limit counts an army moved in earlier in the list as the guard. */
-  arrivalGuard: boolean;
+  /** Without Multi-Attack, armies moved in earlier in the list landed on the source: they never stand guard (verified live 2026-12-06). */
+  arrived: boolean;
 }
 
 export interface SendCheck {
   /** Under Multi-Attack: sources not mine at the start that a move earlier in the list went into. */
   chained: Set<number>;
   over?: OverSend;
-  /** Sources that send all their own armies, relying on an arrival as the guard (#292), with the total. */
-  guardedByArrival: Map<number, number>;
   /** Under Multi-Attack: the armies moved into each territory over the list (what `over`'s limit counts). */
   inflow: Map<number, number>;
 }
@@ -67,25 +66,21 @@ export function sendCheck(a: {
   const sent = new Map<number, number>();
   const inflow = new Map<number, number>();
   const arrived = new Map<number, number>();
-  const guardedByArrival = new Map<number, number>();
   let over: OverSend | undefined;
   const entered = new Set<number>();
   moves.forEach((m, index) => {
     const start = chained.has(m.from) ? 0 : a.atMoves(m.from);
-    const strict = start + (inflow.get(m.from) ?? 0) - (a.guard ? 1 : 0);
-    const arrivalGuard = a.guard && !a.multiAttack && (arrived.get(m.from) ?? 0) > 0;
-    const max = arrivalGuard ? start : strict;
-    const moved = m.percent ? Math.max(0, strict - (sent.get(m.from) ?? 0)) : m.armies;
+    const max = start + (inflow.get(m.from) ?? 0) - (a.guard ? 1 : 0);
+    const moved = m.percent ? Math.max(0, max - (sent.get(m.from) ?? 0)) : m.armies;
     if (!m.percent) {
       const armies = (sent.get(m.from) ?? 0) + m.armies;
       sent.set(m.from, armies);
-      if (armies > max && !over) over = { index, from: m.from, armies, max, arrivalGuard };
-      else if (armies > strict) guardedByArrival.set(m.from, armies);
+      if (armies > max && !over) over = { index, from: m.from, armies, max, arrived: !a.multiAttack && (arrived.get(m.from) ?? 0) > 0 };
     }
     if (!lands(m, entered)) return;
     entered.add(m.to);
     if (a.multiAttack) inflow.set(m.to, (inflow.get(m.to) ?? 0) + moved);
     else if (moved > 0) arrived.set(m.to, (arrived.get(m.to) ?? 0) + moved);
   });
-  return { chained, ...(over ? { over } : {}), guardedByArrival, inflow };
+  return { chained, ...(over ? { over } : {}), inflow };
 }
