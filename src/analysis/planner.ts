@@ -1773,6 +1773,7 @@ import { fillSecondLine, guardOffRaids } from './plan/guard-off.js';
 import { neverStandStill } from './plan/stand-still.js';
 import { stageTwoMove, twoMoveStages } from './plan/two-move.js';
 import { addEmptyEnemyTargets, dropEmptyEnemyTargets, foggedLastSeen, plainOrderCosts, raceLine, raceTargets, tryEmptyEnemy, withoutTransit } from './plan/vacated.js';
+import { exposedPlain, exposedSkip, keepRide, RIDE_PLAIN } from './plan/exposed.js';
 import { spendUnderCap } from './plan/cap-spend.js';
 import { attackOutOfConceded } from './plan/conceded-out.js';
 import { doomedConcededOut } from './plan/doomed-out.js';
@@ -3222,7 +3223,15 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
       // #125: a member of an uneconomic bonus is still a territory worth its per-territory income.
       .filter((t) => !captured.has(t.id) && plainEligible(pc, tgt, t.id, t.enemy));
     const plainScore = plainOrderCosts(pc, tgt, eligible.map((t) => t.id));
-    const rest = eligible.sort((a, b) => plainScore.get(a.id)! - plainScore.get(b.id)! || a.cost - b.cost || a.id - b.id);
+    // #969: a capture with no bonus progress or break that an enemy stack beside it can take back next turn ranks
+    // after every one none can (plan/exposed.ts).
+    const exposed = exposedPlain(pc, ps, threats, tgt, eligible.map((t) => t.id), tgt.survivorsOf);
+    const plainKey = (a: (typeof eligible)[number], b: (typeof eligible)[number]) => plainScore.get(a.id)! - plainScore.get(b.id)! || a.cost - b.cost || a.id - b.id;
+    // The leftover's expansion stack follows the order without the exposure key (rideFirst).
+    keepRide(ps, RIDE_PLAIN, [...eligible].sort(plainKey).map((t) => t.id), exposed);
+    const rest = eligible
+      .filter((t) => !(exposedSkip(pc) && exposed.has(t.id)))
+      .sort((a, b) => Number(exposed.has(a.id)) - Number(exposed.has(b.id)) || plainKey(a, b));
     // Rule 4c: plain expansion never lowers income (a capture completing a negative bonus).
     // #416: the nearest bonus's own members are its steps; everything else waits under #319's bind.
     const nearestTs = bind ? new Set(bonusTs.get(bind.bonusId)) : undefined;

@@ -350,6 +350,12 @@ export interface PlanOptions {
    * targets); tests of other rules use it. Default on.
    */
   cheapCompletions?: boolean;
+  /**
+   * #969: `false` keeps the old capture order (plan/exposed.ts: a plain capture an enemy stack beside it can take back
+   * next turn — its movable armies above the survivors — ranks after every plain capture none can; bonus progress,
+   * breaks and #281 denials keep their rank); tests of other rules use it. Default on.
+   */
+  exposedLast?: boolean;
   /** Research only (the arena, scripts/arena.mjs): named experimental rule changes, off by default. */
   experiments?: readonly string[];
   /**

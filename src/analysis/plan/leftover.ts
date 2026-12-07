@@ -34,6 +34,7 @@ export const DETERRENT_MIN_VALUE = 5;
 export const DETERRENT_VALUE_RATIO = 2;
 import { firstSlotOf, knownFirst, lateArrivals, lateNet, type Holds } from './holds.js';
 import { isDoomedOut } from './doomed-out.js';
+import { rideFirst } from './exposed.js';
 import type { DeployBook } from './orders.js';
 import type { SaveStep } from './stand-still.js';
 import { paybackLive, type PlanCtx, type PlanState } from './state.js';
@@ -533,7 +534,8 @@ export function leftoverDeploy(
     /** No-Split (#124): an attack that only softens its target; deploys there would leave with it, killing nothing more that matters. */
     const softens = (m: PlannedMove) =>
       noSplit && moves.some((o, i) => i > moves.indexOf(m) && o.kind === 'attack' && o.to === m.to);
-    const expansionOf = () => ps.anchor ?? moves.find((m) => m.kind === 'attack' && !softens(m))?.from;
+    // #969: among one pass's captures, the first by that pass's order without the exposure key (rideFirst).
+    const expansionOf = () => ps.anchor ?? rideFirst(ps, moves.filter((m) => m.kind === 'attack' && !softens(m)))?.from;
     let expansion = expansionOf();
     /** Not a softener's source (No-Split): the leftover there would only leave with its failing attack. */
     const notSoftening = (x: number) => {

@@ -28,6 +28,7 @@ import type { Holds } from './holds.js';
 import { commanderTransitFrom } from './vacated.js';
 import { straightKills } from '../combat.js';
 import { plainEconomy, plainEligible } from './after-leftover.js';
+import { exposedPlain, exposedSkip, keepRide, RIDE_SURE } from './exposed.js';
 import type { DeployBook } from './orders.js';
 import { PLAIN_EXPANSION_LOSS } from './shared.js';
 import type { PlanCtx, PlanState } from './state.js';
@@ -91,12 +92,27 @@ export function sureLeftoverCaptures(
       return tg.sources.some((x) => mineSet.has(x) && !skip.has(x));
     })
     .map((tg): Candidate => ({ tg, progress: progress(tg.id), breaks: [] }));
-  const candidates = [...neutrals, ...thinEnemies(pc, ps, threats, tgt, skip)]
-    .map((c) => ({ ...c, rank: c.breaks.length ? 0 : c.progress ? 1 : 2 }))
-    .sort(
-      (a, b) =>
-        a.rank - b.rank || Number(b.enemy !== undefined) - Number(a.enemy !== undefined) || a.tg.cost - b.tg.cost || a.tg.id - b.tg.id,
-    );
+  const pool = [...neutrals, ...thinEnemies(pc, ps, threats, tgt, skip)];
+  // #969: a capture breaking no bonus and in no bonus worth completing (a step into one too costly to finish is no
+  // progress here) that an enemy stack beside it can take back next turn ranks last.
+  const sized = new Map(pool.map((c) => [c.tg.id, c.tg.cost]));
+  const exposed = exposedPlain(
+    pc,
+    ps,
+    threats,
+    tgt,
+    pool.filter((c) => !c.breaks.length).map((c) => c.tg.id),
+    (t) => sized.get(t)! - Math.round((defenceAt(t) * pc.rates.defensiveKillRate) / 100),
+  );
+  const rankOf = (c: Candidate) => (c.breaks.length ? 0 : c.progress ? 1 : 2);
+  const key = (a: Candidate, b: Candidate) =>
+    Number(b.enemy !== undefined) - Number(a.enemy !== undefined) || a.tg.cost - b.tg.cost || a.tg.id - b.tg.id;
+  // The leftover's expansion stack follows the order without the exposure key (rideFirst).
+  keepRide(ps, RIDE_SURE, [...pool].sort((a, b) => rankOf(a) - rankOf(b) || key(a, b)).map((c) => c.tg.id), exposed);
+  const candidates = pool
+    .filter((c) => !(exposedSkip(pc) && exposed.has(c.tg.id)))
+    .map((c) => ({ ...c, rank: exposed.has(c.tg.id) ? 3 : rankOf(c) }))
+    .sort((a, b) => a.rank - b.rank || key(a, b));
   const taken: number[] = [];
   // The skipped territories attack nothing here, nor does a border of a bonus I hold in full at the start (rule 1h
   // decides what stays there, a garrison it concedes included) or one facing an untrusted opponent (#275): locked
