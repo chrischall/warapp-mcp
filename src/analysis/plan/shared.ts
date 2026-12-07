@@ -677,9 +677,15 @@ export interface PlanInput {
   deadAdvance?: ReadonlyMap<number, readonly number[]>;
   /**
    * #978, set by planTurn (callers leave it out): the exposed captures an earlier plan of this turn made that the stacks
-   * beside them retake for free, each with the line that says so: none is taken (nor brought back by rule 4e or 4g).
+   * beside them retake for free, each with the line that says so: none is taken (nor brought back by rule 4e, nor by 4g
+   * unless `freeSkipPieces`).
    */
   freeSkip?: ReadonlyMap<number, string>;
+  /**
+   * #978 × #127, set by planTurn: the plan without the `freeSkip` steps captures nothing, so rule 4g may take one of
+   * them for the card pieces when what it sends (all lost on the retake) is no more than the pieces are worth.
+   */
+  freeSkipPieces?: boolean;
   /**
    * #506, set by planTurn (callers leave it out): the borders whose 1v1 opening guard yields this turn, each with the
    * bonuses whose completion it yields to (`planGuarded`: a completion comes before the guard).

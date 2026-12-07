@@ -755,6 +755,11 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   of their size; the default map unchanged), paired against `legacy-exposed-skip`, 20 seeds × both seats: 1v1 no fog
   20–20 and fog 20–20, incomes at turn 15 equal; 3-player FFA under fog (20 seeds × 3 seats): outcome 1 game better for
   this rule, 0 worse, standing 2 better, 2 worse. Even within noise: the arena's opponents rarely leave such a step.
+  **Card pieces (the play session's review of #980):** a turn with no capture earns none, so when the plan without the
+  skipped steps attacks nothing and `cardPieceValue` is set, `planFree` plans once more with `PlanInput.freeSkipPieces`,
+  where rule 4g, once no other candidate is taken, may take a skipped step after all — counting everything it sends as
+  lost (the retake), at most the pieces' worth, cheapest then id — with "… the stacks beside it will likely retake it,
+  losing the N sent (#127, #978)" in place of its "Do not take" line. Golden: 0 of 6253 plans changed.
 - **The bait note (#593 item 5c, `baitNote` in `src/analysis/plan/report.ts`).** A "Not attacking" reason that says a
   neighbour of mine could spare enough for an enemy territory (the cheap-looking ones) adds what that territory's owner's
   stacks beside it can move in before an attack lands (each less its guard, in view only) and what taking it costs
