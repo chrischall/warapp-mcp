@@ -2014,16 +2014,20 @@ function planFree(input: PlanInput): TurnPlan {
   const carried = new Map<number, string>(input.freeSkip ?? []);
   for (let i = 0; i < FREE_PASSES; i++) {
     const found = freeOutcome.get(plan);
-    if (!found?.size) return plan;
+    if (!found?.size) break;
     let grew = false;
     for (const [t, line] of found)
       if (!carried.has(t)) {
         carried.set(t, line);
         grew = true;
       }
-    if (!grew) return plan;
-    plan = planPushed({ ...input, freeSkip: new Map(carried) });
+    if (!grew) break;
+    plan = planPushed({ ...input, freeSkip: new Map(carried), freeSkipPieces: false });
   }
+  // A turn with no capture earns no card pieces: when the plan without the skipped steps attacks nothing, rule 4g
+  // may take one of them after all (plan once more, the skips carried as they are).
+  if (carried.size && (input.options?.cardPieceValue ?? 0) > 0 && !input.freeSkipPieces && !plan.moves.some((m) => m.kind === 'attack'))
+    return planPushed({ ...input, freeSkip: new Map(carried), freeSkipPieces: true });
   return plan;
 }
 
@@ -3312,16 +3316,38 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
   // losing the fewest armies (the defenders' kills on its attackers) is taken when that loss is no
   // more than the pieces are worth (`cardPieceValue`) — neutrals before players' territories, then
   // the cheapest, then id — with the usual sizing, every source keeping what holds it, never one
-  // lowering income, nor one #978 left out (a stack beside it retakes it for free).
+  // lowering income. A capture #978 left out (a stack beside it retakes it for free) comes only when none of those
+  // is taken: all it sends dies on the retake, so that is its loss (cheapest first, then id); its #978 line goes.
   const pieceValue = opts.cardPieceValue ?? 0;
   if (pieceValue > 0 && goal !== 'complete-bonus' && captured.size === 0 && !(auto && profile.format === '1v1' && goal !== 'defend' && facing.size > 0)) {
     const loss = (t: number) => straightKills(defendersAt(t), rates.defensiveKillRate);
+    const eligible = (tg: { id: number }) => !captured.has(tg.id) && !spared.has(tg.id) && gainWith([tg.id]) >= 0;
     const candidates = [...targets.values()]
-      .filter((tg) => !captured.has(tg.id) && !spared.has(tg.id) && !tgt.freeSkips.has(tg.id) && loss(tg.id) <= pieceValue && gainWith([tg.id]) >= 0)
+      .filter((tg) => eligible(tg) && !tgt.freeSkips.has(tg.id) && loss(tg.id) <= pieceValue)
       .sort((a, b) => loss(a.id) - loss(b.id) || Number(a.enemy) - Number(b.enemy) || a.cost - b.cost || a.id - b.id);
     for (const tg of candidates) {
       const reason = `a capture earns this turn's card pieces, worth ~${pieceValue} armies, and this one loses ~${loss(tg.id)} (#127)`;
       if (tryCapture(tg.id, reason)) break;
+    }
+    if (captured.size === 0 && input.freeSkipPieces) {
+      const skipped = [...targets.values()]
+        .filter((tg) => tgt.freeSkips.has(tg.id) && eligible(tg) && tg.cost <= pieceValue)
+        .sort((a, b) => a.cost - b.cost || a.id - b.id);
+      for (const tg of skipped) {
+        const reason = `a capture earns this turn's card pieces, worth ~${pieceValue} armies; the stacks beside it will likely retake it, losing the ${tg.cost} sent (#127, #978)`;
+        const restore = snapshot();
+        if (!tryCapture(tg.id, reason)) continue;
+        const sent = ps.moves.filter((m) => m.kind === 'attack' && m.to === tg.id).reduce((n, m) => n + m.armies, 0);
+        if (sent > pieceValue) {
+          // Sized above the pieces' worth after all: undone, and the step stays skipped.
+          restore();
+          continue;
+        }
+        const line = tgt.freeSkips.get(tg.id)!;
+        const at = rationale.indexOf(line);
+        if (at >= 0) rationale.splice(at, 1);
+        break;
+      }
     }
   }
 

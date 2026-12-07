@@ -138,10 +138,35 @@ describe('#978: an exposed capture a stack retakes for free is not taken', () =>
     expect(attacked(planTurn(input(held)), 6)).toBe(false);
   });
 
-  it('no later rule brings it back: the card-piece capture (#127) leaves it out', () => {
+  // T1 sends 3 to take T6: all 3 die on the retake, so the card pieces must be worth at least 3.
+  it('with nothing else captured, the card-piece capture (#127) takes a skipped step whose armies the pieces are worth', () => {
+    const p = planTurn(input(sc, { cardPieceValue: 3 }));
+    const a = p.moves.find((m) => m.kind === 'attack' && m.to === 6);
+    expect(a).toMatchObject({ from: 1, armies: 3 });
+    expect(skipLine(p)).toBeUndefined();
+    expect(p.rationale.find((l) => l.includes('card pieces'))).toMatch(
+      /^Attack T6 \(#6\) from T1 \(#1\) with 3: a capture earns this turn's card pieces, worth ~3 armies; the stacks beside it will likely retake it, losing the 3 sent \(#127, #978\)/,
+    );
+  });
+
+  it('a skipped step that costs more than the pieces are worth stays skipped', () => {
     const p = planTurn(input(sc, { cardPieceValue: 2 }));
     expect(attacked(p, 6)).toBe(false);
-    expect(p.rationale.filter((l) => l.includes('(#127)'))).toEqual([]);
+    expect(skipLine(p)).toMatch(/^Do not take T6 \(#6\)/);
+    expect(p.rationale.filter((l) => l.includes('card pieces'))).toEqual([]);
+  });
+
+  it('a capture no stack retakes goes first: the skipped step is the card-piece capture only when nothing else is', () => {
+    // A second neutral T8 (1) beside T2, which nothing retakes: it is the turn's capture, so T6 stays skipped.
+    const two: Scenario = { ...sc, edges: `${sc.edges} 2-8`, cells: { ...sc.cells, 8: 'n1' } };
+    const p = planTurn(input(two, { cardPieceValue: 3 }));
+    expect(attacked(p, 6)).toBe(false);
+    expect(attacked(p, 8)).toBe(true);
+  });
+
+  it('legacy-exposed-skip is unchanged by the card-piece fallback', () => {
+    const p = planTurn(input(sc, { cardPieceValue: 3, ...LEGACY }));
+    expect(p.rationale.filter((l) => l.includes('(#978)'))).toEqual([]);
   });
 });
 
