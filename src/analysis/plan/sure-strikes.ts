@@ -38,6 +38,7 @@ import { combatOf } from '../turn-brief.js';
 import type { MoveSlotName, PlanInput, PlannedMove, TurnPlan } from './shared.js';
 import { newPlanState, type PlanCtx } from './state.js';
 import { threatSources } from './threats.js';
+import { thinLine, thinReadOf, thinSizing, thinStrikesOn } from './thin-strikes.js';
 
 /** The research switch that turns the rule off. */
 export const NO_SURE_STRIKES = 'legacy-no-sure-strikes';
@@ -57,6 +58,8 @@ export interface SureStrike {
   armies: number;
   /** Armies the source keeps. */
   left: number;
+  /** #970: its owner's read is thin: the line that says what the size assumes (it may have raised it). */
+  thin?: string;
 }
 
 /** Whether the rule is tried at all this turn. */
@@ -139,6 +142,7 @@ export function chooseSureStrikes(input: PlanInput, pc: PlanCtx, budget: number,
       .flatMap((e) => (e.orders?.moves ?? []).filter((m) => m.mode !== 'transfer').map((m) => m.to)),
   );
   const floor = repulsedSizes(input, pc);
+  const thinAt = thinSizes(input, pc);
   const used = new Set<number>();
   const out: SureStrike[] = [];
   let left = budget;
@@ -147,8 +151,12 @@ export function chooseSureStrikes(input: PlanInput, pc: PlanCtx, budget: number,
     if (!r.sure || r.needIfReinforced === null || pc.truce.noTarget(r.territory) || mateTargets.has(r.territory)) continue;
     // #240: never below the size the plan gives a target my attacks failed on while its owner reinforced it.
     const need = Math.max(r.needIfReinforced, floor.get(r.territory) ?? 0);
-    const shortOf = (s: StrikeSource) => (s.shortIfReinforced === null ? null : Math.max(0, need - s.movable));
-    if (planned.filter((m) => m.kind === 'attack' && m.to === r.territory).reduce((n, m) => n + m.armies, 0) >= need) continue;
+    // #970: never below the size a thin read on its owner asks for (no size at all: no strike).
+    const thin = thinAt(r.territory, r.owner);
+    if (thin && thin.need === null) continue;
+    const needAll = Math.max(need, thin?.need ?? 0);
+    const shortOf = (s: StrikeSource) => (s.shortIfReinforced === null ? null : Math.max(0, needAll - s.movable));
+    if (planned.filter((m) => m.kind === 'attack' && m.to === r.territory).reduce((n, m) => n + m.armies, 0) >= needAll) continue;
     // Never a capture that lowers my income (a negative bonus's member).
     if (pc.incomeAfter(new Set([...pc.mineAtStart, r.territory])) < pc.incomeAfter(pc.mineAtStart)) continue;
     if (teams && neighborsOf(input.graph, r.territory).some((n) => {
@@ -176,13 +184,39 @@ export function chooseSureStrikes(input: PlanInput, pc: PlanCtx, budget: number,
     });
     if (!source) continue;
     const deploy = shortOf(source)!;
-    const armies = need;
+    const armies = needAll;
     used.add(source.from);
     left -= deploy;
-    out.push({ option: r, source, deploy, armies, left: (at.get(source.from)?.armies ?? 0) + deploy - armies });
+    out.push({ option: r, source, deploy, armies, left: (at.get(source.from)?.armies ?? 0) + deploy - armies, ...(thin ? { thin: thin.line } : {}) });
     if (out.length >= MAX_SURE_STRIKES) break;
   }
   return out;
+}
+
+/**
+ * #970: per target, the size a thin read on its owner asks for (plan/thin-strikes.ts) and the line that says so;
+ * `undefined` when its owner's read is not thin (or the rule is off).
+ */
+function thinSizes(input: PlanInput, pc: PlanCtx): (t: number, owner: number) => { need: number | null; line: string } | undefined {
+  if (!thinStrikesOn(input.options) || pc.custom) return () => undefined;
+  let src: ReturnType<typeof threatSources> | undefined;
+  return (t, owner) => {
+    const read = thinReadOf(pc.estimates.get(owner));
+    if (!read) return undefined;
+    src ??= threatSources(pc, newPlanState(), input);
+    const reach = src.deployReaching;
+    const sz = thinSizing({
+      graph: pc.g,
+      territories: pc.territories,
+      isMine: (x) => pc.mineSet.has(x),
+      guard: pc.guard,
+      t,
+      defenders: pc.defenceAt(t),
+      read,
+      deployAt: (f) => reach(owner, [t], f),
+    });
+    return { need: pc.costAt(t, sz.total), line: thinLine(sz) };
+  };
 }
 
 /**
@@ -303,9 +337,11 @@ const deployText = (o: StrikeOption) =>
 
 /** #240: the size was raised to the plan's own for a target its owner reinforced against my failed attacks. */
 const repulsedText = (s: SureStrike) =>
-  s.option.needIfReinforced !== null && s.armies > s.option.needIfReinforced
-    ? `, raised from ${s.option.needIfReinforced} to the plan's size for a target whose owner reinforced it against my attacks (#240)`
-    : '';
+  s.thin
+    ? `; ${s.thin} (#970)`
+    : s.option.needIfReinforced !== null && s.armies > s.option.needIfReinforced
+      ? `, raised from ${s.option.needIfReinforced} to the plan's size for a target whose owner reinforced it against my attacks (#240)`
+      : '';
 
 function strikeReason(pc: PlanCtx, s: SureStrike): string {
   const o = s.option;

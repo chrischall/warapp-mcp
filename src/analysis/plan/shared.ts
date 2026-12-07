@@ -362,6 +362,11 @@ export interface PlanOptions {
    * a no-progress step whose loss next turn is certain.
    */
   exposedSkip?: boolean;
+  /**
+   * #970: `false` sizes an attack on a thin-read opponent's territory (frontier coverage under 0.4) as before; on (the
+   * default) it is sized for what the fog can hide (plan/thin-strikes.ts), else dropped.
+   */
+  thinStrikes?: boolean;
   /** Research only (the arena, scripts/arena.mjs): named experimental rule changes, off by default. */
   experiments?: readonly string[];
   /**
@@ -686,6 +691,11 @@ export interface PlanInput {
    * them for the card pieces when what it sends (all lost on the retake) is no more than the pieces are worth.
    */
   freeSkipPieces?: boolean;
+  /**
+   * #970, set by planTurn: the territories of thin-read opponents an earlier plan of this turn could not strike at the
+   * size the fog asks for, each with the line that says so: none is a target.
+   */
+  thinSkip?: ReadonlyMap<number, string>;
   /**
    * #506, set by planTurn (callers leave it out): the borders whose 1v1 opening guard yields this turn, each with the
    * bonuses whose completion it yields to (`planGuarded`: a completion comes before the guard).

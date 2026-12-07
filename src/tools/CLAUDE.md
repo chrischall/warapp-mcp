@@ -831,6 +831,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   Both tools' `warnings`; no lean family matches either line, so the lean check and the folded preview keep them whole. The
   brief's free captures say `costs: <abs value>` (or `paysNothing: true` for 0) beside `completes: false`
   (`freeCapturesView`; the brief itself drops 0 bonuses). tests/bonus-cost.test.ts, tests/bonus-cost-tools.test.ts.
+- **`warapp_check_plan` warns of an attack on a thin-read opponent (#970; report only, never a refusal).** For each given
+  attack (not transfer-only) on a territory of an opponent read from under 0.4 of its frontier (`thinReadOf` on
+  `stressOpponents`' estimates; not a teammate, not a `known_income` player, none under `enemy_deploy`),
+  `thinAttacks` / `thinAttackWarning` (`src/analysis/plan/thin-strikes.ts`) size it as the planner does — its defenders,
+  its stacks beside it moving in, a stack on each neighbour the fog hides, its deploy at the high end of its thin range;
+  no Local Deployment bound — and say "Attack on X: thin read on player P (N% of its frontier): this strike assumes …,
+  T in all: K take it then, and these orders send S (#970)." (or that the S sent take it even so; a percentage order
+  says its amount is not known in advance). One line per target in `warnings`; no lean family folds it.
 - **`warapp_plan_turn`'s `committed` (owner's efficiency plan, 2026-12-04: 53 of 62 get_my_orders calls only found
   "nothing committed").** Every view, `structured: true` included, carries `committed: { committed, orderCount? }`
   (`committedView`, src/tools/turn.ts): GameFeed's `hasCommittedOrders` for my seat and, when true, the orders

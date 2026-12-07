@@ -760,6 +760,35 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   where rule 4g, once no other candidate is taken, may take a skipped step after all — counting everything it sends as
   lost (the retake), at most the pieces' worth, cheapest then id — with "… the stacks beside it will likely retake it,
   losing the N sent (#127, #978)" in place of its "Do not take" line. Golden: 0 of 6253 plans changed.
+- **A strike on a thin-read opponent is sized for what the fog can hide (#970, owner-approved 2026-12-06;
+  `src/analysis/plan/thin-strikes.ts`, the gate before #277 in planPass, `planThin` in `planner.ts`, `thinSizes` in
+  `plan/sure-strikes.ts`).** Live case: a 3-player FFA opponent tracked at ~17 from a third of its frontier really
+  earned 80+; a 65 strike on its visible 24 met a hidden stack. Thin = its estimate's `coverage.share` measured and under
+  `THIN_READ_COVERAGE` (0.4, = outlook's `SURRENDER_EVIDENCE_COVERAGE`, pinned by a test); an unmeasured coverage, a
+  known income or `enemyDeploy` is not thin. On its territory an attack must take: its defenders, its stacks beside it
+  moving in (#593's gather, movable armies), a stack on each neighbour the fog hides — owner or armies unknown, mine
+  excluded — at its largest movable stack in view, and its deploy at the high end of #368's range (`thinEvidence.upper`,
+  the fog prior or pace, card on top, never below the estimate; under Local Deployment only what reaches the target,
+  `deployReaching`). No cap from armies received minus armies seen: the track keeps per-turn deploy lower bounds, not
+  a reliable received total under fog, so it was left out. Short of that size: a single attack (not No-Split) is topped
+  up from idle armies at its source ("Size the attack on X … (#970)"); else a strike the plan counts on landing whatever
+  its owner deploys first (`worstCase`: breaks, lead strikes, finishing blows, #120/#240 sizes) is dropped ("Do not
+  attack X: thin read on player P (N% of its frontier): this strike assumes …, T in all: K take it then, more than the S
+  it could send this turn …") and the turn planned again with it no target (`PlanInput.thinSkip`, at most `THIN_PASSES`
+  (2); report.ts says why it is not attacked); an attack sized only for what is seen (already warned as assuming no
+  reinforcement) or one Multi-Attack orders go on from is kept and warned with the same line; a commander strike is left
+  alone; one that already sends enough says so. The sure strikes (#813) never go below the size (a strike with no size
+  is not made) and add the line to their reason. Off with `PlanOptions.thinStrikes: false` or `experiments:
+  ['legacy-thin-strikes']` (byte-identical to main: all 6253 legacy plans match). Golden: 20 of 6253 plans changed, 5 in
+  their orders (s343 a sure strike dropped for two bonus steps; s1173 a capture of player 20 dropped, the replan's
+  rule-4e fallback attacks player 30's T8 flagged 31 of 81; s1215 a pressure strike dropped for a cheap capture; s1225 a
+  completion step dropped; s1491 the army-cap capture dropped, its armies ride a completion), 15 warnings or rationale
+  only; captures +4/−6 (1 plan up, 2 down), next income unchanged on all, concessions fewer in 1 (s1215) and more in
+  none, frontier need higher in 1 (s1215 0→10) and lower in 2. Arena paired against `legacy-thin-strikes`, 20 seeds ×
+  both seats: 1v1 no fog 20–20, fog 20–20, fog with `--big-bonuses` 21–19, incomes at turn 15 equal; 3-player FFA under
+  fog (the legacy seat against two seats of this rule, 60 pairs): outcome 5 better / 5 worse, standing 18 better / 13
+  worse for legacy (p 0.47); with `--big-bonuses` legacy better on outcome 9 / 2 (p 0.07) and standing 30 / 11 (p 0.004):
+  there the rule costs the seat, as it drops strikes the fog never punished.
 - **The bait note (#593 item 5c, `baitNote` in `src/analysis/plan/report.ts`).** A "Not attacking" reason that says a
   neighbour of mine could spare enough for an enemy territory (the cheap-looking ones) adds what that territory's owner's
   stacks beside it can move in before an attack lands (each less its guard, in view only) and what taking it costs
