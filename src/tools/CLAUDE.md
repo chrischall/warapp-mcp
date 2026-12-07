@@ -503,7 +503,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `src/tools/teammate-orders-view.ts`): its entered orders by name (`read`), else `unavailable` with a `reason` —
   `ai`, `out`, `no-order-list`, `none-entered` (not committed, nothing sent: verified V5 shape) or `committed-not-sent`
   (committed and nothing sent: whether war.app shares a teammate's orders after it commits is UNVERIFIED live) — and
-  `why`; `conflicts.unknownWhy` names them when none was read. `warapp_check_plan` in a team game reports the same
+  `why`; `conflicts.unknownWhy` names every teammate whose orders could not be read (`unavailable`), whether or not
+  another teammate's were. `warapp_check_plan` in a team game reports the same
   `teammateOrders` and `teammateConflicts` (`briefConflicts` on the checked orders' attacks; bonuses completed from the
   stress test's unanswered baseline; `null` when none was read) with one warning line, and a second whenever a teammate's
   row is unavailable (`teammateUncheckedWarning`: its conflicts are unchecked, never read as none); outside a team game neither key.
