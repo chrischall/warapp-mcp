@@ -1774,6 +1774,7 @@ import { neverStandStill } from './plan/stand-still.js';
 import { stageTwoMove, twoMoveStages } from './plan/two-move.js';
 import { addEmptyEnemyTargets, dropEmptyEnemyTargets, foggedLastSeen, plainOrderCosts, raceLine, raceTargets, tryEmptyEnemy, withoutTransit } from './plan/vacated.js';
 import { exposedPlain, exposedSkip, freeSkipped, freeSkipsOf, keepRide, RIDE_PLAIN } from './plan/exposed.js';
+import { thinReadOf, thinShortWarning, thinSizing, thinStrikesOn } from './plan/thin-strikes.js';
 import { spendUnderCap } from './plan/cap-spend.js';
 import { attackOutOfConceded } from './plan/conceded-out.js';
 import { doomedConcededOut } from './plan/doomed-out.js';
@@ -3765,6 +3766,35 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
     rationale.push(
       `Drop the attack on ${label(t)}: it could send only ${sent} by the end of the turn, short of the ${rep.cost} that take it ${rep.sure ? `even if player ${rep.player} deploys its ~${rep.extra} there first` : `against the ~${rep.extra} player ${rep.player} put there on those turns`}, and my attacks on it failed before, its owner reinforcing it (#240); its armies stay where they are.`,
     );
+  }
+
+  // ---- #970: an attack on a thin-read opponent's territory short of what the fog may hide (plan/thin-strikes.ts) ----
+  // Warn only (owner decision 2026-12-06: the FFA arena went against dropping such strikes). Its owner was read from
+  // under 0.4 of its frontier: one warning when the attack is short of its defenders, its stacks beside it moving in, a
+  // stack on each neighbour the fog hides and its deploy at the high end of its range. No order changes.
+  if (thinStrikesOn(opts) && !pc.custom) {
+    const hit = [...new Set(moves.filter((m) => m.kind === 'attack').map((m) => m.to))].sort(byNum);
+    for (const t of hit) {
+      // A commander strike (rule 1s) is sized for its owner's whole deploy already.
+      if (strikes.has(t)) continue;
+      const st = state.get(t);
+      if (st?.owner.kind !== 'player' || !foe(st.owner.playerId)) continue;
+      const read = thinReadOf(pc.estimates.get(st.owner.playerId));
+      if (!read) continue;
+      const sz = thinSizing({
+        graph: g,
+        territories: state,
+        isMine: (x) => mineSet.has(x),
+        guard,
+        t,
+        defenders: defenceAt(t),
+        read,
+        deployAt: (f) => threats.deployReaching(read.player, [t], f),
+      });
+      const sent = moves.reduce((n, m) => (m.kind === 'attack' && m.to === t ? n + m.armies : n), 0);
+      const w = thinShortWarning(label(t), sz, costAt(t, sz.total), sent);
+      if (w) warnings.push(w);
+    }
   }
 
   // ---- #277: a held bonus funded before a second attack sized for the same deploy (plan/second-sizing.ts) ----

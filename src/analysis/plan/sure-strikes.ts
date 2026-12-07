@@ -38,6 +38,7 @@ import { combatOf } from '../turn-brief.js';
 import type { MoveSlotName, PlanInput, PlannedMove, TurnPlan } from './shared.js';
 import { newPlanState, type PlanCtx } from './state.js';
 import { threatSources } from './threats.js';
+import { thinReadOf, thinShortWarning, thinSizing, thinStrikesOn, type ThinSizing } from './thin-strikes.js';
 
 /** The research switch that turns the rule off. */
 export const NO_SURE_STRIKES = 'legacy-no-sure-strikes';
@@ -57,6 +58,8 @@ export interface SureStrike {
   armies: number;
   /** Armies the source keeps. */
   left: number;
+  /** #970: its owner's read is thin and the strike is short of what the fog may hide: the size it asks for. */
+  thin?: { sizing: ThinSizing; need: number | null };
 }
 
 /** Whether the rule is tried at all this turn. */
@@ -139,6 +142,7 @@ export function chooseSureStrikes(input: PlanInput, pc: PlanCtx, budget: number,
       .flatMap((e) => (e.orders?.moves ?? []).filter((m) => m.mode !== 'transfer').map((m) => m.to)),
   );
   const floor = repulsedSizes(input, pc);
+  const thinAt = thinSizes(input, pc);
   const used = new Set<number>();
   const out: SureStrike[] = [];
   let left = budget;
@@ -179,10 +183,39 @@ export function chooseSureStrikes(input: PlanInput, pc: PlanCtx, budget: number,
     const armies = need;
     used.add(source.from);
     left -= deploy;
-    out.push({ option: r, source, deploy, armies, left: (at.get(source.from)?.armies ?? 0) + deploy - armies });
+    // #970: warn only when a thin read on its owner asks for more than it sends (the size is unchanged).
+    const thin = thinAt(r.territory, r.owner);
+    const short = thin && (thin.need === null || thin.need > armies) ? { thin } : {};
+    out.push({ option: r, source, deploy, armies, left: (at.get(source.from)?.armies ?? 0) + deploy - armies, ...short });
     if (out.length >= MAX_SURE_STRIKES) break;
   }
   return out;
+}
+
+/**
+ * #970: per target, the size a thin read on its owner asks for (plan/thin-strikes.ts); `undefined` when its owner's
+ * read is not thin (or the warning is off).
+ */
+function thinSizes(input: PlanInput, pc: PlanCtx): (t: number, owner: number) => { sizing: ThinSizing; need: number | null } | undefined {
+  if (!thinStrikesOn(input.options) || pc.custom) return () => undefined;
+  let src: ReturnType<typeof threatSources> | undefined;
+  return (t, owner) => {
+    const read = thinReadOf(pc.estimates.get(owner));
+    if (!read) return undefined;
+    src ??= threatSources(pc, newPlanState(), input);
+    const reach = src.deployReaching;
+    const sz = thinSizing({
+      graph: pc.g,
+      territories: pc.territories,
+      isMine: (x) => pc.mineSet.has(x),
+      guard: pc.guard,
+      t,
+      defenders: pc.defenceAt(t),
+      read,
+      deployAt: (f) => reach(owner, [t], f),
+    });
+    return { sizing: sz, need: pc.costAt(t, sz.total) };
+  };
 }
 
 /**
@@ -294,6 +327,9 @@ export function withStrikes(input: PlanInput, pc: PlanCtx, rest: TurnPlan, strik
     ...(rest.expected.nextIncomeIfConcededFall !== undefined ? { nextIncomeIfConcededFall: rest.expected.nextIncomeIfConcededFall + gain } : {}),
   };
   rest.rationale.push(...strikes.map((s) => strikeLine(pc, s)));
+  // #970: a sure strike on a thin-read opponent short of what the fog may hide is warned of (its size unchanged).
+  for (const s of strikes)
+    if (s.thin) rest.warnings.push(thinShortWarning(pc.label(s.option.territory), s.thin.sizing, s.thin.need, s.armies)!);
   return rest;
 }
 

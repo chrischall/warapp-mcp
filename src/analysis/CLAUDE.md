@@ -760,6 +760,26 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   where rule 4g, once no other candidate is taken, may take a skipped step after all — counting everything it sends as
   lost (the retake), at most the pieces' worth, cheapest then id — with "… the stacks beside it will likely retake it,
   losing the N sent (#127, #978)" in place of its "Do not take" line. Golden: 0 of 6253 plans changed.
+- **A strike on a thin-read opponent short of what the fog can hide is warned of (#970, warn only: owner decision
+  2026-12-06; `src/analysis/plan/thin-strikes.ts`, the gate before #277 in planPass, `withStrikes` in
+  `plan/sure-strikes.ts`).** Live case: a 3-player FFA opponent tracked at ~17 from a third of its frontier really
+  earned 80+; a 65 strike on its visible 24 met a hidden stack. Thin = its estimate's `coverage.share` measured and under
+  `THIN_READ_COVERAGE` (0.4, = outlook's `SURRENDER_EVIDENCE_COVERAGE`, pinned by a test); an unmeasured coverage, a
+  known income or `enemyDeploy` is not thin. On its territory the size is: its defenders, its stacks beside it moving
+  in (#593's gather, movable armies), a stack on each neighbour the fog hides — owner or armies unknown, mine excluded
+  — at its largest movable stack in view, and its deploy at the high end of #368's range (`thinEvidence.upper`, the
+  fog prior or pace, card on top, never below the estimate; under Local Deployment only what reaches the target,
+  `deployReaching`). Each attack (a commander strike aside) and each sure strike (#813) that sends fewer than take that
+  size gets one warning: "Attack on X: thin read on player P (N% of its frontier): this strike assumes …, T in all: K
+  take it then, and it sends S (#970)." No order changes. **Why warn only:** a first version topped such attacks up,
+  dropped the strikes the plan counted on and replanned, and the sure strikes never went below the size; paired
+  against it in the 3-player FFA arena under fog with `--big-bonuses` (20 seeds × 3 seats) the legacy seat did better
+  on outcome 9 / 2 (p 0.07) and standing 30 / 11 (p 0.004) — it dropped strikes the fog never punished (plain FFA fog
+  5 / 5 and 18 / 13; 1v1 even). **The open step before any sizing change:** cap the hidden allowance by the armies the
+  opponent received less those seen; the track keeps per-turn deploy lower bounds, not a reliable received total under
+  fog, so it is not drawn yet. `experiments: ['legacy-thin-strikes']` leaves the warning out (byte-identical to main:
+  all 6253 legacy plans match). Golden: 16 of 6253 plans changed, by 17 added #970 warnings only — deploys, moves,
+  expected captures, next income and every other line identical in all 6253.
 - **The bait note (#593 item 5c, `baitNote` in `src/analysis/plan/report.ts`).** A "Not attacking" reason that says a
   neighbour of mine could spare enough for an enemy territory (the cheap-looking ones) adds what that territory's owner's
   stacks beside it can move in before an attack lands (each less its guard, in view only) and what taking it costs

@@ -70,6 +70,7 @@ import { stressOpponents, type StressOpponentsInput } from './stress-opponents.j
 import { readReinforcementPlays } from './estimate-context.js';
 import { observedLowWarning } from '../analysis/opponents.js';
 import { statedShiftWarning } from '../analysis/plan/estimates.js';
+import { thinAttacks, thinAttackWarning } from '../analysis/plan/thin-strikes.js';
 import { sanctionPercentage } from '../analysis/cards-in-effect.js';
 import { CARD_SANCTIONS, sanctionsPlayed } from './sanctions-played.js';
 import type { CommanderAirlift, CommanderSafety } from '../analysis/commander-safety.js';
@@ -1031,6 +1032,12 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // unless break_agreement is true. The ledger's agreements only; a Diplomacy card or a Diplomacy 2 alliance is the
         // game's to enforce (the ally line below).
         const truceHits = truceAttacks(binding, moves, bombs);
+        // #970: an attack on a thin-read opponent's territory (frontier coverage under 0.4), sized for what the fog may
+        // hide, as the planner sizes it. Not under enemy_deploy (a what-if for everyone), nor for a known income.
+        const thinHits =
+          enemy_deploy === undefined
+            ? thinAttacks({ graph, board, mine, moves, estimates: estimates.filter((e) => !knownOf.has(e.playerId)), settings, friend })
+            : [];
         const claimedUses = claimedCardUses(uses, claimed);
         // #956: these orders against my teammates' entered orders — `null` when none were read (unknown, never "none").
         const mateConflicts =
@@ -1106,6 +1113,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
               `These orders attack ${t.territories.join(', ')}, which your truce with player ${t.player} (agreement ${t.agreement}) covers: ` +
               'that breaks it, and warapp_submit_turn refuses it unless break_agreement is true (or partner_approved, when the partner agreed).',
           ),
+          ...thinHits.map((a) => thinAttackWarning(a, (t) => `${name(t).name} (#${t})`)),
           ...(avoidedHits.length
             ? [`These orders attack ${avoidedHits.map((t) => name(t)).join(', ')}, which you asked to avoid (avoid_territories / avoid_players).`]
             : []),
