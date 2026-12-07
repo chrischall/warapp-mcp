@@ -358,8 +358,8 @@ export interface PlanOptions {
   exposedLast?: boolean;
   /**
    * #978: `false` keeps every exposed capture #969 ranks last; on (the default), one the stacks beside it retake for
-   * free (a sure win with their movable armies alone) whose armies would otherwise idle (no deploy, every source facing
-   * no player or fog, not my commander's nor a held bonus's member) is not taken.
+   * free (a sure win with their movable armies alone, against what stands there after the plan's orders) is not taken:
+   * a no-progress step whose loss next turn is certain.
    */
   exposedSkip?: boolean;
   /** Research only (the arena, scripts/arena.mjs): named experimental rule changes, off by default. */
@@ -677,7 +677,7 @@ export interface PlanInput {
   deadAdvance?: ReadonlyMap<number, readonly number[]>;
   /**
    * #978, set by planTurn (callers leave it out): the exposed captures an earlier plan of this turn made that the stacks
-   * beside them retake for free with armies that would otherwise idle, each with the line that says so: none is taken.
+   * beside them retake for free, each with the line that says so: none is taken (nor brought back by rule 4e or 4g).
    */
   freeSkip?: ReadonlyMap<number, string>;
   /**

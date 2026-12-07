@@ -1998,16 +1998,16 @@ function planAlive(input: PlanInput): TurnPlan {
   return plan;
 }
 
-/** #978: per plan, the exposed captures it keeps that the stacks beside them retake for free with otherwise idle armies. */
+/** #978: per plan, the exposed captures it keeps that the stacks beside them retake for free. */
 const freeOutcome = new WeakMap<TurnPlan, ReadonlyMap<number, string>>();
 
 /** #978: at most this many plans again, each leaving out the free retakes the ones before found. */
-const FREE_PASSES = 2;
+const FREE_PASSES = 3;
 
 /**
  * #978: an exposed capture (#969) is judged on the finished plan, once the leftover's #288 ride has landed with it:
- * when the stacks beside it still retake it for free and its armies would otherwise idle (plan/exposed.ts,
- * `freeSkipsOf`), the turn is planned again without it, so those armies stay (at most FREE_PASSES times).
+ * when the stacks beside it still retake it for free (plan/exposed.ts, `freeSkipsOf`), the turn is planned again
+ * without it, so its armies and deploy go to holds and margins (at most FREE_PASSES times).
  */
 function planFree(input: PlanInput): TurnPlan {
   let plan = planPushed(input);
@@ -3266,7 +3266,7 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
     // #416: the nearest bonus's own members are its steps; everything else waits under #319's bind.
     const nearestTs = bind ? new Set(bonusTs.get(bind.bonusId)) : undefined;
     for (const t of rest) bound(nearestTs?.has(t.id) ?? true, () => {
-      // #978: an earlier plan of this turn found it retaken for free with armies that would otherwise idle.
+      // #978: an earlier plan of this turn found it retaken for free (a no-progress step lost next turn for sure).
       if (freeSkipped(tgt, rationale, t.id)) return;
       const gain = gainWith([t.id]);
       if (gain < 0 && !inFocus(t.id)) return;
@@ -3312,12 +3312,12 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
   // losing the fewest armies (the defenders' kills on its attackers) is taken when that loss is no
   // more than the pieces are worth (`cardPieceValue`) — neutrals before players' territories, then
   // the cheapest, then id — with the usual sizing, every source keeping what holds it, never one
-  // lowering income.
+  // lowering income, nor one #978 left out (a stack beside it retakes it for free).
   const pieceValue = opts.cardPieceValue ?? 0;
   if (pieceValue > 0 && goal !== 'complete-bonus' && captured.size === 0 && !(auto && profile.format === '1v1' && goal !== 'defend' && facing.size > 0)) {
     const loss = (t: number) => straightKills(defendersAt(t), rates.defensiveKillRate);
     const candidates = [...targets.values()]
-      .filter((tg) => !captured.has(tg.id) && !spared.has(tg.id) && loss(tg.id) <= pieceValue && gainWith([tg.id]) >= 0)
+      .filter((tg) => !captured.has(tg.id) && !spared.has(tg.id) && !tgt.freeSkips.has(tg.id) && loss(tg.id) <= pieceValue && gainWith([tg.id]) >= 0)
       .sort((a, b) => loss(a.id) - loss(b.id) || Number(a.enemy) - Number(b.enemy) || a.cost - b.cost || a.id - b.id);
     for (const tg of candidates) {
       const reason = `a capture earns this turn's card pieces, worth ~${pieceValue} armies, and this one loses ~${loss(tg.id)} (#127)`;
@@ -3858,8 +3858,8 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
     }
     if (dead.size) deadOutcome.set(plan, dead);
   }
-  // #978: an exposed capture the finished plan keeps that the stacks beside it retake for free, paid with armies that
-  // would otherwise idle: planTurn plans again without it.
+  // #978: an exposed capture the finished plan keeps that the stacks beside it retake for free: planTurn plans again
+  // without it.
   {
     const free = freeSkipsOf(pc, ps, threats);
     if (free.size) freeOutcome.set(plan, free);

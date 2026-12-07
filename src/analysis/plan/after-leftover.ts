@@ -157,7 +157,7 @@ export function afterLeftoverCaptures(
   for (const t of exposed) ps.exposedRanked.add(t);
   for (const tg of candidates) {
     const t = tg.id;
-    // #978: an earlier plan of this turn found it retaken for free with armies that would otherwise idle.
+    // #978: an earlier plan of this turn found it retaken for free (a no-progress step lost next turn for sure).
     if (freeSkipped(tgt, ps.rationale, t)) continue;
     const gain = gainWith([t]);
     if (gain < 0 || !plainEligible(pc, tgt, t, false) || plainEconomy(pc, tgt, t, gain)) continue;

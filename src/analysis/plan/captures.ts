@@ -1259,7 +1259,6 @@ export function bonusPasses(
    */
   const tryExpand = (t: number, reason: string, bare = false, force?: { from: number; keep: number }): boolean => {
     const restore = snapshot();
-    const budget = ps.budget;
     if (!tryCapture(t, reason, force, undefined, bare)) return false;
     // #593: never advance a bonus whose other member this plan concedes (its armies go to the next candidate). A
     // capture every attack of which leaves a conceded border with no deploy spends armies given up anyway; a
@@ -1277,8 +1276,6 @@ export function bonusPasses(
     const why = outgrows(t);
     if (why === null) {
       ps.expanded.add(t);
-      // #978: the deploy the capture itself took (the leftover's #288 ride comes later and is not counted).
-      ps.expandSpent.set(t, budget - ps.budget);
       return true;
     }
     restore();

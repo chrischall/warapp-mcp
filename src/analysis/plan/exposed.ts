@@ -13,7 +13,6 @@
 // Off under No-Split: the whole stack attacks, so what a capture leaves is not its sized cost's survivors (and the
 // golden corpus showed the reorder only costing No-Split plans a capture: the safe one took the source's one order).
 // `PlanOptions.exposedLast: false` or `experiments: ['legacy-exposed']` restores the old order (byte-identical).
-import { neighborsOf } from '../graph.js';
 import type { PlanCtx, PlanState } from './state.js';
 import type { Targets } from './targets.js';
 import type { Threats } from './threats.js';
@@ -128,50 +127,35 @@ export const freeSkipOn = (pc: Pick<PlanCtx, 'opts' | 'noSplit' | 'goal'>): bool
   pc.opts.experiments?.includes(LEGACY_EXPOSED_SKIP) !== true;
 
 /**
- * #978: a territory of mine whose armies would idle this turn were they not sent: not my commander's, not a member of
- * a positive bonus I hold in full at the start (a held bonus's border or garrison), and beside no territory of another
- * player and none whose owner the board hides (no border whose hold they would stand on).
- */
-export function idleSource(
-  pc: Pick<PlanCtx, 'g' | 'myCommanders' | 'territories' | 'mineSet' | 'bonusesWith' | 'bonusTs' | 'heldAtStart'>,
-  captured: ReadonlySet<number>,
-  x: number,
-): boolean {
-  if (pc.myCommanders.has(x)) return false;
-  const held = (id: number) => pc.g.bonusById.get(id)!.value > 0 && pc.bonusTs.get(id)!.every((y) => pc.heldAtStart.has(y));
-  if ((pc.bonusesWith.get(x) ?? []).some(held)) return false;
-  return neighborsOf(pc.g, x).every((n) => pc.mineSet.has(n) || captured.has(n) || pc.territories.get(n)?.owner.kind === 'neutral');
-}
-
-/**
- * #978, on the finished plan: the exposed captures (#969, `ps.exposedRanked`) it keeps that both (a) the stacks beside
- * them retake for free — their movable armies alone (no deploy; the force #969 reads) win against what stands there
- * after every order of mine (the survivors, the leftover's #288 ride included) with chance 1 at the game's kill rates,
- * luck and rounding (`chanceOf`) — and (b) are paid with armies that would otherwise idle: the capture took no deploy
- * of its own (`ps.expandSpent`; a deploy left unspent goes to the leftover's holds and margins; the leftover's #288
- * ride is the leftover #288 itself says would idle there) and every source is an {@link idleSource}, so its armies
- * stand on no hold, held bonus's border or garrison, and no other capture was refused them (every capture none can
- * retake ranked ahead). Each with its line; planTurn plans again without them (`PlanInput.freeSkip`).
+ * #978, on the finished plan: the exposed captures (#969, `ps.exposedRanked`: no progress toward a bonus I can finish,
+ * no break, no denial) it keeps as expansion (`ps.expanded`) that the stacks beside them retake for free — their
+ * movable armies alone (no deploy; the force #969 reads) win against what stands there after every order of mine (the
+ * survivors, the leftover's #288 ride included) with chance 1 at the game's kill rates, luck and rounding
+ * (`chanceOf`). Such a capture is a no-progress step whose loss next turn is certain: what it lands is a free kill for
+ * the retaker, so its armies and any deploy it took are better spent elsewhere. Each with its line; planTurn plans
+ * again without them (`PlanInput.freeSkip`), where the deploy goes to the leftover's holds and margins and the sources
+ * keep their armies.
  */
 export function freeSkipsOf(
   pc: PlanCtx,
-  ps: Pick<PlanState, 'captured' | 'moves' | 'survivorsAt' | 'exposedRanked' | 'expandSpent'>,
+  ps: Pick<PlanState, 'captured' | 'moves' | 'survivorsAt' | 'exposedRanked' | 'expanded'>,
   threats: Pick<Threats, 'forceAt'>,
 ): Map<number, string> {
   const out = new Map<number, string>();
   if (!freeSkipOn(pc)) return out;
   for (const t of [...ps.exposedRanked].sort((a, b) => a - b)) {
-    if (!ps.captured.has(t) || ps.expandSpent.get(t) !== 0) continue;
+    // Neutrals only: an opponent's territory (#281's empty ones, #953's thin ones) is sized against its owner already.
+    if (!ps.captured.has(t) || !ps.expanded.has(t) || pc.territories.get(t)?.owner.kind !== 'neutral') continue;
     const sent = ps.moves.filter((m) => m.kind === 'attack' && m.to === t);
-    if (!sent.length || !sent.every((m) => idleSource(pc, ps.captured, m.from))) continue;
     const survivors = ps.survivorsAt.get(t);
-    if (survivors === undefined) continue;
+    if (!sent.length || survivors === undefined) continue;
     const f = threats.forceAt(t, (n) => n !== t && ps.captured.has(n), { trend: false, allPlayers: false, nextTurn: true, deployCap: 0, seenOnly: true });
     if (f === null || pc.chanceOf(f.threat, survivors) < 1) continue;
+    const armies = sent.reduce((n, m) => n + m.armies, 0);
     const from = [...new Set(sent.map((m) => pc.label(m.from)))].join(', ');
     out.set(
       t,
-      `Do not take ${pc.label(t)}: player ${f.player}'s stacks beside it retake it for free next turn (${f.threat} movable against the ${survivors} that would stand there: a sure win with no deploy), and the armies from ${from} would otherwise idle, so they stay (#978).`,
+      `Do not take ${pc.label(t)}: player ${f.player}'s stacks beside it retake it for free next turn (${f.threat} movable against the ${survivors} that would stand there: a sure win with no deploy), and it advances no bonus I can finish, so the ${armies} it would send from ${from} are kept for holds and margins (#978).`,
     );
   }
   return out;

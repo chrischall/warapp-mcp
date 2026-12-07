@@ -150,7 +150,7 @@ export function sureLeftoverCaptures(
     for (const { tg, progress: p, enemy, breaks } of candidates) {
       const t = tg.id;
       if (captured.has(t)) continue;
-      // #978: an earlier plan of this turn found it retaken for free with armies that would otherwise idle.
+      // #978: an earlier plan of this turn found it retaken for free (a no-progress step lost next turn for sure).
       if (freeSkipped(tgt, ps.rationale, t)) continue;
       const gain = gainWith([t]);
       if (gain < 0) continue;

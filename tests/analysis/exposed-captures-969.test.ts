@@ -94,8 +94,10 @@ describe('#969: the leftover takes a sure capture no stack can retake before one
 
   it('ranked last, not skipped: with the armies for both it still takes T6; the exposed-skip research experiment does not', () => {
     const rich = { ...sc, income: 12 };
-    const p = planTurn(input(rich));
+    // #978 (exposedSkip) drops T6 too, since player 30 retakes it for free: off here, to see #969's rank alone.
+    const p = planTurn(input(rich, { exposedSkip: false }));
     expect(attacked(p, 6) && attacked(p, 7)).toBe(true);
+    expect(attacked(planTurn(input(rich)), 6)).toBe(false);
     const skip = planTurn(input(rich, { experiments: ['exposed-skip'] }));
     expect(attacked(skip, 7)).toBe(true);
     expect(attacked(skip, 6)).toBe(false);

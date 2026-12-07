@@ -1,13 +1,12 @@
 // #978 (a follow-up of #969 / #977): an exposed capture (#969: no bonus progress, no break, an enemy stack beside it can
-// take it back next turn) is not taken when both hold: the stacks beside it retake it for free (their movable armies
-// alone win for sure, no deploy) and the armies it would send would otherwise idle (no deploy; the source faces no
-// player or fog, is not my commander's nor a held bonus's member). Synthetic maps only: every id and name is made up.
+// take it back next turn) is not taken when the stacks beside it retake it for free (their movable armies alone win
+// for sure, no deploy, against what stands there after the plan): a no-progress step whose loss next turn is certain,
+// so its armies and deploy go to holds and margins. Synthetic maps only: every id and name is made up.
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
 import { planTurn, type PlanInput, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
-import { idleSource } from '../../src/analysis/plan/exposed.js';
 import { board } from './helpers.js';
 
 const ME = 10;
@@ -61,7 +60,7 @@ const attacked = (p: TurnPlan, to: number) => p.moves.some((m) => m.kind === 'at
 const skipLine = (p: TurnPlan) => p.rationale.find((l) => l.includes('(#978)'));
 const LEGACY = { experiments: ['legacy-exposed-skip'] };
 
-describe('#978: an exposed capture a stack retakes for free, its armies otherwise idle, is not taken', () => {
+describe('#978: an exposed capture a stack retakes for free is not taken', () => {
   // My T1 (10) stands inside: beside it only my T2 and the neutral T6 (2). T6 is in no bonus and beside player 30's 6 on
   // T13 (5 movable). T1's own armies take T6 with no deploy (3 sent, 2 land); player 30's 5 retake it for sure.
   // Player 20's 3 on T9 faces my T2: the income goes to its hold, so no leftover rides with the capture of T6.
@@ -112,66 +111,70 @@ describe('#978: an exposed capture a stack retakes for free, its armies otherwis
     expect(skipLine(p)).toBeUndefined();
   });
 
-  it('(b) a source beside the fog keeps the capture', () => {
+  it('a source beside the fog: skipped all the same', () => {
     const fog: PlanInput = input({ ...sc, edges: `${sc.edges} 1-7` });
     fog.board = board([...fog.board.territories, { territoryId: 7, owner: { kind: 'unknown' }, armies: null, fogLevel: 'Fogged' }], true);
     const p = planTurn(fog);
-    expect(attacked(p, 6)).toBe(true);
-    expect(skipLine(p)).toBeUndefined();
+    expect(attacked(p, 6)).toBe(false);
+    expect(skipLine(p)).toMatch(/^Do not take T6 \(#6\)/);
   });
 
-  it('(b) a capture that takes a deploy keeps it: the deploy would go elsewhere', () => {
+  it('a capture that takes a deploy: skipped, and the deploy goes elsewhere', () => {
     // T1 holds 3: it sends 2 of its own and needs a deploy of 1.
-    const p = planTurn(input({ ...sc, cells: { ...sc.cells, 1: 'M3' } }));
-    expect(attacked(p, 6)).toBe(true);
-    expect(skipLine(p)).toBeUndefined();
+    const thin = { ...sc, cells: { ...sc.cells, 1: 'M3' } };
+    const legacy = planTurn(input(thin, LEGACY));
+    expect(attacked(legacy, 6)).toBe(true);
+    expect(legacy.deploys.find((d) => d.territoryId === 1)?.armies).toBeGreaterThan(0);
+    const p = planTurn(input(thin));
+    expect(attacked(p, 6)).toBe(false);
+    expect(skipLine(p)).toMatch(/so the 3 it would send from T1 \(#1\) are kept for holds and margins \(#978\)\.$/);
+    expect(p.deploys.reduce((n, d) => n + d.armies, 0)).toBe(5);
   });
 
-  it('(b) a source in a bonus I hold keeps the capture', () => {
+  it('a source in a bonus I hold: skipped too', () => {
     // B100 (+2): T1 and T2, both mine.
-    const p = planTurn(input({ ...sc, bonuses: [[100, 2, [1, 2]]] }));
-    expect(attacked(p, 6)).toBe(true);
-    expect(skipLine(p)).toBeUndefined();
+    const held: Scenario = { ...sc, bonuses: [[100, 2, [1, 2]]] };
+    expect(attacked(planTurn(input(held, LEGACY)), 6)).toBe(true);
+    expect(attacked(planTurn(input(held)), 6)).toBe(false);
+  });
+
+  it('no later rule brings it back: the card-piece capture (#127) leaves it out', () => {
+    const p = planTurn(input(sc, { cardPieceValue: 2 }));
+    expect(attacked(p, 6)).toBe(false);
+    expect(p.rationale.filter((l) => l.includes('(#127)'))).toEqual([]);
   });
 });
 
-describe('#978: idleSource, the territories whose armies would otherwise idle', () => {
-  // T1 mine beside my T2 and the neutral T3; T4 mine beside player 20's T5; T6 mine, my commander's; T7 and T8 mine,
-  // bonus B100 (+2) held in full; T9 mine beside a fogged T10.
-  const sc: Scenario = {
-    edges: '1-2 1-3 4-5 6-1 7-8 9-10',
-    cells: { 1: 'M3', 2: 'M3', 3: 'n2', 4: 'M3', 5: 'E3', 6: 'M3', 7: 'M3', 8: 'M3', 9: 'M3' },
-    bonuses: [[100, 2, [7, 8]]],
-    income: 5,
+describe("#978, the live shape (Train FFA, 2026-12-06): one-army steps into a big bonus beside the leader's stacks", () => {
+  // My T1–T4 face player 20's stacks of 12 on T21–T23 across a row of 1-army neutrals T11–T16. B100 (+3) is all nine:
+  // three of them player 20's on 12, too costly to finish. Income 30, high: the plan steps into it from the front
+  // stacks, two steps with a deploy, and player 20's 11 movable retake each for free.
+  const live: Scenario = {
+    edges:
+      '1-2 2-3 4-1 4-2 4-3 1-11 1-12 2-13 2-14 3-15 3-16 1-21 2-22 3-23 11-21 12-21 13-22 14-22 15-23 16-23 21-22 22-23 21-24 23-25 24-31',
+    cells: {
+      1: 'M2', 2: 'M20', 3: 'M20', 4: 'M20',
+      11: 'n1', 12: 'n1', 13: 'n1', 14: 'n1', 15: 'n1', 16: 'n1',
+      21: 'E12', 22: 'E12', 23: 'E12', 24: 'E5', 25: 'E5', 31: 'F10',
+    },
+    bonuses: [
+      [100, 3, [11, 12, 13, 14, 15, 16, 21, 22, 23]],
+      [200, 10, [21, 22, 23, 24, 25]],
+    ],
+    income: 30,
   };
-  const inp = input(sc);
-  const territories = new Map(inp.board.territories.map((t) => [t.territoryId, t]));
-  territories.set(10, { territoryId: 10, owner: { kind: 'unknown' }, armies: null, fogLevel: 'Fogged' });
-  const mineSet = new Set([1, 2, 4, 6, 7, 8, 9]);
-  const pc = {
-    g: inp.graph,
-    myCommanders: new Set([6]),
-    territories,
-    mineSet,
-    bonusesWith: new Map([
-      [7, [100]],
-      [8, [100]],
-    ]),
-    bonusTs: new Map([[100, [7, 8]]]),
-    heldAtStart: mineSet,
-  };
-  const idle = (x: number, captured: number[] = []) => idleSource(pc, new Set(captured), x);
+  const steps = [11, 12, 13, 14, 15, 16];
 
-  it('an interior territory beside mine and neutrals only is idle; so is one beside a capture of this turn', () => {
-    expect(idle(1)).toBe(true);
-    expect(idle(2)).toBe(true);
+  it('legacy takes three of them, two with a deploy', () => {
+    const p = planTurn(input(live, LEGACY));
+    expect(steps.filter((t) => attacked(p, t))).toEqual([11, 13, 14]);
   });
 
-  it('beside a player, beside the fog, my commander, or a held bonus member: not idle', () => {
-    expect(idle(4)).toBe(false);
-    expect(idle(4, [5])).toBe(true);
-    expect(idle(9)).toBe(false);
-    expect(idle(6)).toBe(false);
-    expect(idle(7)).toBe(false);
+  it('takes none: each says why, and the income stays on the front', () => {
+    const p = planTurn(input(live));
+    expect(steps.filter((t) => attacked(p, t))).toEqual([]);
+    expect(p.rationale.filter((l) => l.includes('(#978)')).length).toBeGreaterThanOrEqual(3);
+    expect(p.deploys.reduce((n, d) => n + d.armies, 0)).toBe(30);
+    expect(p.deploys.every((d) => [1, 2, 3].includes(d.territoryId))).toBe(true);
   });
 });
