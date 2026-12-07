@@ -1774,7 +1774,7 @@ import { neverStandStill } from './plan/stand-still.js';
 import { stageTwoMove, twoMoveStages } from './plan/two-move.js';
 import { addEmptyEnemyTargets, dropEmptyEnemyTargets, foggedLastSeen, plainOrderCosts, raceLine, raceTargets, tryEmptyEnemy, withoutTransit } from './plan/vacated.js';
 import { exposedPlain, exposedSkip, freeSkipped, freeSkipsOf, keepRide, RIDE_PLAIN } from './plan/exposed.js';
-import { THIN_PASSES, thinLine, thinReadOf, thinSizing, thinStrikesOn } from './plan/thin-strikes.js';
+import { thinReadOf, thinShortWarning, thinSizing, thinStrikesOn } from './plan/thin-strikes.js';
 import { spendUnderCap } from './plan/cap-spend.js';
 import { attackOutOfConceded } from './plan/conceded-out.js';
 import { doomedConcededOut } from './plan/doomed-out.js';
@@ -2011,7 +2011,7 @@ const FREE_PASSES = 3;
  * without it, so its armies and deploy go to holds and margins (at most FREE_PASSES times).
  */
 function planFree(input: PlanInput): TurnPlan {
-  let plan = planThin(input);
+  let plan = planPushed(input);
   const carried = new Map<number, string>(input.freeSkip ?? []);
   for (let i = 0; i < FREE_PASSES; i++) {
     const found = freeOutcome.get(plan);
@@ -2023,38 +2023,12 @@ function planFree(input: PlanInput): TurnPlan {
         grew = true;
       }
     if (!grew) break;
-    plan = planThin({ ...input, freeSkip: new Map(carried), freeSkipPieces: false });
+    plan = planPushed({ ...input, freeSkip: new Map(carried), freeSkipPieces: false });
   }
   // A turn with no capture earns no card pieces: when the plan without the skipped steps attacks nothing, rule 4g
   // may take one of them after all (plan once more, the skips carried as they are).
   if (carried.size && (input.options?.cardPieceValue ?? 0) > 0 && !input.freeSkipPieces && !plan.moves.some((m) => m.kind === 'attack'))
-    return planThin({ ...input, freeSkip: new Map(carried), freeSkipPieces: true });
-  return plan;
-}
-
-/** #970: per plan, the thin-read strikes it dropped (plan/thin-strikes.ts), by territory, with the line that says so. */
-const thinOutcome = new WeakMap<TurnPlan, ReadonlyMap<number, string>>();
-
-/**
- * #970 (plan/thin-strikes.ts): an attack on a thin-read opponent's territory that no idle armies could size for what
- * the fog may hide is dropped; the turn is planned again with it no target (`PlanInput.thinSkip`, at most
- * {@link THIN_PASSES} times), so the deploy and the armies it held go to other orders.
- */
-function planThin(input: PlanInput): TurnPlan {
-  let plan = planPushed(input);
-  const carried = new Map<number, string>(input.thinSkip ?? []);
-  for (let i = 0; i < THIN_PASSES; i++) {
-    const found = thinOutcome.get(plan);
-    if (!found?.size) break;
-    let grew = false;
-    for (const [t, line] of found)
-      if (!carried.has(t)) {
-        carried.set(t, line);
-        grew = true;
-      }
-    if (!grew) break;
-    plan = planPushed({ ...input, thinSkip: new Map(carried) });
-  }
+    return planPushed({ ...input, freeSkip: new Map(carried), freeSkipPieces: true });
   return plan;
 }
 
@@ -3794,15 +3768,14 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
     );
   }
 
-  // ---- #970: an attack on a thin-read opponent's territory, sized for what the fog may hide (plan/thin-strikes.ts) ----
-  // Its owner was read from under 0.4 of its frontier: the attack must take its defenders, its stacks beside it moving
-  // in, a stack on each neighbour the fog hides and its deploy at the high end of its range. Short of that, idle armies
-  // at its source top it up; else it is dropped (its armies stay) and planTurn plans the turn again without it.
-  const thinDropped = new Map<number, string>();
+  // ---- #970: an attack on a thin-read opponent's territory short of what the fog may hide (plan/thin-strikes.ts) ----
+  // Warn only (owner decision 2026-12-06: the FFA arena went against dropping such strikes). Its owner was read from
+  // under 0.4 of its frontier: one warning when the attack is short of its defenders, its stacks beside it moving in, a
+  // stack on each neighbour the fog hides and its deploy at the high end of its range. No order changes.
   if (thinStrikesOn(opts) && !pc.custom) {
     const hit = [...new Set(moves.filter((m) => m.kind === 'attack').map((m) => m.to))].sort(byNum);
     for (const t of hit) {
-      // A commander strike (rule 1s) is sized for its owner's whole deploy already, and decides games.
+      // A commander strike (rule 1s) is sized for its owner's whole deploy already.
       if (strikes.has(t)) continue;
       const st = state.get(t);
       if (st?.owner.kind !== 'player' || !foe(st.owner.playerId)) continue;
@@ -3818,56 +3791,10 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
         read,
         deployAt: (f) => threats.deployReaching(read.player, [t], f),
       });
-      const line = thinLine(sz);
-      const at = moves.filter((m) => m.kind === 'attack' && m.to === t);
-      const sent = at.reduce((n, m) => n + m.armies, 0);
-      const need = costAt(t, sz.total);
-      const clearAssumes = () => {
-        worstCase.set(t, Math.max(worstCase.get(t) ?? 0, sz.total));
-        const w = warnings.indexOf(assumes(t));
-        if (w >= 0) warnings.splice(w, 1);
-      };
-      if (need !== null && sent >= need) {
-        clearAssumes();
-        rationale.push(`Attack on ${label(t)}: ${line}; the ${sent} sent take it even so (#970).`);
-        continue;
-      }
-      const one = at.length === 1 && !noSplit ? at[0]! : undefined;
-      if (need !== null && one && need - sent <= spareBeyondHold(one.from)) {
-        const before = one.armies;
-        const add = need - sent;
-        avail.set(one.from, avail.get(one.from)! - add);
-        one.armies += add;
-        one.winChance = chanceOf(one.armies, defenceAt(t));
-        if (survivorsAt.has(t)) survivorsAt.set(t, survivorsAt.get(t)! + add);
-        clearAssumes();
-        rationale.push(
-          `Size the attack on ${label(t)} from ${label(one.from)} up from ${before} to ${one.armies} with ${add} idle armies there: ${line}, which ${need} take (#970).`,
-        );
-        continue;
-      }
-      const taken = need === null ? 'no attack takes it then' : `${need} take it then`;
-      // Flagged, not dropped: an attack sized only for what is seen (it already warns that it assumes its owner does
-      // not reinforce it: a gamble the plan does not count on), or one that later orders go on from (Multi-Attack).
-      // A strike the plan counts on landing whatever its owner deploys first (sized for that deploy) is dropped.
-      if (!worstCase.has(t) || moves.some((m) => m.from === t)) {
-        warnings.push(`Attack on enemy ${label(t)}: ${line}: ${taken}, and it sends ${sent} (#970).`);
-        continue;
-      }
-      for (const m of at) avail.set(m.from, avail.get(m.from)! + m.armies);
-      captured.delete(t);
-      survivorsAt.delete(t);
-      for (let i = moves.length - 1; i >= 0; i--) if (moves[i]!.kind === 'attack' && moves[i]!.to === t) moves.splice(i, 1);
-      const heads = [`Attack ${label(t)} `, `Size the attack on ${label(t)} `, `Top up the attack on ${label(t)} `, `Margin on the attack on ${label(t)} `];
-      for (let i = rationale.length - 1; i >= 0; i--) if (heads.some((h) => rationale[i]!.startsWith(h))) rationale.splice(i, 1);
-      for (let i = warnings.length - 1; i >= 0; i--)
-        if (warnings[i]!.startsWith(`Attack on enemy ${label(t)} `) || warnings[i]!.startsWith(`${label(t)} can be retaken `))
-          warnings.splice(i, 1);
-      const drop = `Do not attack ${label(t)}: ${line}: ${taken}, more than the ${sent} it could send this turn, so its armies go to other orders (#970).`;
-      thinDropped.set(t, drop);
-      rationale.push(drop);
+      const sent = moves.reduce((n, m) => (m.kind === 'attack' && m.to === t ? n + m.armies : n), 0);
+      const w = thinShortWarning(label(t), sz, costAt(t, sz.total), sent);
+      if (w) warnings.push(w);
     }
-    for (const [t, l] of [...(input.thinSkip ?? [])].sort((a, b) => a[0] - b[0])) if (!captured.has(t) && !rationale.includes(l)) rationale.push(l);
   }
 
   // ---- #277: a held bonus funded before a second attack sized for the same deploy (plan/second-sizing.ts) ----
@@ -3993,7 +3920,6 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
     const free = freeSkipsOf(pc, ps, threats);
     if (free.size) freeOutcome.set(plan, free);
   }
-  if (thinDropped.size) thinOutcome.set(plan, thinDropped);
   if (tgt.allInTries.size) allInOutcome.set(plan, tgt.allInTries);
   {
     const nearest = tgt.committing ? (tgt.byCloseness.find((p) => !p.focus) ?? tgt.byCloseness[0]) : undefined;

@@ -1,6 +1,11 @@
-// #970 (gameplay session 2026-12-06): a strike on an opponent read from a thin share of its frontier is sized for what
-// the fog can hide, not for its visible armies alone. Live, a 3-player FFA opponent tracked at ~17 income from about a
-// third of its frontier really earned 80+; a 65-army strike on its visible 24 met a hidden stack and killed only ~34.
+// #970 (gameplay session 2026-12-06): a strike on an opponent read from a thin share of its frontier is warned of when
+// it is short of what the fog can hide. Live, a 3-player FFA opponent tracked at ~17 income from about a third of its
+// frontier really earned 80+; a 65-army strike on its visible 24 met a hidden stack and killed only ~34.
+//
+// WARN ONLY (owner decision 2026-12-06): a first version dropped, topped up and replanned such strikes; the 3-player FFA
+// arena under fog with big bonuses went against it (the legacy seat better on outcome 9/2 and standing 30/11), so no
+// order changes. Before any sizing change the open step is a cap on the hidden allowance from the armies the opponent
+// received less those seen, which the planner cannot draw yet (it keeps no income history beside the track).
 //
 // "Thin": its tracked frontier coverage (`EnemyDeployEstimate.coverage.share`, #294) is measured and under
 // THIN_READ_COVERAGE (0.4, the surrender line's `SURRENDER_EVIDENCE_COVERAGE`, src/analysis/outlook.ts: one thin
@@ -11,17 +16,11 @@
 // gather, each less its guard, a commander as 7), plus for each neighbour of `t` whose owner the fog hides, or that is
 // its own with its armies hidden, its largest movable stack in view (a stack it could hold there), plus its deploy at
 // the high end of #368's thin-evidence range (`thinEvidence.upper`: the fog prior whole, or #419's pace) with its card
-// on top, never below its estimate. No cap from the armies it received less those seen: the planner keeps no income
-// history beside the track, so that bound is not drawn.
+// on top, never below its estimate.
 //
-// The planner (planPass, after the #226 margins) tops an attack up to that size from idle armies at its source. Short
-// of it, a strike the plan counts on landing whatever its owner deploys first (sized for that deploy: a break, a lead
-// strike, a finishing blow, #120's size-up, #240's repulsed size — `worstCase`) is dropped and the turn planned again
-// with it no target (`PlanInput.thinSkip`); an attack sized only for what is seen (already warned as assuming no
-// reinforcement: a gamble the plan does not count on) is kept and flagged with the same line, as is one later orders
-// go on from (Multi-Attack). A commander strike (rule 1s) is left alone. The sure strikes (#813) never go below the
-// size. warapp_check_plan says the same line for each given attack on such a territory. `PlanOptions.thinStrikes: false` or
-// `experiments: ['legacy-thin-strikes']` turns it off (byte-identical to before).
+// The planner (planPass, before #277) and the sure strikes (#813) add one warning per attack short of that size
+// (`thinShortWarning`); warapp_check_plan says the same for each given attack on such a territory (`thinAttacks`).
+// `experiments: ['legacy-thin-strikes']` turns the planner's warning off (the golden proof that orders are unchanged).
 import type { BoardState, TerritoryState } from '../../board.js';
 import { armiesForChance, specialUnitStrength } from '../combat.js';
 import { type MapGraph, neighborsOf } from '../graph.js';
@@ -31,15 +30,12 @@ import type { EnemyDeployEstimate, PlanOptions } from './shared.js';
 /** The frontier coverage under which an opponent's read is thin (= `SURRENDER_EVIDENCE_COVERAGE`; a test pins it). */
 export const THIN_READ_COVERAGE = 0.4;
 
-/** `PlanOptions.experiments` entry that sizes strikes as before #970 (research: the arena's paired runs). */
+/** `PlanOptions.experiments` entry that leaves #970's warning out (byte-identical to before: the golden proof). */
 export const LEGACY_THIN_STRIKES = 'legacy-thin-strikes';
 
-/** At most this many replans carrying the dropped strikes (`PlanInput.thinSkip`). */
-export const THIN_PASSES = 2;
-
-/** Whether #970 runs on a plan with these options. */
-export const thinStrikesOn = (opts: Pick<PlanOptions, 'thinStrikes' | 'experiments' | 'enemyDeploy'> | undefined): boolean =>
-  opts?.thinStrikes !== false && opts?.experiments?.includes(LEGACY_THIN_STRIKES) !== true && opts?.enemyDeploy === undefined;
+/** Whether the planner warns of #970 on a plan with these options. */
+export const thinStrikesOn = (opts: Pick<PlanOptions, 'experiments' | 'enemyDeploy'> | undefined): boolean =>
+  opts?.experiments?.includes(LEGACY_THIN_STRIKES) !== true && opts?.enemyDeploy === undefined;
 
 /** A thin read: the coverage, #368's range and the deploy at its high end (card included). */
 export interface ThinRead {
@@ -212,4 +208,14 @@ export function thinAttackWarning(a: ThinAttack, name: (t: number) => string): s
   return a.sent >= a.need
     ? `${head}; the ${a.sent} these orders send take it even so (#970).`
     : `${head}: ${a.need} take it then, and these orders send ${a.sent} (#970).`;
+}
+
+/**
+ * The planner's warning for an attack of `sent` on a thin-read opponent's territory (`name`, "Name (#id)") that `need`
+ * (the fewest that take {@link ThinSizing.total}; `null`: none do) is above; `undefined` when it sends enough.
+ */
+export function thinShortWarning(name: string, s: ThinSizing, need: number | null, sent: number): string | undefined {
+  if (need !== null && sent >= need) return undefined;
+  const taken = need === null ? 'no attack takes it then' : `${need} take it then`;
+  return `Attack on ${name}: ${thinLine(s)}: ${taken}, and it sends ${sent} (#970).`;
 }

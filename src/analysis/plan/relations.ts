@@ -89,8 +89,6 @@ export interface Truce {
    * the agreement binds, a team or two-player game included.
    */
   noTarget: (t: number) => boolean;
-  /** #970: the thin-read territories an earlier plan of this turn dropped (`PlanInput.thinSkip`); `noTarget` includes them. */
-  thinSkipped?: ReadonlyMap<number, string>;
   /** #375: a territory the plan was told to avoid (`PlanOptions.avoid`); `noTarget` includes it. */
   avoided: (t: number) => boolean;
   /** #441 / #457: a neutral skipped because taking it would provoke an avoided player or a truce partner (`skirtedNeutrals`); `noTarget` includes it. */
@@ -217,9 +215,6 @@ export function skirtedNeutrals(
 
 function withAvoid(truce: Truce, input: PlanInput): Truce {
   const avoided = avoidedBy(input);
-  // #970: a thin-read opponent's territory an earlier plan of this turn could not strike at its fog size is no target.
-  const thin = input.thinSkip;
-  if (thin?.size) return { ...truce, avoided, thinSkipped: thin, noTarget: (t) => avoided(t) || thin.has(t) || truce.noTarget(t) };
   return { ...truce, avoided, noTarget: (t) => avoided(t) || truce.noTarget(t) };
 }
 

@@ -118,7 +118,6 @@ function input(sc: Scenario, share: number | undefined, options: PlanInput['opti
 }
 
 const attacked = (p: TurnPlan, to: number) => p.moves.find((m) => m.kind === 'attack' && m.to === to);
-const thinLines = (p: TurnPlan) => p.rationale.filter((l) => l.includes('(#970)'));
 const LEGACY = { experiments: ['legacy-thin-strikes'] };
 
 /** An estimate as the planner reads it (only the fields the rule uses). */
@@ -203,7 +202,7 @@ describe('#970: the size on its territory', () => {
   });
 });
 
-describe('#970 in the planner', () => {
+describe('#970 in the planner: warn only, the orders unchanged', () => {
   // The live shape: my 65 on T1 beside player 20's 24 on T5, which completes its +5 bonus (a break target); T5's other
   // neighbours are the fog (T7) and its own T6 (4). Player 20 is tracked at 17 from 30% of its frontier.
   const sc: Scenario = {
@@ -212,90 +211,73 @@ describe('#970 in the planner', () => {
     bonuses: [[1, 5, [5]]],
     income: 20,
   };
+  const orders = (p: TurnPlan) => JSON.stringify([p.deploys, p.moves, p.expected]);
+  const thinWarnings = (p: TurnPlan) => p.warnings.filter((l) => l.includes('(#970)'));
 
-  it('legacy: the plan strikes T5 against what it shows', () => {
-    const p = planTurn(input(sc, 0.3, LEGACY));
-    expect(attacked(p, 5)).toBeDefined();
-    expect(thinLines(p)).toEqual([]);
-  });
-
-  it('thin read: the strike is dropped and the plan says what the fog may hide', () => {
+  it('a strike short of what the fog may hide is kept as legacy plans it, with one warning', () => {
+    const legacy = planTurn(input(sc, 0.3, LEGACY));
     const p = planTurn(input(sc, 0.3));
-    expect(attacked(p, 5)).toBeUndefined();
-    const lines = thinLines(p);
-    expect(lines.some((l) => /^Do not attack T5 \(#5\): thin read on player 20 \(30% of its frontier\): this strike assumes 24 defenders, 3 moved in from its stacks beside it, \d+ from the 1 neighbour the fog hides/.test(l))).toBe(true);
-    // The armies are not left idle for it: the replan keeps T5 no target.
-    expect(p.rationale.filter((l) => l.startsWith('Do not attack T5')).length).toBe(1);
+    expect(attacked(legacy, 5)).toBeDefined();
+    expect(orders(p)).toBe(orders(legacy));
+    expect(p.rationale).toEqual(legacy.rationale);
+    const sent = attacked(p, 5)!.armies;
+    expect(thinWarnings(p)).toEqual([
+      expect.stringMatching(
+        new RegExp(
+          `^Attack on T5 \\(#5\\): thin read on player 20 \\(30% of its frontier\\): this strike assumes 24 defenders, 3 moved in from its stacks beside it, \\d+ from the 1 neighbour the fog hides .*, \\d+ in all: \\d+ take it then, and it sends ${sent} \\(#970\\)\\.$`,
+        ),
+      ),
+    ]);
+    expect(thinWarnings(legacy)).toEqual([]);
+    expect(p.warnings.filter((l) => !l.includes('(#970)'))).toEqual(legacy.warnings);
   });
 
-  it('a well-read opponent (60%) is struck as before', () => {
-    const a = planTurn(input(sc, 0.6));
-    const b = planTurn(input(sc, 0.6, LEGACY));
-    expect(a).toEqual(b);
-  });
-
-  it('an unmeasured coverage is not thin', () => {
+  it('nothing for a well-read opponent (60%) or an unmeasured coverage', () => {
+    expect(planTurn(input(sc, 0.6))).toEqual(planTurn(input(sc, 0.6, LEGACY)));
     expect(planTurn(input(sc, undefined))).toEqual(planTurn(input(sc, undefined, LEGACY)));
   });
 
-  it('the option off is byte-identical to the legacy experiment', () => {
-    expect(planTurn(input(sc, 0.3, { thinStrikes: false }))).toEqual(planTurn(input(sc, 0.3, LEGACY)));
-  });
-
-  it('an explicit enemy deploy keeps the old sizing', () => {
+  it('nothing under an explicit enemy deploy', () => {
     expect(planTurn(input(sc, 0.3, { enemyDeploy: 10 }))).toEqual(planTurn(input(sc, 0.3, { enemyDeploy: 10, ...LEGACY })));
   });
 
-  it('with nothing hidden beside it and idle armies enough, the attack is sized up for it, not dropped', () => {
-    // No fog beside T5 and a 200 stack: what the strike must take is 24 + 3 + the high deploy; T1 has the armies.
-    const big: Scenario = { ...sc, edges: '1-2 1-5 5-6 2-11', cells: { 1: 'M200', 2: 'M3', 5: 'E24', 6: 'E4', 11: 'n2' } };
+  it('nothing for an attack that already sends enough', () => {
+    // No fog beside T5 and a 400 stack: the plan's break sends far more than its thin size asks.
+    const big: Scenario = { ...sc, edges: '1-2 1-5 5-6 2-11', cells: { 1: 'M400', 2: 'M3', 5: 'E24', 6: 'E4', 11: 'n2' }, income: 200 };
     const p = planTurn(input(big, 0.3));
-    const m = attacked(p, 5);
-    expect(m).toBeDefined();
-    const line = thinLines(p).find((l) => l.includes('T5'));
-    expect(line).toMatch(/thin read on player 20 \(30% of its frontier\): this strike assumes 24 defenders, 3 moved in from its stacks beside it and its ~\d+ deploy/);
-    const total = Number(/, (\d+) in all/.exec(line!)![1]);
-    // Sent: at least what takes `total` defenders at 60% (ceil(total / 0.6) at the least).
-    expect(m!.armies).toBeGreaterThanOrEqual(Math.ceil(total / 0.6));
+    expect(orders(p)).toBe(orders(planTurn(input(big, 0.3, LEGACY))));
+    if (attacked(p, 5)) expect(thinWarnings(p)).toEqual([]);
   });
-});
 
-describe('#970: a plain-sized attack is flagged, a sure strike sized for it', () => {
-  // Goal complete-bonus: my +3 bonus B1 lacks only player 20's T5 (1 army), beside the fog (T7). The completion is sized
-  // for what stands there (it already warns that it assumes no reinforcement): kept, with the thin read said.
-  const sc: Scenario = {
-    edges: '1-5 5-7 1-2',
-    cells: { 1: 'M3', 2: 'M2', 5: 'E1', 7: 'u' },
-    bonuses: [[1, 3, [1, 2, 5]]],
-    income: 5,
-  };
-
-  it('kept at its size, with a warning naming what the fog may hide', () => {
-    const legacy = planTurn(input(sc, 0.3, { goal: 'complete-bonus', ...LEGACY }));
-    const p = planTurn(input(sc, 0.3, { goal: 'complete-bonus' }));
+  it('a plain-sized completion is kept and warned of', () => {
+    // Goal complete-bonus: my +3 bonus B1 lacks only player 20's T5 (1 army), beside the fog (T7).
+    const cb: Scenario = { edges: '1-5 5-7 1-2', cells: { 1: 'M3', 2: 'M2', 5: 'E1', 7: 'u' }, bonuses: [[1, 3, [1, 2, 5]]], income: 5 };
+    const legacy = planTurn(input(cb, 0.3, { goal: 'complete-bonus', ...LEGACY }));
+    const p = planTurn(input(cb, 0.3, { goal: 'complete-bonus' }));
     expect(attacked(legacy, 5)).toBeDefined();
-    expect(attacked(p, 5)).toEqual(attacked(legacy, 5));
-    expect(p.warnings.some((w) => /^Attack on enemy T5 \(#5\): thin read on player 20 \(30% of its frontier\): this strike assumes 1 defender, /.test(w))).toBe(true);
+    expect(orders(p)).toBe(orders(legacy));
+    expect(thinWarnings(p)).toEqual([expect.stringMatching(/^Attack on T5 \(#5\): thin read on player 20 \(30% of its frontier\): this strike assumes 1 defender, /)]);
   });
 
-  // A 1v1: my 60 on T1 beside player 20's 5 on T5, nothing hidden beside it; its tracked 6 read from 30% of its frontier.
-  const duel: Scenario = { edges: '1-5 5-6 1-2 6-7 7-8 8-9', cells: { 1: 'M60', 2: 'M2', 5: 'E5', 6: 'E2', 7: 'u', 8: 'u', 9: 'u' }, bonuses: [[2, 15, [7, 8, 9]]], income: 20 };
-  const one = (o: PlanInput['options']) => {
-    const i = input(duel, 0.3, { sureStrikes: true, ...o }, 6);
-    return planTurn({ ...i, game: { ...i.game!, players: [{ id: ME }, { id: E }] } });
-  };
-
-  it('a sure strike (1v1) is sized for its high deploy and says so', () => {
+  it('a sure strike (1v1) keeps its size and is warned of', () => {
+    // My 60 on T1 beside player 20's 5 on T5, nothing hidden beside it; its tracked 6 read from 30% of its frontier.
+    const duel: Scenario = {
+      edges: '1-5 5-6 1-2 6-7 7-8 8-9',
+      cells: { 1: 'M60', 2: 'M2', 5: 'E5', 6: 'E2', 7: 'u', 8: 'u', 9: 'u' },
+      bonuses: [[2, 15, [7, 8, 9]]],
+      income: 20,
+    };
+    const one = (o: PlanInput['options']) => {
+      const i = input(duel, 0.3, { sureStrikes: true, ...o }, 6);
+      return planTurn({ ...i, game: { ...i.game!, players: [{ id: ME }, { id: E }] } });
+    };
     const p = one({});
     const legacy = one(LEGACY);
-    const a = attacked(p, 5)!;
-    const b = attacked(legacy, 5)!;
-    // Legacy: sized for its ~16 estimate (5 + 1 + 16 = 22 to beat); now for the high end of its ~6–20 range (26).
-    expect(b.reason).toMatch(/^Sure strike on T5 \(#5\): \d+ win even if player 20 moves 1 in and deploys its whole deploy of 16 there first \(#813\)$/);
-    expect(a.reason).toMatch(
-      /^Sure strike on T5 \(#5\): \d+ win .*; thin read on player 20 \(30% of its frontier\): this strike assumes 5 defenders, 1 moved in from its stacks beside it and its ~20 deploy \(the high end of its ~6–20 range\), 26 in all \(#970\) \(#813\)$/,
-    );
-    expect(a.armies).toBeGreaterThan(b.armies);
-    expect(a.winChance).toBe(1);
+    expect(attacked(legacy, 5)!.reason).toMatch(/^Sure strike on T5 \(#5\): \d+ win even if player 20 moves 1 in and deploys its whole deploy of 16 there first \(#813\)$/);
+    expect(orders(p)).toBe(orders(legacy));
+    expect(p.rationale).toEqual(legacy.rationale);
+    expect(thinWarnings(p)).toEqual([
+      `Attack on T5 (#5): thin read on player 20 (30% of its frontier): this strike assumes 5 defenders, 1 moved in from its stacks beside it and its ~20 deploy (the high end of its ~6–20 range), 26 in all: 43 take it then, and it sends ${attacked(p, 5)!.armies} (#970).`,
+    ]);
   });
 });
