@@ -10,7 +10,7 @@ import { neighborsOf } from '../graph.js';
 import { lateArrivals, type Holds } from './holds.js';
 import type { Captures } from './captures.js';
 import type { DeployBook } from './orders.js';
-import { exposedPlain, exposedSkip } from './exposed.js';
+import { exposedPlain, exposedSkip, freeSkipped } from './exposed.js';
 import { PLAIN_EXPANSION_LOSS } from './shared.js';
 import type { PlanCtx, PlanState } from './state.js';
 import type { Targets } from './targets.js';
@@ -154,8 +154,11 @@ export function afterLeftoverCaptures(
   const candidates = eligible
     .filter((tg) => !(exposedSkip(pc) && exposed.has(tg.id)))
     .sort((a, b) => Number(exposed.has(a.id)) - Number(exposed.has(b.id)) || order.get(a.id)! - order.get(b.id)! || a.cost - b.cost || a.id - b.id);
+  for (const t of exposed) ps.exposedRanked.add(t);
   for (const tg of candidates) {
     const t = tg.id;
+    // #978: an earlier plan of this turn found it retaken for free with armies that would otherwise idle.
+    if (freeSkipped(tgt, ps.rationale, t)) continue;
     const gain = gainWith([t]);
     if (gain < 0 || !plainEligible(pc, tgt, t, false) || plainEconomy(pc, tgt, t, gain)) continue;
     // #281 × #282: a denial is never sourced from the territory my commander walks from (its transit hold).

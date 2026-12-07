@@ -1773,7 +1773,7 @@ import { fillSecondLine, guardOffRaids } from './plan/guard-off.js';
 import { neverStandStill } from './plan/stand-still.js';
 import { stageTwoMove, twoMoveStages } from './plan/two-move.js';
 import { addEmptyEnemyTargets, dropEmptyEnemyTargets, foggedLastSeen, plainOrderCosts, raceLine, raceTargets, tryEmptyEnemy, withoutTransit } from './plan/vacated.js';
-import { exposedPlain, exposedSkip, keepRide, RIDE_PLAIN } from './plan/exposed.js';
+import { exposedPlain, exposedSkip, freeSkipped, freeSkipsOf, keepRide, RIDE_PLAIN } from './plan/exposed.js';
 import { spendUnderCap } from './plan/cap-spend.js';
 import { attackOutOfConceded } from './plan/conceded-out.js';
 import { doomedConcededOut } from './plan/doomed-out.js';
@@ -1978,7 +1978,7 @@ const DEAD_PASSES = 3;
  * carried, so its armies go to the next candidate from the start, until no plan does (at most DEAD_PASSES times).
  */
 function planAlive(input: PlanInput): TurnPlan {
-  let plan = planPushed(input);
+  let plan = planFree(input);
   const carried = new Map<number, readonly number[]>(input.deadAdvance ?? []);
   for (let i = 0; i < DEAD_PASSES; i++) {
     const found = deadOutcome.get(plan);
@@ -1993,7 +1993,36 @@ function planAlive(input: PlanInput): TurnPlan {
       }
     }
     if (!grew) return plan;
-    plan = planPushed({ ...input, deadAdvance: new Map(carried) });
+    plan = planFree({ ...input, deadAdvance: new Map(carried) });
+  }
+  return plan;
+}
+
+/** #978: per plan, the exposed captures it keeps that the stacks beside them retake for free with otherwise idle armies. */
+const freeOutcome = new WeakMap<TurnPlan, ReadonlyMap<number, string>>();
+
+/** #978: at most this many plans again, each leaving out the free retakes the ones before found. */
+const FREE_PASSES = 2;
+
+/**
+ * #978: an exposed capture (#969) is judged on the finished plan, once the leftover's #288 ride has landed with it:
+ * when the stacks beside it still retake it for free and its armies would otherwise idle (plan/exposed.ts,
+ * `freeSkipsOf`), the turn is planned again without it, so those armies stay (at most FREE_PASSES times).
+ */
+function planFree(input: PlanInput): TurnPlan {
+  let plan = planPushed(input);
+  const carried = new Map<number, string>(input.freeSkip ?? []);
+  for (let i = 0; i < FREE_PASSES; i++) {
+    const found = freeOutcome.get(plan);
+    if (!found?.size) return plan;
+    let grew = false;
+    for (const [t, line] of found)
+      if (!carried.has(t)) {
+        carried.set(t, line);
+        grew = true;
+      }
+    if (!grew) return plan;
+    plan = planPushed({ ...input, freeSkip: new Map(carried) });
   }
   return plan;
 }
@@ -3229,6 +3258,7 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
     const plainKey = (a: (typeof eligible)[number], b: (typeof eligible)[number]) => plainScore.get(a.id)! - plainScore.get(b.id)! || a.cost - b.cost || a.id - b.id;
     // The leftover's expansion stack follows the order without the exposure key (rideFirst).
     keepRide(ps, RIDE_PLAIN, [...eligible].sort(plainKey).map((t) => t.id), exposed);
+    for (const t of exposed) ps.exposedRanked.add(t);
     const rest = eligible
       .filter((t) => !(exposedSkip(pc) && exposed.has(t.id)))
       .sort((a, b) => Number(exposed.has(a.id)) - Number(exposed.has(b.id)) || plainKey(a, b));
@@ -3236,6 +3266,8 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
     // #416: the nearest bonus's own members are its steps; everything else waits under #319's bind.
     const nearestTs = bind ? new Set(bonusTs.get(bind.bonusId)) : undefined;
     for (const t of rest) bound(nearestTs?.has(t.id) ?? true, () => {
+      // #978: an earlier plan of this turn found it retaken for free with armies that would otherwise idle.
+      if (freeSkipped(tgt, rationale, t.id)) return;
       const gain = gainWith([t.id]);
       if (gain < 0 && !inFocus(t.id)) return;
       if (tgt.emptyEnemies.has(t.id)) {
@@ -3825,6 +3857,12 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
         dead.set(d.bonusId, [...new Set([...(dead.get(d.bonusId) ?? []), ...d.members])].sort(byNum));
     }
     if (dead.size) deadOutcome.set(plan, dead);
+  }
+  // #978: an exposed capture the finished plan keeps that the stacks beside it retake for free, paid with armies that
+  // would otherwise idle: planTurn plans again without it.
+  {
+    const free = freeSkipsOf(pc, ps, threats);
+    if (free.size) freeOutcome.set(plan, free);
   }
   if (tgt.allInTries.size) allInOutcome.set(plan, tgt.allInTries);
   {

@@ -28,7 +28,7 @@ import type { Holds } from './holds.js';
 import { commanderTransitFrom } from './vacated.js';
 import { straightKills } from '../combat.js';
 import { plainEconomy, plainEligible } from './after-leftover.js';
-import { exposedPlain, exposedSkip, keepRide, RIDE_SURE } from './exposed.js';
+import { exposedPlain, exposedSkip, freeSkipped, keepRide, RIDE_SURE } from './exposed.js';
 import type { DeployBook } from './orders.js';
 import { PLAIN_EXPANSION_LOSS } from './shared.js';
 import type { PlanCtx, PlanState } from './state.js';
@@ -109,6 +109,7 @@ export function sureLeftoverCaptures(
     Number(b.enemy !== undefined) - Number(a.enemy !== undefined) || a.tg.cost - b.tg.cost || a.tg.id - b.tg.id;
   // The leftover's expansion stack follows the order without the exposure key (rideFirst).
   keepRide(ps, RIDE_SURE, [...pool].sort((a, b) => rankOf(a) - rankOf(b) || key(a, b)).map((c) => c.tg.id), exposed);
+  for (const t of exposed) ps.exposedRanked.add(t);
   const candidates = pool
     .filter((c) => !(exposedSkip(pc) && exposed.has(c.tg.id)))
     .map((c) => ({ ...c, rank: exposed.has(c.tg.id) ? 3 : rankOf(c) }))
@@ -149,6 +150,8 @@ export function sureLeftoverCaptures(
     for (const { tg, progress: p, enemy, breaks } of candidates) {
       const t = tg.id;
       if (captured.has(t)) continue;
+      // #978: an earlier plan of this turn found it retaken for free with armies that would otherwise idle.
+      if (freeSkipped(tgt, ps.rationale, t)) continue;
       const gain = gainWith([t]);
       if (gain < 0) continue;
       // Pass 3's own test, or a cheap step into a positive bonus (it loses at most PLAIN_EXPANSION_LOSS): a bonus too

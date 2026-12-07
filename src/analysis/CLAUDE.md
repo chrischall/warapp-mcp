@@ -725,6 +725,29 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   3-player FFA under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome and standing the same in all 60;
   `exposed-skip` the same in all 60 too. The arena cannot measure this rule; the live case (big uneconomic bonuses,
   stacks in view) is where it acts.
+- **An exposed capture a stack retakes for free, paid with idle armies, is skipped (#978, owner "work it" 2026-12-06,
+  `freeSkipsOf` in `src/analysis/plan/exposed.ts`, `planFree` in `planner.ts`).** #969 only ranks such a capture last;
+  this drops it when both hold, judged on the finished plan (after the leftover's #288 ride, which can make it hold):
+  (a) the strongest force beside it (#969's `forceAt`: movable armies alone, no deploy, `seenOnly`) beats what stands
+  there after my orders with `chanceOf` 1 at the game's kill rates, luck and rounding (with luck that is rare); (b) its
+  armies would otherwise idle, read narrowly: the capture took no deploy of its own (`PlanState.expandSpent`, recorded
+  by `tryExpand`; an unspent deploy goes to the leftover's holds and margins), and every attacking source is an
+  `idleSource` — not my commander's, no member of a positive bonus I hold in full at the start, and beside only my
+  land, this turn's captures and neutrals (no player, no fog), so its armies stand on no hold, held-bonus border or
+  garrison; "another capture" is covered since every capture none can retake ranks ahead (#969). Only the captures a
+  pass ranked exposed (`PlanState.exposedRanked`: pass 3, rule 5b, #953's sure captures) are judged. Found ones are
+  carried into a replan (`PlanInput.freeSkip`, at most `FREE_PASSES` (2)), where those passes leave them out with "Do
+  not take X: player P's stacks beside it retake it for free next turn (… a sure win with no deploy), and the armies
+  from Y would otherwise idle, so they stay (#978)". Rule 6 may still walk the armies toward a front (not a hold this
+  turn). Off under No-Split (with #969), under the `expand` goal (it ignores defence, as R3 does), with
+  `PlanOptions.exposedSkip: false` or `experiments: ['legacy-exposed-skip']` (byte-identical to #969: all 6253 legacy
+  plans match main). Golden: 1 of 6253 plans changed (suite u3356, in its orders): captures −1, the 5 armies transfer
+  to the front instead (rule 6), deploys unchanged, next income and concessions unchanged, frontier need 6 → 1, no
+  protected territory left weaker. Judged before the ride it changed 15 (8 of them captures the ride then made hold);
+  without the `expand` gate 7. Arena on maps with bonuses too costly to finish (`--big-bonuses`: `arenaMap`'s regions of
+  6–14 worth a quarter of their size; the default map unchanged), paired against `legacy-exposed-skip`, 20 seeds × both
+  seats: 1v1 no fog 20–20 and fog 20–20, incomes at turn 15 equal; 3-player FFA under fog (20 seeds × 3 seats): outcome
+  1 game better for this rule, 0 worse, standing 1 better, 1 worse. Even within noise: the rule rarely fires.
 - **The bait note (#593 item 5c, `baitNote` in `src/analysis/plan/report.ts`).** A "Not attacking" reason that says a
   neighbour of mine could spare enough for an enemy territory (the cheap-looking ones) adds what that territory's owner's
   stacks beside it can move in before an attack lands (each less its guard, in view only) and what taking it costs

@@ -295,6 +295,10 @@ export interface PlanState {
    * that key (`[pass, rank]`), so the leftover's expansion stack (`rideFirst`, plan/exposed.ts) does not move with it.
    */
   rideOrder: Map<number, readonly [number, number]>;
+  /** #978: the captures #969 ranked last (exposed) when a pass ranked them, for the check on the finished plan. */
+  exposedRanked: Set<number>;
+  /** #978: per expansion capture (`tryExpand`), the deploy it took itself. */
+  expandSpent: Map<number, number>;
   /** #218: the main front's forecast at my whole income (rule 2f), when the front outlook ran. */
   front?: FrontView;
   /** Territories a pass assumes fall this turn (finishing a player off): they threaten nothing. */
@@ -407,6 +411,8 @@ export function newPlanState(): PlanState {
     staged: new Map(),
     anchor: undefined,
     rideOrder: new Map(),
+    exposedRanked: new Set(),
+    expandSpent: new Map(),
     assumeGone: () => false,
     breakTarget: undefined,
     refusal: undefined,

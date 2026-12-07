@@ -10,6 +10,15 @@ describe('arena', () => {
     expect(arenaMap(7)).toEqual(arenaMap(7));
   });
 
+  it('#978: bigBonuses keeps the grid and grows larger bonuses worth a quarter of their size', () => {
+    const plain = arenaMap(7);
+    const big = arenaMap(7, 11, 10, true);
+    expect(big.map.territories).toEqual(plain.map.territories);
+    expect(big.map.bonuses.length).toBeLessThan(plain.map.bonuses.length);
+    for (const b of big.map.bonuses) expect(b.value).toBe(Math.max(1, Math.floor(b.territoryIds.length / 4)));
+    expect(new Set(big.map.bonuses.flatMap((b) => b.territoryIds)).size).toBe(big.map.territories.length);
+  });
+
   it('hides what a player cannot see under fog', () => {
     const { map } = arenaMap(3);
     const g = buildGraph(map);

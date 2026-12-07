@@ -13,6 +13,7 @@
 // Off under No-Split: the whole stack attacks, so what a capture leaves is not its sized cost's survivors (and the
 // golden corpus showed the reorder only costing No-Split plans a capture: the safe one took the source's one order).
 // `PlanOptions.exposedLast: false` or `experiments: ['legacy-exposed']` restores the old order (byte-identical).
+import { neighborsOf } from '../graph.js';
 import type { PlanCtx, PlanState } from './state.js';
 import type { Targets } from './targets.js';
 import type { Threats } from './threats.js';
@@ -114,4 +115,72 @@ export function rideFirst<M extends { readonly to: number }>(ps: Pick<PlanState,
     }
   }
   return best;
+}
+
+/** `PlanOptions.experiments` entry that restores #969's rank-last-only behaviour, before #978's skip (research). */
+export const LEGACY_EXPOSED_SKIP = 'legacy-exposed-skip';
+
+/** Whether #978's skip runs on this plan: only where #969's rank does, and not under `expand` (which ignores defence, as R3 does). */
+export const freeSkipOn = (pc: Pick<PlanCtx, 'opts' | 'noSplit' | 'goal'>): boolean =>
+  exposedLastOn(pc) &&
+  pc.goal !== 'expand' &&
+  pc.opts.exposedSkip !== false &&
+  pc.opts.experiments?.includes(LEGACY_EXPOSED_SKIP) !== true;
+
+/**
+ * #978: a territory of mine whose armies would idle this turn were they not sent: not my commander's, not a member of
+ * a positive bonus I hold in full at the start (a held bonus's border or garrison), and beside no territory of another
+ * player and none whose owner the board hides (no border whose hold they would stand on).
+ */
+export function idleSource(
+  pc: Pick<PlanCtx, 'g' | 'myCommanders' | 'territories' | 'mineSet' | 'bonusesWith' | 'bonusTs' | 'heldAtStart'>,
+  captured: ReadonlySet<number>,
+  x: number,
+): boolean {
+  if (pc.myCommanders.has(x)) return false;
+  const held = (id: number) => pc.g.bonusById.get(id)!.value > 0 && pc.bonusTs.get(id)!.every((y) => pc.heldAtStart.has(y));
+  if ((pc.bonusesWith.get(x) ?? []).some(held)) return false;
+  return neighborsOf(pc.g, x).every((n) => pc.mineSet.has(n) || captured.has(n) || pc.territories.get(n)?.owner.kind === 'neutral');
+}
+
+/**
+ * #978, on the finished plan: the exposed captures (#969, `ps.exposedRanked`) it keeps that both (a) the stacks beside
+ * them retake for free — their movable armies alone (no deploy; the force #969 reads) win against what stands there
+ * after every order of mine (the survivors, the leftover's #288 ride included) with chance 1 at the game's kill rates,
+ * luck and rounding (`chanceOf`) — and (b) are paid with armies that would otherwise idle: the capture took no deploy
+ * of its own (`ps.expandSpent`; a deploy left unspent goes to the leftover's holds and margins; the leftover's #288
+ * ride is the leftover #288 itself says would idle there) and every source is an {@link idleSource}, so its armies
+ * stand on no hold, held bonus's border or garrison, and no other capture was refused them (every capture none can
+ * retake ranked ahead). Each with its line; planTurn plans again without them (`PlanInput.freeSkip`).
+ */
+export function freeSkipsOf(
+  pc: PlanCtx,
+  ps: Pick<PlanState, 'captured' | 'moves' | 'survivorsAt' | 'exposedRanked' | 'expandSpent'>,
+  threats: Pick<Threats, 'forceAt'>,
+): Map<number, string> {
+  const out = new Map<number, string>();
+  if (!freeSkipOn(pc)) return out;
+  for (const t of [...ps.exposedRanked].sort((a, b) => a - b)) {
+    if (!ps.captured.has(t) || ps.expandSpent.get(t) !== 0) continue;
+    const sent = ps.moves.filter((m) => m.kind === 'attack' && m.to === t);
+    if (!sent.length || !sent.every((m) => idleSource(pc, ps.captured, m.from))) continue;
+    const survivors = ps.survivorsAt.get(t);
+    if (survivors === undefined) continue;
+    const f = threats.forceAt(t, (n) => n !== t && ps.captured.has(n), { trend: false, allPlayers: false, nextTurn: true, deployCap: 0, seenOnly: true });
+    if (f === null || pc.chanceOf(f.threat, survivors) < 1) continue;
+    const from = [...new Set(sent.map((m) => pc.label(m.from)))].join(', ');
+    out.set(
+      t,
+      `Do not take ${pc.label(t)}: player ${f.player}'s stacks beside it retake it for free next turn (${f.threat} movable against the ${survivors} that would stand there: a sure win with no deploy), and the armies from ${from} would otherwise idle, so they stay (#978).`,
+    );
+  }
+  return out;
+}
+
+/** #978: whether a pass leaves `t` out (an earlier plan of this turn found it retaken for free); says why once. */
+export function freeSkipped(tgt: Pick<Targets, 'freeSkips'>, rationale: string[], t: number): boolean {
+  const line = tgt.freeSkips.get(t);
+  if (line === undefined) return false;
+  if (!rationale.includes(line)) rationale.push(line);
+  return true;
 }
