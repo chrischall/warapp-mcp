@@ -115,3 +115,56 @@ export function rideFirst<M extends { readonly to: number }>(ps: Pick<PlanState,
   }
   return best;
 }
+
+/** `PlanOptions.experiments` entry that restores #969's rank-last-only behaviour, before #978's skip (research). */
+export const LEGACY_EXPOSED_SKIP = 'legacy-exposed-skip';
+
+/** Whether #978's skip runs on this plan: only where #969's rank does, and not under `expand` (which ignores defence, as R3 does). */
+export const freeSkipOn = (pc: Pick<PlanCtx, 'opts' | 'noSplit' | 'goal'>): boolean =>
+  exposedLastOn(pc) &&
+  pc.goal !== 'expand' &&
+  pc.opts.exposedSkip !== false &&
+  pc.opts.experiments?.includes(LEGACY_EXPOSED_SKIP) !== true;
+
+/**
+ * #978, on the finished plan: the exposed captures (#969, `ps.exposedRanked`: no progress toward a bonus I can finish,
+ * no break, no denial) it keeps as expansion (`ps.expanded`) that the stacks beside them retake for free — their
+ * movable armies alone (no deploy; the force #969 reads) win against what stands there after every order of mine (the
+ * survivors, the leftover's #288 ride included) with chance 1 at the game's kill rates, luck and rounding
+ * (`chanceOf`). Such a capture is a no-progress step whose loss next turn is certain: what it lands is a free kill for
+ * the retaker, so its armies and any deploy it took are better spent elsewhere. Each with its line; planTurn plans
+ * again without them (`PlanInput.freeSkip`), where the deploy goes to the leftover's holds and margins and the sources
+ * keep their armies.
+ */
+export function freeSkipsOf(
+  pc: PlanCtx,
+  ps: Pick<PlanState, 'captured' | 'moves' | 'survivorsAt' | 'exposedRanked' | 'expanded'>,
+  threats: Pick<Threats, 'forceAt'>,
+): Map<number, string> {
+  const out = new Map<number, string>();
+  if (!freeSkipOn(pc)) return out;
+  for (const t of [...ps.exposedRanked].sort((a, b) => a - b)) {
+    // Neutrals only: an opponent's territory (#281's empty ones, #953's thin ones) is sized against its owner already.
+    if (!ps.captured.has(t) || !ps.expanded.has(t) || pc.territories.get(t)?.owner.kind !== 'neutral') continue;
+    const sent = ps.moves.filter((m) => m.kind === 'attack' && m.to === t);
+    const survivors = ps.survivorsAt.get(t);
+    if (!sent.length || survivors === undefined) continue;
+    const f = threats.forceAt(t, (n) => n !== t && ps.captured.has(n), { trend: false, allPlayers: false, nextTurn: true, deployCap: 0, seenOnly: true });
+    if (f === null || pc.chanceOf(f.threat, survivors) < 1) continue;
+    const armies = sent.reduce((n, m) => n + m.armies, 0);
+    const from = [...new Set(sent.map((m) => pc.label(m.from)))].join(', ');
+    out.set(
+      t,
+      `Do not take ${pc.label(t)}: player ${f.player}'s stacks beside it retake it for free next turn (${f.threat} movable against the ${survivors} that would stand there: a sure win with no deploy), and it advances no bonus I can finish, so the ${armies} it would send from ${from} are kept for holds and margins (#978).`,
+    );
+  }
+  return out;
+}
+
+/** #978: whether a pass leaves `t` out (an earlier plan of this turn found it retaken for free); says why once. */
+export function freeSkipped(tgt: Pick<Targets, 'freeSkips'>, rationale: string[], t: number): boolean {
+  const line = tgt.freeSkips.get(t);
+  if (line === undefined) return false;
+  if (!rationale.includes(line)) rationale.push(line);
+  return true;
+}

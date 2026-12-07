@@ -103,7 +103,9 @@ export function targetsPhase(
   );
   // #593: the bonuses an earlier plan of this turn advanced while conceding another member of them.
   const deadBonuses: ReadonlyMap<number, readonly number[]> = input.deadAdvance ?? new Map();
-  return { ...c4, denials, emptyEnemies, deadBonuses, weak };
+  // #978: the exposed captures an earlier plan of this turn found retaken for free.
+  const freeSkips: ReadonlyMap<number, string> = input.freeSkip ?? new Map();
+  return { ...c4, denials, emptyEnemies, deadBonuses, freeSkips, weak };
 }
 
 /**

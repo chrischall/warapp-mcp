@@ -56,9 +56,11 @@ export class ArenaRng {
 /**
  * A world-like map: a `w` × `h` grid of territories, each linked to its four neighbours and, at random,
  * a diagonal one, a few links cut (never disconnecting it); bonuses grown as contiguous regions of 2 to 6
- * territories worth their size less one (at least 1); `wastelands` territories start at 10.
+ * territories worth their size less one (at least 1); `wastelands` territories start at 10. `bigBonuses` (#978,
+ * research) grows regions of 6 to 14 worth a quarter of their size (at least 1): bonuses too costly to finish, the
+ * live shape the exposed-capture rules act on; the draws are the same, so a seed keeps its grid.
  */
-export function arenaMap(seed: number, w = 11, h = 10): { map: GameMap; wastelands: number[] } {
+export function arenaMap(seed: number, w = 11, h = 10, bigBonuses = false): { map: GameMap; wastelands: number[] } {
   const r = new ArenaRng(seed);
   const id = (x: number, y: number) => 1 + y * w + x;
   const links = new Map<number, Set<number>>();
@@ -90,7 +92,8 @@ export function arenaMap(seed: number, w = 11, h = 10): { map: GameMap; wastelan
   let bid = 1;
   for (const seedT of shuffle(r, ids)) {
     if (owner.has(seedT)) continue;
-    const size = r.int(2, 6);
+    const drawn = r.int(2, 6);
+    const size = bigBonuses ? 2 * drawn + 2 : drawn;
     const members = [seedT];
     owner.set(seedT, bid);
     while (members.length < size) {
@@ -100,7 +103,8 @@ export function arenaMap(seed: number, w = 11, h = 10): { map: GameMap; wastelan
       owner.set(n, bid);
       members.push(n);
     }
-    bonuses.push({ id: bid, name: `B${bid}`, value: Math.max(1, members.length - 1), territoryIds: members.sort((a, b) => a - b), bonusIds: [] });
+    const value = bigBonuses ? Math.max(1, Math.floor(members.length / 4)) : Math.max(1, members.length - 1);
+    bonuses.push({ id: bid, name: `B${bid}`, value, territoryIds: members.sort((a, b) => a - b), bonusIds: [] });
     bid++;
   }
   const wastelands = shuffle(r, ids).slice(0, Math.max(1, Math.round(ids.length / 18)));
@@ -293,6 +297,8 @@ export interface ArenaOptions {
   /** Map size (default 11 × 10). */
   width?: number;
   height?: number;
+  /** #978 (research): bonuses too costly to finish (`arenaMap`'s `bigBonuses`). */
+  bigBonuses?: boolean;
 }
 
 export interface ArenaResult {
@@ -311,7 +317,7 @@ const PLAYERS = [101, 202] as const;
 
 /** Play one game. */
 export function playArena(o: ArenaOptions): ArenaResult {
-  const { map, wastelands } = arenaMap(o.seed, o.width, o.height);
+  const { map, wastelands } = arenaMap(o.seed, o.width, o.height, o.bigBonuses);
   const g = buildGraph(map);
   const r = new ArenaRng(o.seed ^ 0x51ed);
   const maxTurns = o.maxTurns ?? 40;
@@ -447,6 +453,8 @@ export interface FfaArenaOptions {
   /** Map size (default: grows with the seats, about 50 territories each). */
   width?: number;
   height?: number;
+  /** #978 (research): bonuses too costly to finish (`arenaMap`'s `bigBonuses`). */
+  bigBonuses?: boolean;
 }
 
 export interface FfaSeatResult {
@@ -485,7 +493,7 @@ export function playArenaFfa(o: FfaArenaOptions): FfaArenaResult {
   if (n < 3 || n > FFA_PLAYERS.length) throw new Error(`an FFA arena game takes 3 to ${FFA_PLAYERS.length} bots`);
   const players: readonly number[] = FFA_PLAYERS.slice(0, n);
   const side = Math.ceil(Math.sqrt(n * 50));
-  const { map, wastelands } = arenaMap(o.seed, o.width ?? side + 1, o.height ?? side);
+  const { map, wastelands } = arenaMap(o.seed, o.width ?? side + 1, o.height ?? side, o.bigBonuses);
   const g = buildGraph(map);
   const r = new ArenaRng(o.seed ^ 0x51ed);
   const maxTurns = o.maxTurns ?? 40;

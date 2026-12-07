@@ -356,6 +356,12 @@ export interface PlanOptions {
    * breaks and #281 denials keep their rank); tests of other rules use it. Default on.
    */
   exposedLast?: boolean;
+  /**
+   * #978: `false` keeps every exposed capture #969 ranks last; on (the default), one the stacks beside it retake for
+   * free (a sure win with their movable armies alone, against what stands there after the plan's orders) is not taken:
+   * a no-progress step whose loss next turn is certain.
+   */
+  exposedSkip?: boolean;
   /** Research only (the arena, scripts/arena.mjs): named experimental rule changes, off by default. */
   experiments?: readonly string[];
   /**
@@ -669,6 +675,11 @@ export interface PlanInput {
    * conceded another member of them I hold, each with those members (plan/dead-advance.ts): none is advanced.
    */
   deadAdvance?: ReadonlyMap<number, readonly number[]>;
+  /**
+   * #978, set by planTurn (callers leave it out): the exposed captures an earlier plan of this turn made that the stacks
+   * beside them retake for free, each with the line that says so: none is taken (nor brought back by rule 4e or 4g).
+   */
+  freeSkip?: ReadonlyMap<number, string>;
   /**
    * #506, set by planTurn (callers leave it out): the borders whose 1v1 opening guard yields this turn, each with the
    * bonuses whose completion it yields to (`planGuarded`: a completion comes before the guard).

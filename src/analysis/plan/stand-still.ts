@@ -409,7 +409,8 @@ export function neverStandStill(
   let saveStep: { t: number; bonusId: number; cost: number } | undefined;
   /** #235: the stand-still warning, restated once the leftover has chosen where it stages. */
   let standStill: StandStillNote | undefined;
-  if (goal !== 'complete-bonus' && captured.size === 0) {
+  // #978: a plan made again without a capture retaken for free chose to stand still there: no fallback brings one back.
+  if (goal !== 'complete-bonus' && captured.size === 0 && tgt.freeSkips.size === 0) {
     const early = profile.phase === 'opening' || profile.phase === 'expansion';
     // In a 1v1 the strike stack (rule 0p.3c, #102) is contact's own answer: it attacks every turn.
     const strikeStackRuns = auto && profile.format === '1v1' && goal !== 'defend' && facing.size > 0;

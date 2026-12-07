@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // LOCAL research script (never in CI), #870: free-for-all arena games, one seat a variant of the planner and every
 // other seat today's planner, against the same seed played with today's planner on every seat (the baseline).
-// Usage: npm run build && node scripts/arena-ffa.mjs --players 3 --seeds 1-100 --fog --config weak-cleanup [--turns 40]
+// Usage: npm run build && node scripts/arena-ffa.mjs --players 3 --seeds 1-100 --fog --config weak-cleanup [--turns 40] [--big-bonuses]
 // `--config` is a comma list of `PlanOptions.experiments` names joined by `+` (`base` for the baseline alone).
 // Prints one JSON line per game: {players, seed, seat, config, turns, fog, result} (seat -1 for the baseline).
 // Summary: node scripts/arena-ffa.mjs --summarize games.jsonl [more.jsonl …] prints one JSON line per config and
@@ -30,20 +30,21 @@ const n = Number(opt('--players', '3'));
 const [lo, hi] = opt('--seeds', '1-10').split('-').map(Number);
 const turns = Number(opt('--turns', '40'));
 const fog = args.includes('--fog');
+const bigBonuses = args.includes('--big-bonuses'); // #978: bonuses too costly to finish
 const configs = opt('--config', 'base').split(',');
 
 for (let seed = lo; seed <= hi; seed++)
   for (const config of configs) {
     if (config === 'base') {
       const bots = Array.from({ length: n }, (_, i) => plannerBot(`p${i}`));
-      const result = playArenaFfa({ seed, bots, maxTurns: turns, fog });
+      const result = playArenaFfa({ seed, bots, maxTurns: turns, fog, bigBonuses });
       console.log(JSON.stringify({ players: n, seed, seat: -1, config, turns, fog, result }));
       continue;
     }
     const experiments = config.split('+');
     for (let seat = 0; seat < n; seat++) {
       const bots = Array.from({ length: n }, (_, i) => (i === seat ? plannerBot(config, { experiments }) : plannerBot(`p${i}`)));
-      const result = playArenaFfa({ seed, bots, maxTurns: turns, fog });
+      const result = playArenaFfa({ seed, bots, maxTurns: turns, fog, bigBonuses });
       console.log(JSON.stringify({ players: n, seed, seat, config, turns, fog, result }));
     }
   }
