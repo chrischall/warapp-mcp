@@ -317,9 +317,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   sent and read back through GameRefresh; the bonus check, a private message with `<a t=1>` and `<a b=1>` read back as
   both links with the text rendered by name). `warapp_send_chat` resolves
   `[[t:…]]` / `[[b:…]]` markers (id first, else the one case-insensitive exact name; unknown or shared names refused
-  before any send, listing ids) and, with `link_territories`, every whole-word territory name (longest first; never
-  inside a marker or token; a shared name refused); the map is read only then, and a message with nothing to link
-  is sent byte-identical. The preview adds `rendered`, `links` and `linksNote`; the read-back compares the wire text.
+  before any send, listing ids) and **by default (#995, owner decision 2026-12-09: recipients complained when names
+  stopped linking) every whole-word territory and bonus name** (longest first, a territory before a bonus of the same
+  name; never inside a marker or token). The default is lenient: a name two territories or two bonuses share stays
+  plain text, listed in the preview's `linkSkipped` (+ `linkSkippedNote`), and names under `AUTO_LINK_MIN_NAME` (3)
+  characters or with no letter are never auto-linked. `link_territories: true` is strict for territories (a shared territory name refuses the
+  send, as before), `false` links only the markers (the map read only for them). A message with nothing to link is
+  sent byte-identical. The preview adds `rendered`, `links` and `linksNote`; the read-back compares the wire text.
   `shown()` decodes tokens for `warapp_get_chat`, `warapp_chat_inbox` and the plan's chat (`links`; name from the
   cached map, `null` and the raw token kept when unknown). The interpreter's registration
   scan allows whitespace after `=` (the real bundle wraps `GameMessage`'s with CRLF).

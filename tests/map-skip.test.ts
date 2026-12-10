@@ -23,7 +23,8 @@ const CASES: Array<[tool: string, args: Record<string, unknown>, state: string]>
   ['warapp_surrender', { game_id: GAME }, 'Playing'],
   ['warapp_uncommit_turn', { game_id: GAME }, 'Playing'],
   ['warapp_get_chat', { game_id: GAME }, 'Playing'],
-  ['warapp_send_chat', { game_id: GAME, message: 'gl hf' }, 'Playing'],
+  // #995: a send links names by default, which needs the map; with linking off it reads none.
+  ['warapp_send_chat', { game_id: GAME, message: 'gl hf', link_territories: false }, 'Playing'],
   ['warapp_begin_turn', { game_id: GAME }, 'Playing'],
   ['warapp_scout_player', { game_id: GAME, player: 'Ann' }, 'Playing'],
 ];

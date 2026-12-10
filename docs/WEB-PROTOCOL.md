@@ -955,7 +955,7 @@ GameRefresh; bonus links by a private message carrying `<a t=1>` and `<a b=1>`, 
   else stays text. `ChatMessage` renders a territory chunk as the map's territory name (a link that centres the
   map on it), `(???)` when the map lacks the id.
 - This server: `src/chat-links.ts`. `warapp_send_chat` turns `[[t:<id or name>]]` / `[[b:<id or name>]]` (and,
-  with `link_territories`, every whole-word territory name) into the token; `warapp_get_chat` /
+  by default since #995, every whole-word territory and bonus name) into the token; `warapp_get_chat` /
   `warapp_chat_inbox` decode `<a ([tb])=(\d{1,10})>` into the name and `links: [{kind, id, name}]`, keeping the raw
   token for an id the map lacks.
 

@@ -8,8 +8,9 @@
 // and the bonus token are VERIFIED live (owner, 2026-11-23: sent messages read back through GameRefresh, the
 // links decoded and the text rendered by name).
 //
-// A caller writes `[[t:<id or name>]]` / `[[b:<id or name>]]` in a message; `link_territories` also links
-// every whole-word mention of a territory name. Names are other players' maps' words: callers delimit them.
+// A caller writes `[[t:<id or name>]]` / `[[b:<id or name>]]` in a message; auto-linking (warapp_send_chat's default
+// since #995, owner decision 2026-12-09) also links every whole-word mention of a territory or bonus name. Names are
+// other players' maps' words: callers delimit them.
 
 import { McpToolError } from '@chrischall/mcp-utils';
 import type { GameMap } from './normalize.js';
@@ -71,16 +72,55 @@ export function resolveChatLink(map: GameMap, kind: ChatLinkKind, input: string)
 const WORD = /[\p{L}\p{N}_]/u;
 const isWord = (c: string | undefined) => c !== undefined && WORD.test(c);
 
+/** #995: a name the default auto-linking leaves as plain text because two territories (or two bonuses) share it. */
+export interface SkippedChatLink {
+  kind: ChatLinkKind;
+  /** The text as the message wrote it. */
+  text: string;
+  /** Every id the name matches. */
+  ids: number[];
+}
+
+/** #995: in the lenient default, a name shorter than this, or with no letter, is never auto-linked ("12", "A"). */
+export const AUTO_LINK_MIN_NAME = 3;
+const linkable = (name: string) => name.length >= AUTO_LINK_MIN_NAME && /\p{L}/u.test(name);
+
+export interface AutoLinkOptions {
+  /** Link bonus names too (a name a territory also carries links the territory). */
+  bonuses: boolean;
+  /**
+   * Refuse a shared territory name (an explicit `link_territories: true`); else, and for a shared bonus name always,
+   * leave it plain and report it in `skipped`.
+   */
+  strict: boolean;
+}
+
 /**
- * Every whole-word, case-insensitive mention of a territory name in `text`, the longest name first where names
- * overlap at one place, scanning left to right (a match is never re-entered). A name two territories share is refused.
+ * Every whole-word, case-insensitive mention of a territory (and with `bonuses`, a bonus) name in `text`, the longest
+ * name first where names overlap at one place, scanning left to right (a match is never re-entered). A territory's
+ * name wins over a bonus of the same name. A name two territories (or two bonuses) share is refused when `strict`,
+ * else left as plain text and reported through `skip`; the lenient default also skips names under
+ * {@link AUTO_LINK_MIN_NAME} characters or with no letter.
  */
-function autoLink(text: string, map: GameMap, push: (wire: string, rendered: string, link?: ChatLink) => void): void {
-  const byName = new Map<string, Named[]>();
-  for (const t of map.territories) {
-    const k = t.name.trim().toLowerCase();
-    if (k) byName.set(k, [...(byName.get(k) ?? []), t]);
-  }
+function autoLink(
+  text: string,
+  map: GameMap,
+  push: (wire: string, rendered: string, link?: ChatLink) => void,
+  opts: AutoLinkOptions,
+  skip: (s: SkippedChatLink) => void,
+): void {
+  const byName = new Map<string, { kind: ChatLinkKind; items: Named[] }>();
+  const index = (kind: ChatLinkKind, items: readonly Named[]) => {
+    for (const t of items) {
+      const k = t.name.trim().toLowerCase();
+      if (!k || (!opts.strict && !linkable(k))) continue;
+      const had = byName.get(k);
+      if (!had) byName.set(k, { kind, items: [t] });
+      else if (had.kind === kind) had.items.push(t);
+    }
+  };
+  index('territory', map.territories);
+  if (opts.bonuses) index('bonus', map.bonuses);
   const names = [...byName.keys()].sort((a, b) => b.length - a.length);
   const lower = text.toLowerCase();
   let plain = '';
@@ -94,12 +134,20 @@ function autoLink(text: string, map: GameMap, push: (wire: string, rendered: str
       i++;
       continue;
     }
-    const hits = byName.get(hit)!;
-    if (hits.length > 1) throw ambiguous('territory', text.slice(i, i + hit.length), hits);
+    const { kind, items: hits } = byName.get(hit)!;
+    const written = text.slice(i, i + hit.length);
+    if (hits.length > 1) {
+      // A shared bonus name is never refused: an explicit `true` used to link territories only (#1004 review).
+      if (opts.strict && kind === 'territory') throw ambiguous(kind, written, hits);
+      skip({ kind, text: written, ids: hits.map((h) => h.id) });
+      plain += written;
+      i += hit.length;
+      continue;
+    }
     const t = hits[0]!;
     if (plain) push(plain, plain);
     plain = '';
-    push(token('territory', t.id), t.name, { kind: 'territory', id: t.id, name: t.name });
+    push(token(kind, t.id), t.name, { kind, id: t.id, name: t.name });
     i += hit.length;
   }
   if (plain) push(plain, plain);
@@ -112,14 +160,22 @@ export interface EncodedChat {
   rendered: string;
   /** The links, in the order they appear. */
   links: ChatLink[];
+  /** #995: shared names the lenient auto-linking left as plain text (absent when none). */
+  skipped?: SkippedChatLink[];
 }
 
 /**
- * A caller's message with its `[[t:…]]` / `[[b:…]]` markers (and, with `linkTerritories`, every territory name
- * it mentions) turned into the client's link tokens. With nothing to link the message comes back unchanged.
- * Throws a `McpToolError` (nothing sent) on a name that is unknown or ambiguous.
+ * A caller's message with its `[[t:…]]` / `[[b:…]]` markers (and, with `linkTerritories`, every territory name it
+ * mentions; with `linkBonuses` too, every bonus name) turned into the client's link tokens. With nothing to link the
+ * message comes back unchanged. Throws a `McpToolError` (nothing sent) on a marker that is unknown or ambiguous, and
+ * on an ambiguous auto-linked name unless `lenient` (#995: then it stays plain and is listed in `skipped`).
  */
-export function encodeChatLinks(message: string, map: GameMap, opts: { linkTerritories?: boolean } = {}): EncodedChat {
+export function encodeChatLinks(
+  message: string,
+  map: GameMap,
+  opts: { linkTerritories?: boolean; linkBonuses?: boolean; lenient?: boolean } = {},
+): EncodedChat {
+  const skipped: SkippedChatLink[] = [];
   let wire = '';
   let rendered = '';
   const links: ChatLink[] = [];
@@ -128,7 +184,8 @@ export function encodeChatLinks(message: string, map: GameMap, opts: { linkTerri
     rendered += r;
     if (link) links.push(link);
   };
-  const plainPart = (s: string) => (opts.linkTerritories ? autoLink(s, map, push) : push(s, s));
+  const autoOpts: AutoLinkOptions = { bonuses: opts.linkBonuses === true, strict: opts.lenient !== true };
+  const plainPart = (s: string) => (opts.linkTerritories ? autoLink(s, map, push, autoOpts, (x) => skipped.push(x)) : push(s, s));
   let at = 0;
   for (const m of message.matchAll(PROTECTED)) {
     plainPart(message.slice(at, m.index));
@@ -144,8 +201,9 @@ export function encodeChatLinks(message: string, map: GameMap, opts: { linkTerri
     }
   }
   plainPart(message.slice(at));
-  if (!links.length) return { wire: message, rendered: message, links: [] };
-  return { wire, rendered, links };
+  const extra = skipped.length ? { skipped } : {};
+  if (!links.length) return { wire: message, rendered: message, links: [], ...extra };
+  return { wire, rendered, links, ...extra };
 }
 
 /**

@@ -124,6 +124,41 @@ describe('encodeChatLinks with linkTerritories', () => {
   });
 });
 
+describe('the default auto-linking: territories and bonuses, lenient (#995)', () => {
+  const MAP3: GameMap = {
+    ...MAP,
+    territories: [...MAP.territories, { id: 30, name: 'A', connectedTo: [] }],
+    bonuses: [...MAP.bonuses, { id: 52, name: 'The North', value: 4, territoryIds: [1], bonusIds: [] }, { id: 53, name: 'Riverlands', value: 3, territoryIds: [], bonusIds: [] }, { id: 54, name: 'Riverlands', value: 2, territoryIds: [], bonusIds: [] }],
+  };
+  const lenient = (text: string) => encodeChatLinks(text, MAP3, { linkTerritories: true, linkBonuses: true, lenient: true });
+
+  it('links bonus names too, a territory winning over a bonus of the same name', () => {
+    expect(lenient('house stark holds the north from Moat Cailin').wire).toBe('<a b=5> holds <a b=52> from <a t=42>');
+  });
+
+  it('a shared name stays plain and is reported, never refused', () => {
+    const r = lenient('meet at Mistwood, then riverlands');
+    expect(r.wire).toBe('meet at Mistwood, then riverlands');
+    expect(r.links).toEqual([]);
+    expect(r.skipped).toEqual([
+      { kind: 'territory', text: 'Mistwood', ids: [2, 3] },
+      { kind: 'bonus', text: 'riverlands', ids: [53, 54] },
+    ]);
+  });
+
+  it('names under 3 characters or with no letter are never linked by default', () => {
+    expect(lenient('A is 12 of us').wire).toBe('A is 12 of us');
+    // The strict (explicit) mode still links them, as before.
+    expect(encodeChatLinks('12', MAP3, { linkTerritories: true }).wire).toBe('<a t=7>');
+  });
+
+  it('strict refuses a shared territory name only: a shared bonus name stays plain, as before bonuses were linked', () => {
+    expect(refusal(() => encodeChatLinks('Mistwood', MAP3, { linkTerritories: true, linkBonuses: true })).message).toMatch(/matches 2 territories/);
+    const r = encodeChatLinks('riverlands', MAP3, { linkTerritories: true, linkBonuses: true });
+    expect(r).toMatchObject({ wire: 'riverlands', skipped: [{ kind: 'bonus', ids: [53, 54] }] });
+  });
+});
+
 describe('decodeChatLinks', () => {
   it('plain text is unchanged, with no links', () => {
     for (const text of ['gl hf', 'a <a href=x> tag', '<a t=> empty', '<a t=12345678901> too long', '<a x=1>']) {
