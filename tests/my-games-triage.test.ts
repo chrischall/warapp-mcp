@@ -233,6 +233,22 @@ describe('storedPlanOf (#791)', () => {
   });
 });
 
+describe('storedPlanOf calibration basis (#986)', () => {
+  it("names the outlook's own undamped calibration beside its strongest estimate", () => {
+    const turn = { mine: 1, low: 1, high: 1, ratio: { low: 1, high: 1 }, state: 'even' as const };
+    const latest = { turn: 11, state: 'even' as const, heldTurns: 1, basis: '' };
+    const calibration = { tracked: 55, band: '0-25', geoMean: 0.27, damping: 1 };
+    const income = { mine: 107, low: 55, high: 204, estimate: 204, lean: 'behind', calibrated: true, calibration };
+    const out = storedPlanOf({ gameId: 1, playerId: 2, turns: { '11': { ...turn, income } }, latest }) as { plan: { strongest: Record<string, unknown> } };
+    expect(out.plan.strongest).toMatchObject({ estimate: 204, calibration });
+    expect(out.plan.strongest.calibrationNote).toMatch(/undamped.*opponents\[\]\.estimate damps/);
+    const bare = storedPlanOf({ gameId: 1, playerId: 2, turns: { '11': { ...turn, income: { ...income, calibration: undefined } } }, latest }) as {
+      plan: { strongest: Record<string, unknown> };
+    };
+    expect(bare.plan.strongest.calibrationNote).toBeUndefined();
+  });
+});
+
 describe('compactOutlookOf (#852)', () => {
   const turn = { mine: 1, low: 1, high: 1, ratio: { low: 1, high: 1 }, state: 'even' as const };
   const income = { mine: 10, low: 18, high: 30, estimate: 24, lean: 'behind', calibrated: true };

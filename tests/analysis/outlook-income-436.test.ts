@@ -129,6 +129,9 @@ describe('outlook incomes (#436)', () => {
     const inc = o.turns.at(-1)!.income!;
     expect(inc.calibrated).toBe(true);
     expect(inc.theirs.estimate).toBe(Math.round(low / 0.3));
+    // #986: the basis rides along, undamped.
+    expect(inc.calibration).toEqual({ tracked: low, band: '25-50', geoMean: 0.3, damping: 1 });
+    expect(plain.turns.at(-1)!.income!.calibration).toBeUndefined();
     expect(inc.ratio.low).toBeLessThanOrEqual(INCOME_BEHIND_RATIO);
     expect(inc.ratio.high!).toBeGreaterThanOrEqual(INCOME_AHEAD_RATIO);
     expect(inc.lean).toBe('unknown');

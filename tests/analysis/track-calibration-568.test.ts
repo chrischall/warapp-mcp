@@ -8,6 +8,7 @@ import { trackOpponents } from '../../src/analysis/opponents.js';
 import { enemyDeployEstimates, FFA_TRACK_CALIBRATION_DAMPING, planTurn, TRACK_CALIBRATION_DAMPING, trackCalibrationDampingFor, trackCalibrationFactor, type PlannerSettings } from '../../src/analysis/planner.js';
 import type { OutlookCalibration } from '../../src/analysis/outlook.js';
 import type { GameMap } from '../../src/normalize.js';
+import { opponentIncomesView } from '../../src/tools/plan-brief.js';
 import { board, fogged, mine } from './helpers.js';
 
 const ME = 10;
@@ -73,6 +74,11 @@ describe('the tracked figure, calibrated', () => {
     // Lower 30, upper 40 (the most it could earn), midpoint 35; weight 0.5 from 30: 30 + ceil(2.5) = 33.
     expect(e).toMatchObject({ tracked: 30, estimate: 33 });
     expect(e!.thinEvidence).toMatchObject({ lower: 30, upper: 40, midpoint: 35, toward: 30, figure: 33 });
+    // #986: the opponent row says the tracked figure was calibrated, and from what.
+    const [row] = opponentIncomesView([e!], (id) => ({ id, name: null }), () => true);
+    expect(row!.calibration).toEqual({ from: 15, band: '25-50', geoMean: 0.25, damping: 0.5, figure: 30 });
+    const [plain] = opponentIncomesView(enemyDeployEstimates(g, at(55), ME, STD, at(40), tracks, undefined, { turn: 4 }), (id) => ({ id, name: null }), () => true);
+    expect(plain).not.toHaveProperty('calibration');
   });
 
   it('never above what it could earn', () => {

@@ -91,6 +91,8 @@ export function compactPlan(s: Rec, includeOrders: boolean): Rec {
     source: o.source,
     ...(isRecord(o.range) ? { range: [o.range.low, o.range.high] } : {}),
     ...(o.coverage !== undefined ? { coverage: o.coverage } : {}),
+    // #986: raised from this tracked figure by past games' calibration (damped; the outlook's is not).
+    ...(isRecord(o.calibration) ? { calibratedFrom: o.calibration.from } : {}),
   }));
   // Only the borders that do not hold against the full deploy (or cannot be judged): the ones that need a decision.
   const weak = arr(s.borders).filter((b) => b.holdable !== true);

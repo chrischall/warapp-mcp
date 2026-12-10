@@ -240,6 +240,18 @@ export function opponentIncomesView(estimates: readonly EnemyDeployEstimate[], p
       ...(e.thinEvidence ? { range: { low: e.thinEvidence.lower, high: e.thinEvidence.upper } } : {}),
       ...(e.coverage ? { coverage: Math.round(e.coverage.share * 100) / 100 } : {}),
       ...(e.card ? { cardBonus: e.card.armies } : {}),
+      // #986: a tracked figure raised by past games' calibration says so, with its basis.
+      ...(e.trackCalibration
+        ? {
+            calibration: {
+              from: e.trackCalibration.raw,
+              band: e.trackCalibration.band,
+              geoMean: Math.round(e.trackCalibration.geoMean * 1000) / 1000,
+              damping: e.trackCalibration.damping,
+              figure: e.trackCalibration.figure,
+            },
+          }
+        : {}),
     }));
 }
 
