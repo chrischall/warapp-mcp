@@ -4164,7 +4164,14 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       if (structured && brief) {
         // Play-session request: warapp_turn_queue's one line of the capturing turns to each next card, from this read.
         const cardsNext = cardsNextLine(cardState(info, handOwners(game, me), game.settings, currentTurn(game)));
-        return respond('compact', VIEWS, () => ({ ...structuredAnswer(brief), ...(cardsNext ? { cardsNext } : {}) }));
+        // #985: `facts` and `strategy` asked for come too (strategy folded as the lean default folds it): a named
+        // argument is never silently dropped.
+        return respond('compact', VIEWS, () => ({
+          ...structuredAnswer(brief),
+          ...(cardsNext ? { cardsNext } : {}),
+          ...(strategyView ? { strategy: leanStrategy(strategyView) } : {}),
+          ...(factsView ? { facts: factsView } : {}),
+        }));
       }
       // The lean default (owner, 2026-12-04): what the play loop reads, every list capped and counted.
       if (lean && brief)

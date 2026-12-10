@@ -195,6 +195,17 @@ describe('warapp_plan_turn answers with the lean structured view by default', ()
     expect(payload<{ strategy: Rec }>(await call({ strategy: true, view: 'full' })).strategy).toHaveProperty('steps');
   });
 
+  it('structured: true carries `strategy` (folded) and `facts` when asked for (#985)', async () => {
+    h = await harnessFor(smallGame(), SMALL_BOARD, [ANN.inGame, BOB.inGame]);
+    const plain = payload<Rec>(await call({ structured: true }));
+    expect(plain).not.toHaveProperty('strategy');
+    expect(plain).not.toHaveProperty('facts');
+    const asked = payload<Rec>(await call({ structured: true, strategy: true, facts: ['me'] }));
+    expect(asked.strategy).toMatchObject({ options: expect.any(Object), more: LEAN_STRATEGY_MORE });
+    expect(asked.facts).toMatchObject({ me: expect.any(Object) });
+    expect(asked.orders).toEqual(plain.orders);
+  });
+
   it('view "full", structured: false and structured: true keep their own answers', async () => {
     h = await harnessFor(smallGame(), SMALL_BOARD, [ANN.inGame, BOB.inGame]);
     const full = payload<Rec>(await call({ view: 'full' }));
