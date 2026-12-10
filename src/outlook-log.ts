@@ -99,6 +99,15 @@ const logged = (e: OutlookEvidence): LoggedEvidence => ({
   thin: e.thin,
 });
 
+/** #984: the hopeless streak as the log keeps it beside the latest outlook: counts and flags, ids only. */
+export interface LoggedHopelessStreak {
+  streak: number;
+  solidStreak: number;
+  needed: number;
+  hopeless: boolean;
+  allied?: number[];
+}
+
 /** The log as read back: the outlook log's turns and latest outlook, the result and the loss. */
 export interface OutlookLog {
   gameId: number;
@@ -115,6 +124,8 @@ export interface OutlookLog {
     evidence?: LoggedEvidence;
     /** #436: the surrender line (advice only) on the newest turn, when under it. */
     surrenderLine?: { crossed: boolean; turnsBelow: number; line: number; thin?: true };
+    /** #984: the hopeless streak on the newest turn (advice only; its check is that turn's `hopeless`). */
+    hopeless?: LoggedHopelessStreak;
   };
   /** My GameFeed state once the game was seen finished (e.g. `Won`, `Eliminated`, `SurrenderAccepted`). */
   result?: string;
@@ -278,6 +289,18 @@ function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
               turnsBelow: outlook.surrenderLine.turnsBelow,
               line: outlook.surrenderLine.line,
               ...(outlook.surrenderLine.thin ? { thin: true as const } : {}),
+            },
+          }
+        : {}),
+      // #984: the hopeless streak, so the turn queue and the lean plan carry it every turn.
+      ...(outlook.hopeless
+        ? {
+            hopeless: {
+              streak: outlook.hopeless.streak,
+              solidStreak: outlook.hopeless.solidStreak,
+              needed: outlook.hopeless.needed,
+              hopeless: outlook.hopeless.hopeless,
+              ...(outlook.hopeless.allied ? { allied: [...outlook.hopeless.allied] } : {}),
             },
           }
         : {}),

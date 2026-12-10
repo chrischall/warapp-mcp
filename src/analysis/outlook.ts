@@ -207,11 +207,17 @@ export const ARMY_LEAD_AHEAD_RATIO = 3;
 /** #436: consecutive turns under the line before the surrender line is crossed (owner). */
 export const SURRENDER_TURNS = 3;
 /**
- * Owner decision 2026-12-06: when a game is hopeless, the one point at which surrender is advised — my income below this
- * share of the strongest's for {@link SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back.
- * Stated in the crossed line's advice only (the line itself crosses at {@link INCOME_BEHIND_RATIO}); nothing acts on it.
+ * Owner decision 2026-12-06, moved from a third to half 2026-12-09 (#994): when a game is hopeless, the one point at
+ * which surrender is advised — my side's income below this share of the strongest side's for
+ * {@link HOPELESS_SOLID_TURNS} turns running on a solid read (or {@link HOPELESS_CALIBRATED_TURNS} when only the
+ * calibrated estimate puts me below), with no bonus or ally path back. Stated in the outlook and the crossed line's
+ * advice only (the line itself crosses at {@link INCOME_BEHIND_RATIO}); nothing acts on it.
  */
-export const SURRENDER_HOPELESS_RATIO = 1 / 3;
+export const SURRENDER_HOPELESS_RATIO = 1 / 2;
+/** #994 (owner 2026-12-09): straight turns below {@link SURRENDER_HOPELESS_RATIO}, every one a solid read, that make a game hopeless. */
+export const HOPELESS_SOLID_TURNS = 2;
+/** #994 (owner 2026-12-09): straight turns below it when some rest on the calibrated estimate alone (a `thin` read). */
+export const HOPELESS_CALIBRATED_TURNS = 3;
 /**
  * #623: turns that never count toward the surrender line, at least. An opening is no evidence of a lost game:
  * nobody has completed much, and the income estimates rest on a sliver of each frontier. Unmeasured.
@@ -380,10 +386,13 @@ export interface LoggedIncomeTurn {
 
 /**
  * #955 (owner rule 2026-12-06): how one turn's hopeless check was read. `opening`: a turn of the opening
- * ({@link surrenderOpeningTurns}); `thin`: below a third on an estimate the evidence does not back ({@link hopelessThin});
- * else `solid`. A thin or opening turn neither counts toward the streak nor resets it.
+ * ({@link surrenderOpeningTurns}); `thin`: below half only on an estimate the evidence does not back ({@link hopelessThin});
+ * else `solid`. An opening turn neither counts toward the streak nor resets it; a thin turn counts toward the longer
+ * calibrated streak ({@link HOPELESS_CALIBRATED_TURNS}) and ends the solid one (#994). `prior`: thin, but the lifted
+ * figure is the plan's own estimate (the fog prior or thin evidence's upper range), not the calibrated one: the owner's
+ * longer streak is for the calibrated estimate only, so it neither counts nor resets, as the opening.
  */
-export type HopelessRead = 'solid' | 'thin' | 'opening';
+export type HopelessRead = 'solid' | 'thin' | 'prior' | 'opening';
 
 /** #955: one turn's hopeless check, as the outlook makes it and the outlook log keeps it (ids and figures only). */
 export interface HopelessCheck {
@@ -396,23 +405,30 @@ export interface HopelessCheck {
   /** The strongest side's frontier coverage (the lowest of its players'; `null`: not measured). */
   coverage: number | null;
   read: HopelessRead;
-  /** mySide below {@link SURRENDER_HOPELESS_RATIO} × theirSide. */
+  /** mySide below {@link SURRENDER_HOPELESS_RATIO} × theirSide (half). */
   below: boolean;
   members: { mine: number[]; theirs: number[] };
 }
 
 /**
- * #955: the hopeless streak (ADVICE ONLY; nothing acts on it): the latest turn's check and the consecutive solid turns
- * below a third, ending at the latest turn ({@link hopelessStreak}).
+ * #955: the hopeless streak (ADVICE ONLY; nothing acts on it): the latest turn's check and the consecutive turns below
+ * half, ending at the latest turn ({@link hopelessStreak}).
  */
 export interface HopelessStreak extends HopelessCheck {
   turn: number;
+  /** #994: the consecutive turns below half, solid or thin (an opening turn skipped). */
   streak: number;
+  /** #994: of those, the consecutive solid ones ending at the latest turn. */
+  solidStreak: number;
+  /** {@link HOPELESS_SOLID_TURNS} while every turn of the streak is solid, else {@link HOPELESS_CALIBRATED_TURNS}. */
   needed: number;
   solid: boolean;
-  /** The streak is at least `needed`, the latest turn solid and below, and no bonus in reach closes the gap to a third. */
+  /**
+   * The latest turn below half and not the opening, with {@link HOPELESS_SOLID_TURNS} solid turns running or
+   * {@link HOPELESS_CALIBRATED_TURNS} turns running, and no bonus in reach closing the gap to half.
+   */
   hopeless: boolean;
-  /** The largest bonus in reach that would bring my side to a third. */
+  /** The largest bonus in reach that would bring my side to half. */
   closer?: BonusInReach;
   /**
    * My active allies still in the game (an agreement active or in notice): never surrender while one stands (owner rule
@@ -422,9 +438,9 @@ export interface HopelessStreak extends HopelessCheck {
 }
 
 /**
- * #955: a turn below a third is a thin read when the strongest side's estimate is lifted above its tracked (or visible)
+ * #955: a turn below half is a thin read when the strongest side's estimate is lifted above its tracked (or visible)
  * figure, its frontier coverage is under {@link SURRENDER_EVIDENCE_COVERAGE} (or unmeasured), and the tracked figure
- * alone would not put me below a third: the surrender line's own gate ({@link thinLineRead}) at a third. Pure.
+ * alone would not put me below half: the surrender line's own gate ({@link thinLineRead}) at half. Pure.
  */
 export const hopelessThin = (mySide: number, theirs: { estimate: number; low: number }, coverage: number | null): boolean =>
   mySide < SURRENDER_HOPELESS_RATIO * theirs.estimate &&
@@ -432,7 +448,7 @@ export const hopelessThin = (mySide: number, theirs: { estimate: number; low: nu
   thinRead(coverage) &&
   !(mySide < SURRENDER_HOPELESS_RATIO * theirs.low);
 
-const HOPELESS_READS: readonly string[] = ['solid', 'thin', 'opening'];
+const HOPELESS_READS: readonly string[] = ['solid', 'thin', 'prior', 'opening'];
 
 /** #955: a logged check's read, or `undefined` when absent or unusable (a bad entry is ignored, never trusted). */
 export function loggedHopeless(x: unknown): Pick<HopelessCheck, 'read' | 'below'> | undefined {
@@ -442,21 +458,42 @@ export function loggedHopeless(x: unknown): Pick<HopelessCheck, 'read' | 'below'
 }
 
 /**
- * #955: the consecutive solid turns below a third, ending at `latest`: walking back over `checkAt(turn)`, a solid turn
- * below counts, a solid turn at or above a third ends the streak, a thin or opening turn is skipped (neither counted nor
- * ending it), and a turn with no check (not planned, or logged before #955) ends it. Pure.
+ * #955, #994: the consecutive turns below half ending at `latest`, walking back over `checkAt(turn)`: a solid or thin turn
+ * below counts (`streak`), one at or above half ends it, an opening or `prior` turn is skipped (neither counted nor ending it), and
+ * a turn with no check (not planned, or logged before #955) ends it. `solid` is the run of solid turns below from
+ * `latest` back to the first thin one. Pure.
  */
-export function hopelessStreak(checkAt: (turn: number) => Pick<HopelessCheck, 'read' | 'below'> | undefined, latest: number): number {
-  let n = 0;
+export function hopelessStreak(
+  checkAt: (turn: number) => Pick<HopelessCheck, 'read' | 'below'> | undefined,
+  latest: number,
+): { streak: number; solid: number } {
+  let streak = 0;
+  let solid = 0;
+  let solidOpen = true;
   for (let t = latest; t >= 0; t--) {
     const c = checkAt(t);
     if (!c) break;
-    if (c.read !== 'solid') continue;
+    if (c.read === 'opening' || c.read === 'prior') continue;
     if (!c.below) break;
-    n++;
+    streak++;
+    if (c.read === 'solid' && solidOpen) solid++;
+    else solidOpen = false;
   }
-  return n;
+  return { streak, solid };
 }
+
+/** #994: the run the hopeless text names. */
+const HOPELESS_RUN_TEXT = `${HOPELESS_SOLID_TURNS} turns running on a solid read (${HOPELESS_CALIBRATED_TURNS} when only the calibrated estimate puts my side below)`;
+
+/** #994: "N of M turns so far" for a streak, solid or calibrated. */
+export const hopelessCountText = (h: Pick<HopelessStreak, 'streak' | 'solidStreak' | 'needed'>): string =>
+  h.needed === HOPELESS_SOLID_TURNS
+    ? `${h.solidStreak} solid turn${h.solidStreak === 1 ? '' : 's'} below half so far, ${h.needed} needed`
+    : `${h.streak} turn${h.streak === 1 ? '' : 's'} below half so far, some on the calibrated estimate alone, ${h.needed} needed`;
+
+/** #994: whether a streak makes the game hopeless by its length alone (the latest turn's own gates aside). Pure. */
+export const hopelessMet = (s: { streak: number; solid: number }): boolean =>
+  s.solid >= HOPELESS_SOLID_TURNS || s.streak >= HOPELESS_CALIBRATED_TURNS;
 
 /**
  * Owner decision 2026-12-06: whether a logged turn was a thin read. Marked, it was; unmarked, it is told from the
@@ -1797,7 +1834,13 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     }
     const below = side.theirSide > 0 && side.mySide < SURRENDER_HOPELESS_RATIO * side.theirSide;
     const read: HopelessRead =
-      t.turn <= openingTurns ? 'opening' : hopelessThin(side.mySide, { estimate: side.theirSide, low: side.low }, side.coverage) ? 'thin' : 'solid';
+      t.turn <= openingTurns
+        ? 'opening'
+        : hopelessThin(side.mySide, { estimate: side.theirSide, low: side.low }, side.coverage)
+          ? x.planned
+            ? 'prior'
+            : 'thin'
+          : 'solid';
     return {
       turn: t.turn,
       mySide: round2(side.mySide),
@@ -1817,7 +1860,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const windowCheck = new Map(hopelessChecks.map((c) => [c.turn, c]));
     const checkAt = (turn: number) =>
       turn === last.turn ? lastCheck : (loggedHopeless(input.surrenderLog?.[String(turn)]?.hopeless) ?? windowCheck.get(turn));
-    const streak = hopelessStreak(checkAt, last.turn);
+    const run = hopelessStreak(checkAt, last.turn);
     const closer = (last.bonusesInReach ?? []).find((b) => lastCheck.mySide + b.value >= SURRENDER_HOPELESS_RATIO * lastCheck.theirSide);
     const solid = lastCheck.read === 'solid';
     const { turn: _t, ...check } = lastCheck;
@@ -1825,10 +1868,11 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     hopelessView = {
       turn: last.turn,
       ...check,
-      streak,
-      needed: SURRENDER_TURNS,
+      streak: run.streak,
+      solidStreak: run.solid,
+      needed: run.solid === run.streak ? HOPELESS_SOLID_TURNS : HOPELESS_CALIBRATED_TURNS,
       solid,
-      hopeless: streak >= SURRENDER_TURNS && solid && lastCheck.below && !closer,
+      hopeless: (lastCheck.read === 'solid' || lastCheck.read === 'thin') && lastCheck.below && hopelessMet(run) && !closer,
       ...(closer ? { closer } : {}),
       ...(allied.length ? { allied } : {}),
     };
@@ -1869,16 +1913,16 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const sideText = (ids: readonly number[], first: string) =>
       ids.length > 1 ? `${first} with ${ids.slice(1).map((id) => `player ${id}`).join(', ')}` : `${first} alone`;
     const hopelessText = hopeless
-      ? `hopeless: my side's income (${sideText(hopeless.members.mine, 'me')}) below a third of the strongest side's (${sideText(
+      ? `hopeless: my side's income (${sideText(hopeless.members.mine, 'me')}) below half of the strongest side's (${sideText(
           hopeless.members.theirs,
           `player ${hopeless.members.theirs[0]}`,
-        )}), ~${hopeless.mySide} against ~${hopeless.theirSide} now (a third is ~${round2(SURRENDER_HOPELESS_RATIO * hopeless.theirSide)}), for ${SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back.`
-      : `hopeless (below a third of ${who}'s income, now ~${round2(SURRENDER_HOPELESS_RATIO * lastIncome.theirs.estimate)}, for ${SURRENDER_TURNS} turns running, on a solid read, with no bonus or ally path back).`;
+        )}), ~${hopeless.mySide} against ~${hopeless.theirSide} now (half is ~${round2(SURRENDER_HOPELESS_RATIO * hopeless.theirSide)}), for ${HOPELESS_RUN_TEXT}, with no bonus or ally path back.`
+      : `hopeless (below half of ${who}'s income, now ~${round2(SURRENDER_HOPELESS_RATIO * lastIncome.theirs.estimate)}, for ${HOPELESS_RUN_TEXT}, with no bonus or ally path back).`;
     const advice = thinText
       ? thinText
       : crossed
       ? `Surrender line crossed (advice only; the server never acts on it): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap. This is a warning, not a call to surrender now: look for alliances and a way back first, and surrender only when the game is ${hopelessText}${
-          hopelessView ? ` Hopeless check (${hopelessView.streak} of ${SURRENDER_TURNS} solid turns so far): ${
+          hopelessView ? ` Hopeless check (${hopelessCountText(hopelessView)}): ${
               hopelessView.hopeless
                 ? hopelessView.allied
                   ? `met, but an active truce or alliance (${hopelessView.allied.map((id) => `player ${id}`).join(', ')}): do not surrender`

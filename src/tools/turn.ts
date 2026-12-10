@@ -4314,8 +4314,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
                 ...(outlook.turns.at(-1)?.income ? { income: outlook.turns.at(-1)!.income } : {}),
                 ...(outlook.pace ? { pace: outlook.pace } : {}),
                 ...(outlook.surrenderLine ? { surrenderLine: outlook.surrenderLine } : {}),
-                // #955: the hopeless streak (advice only), once a solid turn below a third counts; full always has it.
-                ...(outlook.hopeless && outlook.hopeless.streak >= 1 ? { hopeless: outlook.hopeless } : {}),
+                // #955, #984: the hopeless check and streak (advice only), every turn it is made.
+                ...(outlook.hopeless ? { hopeless: outlook.hopeless } : {}),
               },
         // Part D: the opponent reads (reported only, never planned on); absent when none is at the bar.
         ...(reads?.filter((r) => inScope(r.id)).length

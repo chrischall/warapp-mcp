@@ -60,9 +60,9 @@ describe('outlook incomes (#436)', () => {
     // Owner 2026-12-06 ("reword"): a crossed line is a warning, never a call to surrender now.
     expect(o.surrenderLine!.advice).toMatch(/a warning, not a call to surrender now/);
     expect(o.surrenderLine!.advice).toMatch(/alliances.*way back/);
-    // Owner 2026-12-06: hopeless is defined in the advice, at a third of the leader's income for SURRENDER_TURNS turns.
-    expect(SURRENDER_HOPELESS_RATIO).toBeCloseTo(1 / 3);
-    expect(o.surrenderLine!.advice).toMatch(/hopeless \(below a third of .* for 3 turns running, on a solid read, with no bonus or ally path back\)/);
+    // Owner 2026-12-09 (#994): hopeless is defined in the advice, at half of the leader's income for 2 solid turns (3 calibrated).
+    expect(SURRENDER_HOPELESS_RATIO).toBeCloseTo(1 / 2);
+    expect(o.surrenderLine!.advice).toMatch(/hopeless \(below half of .* for 2 turns running on a solid read \(3 when only the calibrated estimate puts my side below\), with no bonus or ally path back\)/);
     expect(o.basis).toMatch(/Surrender line crossed/);
   });
 
