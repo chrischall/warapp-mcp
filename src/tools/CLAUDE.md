@@ -498,7 +498,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `pickOverlap`, `picksLost`). Stages: picking (my list, teammates' lists, overlap, shared bonuses), turn 1 (the
   picks my kept list lost, `readAward` computed without writing), each turn (incomes and basis, deploys and
   attacks, asks, offers = `team.support`, cards, conflicts; `conflicts.read: null` = no teammate orders read; a
-  `bonus` conflict is their attack into a bonus my plan completes, or captures into a direct member of: `completes`).
+  `bonus` conflict is their attack into a bonus my plan completes, `completes: true`; #993: a bonus my orders only capture into, merely shared with a teammate, is no conflict).
   #956: every turn brief carries `teammateOrders`, one row per teammate (`teammateOrdersStatus`, `src/team-orders.ts`;
   `src/tools/teammate-orders-view.ts`): its entered orders by name (`read`), else `unavailable` with a `reason` —
   `ai`, `out`, `no-order-list`, `none-entered` (not committed, nothing sent: verified V5 shape) or `committed-not-sent`

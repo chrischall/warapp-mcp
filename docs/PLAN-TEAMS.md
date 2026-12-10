@@ -706,8 +706,8 @@ nothing — no board cache, no outlook; `opponents` lists every opponent still p
 `mustGoFirst` under a cyclic order) and each conceded border of mine a teammate's stack borders (`cover`: advice to
 them — a move onto my territory is V7); `offers` are the plan's `team.support`; `cards` the plays (with an advised
 Order Priority) and discards, and the cards left to a teammate (C3.7); `conflicts.list` has `same-target` (we both
-attack it, unless a joint capture — `joint`), `bonus` (their attack in a bonus my plan completes — `completes: true` — or, G3, a positive bonus one of my
-planned attacks goes into a direct member of — `completes: false`; superbonuses only when completed), `attacks-me`
+attack it, unless a joint capture — `joint`), `bonus` (their attack in a bonus my plan completes — `completes: true`; G3's `completes: false`, a bonus one of my
+planned attacks merely goes into, was dropped by #993 as a false positive on territories my orders never touch), `attacks-me`
 (`attack_teammates` onto mine) and `onto-mine` (a plain order onto mine, V7), with `conflicts.read: null` when no
 teammate's orders were read (unknown). Third-party names go through `untrustedText`. **Joining:** `warapp_join_game`
 takes `team` (implies `allow_team`): refused outside a team game, with random teams, and when the team has no open

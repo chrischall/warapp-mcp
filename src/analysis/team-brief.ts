@@ -95,15 +95,12 @@ export function briefConflicts(input: {
   };
   const myAttacks = new Map<number, number>();
   for (const m of moves) if (m.kind === 'attack') myAttacks.set(m.to, (myAttacks.get(m.to) ?? 0) + m.armies);
-  // The bonus my plan works toward at each territory: one it completes first (superbonuses flattened), else a
-  // positive bonus with one of my attack targets among its own members (G3: not only completions).
+  // The bonus my plan completes at each territory (superbonuses flattened). #993: only a completion; a bonus my orders
+  // merely capture into (G3's `completes: false`) is no conflict — a bonus shared with a teammate fired on territories
+  // my orders never touch, and the turn agents learned to ignore the warning.
   const working = new Map<number, { bonus: number; completes: boolean }>();
   const completed = [...bonusesCompleted].sort(byNum);
   for (const b of completed) for (const t of bonusTerritories(g, b)) if (!working.has(t)) working.set(t, { bonus: b, completes: true });
-  for (const b of [...g.bonusById.values()].sort((x, y) => x.id - y.id)) {
-    if (b.value <= 0 || completed.includes(b.id) || !b.territoryIds.some((t) => myAttacks.has(t))) continue;
-    for (const t of b.territoryIds) if (!working.has(t)) working.set(t, { bonus: b.id, completes: false });
-  }
   const out: BriefConflict[] = [];
   for (const e of mateEntries(board, allies)) {
     const theirAttacks = new Map<number, number>();

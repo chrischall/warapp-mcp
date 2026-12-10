@@ -124,7 +124,7 @@ describe('briefConflicts', () => {
     expect(out).toEqual([{ kind: 'bonus', bonus: 101, territory: 3, teammate: MATE, completes: true }]);
   });
 
-  it('their capture in a bonus my plan only advances (a capture into it, not completing it): still one holder (G3)', () => {
+  it('their capture in a bonus my plan only captures into, not completing it: no conflict (#993)', () => {
     const b = board([t(1, ME, 8), t(2, 'neutral', 1), t(3, 'neutral', 1), t(4, MATE, 9), t(5, 'neutral', 1)], [
       mateMoves([
         { from: 4, to: 3, armies: 5, mode: 'attack-transfer' },
@@ -133,8 +133,8 @@ describe('briefConflicts', () => {
       ]),
     ]);
     const out = briefConflicts({ g, board: b, me: ME, allies, moves: [attack(1, 2, 4)], bonusesCompleted: [] });
-    // A direct member of bonus 101 only: the superbonus 104 above it is no advance of mine.
-    expect(out).toEqual([{ kind: 'bonus', bonus: 101, territory: 3, teammate: MATE, completes: false }]);
+    // #993: their capture of 3 touches no territory my orders do; a bonus merely shared is no conflict.
+    expect(out).toEqual([]);
   });
 
   it('their order onto a territory of mine: an attack with attack_teammates, else a move whose effect is unverified', () => {
