@@ -937,8 +937,9 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   `game_ids` clears both, in one confirmation). `warapp_send_chat` posts publicly, to the user's team (`channel: "team"`, a team game only)
   or privately to one player (`to`; refused when the game turns private messages off) — through the
   bridge, after reading the game from GameFeed, both needed. To point at a place, write `[[t:<id or name>]]` for a territory
-  or `[[b:<id or name>]]` for a bonus (players see a clickable name), or pass `link_territories: true` to link
-  every territory name the message mentions; an unknown or shared name is refused with the ids to use. Read
+  or `[[b:<id or name>]]` for a bonus (players see a clickable name). Territory and bonus names are linked by
+  default; a name two places share stays plain and the preview lists it in `linkSkipped` (`link_territories: true`
+  refuses it instead, `false` links only the markers); an unknown or shared marker is refused with the ids to use. Read
   chat shows links by name in `text` and lists them in `links` (`{kind, id, name}`). Confirm-gated — a message reaches other
   players and cannot be unsent; `outcome` `confirmed` means war.app's reply shows it. Channels,
   the team channel and the push's chat flag (`chatActivity` in `warapp_wait_for_turn`) are

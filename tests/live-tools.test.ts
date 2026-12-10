@@ -1469,6 +1469,29 @@ describe('warapp_send_chat', () => {
     expect(s.sent[0]).toMatchObject({ text: '<a t=8193>, then <a t=8193> again' });
   });
 
+  it('links (#995): names are linked by default, bonuses too; false sends plain text', async () => {
+    const s = chatServer();
+    h = await liveHarness({ pages: SIGNED_IN_ANN, warapp: s.warapp });
+    await confirmed('warapp_send_chat', { game_id: GAME, message: 'Bay of Ice and House Stark' });
+    expect(s.sent[0]).toMatchObject({ text: '<a t=8193> and <a b=1>' });
+    await confirmed('warapp_send_chat', { game_id: GAME, message: 'Bay of Ice and House Stark', link_territories: false });
+    expect(s.sent[1]).toMatchObject({ text: 'Bay of Ice and House Stark' });
+  });
+
+  it('links (#995): a shared name warns by default and is sent plain; an explicit true still refuses it', async () => {
+    const s = chatServer();
+    h = await liveHarness({ pages: SIGNED_IN_ANN, warapp: s.warapp });
+    const preview = payload<{ preview: Record<string, unknown> }>(await h.call('warapp_send_chat', { game_id: GAME, message: 'meet at Mistwood' }));
+    expect(preview.preview).toMatchObject({ linkSkipped: [{ kind: 'territory', text: '⟦Mistwood⟧' }] });
+    expect((preview.preview.linkSkipped as Array<{ ids: number[] }>)[0]!.ids).toHaveLength(2);
+    await confirmed('warapp_send_chat', { game_id: GAME, message: 'meet at Mistwood' });
+    expect(s.sent[0]).toMatchObject({ text: 'meet at Mistwood' });
+    const strict = await h.call('warapp_send_chat', { game_id: GAME, message: 'meet at Mistwood', link_territories: true });
+    expect(strict.isError).toBe(true);
+    expect(textOf(strict)).toMatch(/matches 2 territories/);
+    expect(s.sent).toHaveLength(1);
+  });
+
   it('links: a plain message is sent byte-identical, with no links in the preview', async () => {
     const s = chatServer();
     h = await liveHarness({ pages: SIGNED_IN_ANN, warapp: s.warapp });

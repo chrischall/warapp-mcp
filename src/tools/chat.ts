@@ -281,6 +281,11 @@ const LINKS_NOTE =
   'Each link goes out as the client\'s token (`<a t=ID>` territory, `<a b=ID>` bonus) and players see the name from ' +
   'the map. Territory and bonus links are verified live (2026-11-23).';
 
+/** #995: the preview's note on a shared name the default linking left as plain text. */
+const LINK_SKIPPED_NOTE =
+  'These names match more than one place on the map, so they go as plain text. To link one, write it as ' +
+  '[[t:<id>]] / [[b:<id>]] with the id you mean.';
+
 /**
  * Which read answered: the web client or GameFeed. A web read that GameFeed's chat filled (#313) is still
  * `web`; the fill shows only in the additive `feedFill` / `filledFromGamefeed` (#321: no new value).
@@ -999,10 +1004,12 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         'the message (a game group holding all of them, or public), and a notice on one of three or more needs `rest` (ask the owner). ' +
         'Pass `automated: true` for a reply the owner did not tell you to send (e.g. an advice\'s `send`): it is refused ' +
         'unless WARAPP_CHAT_AUTOMATION is on (off by default: the owner sends replies), and even then it is confirm-gated. ' +
-        'Link a territory or bonus as players see it in the official client with `[[t:<id or name>]]` / `[[b:<id or name>]]` ' +
-        'in the message, or set `link_territories` to link every territory name it mentions: names resolve against the ' +
-        "game's map (exact, case-insensitive; an unknown or shared name is refused, listing the ids), and the preview shows " +
-        'the message as rendered with its `links`. Every send is confirmed with the two-step preview and `confirmToken`, ' +
+        'Territory and bonus names are linked by default, as the official client shows them (#995): every whole-word ' +
+        "mention of a name on the game's map goes out as a link; a name two territories or two bonuses share stays plain " +
+        'text with a `linkSkipped` warning in the preview. `[[t:<id or name>]]` / `[[b:<id or name>]]` link one place ' +
+        'exactly (an unknown or shared name is refused, listing the ids); `link_territories: false` links only those ' +
+        'markers, `true` refuses a shared name instead of skipping it. The preview shows the message as rendered with ' +
+        'its `links`. Every send is confirmed with the two-step preview and `confirmToken`, ' +
         'never an elicitation prompt (live, a client accepted one the owner never saw). ' +
         'The preview leads with `disclosures` when the message may reveal a recorded agreement to readers not known to ' +
         'know it, your own numbers, attack plans against a reader or their partner, or words from another private ' +
@@ -1027,8 +1034,10 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
           .boolean()
           .optional()
           .describe(
-            'true: also link every whole-word mention of a territory name in the message, repeats included (the longest ' +
-              'name where names overlap; never inside a [[…]] link). Default false.',
+            'Default (omitted): link every whole-word mention of a territory or bonus name, repeats included (the longest ' +
+              'name where names overlap, a territory before a bonus of the same name; never inside a [[…]] link; names ' +
+              'under 3 characters or with no letter left plain), a name two places share left plain with a warning. ' +
+              'true: the same, but a shared name refuses the send. false: link only [[t:…]] / [[b:…]] markers.',
           ),
         channel: z
           .enum(['public', 'team'])
@@ -1115,9 +1124,15 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         // settings say whether private messages are allowed. Commitments are checked on a plan: the map too.
         const promises = commitments?.length ? commitments : undefined;
         // Territory and bonus links resolve against the map (src/chat-links.ts); a message with none goes as written.
-        const linking = link_territories === true || hasChatLinkMarkers(message);
+        // #995 (owner decision 2026-12-09): names are linked by default, leniently (a shared name stays plain, warned);
+        // `true` links strictly, `false` links only the markers.
+        const autoLinking = link_territories !== false;
+        const linking = autoLinking || hasChatLinkMarkers(message);
         const feed = await ctx.client.getGame(gameId, { map: promises !== undefined || linking, settings: true });
-        const linked = linking ? encodeChatLinks(message, mapOf(feed), { linkTerritories: link_territories === true }) : undefined;
+        const linked = linking
+          ? encodeChatLinks(message, mapOf(feed), { linkTerritories: autoLinking, linkBonuses: autoLinking, lenient: link_territories === undefined })
+          : undefined;
+        const linkSkipped = linked?.skipped;
         const links = linked?.links.length ? linked : undefined;
         const text = links ? links.wire : message;
         if (text.length > MAX_CHAT_LENGTH) {
@@ -1334,6 +1349,12 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
                     rendered: untrustedBody(links.rendered),
                     links: links.links.map((l) => ({ ...l, name: l.name === null ? null : untrustedText(l.name) })),
                     linksNote: LINKS_NOTE,
+                  }
+                : {}),
+              ...(linkSkipped?.length
+                ? {
+                    linkSkipped: linkSkipped.map((x) => ({ kind: x.kind, text: untrustedText(x.text), ids: x.ids })),
+                    linkSkippedNote: LINK_SKIPPED_NOTE,
                   }
                 : {}),
               ...(auto ? { automated: true, automatedNote: 'An automated reply (WARAPP_CHAT_AUTOMATION is on): the owner did not ask for this message.' } : {}),
