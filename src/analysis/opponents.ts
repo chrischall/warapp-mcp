@@ -210,6 +210,11 @@ export interface ObservedTurn {
    * GameFeed history (its army counts are unverified).
    */
   topUp?: number;
+  /**
+   * #987: it took a territory of mine that turn (mine on the earlier board, its own on the later one, both in view).
+   * Such a turn is never quiet: a stack that deploys and attacks me out of it ends smaller, so its top-up reads 0.
+   */
+  tookFromMe?: true;
   /** Its observed deploy, capped at what it could earn ({@link ObservedTurn.cap}). */
   observed: number;
   /** The observed deploy before the cap ({@link ObservedTurn.measured} included). */
@@ -1614,6 +1619,16 @@ export function borderTopUp(g: MapGraph, before: BoardState, after: BoardState, 
   return most;
 }
 
+/** #987: whether `playerId` holds on `after` a territory that was mine on `before` (both owners shown). Pure. */
+export function tookFromMe(before: BoardState, after: BoardState, playerId: number, me: number): boolean {
+  const was = new Map(before.territories.map((t) => [t.territoryId, t]));
+  return after.territories.some((a) => {
+    const now = ownerShown(a);
+    const then = ownerShown(was.get(a.territoryId));
+    return now?.owner.kind === 'player' && now.owner.playerId === playerId && then?.owner.kind === 'player' && then.owner.playerId === me;
+  });
+}
+
 /**
  * Per opponent: its observed deploys turn by turn, an income estimate, the armies that must be
  * in the fog and the bonuses that could explain an income gap. Those visible on the newest
@@ -1827,11 +1842,13 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
       }
       const leadIncome = myArmies >= LEAD_ARMIES * itsArmies ? boardIncome(g, myLand, rules).total : null;
       const topUp = fromHistory.has(from) || fromHistory.has(to) ? undefined : borderTopUp(g, before, after, playerId, me);
+      const took = tookFromMe(before, after, playerId, me);
       observed.push({
         from,
         to,
         coverage: frontierCoverage(g, after, before, playerId),
         ...(topUp !== undefined ? { topUp } : {}),
+        ...(took ? { tookFromMe: true as const } : {}),
         ...(leadIncome !== null ? { leadIncome } : {}),
         observed: seenObserved,
         raw,

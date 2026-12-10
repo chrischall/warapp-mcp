@@ -1367,7 +1367,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   at its stacks there plus its largest top-up seen, except its most valuable border, which still holds against
   `QUIET_DEPLOY_SHARE` (0.5) of its deploy (`quietFloor`; owner decision the same day: the Italy opponent's next turn
   put ~12 of a ~17 deploy beside that stack), and what stands above that goes to captures (a "a quiet border, owner
-  request 2026-11-28" line). Not under `enemyDeploy`; a turn with no top-up read breaks the run. Its estimate is
+  request 2026-11-28" line). Not under `enemyDeploy`; a turn with no top-up read breaks the run, and so (#987) does a turn on which it took a territory of mine (`ObservedTurn.tookFromMe`, `tookFromMe`: a stack that deploys and attacks me out of it ends smaller, so its top-up read 0 while it was attacking me). A failed attack on me, which leaves no capture, is not read: my border's drop cannot be told from my own moves out without my orders. Its estimate is
   unchanged (past FFAs read low, never high: 79 samples, median 0.49 × the truth). Golden: 30 of 6253 plans changed,
   8 in their orders (19 by this rule, 11 by the note below), attack targets +2/−2, 1 fewer concession, next income
   lower on none where both plans state it. The lead step's "could spare" note (#203/#212) now says when the spare is
