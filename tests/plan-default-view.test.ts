@@ -145,9 +145,10 @@ const SMALL_BOUND = 7_500;
 const LARGE_BOUND = 13_000;
 /**
  * The 12-seat, 864-territory game over four turns (2026-12-05: at most 15,823 characters before the folds, 14,674 after;
- * 14,936 once the borders my orders move from are kept outside the cap).
+ * 14,936 once the borders my orders move from are kept outside the cap; 15,082 once the outlook carries the hopeless
+ * check every turn, #984).
  */
-const TWELVE_SEAT_BOUND = 15_000;
+const TWELVE_SEAT_BOUND = 15_200;
 /**
  * The late 11-seat game with `strategy: true` and check_plan's `prepare_submit` (2026-12-06: before the folds at most
  * 26,748 and 19,788 characters, after 22,279 and 12,318; the target is about 25K, the client's cap).

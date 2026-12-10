@@ -59,7 +59,8 @@ describe('one thin-read threshold for the evidence, the surrender line and the h
 
   it('a read under it is thin everywhere, and the basis names the same threshold the line does', () => {
     const o = outlookAt(4);
-    expect(o.hopeless).toMatchObject({ coverage: 0.33, read: 'thin' });
+    // #994: the lifted figure here is the plan's own estimate, so the hopeless read is `prior` (thin, not calibrated).
+    expect(o.hopeless).toMatchObject({ coverage: 0.33, read: 'prior' });
     expect(o.surrenderLine?.thin).toMatchObject({ coverage: 0.33 });
     expect(o.evidence?.opponents.find((r) => r.playerId === FOE)).toMatchObject({ coverage: 0.33, thin: true });
     expect(o.evidence?.thin).toBe(true);

@@ -8,7 +8,7 @@ import type { GameMap } from '../../src/normalize.js';
 import { board, mine, neutral } from './helpers.js';
 
 // Owner decision 2026-12-06 ("hopeless counts alliances"): the crossed surrender line's advice says the game is hopeless
-// only when MY SIDE's income (mine plus my active allies') stays below a third of the STRONGEST SIDE's (the leader plus
+// only when MY SIDE's income (mine plus my active allies') stays below half of the STRONGEST SIDE's (the leader plus
 // the players at peace with it) for 3 turns, on a solid read, with no bonus or ally path back. Text only: the line's
 // crossing maths, streak and fields are unchanged, and nothing acts on it.
 
@@ -34,7 +34,7 @@ const none = () => [] as number[];
 describe('hopeless counts alliances (owner 2026-12-06)', () => {
   const plain = outlook();
   const singleText =
-    /surrender only when the game is hopeless \(below a third of player 2's income, now ~3\.33, for 3 turns running, on a solid read, with no bonus or ally path back\)\. Hopeless check \(0 of 3 solid turns so far\): not met\.$/;
+    /surrender only when the game is hopeless \(below half of player 2's income, now ~5, for 2 turns running on a solid read \(3 when only the calibrated estimate puts my side below\), with no bonus or ally path back\)\. Hopeless check \(0 solid turns below half so far, 2 needed\): not met\.$/;
 
   it('crosses on the fixture (the line itself compares the strongest single player)', () => {
     expect(plain.surrenderLine).toMatchObject({ crossed: true, myIncome: 5, theirIncome: 10, playerId: LEADER, line: 6.67 });
@@ -56,7 +56,7 @@ describe('hopeless counts alliances (owner 2026-12-06)', () => {
     const { advice: _a, ...plainRest } = plain.surrenderLine!;
     expect(rest).toEqual(plainRest);
     expect(advice).toContain(
-      "surrender only when the game is hopeless: my side's income (me with player 4) below a third of the strongest side's (player 2 alone), ~10 against ~10 now (a third is ~3.33), for 3 turns running, on a solid read, with no bonus or ally path back.",
+      "surrender only when the game is hopeless: my side's income (me with player 4) below half of the strongest side's (player 2 alone), ~10 against ~10 now (half is ~5), for 2 turns running on a solid read (3 when only the calibrated estimate puts my side below), with no bonus or ally path back.",
     );
     expect(hopeless).toEqual({ mySide: 10, theirSide: 10, ratio: 1, members: { mine: [ME, 4], theirs: [LEADER] } });
     expect(o.basis).toContain(advice);
@@ -66,7 +66,7 @@ describe('hopeless counts alliances (owner 2026-12-06)', () => {
     const pacts: KnownPact[] = [{ parties: [LEADER, 3], source: 'reported', agreement: 'p1' }];
     const o = outlook({ mine: [], peersOf: (id) => atPeaceWith(pacts, id) });
     expect(o.surrenderLine!.advice).toContain(
-      "my side's income (me alone) below a third of the strongest side's (player 2 with player 3), ~5 against ~15 now (a third is ~5),",
+      "my side's income (me alone) below half of the strongest side's (player 2 with player 3), ~5 against ~15 now (half is ~7.5),",
     );
     expect(o.surrenderLine!.hopeless).toEqual({ mySide: 5, theirSide: 15, ratio: 0.33, members: { mine: [ME], theirs: [LEADER, 3] } });
     expect(o.surrenderLine!.crossed).toBe(true);
@@ -85,7 +85,7 @@ describe('hopeless counts alliances (owner 2026-12-06)', () => {
     const o = outlook({ mine: [4, 5, ME, 99], peersOf: () => [5, ME, 4] });
     // 5 is eliminated, 99 is not in the game, I am never my own ally; 4 is on my side, so never on the leader's too.
     expect(o.surrenderLine!.hopeless).toEqual({ mySide: 10, theirSide: 10, ratio: 1, members: { mine: [ME, 4], theirs: [LEADER] } });
-    expect(o.surrenderLine!.advice).toContain("(me with player 4) below a third of the strongest side's (player 2 alone)");
+    expect(o.surrenderLine!.advice).toContain("(me with player 4) below half of the strongest side's (player 2 alone)");
   });
 
   it('only every ally out of the game: the single-player text, unchanged', () => {
@@ -153,7 +153,7 @@ describe('hopeless takes the strongest SIDE, not the income leader\'s side (revi
     const { advice: _b, ...plainRest } = plain.surrenderLine!;
     expect(rest).toEqual(plainRest);
     expect(hopeless).toEqual({ mySide: 5, theirSide: 30, ratio: 0.17, members: { mine: [ME], theirs: [2, 3] } });
-    expect(o.surrenderLine!.advice).toContain("my side's income (me alone) below a third of the strongest side's (player 2 with player 3), ~5 against ~30 now (a third is ~10),");
+    expect(o.surrenderLine!.advice).toContain("my side's income (me alone) below half of the strongest side's (player 2 with player 3), ~5 against ~30 now (half is ~15),");
   });
 
   it("a tie goes to the side holding the line's leader", () => {
@@ -164,7 +164,7 @@ describe('hopeless takes the strongest SIDE, not the income leader\'s side (revi
     expect(o.surrenderLine).toMatchObject({ crossed: true, playerId: 4, theirIncome: 20 });
     // Neither side has more: the leader's side (4 alone) stands, and with no ally on it or mine, the single-player text.
     expect(o.surrenderLine!.hopeless).toBeUndefined();
-    expect(o.surrenderLine!.advice).toMatch(/hopeless \(below a third of player 4's income, now ~6\.67,/);
+    expect(o.surrenderLine!.advice).toMatch(/hopeless \(below half of player 4's income, now ~10,/);
   });
 
   it('a side of three, the leader in it, is named leader first', () => {

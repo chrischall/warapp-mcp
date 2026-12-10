@@ -9,7 +9,10 @@ import {
   hopelessStreak,
   hopelessThin,
   loggedHopeless,
-  SURRENDER_TURNS,
+  HOPELESS_CALIBRATED_TURNS,
+  HOPELESS_SOLID_TURNS,
+  hopelessMet,
+  SURRENDER_HOPELESS_RATIO,
   type HopelessCheck,
   type LoggedIncomeTurn,
 } from '../../src/analysis/outlook.js';
@@ -17,12 +20,14 @@ import { atPeaceWith, type KnownPact } from '../../src/analysis/pacts.js';
 import type { TurnBoard } from '../../src/analysis/opponents.js';
 import type { GameMap } from '../../src/normalize.js';
 import { outlookLogPath, readOutlookLog, recordOutlook } from '../../src/outlook-log.js';
+import { compactHopelessOf, compactOutlookOf } from '../../src/tools/my-games.js';
 import { board, fogged, mine, neutral } from './helpers.js';
 
-// #955 (owner rule 2026-12-06): a game is hopeless when my side's income (mine plus my active allies') stays below a
-// third of the strongest side's for SURRENDER_TURNS turns running, on solid reads (not the opening, not a thin read),
-// with no bonus or ally path back. The check is made every turn the outlook is read, kept per turn in the outlook log,
-// and its streak counted: a thin or opening turn neither counts nor resets it. Advice only: nothing acts on it.
+// #955 (owner rule 2026-12-06), #994 (moved 2026-12-09): a game is hopeless when my side's income (mine plus my active
+// allies') stays below HALF of the strongest side's for 2 turns running on solid reads, or 3 when some of them are below
+// only on the calibrated estimate (a `thin` read), never in the opening, with no bonus or ally path back. The check is
+// made every turn the outlook is read, kept per turn in the outlook log, and its streak counted: an opening turn, or one
+// below only on the plan's own fog estimate (`prior`), neither counts nor resets it. Advice only: nothing acts on it.
 
 const ME = 1;
 
@@ -62,12 +67,20 @@ const check = (read: HopelessCheck['read'], below: boolean): HopelessCheck => ({
 const logged = (c: HopelessCheck): LoggedIncomeTurn => ({ hopeless: c });
 
 describe('the hopeless streak (#955, owner rule 2026-12-06)', () => {
-  it('three solid turns below a third: hopeless, counted every turn, not only once the 2/3 line crossed', () => {
+  it('the owner\'s line (2026-12-09): half, 2 solid turns, 3 calibrated', () => {
+    expect(SURRENDER_HOPELESS_RATIO).toBe(1 / 2);
+    expect(HOPELESS_SOLID_TURNS).toBe(2);
+    expect(HOPELESS_CALIBRATED_TURNS).toBe(3);
+  });
+
+  it('two solid turns below half: hopeless, counted every turn, not only once the 2/3 line crossed', () => {
+    expect(wideOutlook({}, turnsFrom(5, 2, wb)).hopeless).toMatchObject({ streak: 2, solidStreak: 2, needed: 2, hopeless: true });
     const o = wideOutlook();
     expect(o.hopeless).toMatchObject({
       turn: 6,
       streak: 3,
-      needed: SURRENDER_TURNS,
+      solidStreak: 3,
+      needed: HOPELESS_SOLID_TURNS,
       mySide: 5,
       theirSide: 20,
       ratio: 0.25,
@@ -84,7 +97,7 @@ describe('the hopeless streak (#955, owner rule 2026-12-06)', () => {
       [6, 'solid', true],
     ]);
     // The crossed line's advice cites the streak.
-    expect(o.surrenderLine!.advice).toContain('(3 of 3 solid turns so far)');
+    expect(o.surrenderLine!.advice).toContain('Hopeless check (3 solid turns below half so far, 2 needed): met.');
   });
 
   it('is computed below the 2/3 line too, and is false while the streak is short', () => {
@@ -93,13 +106,22 @@ describe('the hopeless streak (#955, owner rule 2026-12-06)', () => {
     expect(o.hopeless).toMatchObject({ streak: 1, hopeless: false, solid: true });
   });
 
-  it('a thin turn in the middle neither counts nor resets the streak', () => {
-    const log = { '3': logged(check('solid', true)), '4': logged(check('thin', true)), '5': logged(check('solid', true)) };
-    const o = wideOutlook({ surrenderLog: log }, turnsFrom(6, 1, wb));
-    expect(o.hopeless).toMatchObject({ streak: 3, hopeless: true });
-    // An opening turn is skipped the same way.
-    const opening = { '4': logged(check('opening', true)), '5': logged(check('solid', true)) };
-    expect(wideOutlook({ surrenderLog: opening }, turnsFrom(6, 1, wb)).hopeless).toMatchObject({ streak: 2, hopeless: false });
+  it('a thin (calibrated-only) turn counts toward the 3-turn streak and ends the solid run (#994)', () => {
+    // thin, solid: 2 turns, only 1 solid running: 3 needed, not met.
+    const one = { '5': logged(check('thin', true)) };
+    expect(wideOutlook({ surrenderLog: one }, turnsFrom(6, 1, wb)).hopeless).toMatchObject({ streak: 2, solidStreak: 1, needed: 3, hopeless: false });
+    // thin, thin, solid: 3 turns running, met on the calibrated count.
+    const two = { '4': logged(check('thin', true)), '5': logged(check('thin', true)) };
+    const o = wideOutlook({ surrenderLog: two }, turnsFrom(6, 1, wb));
+    expect(o.hopeless).toMatchObject({ streak: 3, solidStreak: 1, needed: 3, hopeless: true });
+    // solid, thin, solid, solid: the last two are solid, met at 2.
+    const mixed = { '3': logged(check('solid', true)), '4': logged(check('thin', true)), '5': logged(check('solid', true)) };
+    expect(wideOutlook({ surrenderLog: mixed }, turnsFrom(6, 1, wb)).hopeless).toMatchObject({ streak: 4, solidStreak: 2, hopeless: true });
+    // An opening turn, or one below only on the plan's fog estimate (prior), is skipped: neither counted nor ending it.
+    for (const skipped of ['opening', 'prior'] as const) {
+      const log = { '4': logged(check('solid', true)), '5': logged(check(skipped, true)) };
+      expect(wideOutlook({ surrenderLog: log }, turnsFrom(6, 1, wb)).hopeless).toMatchObject({ streak: 2, solidStreak: 2, hopeless: true });
+    }
   });
 
   it('a solid turn at or above a third resets the streak', () => {
@@ -168,7 +190,7 @@ describe('the hopeless streak (#955, owner rule 2026-12-06)', () => {
     expect(o.hopeless).toMatchObject({ mySide: 20, theirSide: 35, members: { mine: [ME, 2], theirs: [3, 4] }, below: false, hopeless: false });
   });
 
-  it('a latest turn below a third only on a lifted estimate over a thin frontier read is `thin`: not counted, not hopeless', () => {
+  it('a latest turn below half only on the plan\'s lifted estimate over a thin frontier read is `prior`: not counted, not hopeless', () => {
     // Me on T1 (5); the foe's hub T2 beside four fogged territories, tracked at ~7, the plan's estimate 20.
     const star: GameMap = {
       id: 3,
@@ -187,26 +209,26 @@ describe('the hopeless streak (#955, owner rule 2026-12-06)', () => {
     const sb = () => board([mine(1, 1, ME), p(2, 9, 30), ...[3, 4, 5, 6].map(fogged)]);
     const planIncomes = new Map([4, 5, 6].map((t) => [t, new Map([[9, 20]])]));
     const o = gameOutlook({ graph: buildGraph(star), me: ME, boards: turnsFrom(4, 3, sb), game: { players: [{ id: ME }, { id: 9 }] }, planIncomes });
-    expect(o.hopeless).toMatchObject({ mySide: 5, theirSide: 20, below: true, read: 'thin', solid: false, streak: 0, hopeless: false });
+    expect(o.hopeless).toMatchObject({ mySide: 5, theirSide: 20, below: true, read: 'prior', solid: false, streak: 0, hopeless: false });
   });
 
   it('an opening turn is read `opening`, and a bonus in reach that closes the gap keeps it from hopeless', () => {
     expect(wideOutlook({}, turnsFrom(1, 3, wb)).hopeless).toMatchObject({ read: 'opening', solid: false, streak: 0, hopeless: false });
-    // T2 is a +2 bonus beside me, defended by 2 neutrals: 5 + 2 reaches a third of 20.
-    const near: GameMap = { ...wide, bonuses: [...wide.bonuses, { id: 9, name: 'Near', value: 2, territoryIds: [2], bonusIds: [] }] };
+    // T2 is a +5 bonus beside me, defended by 2 neutrals: 5 + 5 reaches half of 20.
+    const near: GameMap = { ...wide, bonuses: [...wide.bonuses, { id: 9, name: 'Near', value: 5, territoryIds: [2], bonusIds: [] }] };
     const o = gameOutlook({ graph: buildGraph(near), me: ME, boards: turnsFrom(4, 3, wb), game: wideGame });
-    expect(o.hopeless).toMatchObject({ streak: 3, hopeless: false, closer: { bonus: 9, value: 2 } });
+    expect(o.hopeless).toMatchObject({ streak: 3, hopeless: false, closer: { bonus: 9, value: 5 } });
   });
 });
 
 describe('hopelessThin, loggedHopeless and hopelessStreak (pure)', () => {
-  it('a thin read: below a third on a lifted estimate, coverage under 0.4, the tracked figure alone not below', () => {
+  it('a thin read: below half on a lifted estimate, coverage under 0.4, the tracked figure alone not below', () => {
     expect(hopelessThin(5, { low: 7, estimate: 20 }, 0.2)).toBe(true);
     expect(hopelessThin(5, { low: 7, estimate: 20 }, null)).toBe(true);
     expect(hopelessThin(5, { low: 7, estimate: 20 }, 0.4)).toBe(false);
     expect(hopelessThin(5, { low: 20, estimate: 20 }, 0.1)).toBe(false);
-    expect(hopelessThin(5, { low: 18, estimate: 30 }, 0.1)).toBe(false);
-    expect(hopelessThin(9, { low: 7, estimate: 20 }, 0.1)).toBe(false);
+    expect(hopelessThin(5, { low: 12, estimate: 30 }, 0.1)).toBe(false);
+    expect(hopelessThin(11, { low: 7, estimate: 20 }, 0.1)).toBe(false);
   });
 
   it('a bad logged check is ignored', () => {
@@ -215,13 +237,24 @@ describe('hopelessThin, loggedHopeless and hopelessStreak (pure)', () => {
     expect(loggedHopeless({ read: 'maybe', below: true })).toBeUndefined();
     expect(loggedHopeless({ read: 'solid', below: 'yes' })).toBeUndefined();
     expect(loggedHopeless({ read: 'thin', below: false })).toEqual({ read: 'thin', below: false });
+    expect(loggedHopeless({ read: 'prior', below: true })).toEqual({ read: 'prior', below: true });
   });
 
-  it('a played 1v1 read 0.39, 0.39, 0.28, 0.20, 0.11 (solid reads): met on the fifth turn, streak 3', () => {
-    const ratios = [0.39, 0.39, 0.28, 0.2, 0.11];
-    const at = new Map(ratios.map((r, i) => [i + 1, { read: 'solid' as const, below: r < 1 / 3 }]));
-    expect(hopelessStreak((t) => at.get(t), 4)).toBe(2);
-    expect(hopelessStreak((t) => at.get(t), 5)).toBe(SURRENDER_TURNS);
+  it('a played 1v1 read 0.61, 0.52, 0.48, 0.39 (solid reads): met on the fourth turn, two below half', () => {
+    const ratios = [0.61, 0.52, 0.48, 0.39];
+    const at = new Map(ratios.map((r, i) => [i + 1, { read: 'solid' as const, below: r < SURRENDER_HOPELESS_RATIO }]));
+    expect(hopelessStreak((t) => at.get(t), 3)).toEqual({ streak: 1, solid: 1 });
+    expect(hopelessMet(hopelessStreak((t) => at.get(t), 3))).toBe(false);
+    expect(hopelessStreak((t) => at.get(t), 4)).toEqual({ streak: 2, solid: 2 });
+    expect(hopelessMet(hopelessStreak((t) => at.get(t), 4))).toBe(true);
+  });
+
+  it('the blacklisting game (#994): calibrated-only turns below half are met at three', () => {
+    // Tracked under half's reach, calibrated far over it, coverage 0.34: thin every turn.
+    const at = new Map([16, 17, 18].map((t) => [t, { read: 'thin' as const, below: true }]));
+    expect(hopelessStreak((t) => at.get(t), 17)).toEqual({ streak: 2, solid: 0 });
+    expect(hopelessMet(hopelessStreak((t) => at.get(t), 17))).toBe(false);
+    expect(hopelessMet(hopelessStreak((t) => at.get(t), 18))).toBe(true);
   });
 
   it('a gap ends the streak', () => {
@@ -230,7 +263,7 @@ describe('hopelessThin, loggedHopeless and hopelessStreak (pure)', () => {
       [5, { read: 'solid' as const, below: true }],
       [6, { read: 'thin' as const, below: true }],
     ]);
-    expect(hopelessStreak((t) => at.get(t), 6)).toBe(1);
+    expect(hopelessStreak((t) => at.get(t), 6)).toEqual({ streak: 2, solid: 0 });
   });
 });
 
@@ -264,6 +297,32 @@ describe('the hopeless check is kept in the outlook log (#955)', () => {
     const log = (await readOutlookLog(dir, 78, ME))!;
     expect(log.turns['4']!.hopeless).toMatchObject({ below: false, mySide: 20 });
     expect(log.turns['5']!.hopeless).toMatchObject({ below: true, mySide: 5 });
+  });
+
+  it('the compact outlook (turn queue, lean and structured plan) carries the check and streak every turn (#984)', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'hopeless-'));
+    // One turn below half: not met yet, and still shown (before #984 nothing showed until the 2/3 line crossed).
+    await recordOutlook(dir, 80, ME, wideOutlook({}, turnsFrom(5, 1, wb)));
+    expect(compactOutlookOf(await readOutlookLog(dir, 80, ME))!.hopeless).toEqual({
+      mySide: 5,
+      theirSide: 20,
+      ratio: 0.25,
+      read: 'solid',
+      below: true,
+      streak: 1,
+      needed: 2,
+      met: false,
+    });
+    await recordOutlook(dir, 80, ME, wideOutlook({ alliances: { mine: [2], peersOf: () => [] } }, turnsFrom(6, 1, wb)));
+    // An ally lifts my side to 20 of 20: not below, streak 0, the ally named by id.
+    expect(compactOutlookOf(await readOutlookLog(dir, 80, ME))!.hopeless).toMatchObject({ mySide: 20, below: false, streak: 0, met: false, allied: [2] });
+  });
+
+  it('compactHopelessOf leaves a bad entry out, and a check logged before the streak was kept shows without one', () => {
+    expect(compactHopelessOf(undefined, undefined)).toBeUndefined();
+    expect(compactHopelessOf({ read: 'solid', below: true, mySide: 'x', theirSide: 2 }, undefined)).toBeUndefined();
+    expect(compactHopelessOf({ ...check('solid', true) }, undefined)).toEqual({ mySide: 5, theirSide: 20, ratio: 0.25, read: 'solid', below: true });
+    expect(compactHopelessOf({ ...check('thin', true) }, { streak: 3, needed: 3, hopeless: true, allied: ['x', 4] })).toMatchObject({ streak: 3, needed: 3, met: true, allied: [4] });
   });
 
   it('a corrupt log file is ignored: no streak from it, and the next record replaces it', async () => {

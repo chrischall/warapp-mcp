@@ -1614,10 +1614,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   strength (`lineStrength`: its likely high under fog, its exact strength in full view). Both unmeasured; from a
   25-player game surrendered on turn 4 with 790 armies against 94 of the leader's in view, the estimate read
   off 16% of its frontier.
-  **A crossed line is a warning (owner decisions 2026-12-06, "reword", then hopeless at a third):** its advice says to look for
-  alliances and a way back first and to surrender only when hopeless, which it defines: my side's income below
-  `SURRENDER_HOPELESS_RATIO` (1/3) of the strongest side's for `SURRENDER_TURNS` turns running, on a solid read, with no
-  bonus or ally path back. **Sides count alliances (owner decision 2026-12-06, "hopeless counts alliances"):** in a
+  **A crossed line is a warning (owner decisions 2026-12-06, "reword", then hopeless; moved 2026-12-09, #994):** its advice
+  says to look for alliances and a way back first and to surrender only when hopeless, which it defines: my side's income
+  below `SURRENDER_HOPELESS_RATIO` (1/2) of the strongest side's for `HOPELESS_SOLID_TURNS` (2) turns running on a solid
+  read, or `HOPELESS_CALIBRATED_TURNS` (3) when only the calibrated estimate puts my side below, with no bonus or ally
+  path back (from a game whose opponent blacklisted the account for never surrendering: tracked at 0.34 coverage, the
+  thin-read rule kept the old ⅓ check from ever counting though the calibrated figure was over 5× mine). **Sides count alliances (owner decision 2026-12-06, "hopeless counts alliances"):** in a
   free-for-all, warapp_plan_turn passes the outlook `alliances` (`outlookAlliances`, from `truceRelations`): my side is
   my income plus each binding (active or in-notice) truce, pact, Diplomacy card or mod ally's. The strongest side is
   the largest of every opponent's side, not the income leader's: each opponent still playing, then the players at peace
@@ -1628,25 +1630,31 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   of the game, a static seat, me, a player with no latest-turn estimate, and my own allies are left out of every
   opposing side; the figures are the crossed line's own `opponents` estimates. With an ally on my side, or a strongest
   side of more than the leader alone, the text names both sums and their members by id ("my side's income (me with
-  player 5) below a third of the strongest side's (player 9 with player 12), ~A against ~B now …") and the line carries
+  player 5) below half of the strongest side's (player 9 with player 12), ~A against ~B now …") and the line carries
   `hopeless` (`mySide`, `theirSide`, `ratio`, `members`); otherwise the single-player text stands. **`hopeless` is
   computed only once the 2/3 line has crossed:** its absence means not computed, never "not hopeless". A team game keeps
   its team sides. Text only: the line still crosses at `INCOME_BEHIND_RATIO` on the single strongest player (or team),
   the outlook is recomputed with `alliances` only after the plan, and nothing acts on either.
   **The hopeless streak is counted every turn (#955, advice only).** `GameOutlook.hopeless` (`HopelessStreak`) is made on
   every outlook read, crossed or not: per judged turn a check (`hopelessChecks`: `mySide`, `theirSide`, `ratio`,
-  `coverage`, `members`, `below` a third, `read`) on the line's own figures, with `hopelessSides` in a free-for-all or a
+  `coverage`, `members`, `below` half, `read`) on the line's own figures, with `hopelessSides` in a free-for-all or a
   1v1 when `alliances` are given (plan_turn now always recomputes with them when it has any), the single sides otherwise,
   and the teams in a team game. `read` is `opening` (`surrenderOpeningTurns`), `thin` (`hopelessThin`: the line's
-  evidence gate at a third — a lifted estimate, coverage under `SURRENDER_EVIDENCE_COVERAGE` or unmeasured, the tracked
-  sum alone not below) or `solid`. `streak` (`hopelessStreak`) walks back from the latest turn: a solid turn below
-  counts, a solid one at or above a third resets, **a thin or opening turn neither counts nor resets** (the gate on
-  evidence), and a turn with no check (not planned, or logged before #955) ends it. Earlier turns come from the outlook
+  evidence gate at half — a lifted estimate, coverage under `SURRENDER_EVIDENCE_COVERAGE` or unmeasured, the tracked
+  sum alone not below — on the calibrated estimate), `prior` (the same, but the lifted figure is the plan's own fog
+  estimate, not the calibrated one) or `solid`. `hopelessStreak` walks back from the latest turn: a solid or thin turn
+  below counts (`streak`), one at or above half resets, **an opening or `prior` turn neither counts nor resets**, and a
+  turn with no check (not planned, or logged before #955) ends it; `solidStreak` is the run of solid turns from the
+  latest back to the first thin one. Earlier turns come from the outlook
   log's `turns[n].hopeless` (an earlier turn keeps the check it was logged with, the latest is rewritten; a bad entry is
-  ignored, `loggedHopeless`), else the window's own. `hopeless` is true at `streak` ≥ `SURRENDER_TURNS`, the latest turn
-  solid and below, and no bonus in reach bringing my side to a third (`closer`). plan_turn's lean outlook carries it from
-  a streak of 1, the full view always; the crossed line's advice ends "Hopeless check (N of 3 solid turns so far): met /
-  not met.". With an active ally in the game (`alliances.mine`: active or in notice) it carries `allied` and the advice
+  ignored, `loggedHopeless`), else the window's own. `hopeless` (`hopelessMet`) is true at `solidStreak` ≥ 2 or
+  `streak` ≥ 3, the latest turn solid or thin and below, and no bonus in reach bringing my side to half (`closer`);
+  `needed` is 2 while the whole streak is solid, else 3. **Every view carries it every turn (#984)**, a streak of 0
+  included: the full view and the prose compact view the whole `HopelessStreak`; the lean default and `structured: true`
+  (with `warapp_turn_queue`, through `compactOutlookOf`/`compactHopelessOf` on the outlook log, whose `latest.hopeless`
+  keeps the streak) `{ mySide, theirSide, ratio, read, below, streak, needed, met, allied? }`. The crossed line's advice
+  ends "Hopeless check (N solid turns below half so far, 2 needed): met / not met." (or "N turns below half so far, some
+  on the calibrated estimate alone, 3 needed"). With an active ally in the game (`alliances.mine`: active or in notice) it carries `allied` and the advice
   says "met, but an active truce or alliance (player N): do not surrender." (owner rule 2026-12-01: never surrender in
   an alliance; the flag alone is not a go). A turn the play loop skipped is no gap while the outlook's window rebuilds
   it: the window is the latest consecutive turns of plan_turn's boards, GameFeed history filling what the cache lacks,

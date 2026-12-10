@@ -14,7 +14,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { anyUnreadChat, BOOT_NOTE, briefGameLine, gameStateName, isFinished, readMyGames, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
 import { readOutlookLog, type OutlookLog } from '../outlook-log.js';
-import { SURRENDER_TURNS } from '../analysis/outlook.js';
+import { loggedHopeless, SURRENDER_TURNS } from '../analysis/outlook.js';
 import { dropGameNotes, notePreview, readGameNote } from '../game-note-store.js';
 import { Method, MY_GAMES_DEFAULT_SORT, MyGamesFilterType, writeGetMyGamesParams, type MyGamesFilters } from '../protocol/methods.js';
 import { readAnnotations, respond, untrustedDescription, untrustedText, WARAPP_UNTRUSTED_NOTE } from './common.js';
@@ -67,11 +67,39 @@ export function compactOutlookOf(log: OutlookLog | undefined): Record<string, un
   const stored = storedPlanOf(log);
   if (!latest && !stored) return undefined;
   const line = latest?.surrenderLine;
+  const hopeless = latest ? compactHopelessOf(log!.turns[String(latest.turn)]?.hopeless, latest.hopeless) : undefined;
   return {
     ...(latest ? { state: latest.state, ...(latest.lean ? { lean: latest.lean } : {}) } : {}),
     ...(stored ?? {}),
     ...(line
       ? { surrenderLine: { crossed: line.crossed, turnsBelow: line.turnsBelow, needed: SURRENDER_TURNS, line: line.line, ...(line.thin ? { thin: true } : {}) } }
+      : {}),
+    ...(hopeless ? { hopeless } : {}),
+  };
+}
+
+const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+
+/**
+ * #984: the newest turn's hopeless check (advice only), every turn it was made, not only once the 2/3 line crossed: my
+ * side against the strongest side, the ratio, the read, whether below half, and the streak with the turns it needs and
+ * whether it is met (`allied`: an active ally in the game, never a go). Ids and figures only; a bad entry is left out.
+ */
+export function compactHopelessOf(check: unknown, streak: unknown): Record<string, unknown> | undefined {
+  const c = loggedHopeless(check);
+  if (!c || typeof check !== 'object' || check === null) return undefined;
+  const { mySide, theirSide, ratio } = check as Record<string, unknown>;
+  if (!finite(mySide) || !finite(theirSide)) return undefined;
+  const s = typeof streak === 'object' && streak !== null ? (streak as Record<string, unknown>) : undefined;
+  const allied = Array.isArray(s?.allied) ? s.allied.filter(finite) : [];
+  return {
+    mySide,
+    theirSide,
+    ratio: finite(ratio) ? ratio : null,
+    read: c.read,
+    below: c.below,
+    ...(s && finite(s.streak) && finite(s.needed)
+      ? { streak: s.streak, needed: s.needed, met: s.hopeless === true, ...(allied.length ? { allied } : {}) }
       : {}),
   };
 }
