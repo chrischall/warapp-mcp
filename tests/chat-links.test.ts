@@ -152,8 +152,10 @@ describe('the default auto-linking: territories and bonuses, lenient (#995)', ()
     expect(encodeChatLinks('12', MAP3, { linkTerritories: true }).wire).toBe('<a t=7>');
   });
 
-  it('strict refuses a shared bonus name too', () => {
-    expect(refusal(() => encodeChatLinks('riverlands', MAP3, { linkTerritories: true, linkBonuses: true })).message).toMatch(/matches 2 bonuses/);
+  it('strict refuses a shared territory name only: a shared bonus name stays plain, as before bonuses were linked', () => {
+    expect(refusal(() => encodeChatLinks('Mistwood', MAP3, { linkTerritories: true, linkBonuses: true })).message).toMatch(/matches 2 territories/);
+    const r = encodeChatLinks('riverlands', MAP3, { linkTerritories: true, linkBonuses: true });
+    expect(r).toMatchObject({ wire: 'riverlands', skipped: [{ kind: 'bonus', ids: [53, 54] }] });
   });
 });
 

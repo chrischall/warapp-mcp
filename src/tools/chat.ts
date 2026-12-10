@@ -1008,7 +1008,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         "mention of a name on the game's map goes out as a link; a name two territories or two bonuses share stays plain " +
         'text with a `linkSkipped` warning in the preview. `[[t:<id or name>]]` / `[[b:<id or name>]]` link one place ' +
         'exactly (an unknown or shared name is refused, listing the ids); `link_territories: false` links only those ' +
-        'markers, `true` refuses a shared name instead of skipping it. The preview shows the message as rendered with ' +
+        'markers, `true` refuses a shared territory name instead of skipping it. The preview shows the message as rendered with ' +
         'its `links`. Every send is confirmed with the two-step preview and `confirmToken`, ' +
         'never an elicitation prompt (live, a client accepted one the owner never saw). ' +
         'The preview leads with `disclosures` when the message may reveal a recorded agreement to readers not known to ' +
@@ -1037,7 +1037,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
             'Default (omitted): link every whole-word mention of a territory or bonus name, repeats included (the longest ' +
               'name where names overlap, a territory before a bonus of the same name; never inside a [[…]] link; names ' +
               'under 3 characters or with no letter left plain), a name two places share left plain with a warning. ' +
-              'true: the same, but a shared name refuses the send. false: link only [[t:…]] / [[b:…]] markers.',
+              'true: the same, but a shared territory name refuses the send. false: link only [[t:…]] / [[b:…]] markers.',
           ),
         channel: z
           .enum(['public', 'team'])

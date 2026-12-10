@@ -88,7 +88,10 @@ const linkable = (name: string) => name.length >= AUTO_LINK_MIN_NAME && /\p{L}/u
 export interface AutoLinkOptions {
   /** Link bonus names too (a name a territory also carries links the territory). */
   bonuses: boolean;
-  /** Refuse a shared name (an explicit `link_territories: true`); else leave it plain and report it in `skipped`. */
+  /**
+   * Refuse a shared territory name (an explicit `link_territories: true`); else, and for a shared bonus name always,
+   * leave it plain and report it in `skipped`.
+   */
   strict: boolean;
 }
 
@@ -134,7 +137,8 @@ function autoLink(
     const { kind, items: hits } = byName.get(hit)!;
     const written = text.slice(i, i + hit.length);
     if (hits.length > 1) {
-      if (opts.strict) throw ambiguous(kind, written, hits);
+      // A shared bonus name is never refused: an explicit `true` used to link territories only (#1004 review).
+      if (opts.strict && kind === 'territory') throw ambiguous(kind, written, hits);
       skip({ kind, text: written, ids: hits.map((h) => h.id) });
       plain += written;
       i += hit.length;
