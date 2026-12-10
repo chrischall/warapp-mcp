@@ -35,14 +35,14 @@ export const unreadChannels = (g: Pick<MyGame, 'unreadChat'>): string[] => {
   return u ? (['private', 'team', 'group', 'public'] as const).filter((c) => u[c]) : [];
 };
 
-/**
- * #791: what the last plan this server stored for a game said (the outlook log's newest turn, figures only): my income
- * against the strongest opponent side's by estimate, and the surrender line while under it. `undefined` without one.
- */
 /** #986: why the outlook's strongest estimate may differ from the planner's figure for the same opponent. */
 export const OUTLOOK_CALIBRATION_NOTE =
   "the outlook's own calibration: tracked ÷ its band's estimate ÷ truth, undamped (capped at what it could earn); opponents[].estimate damps the same factor (#568), so it reads lower";
 
+/**
+ * #791: what the last plan this server stored for a game said (the outlook log's newest turn, figures only): my income
+ * against the strongest opponent side's by estimate, and the surrender line while under it. `undefined` without one.
+ */
 export function storedPlanOf(log: OutlookLog | undefined): Record<string, unknown> | undefined {
   const latest = log?.latest;
   if (!log || !latest || typeof latest.turn !== 'number') return undefined;
