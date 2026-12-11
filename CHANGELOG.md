@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.42.1](https://github.com/chrischall/warapp-mcp/compare/v0.42.0...v0.42.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **hosted:** never keep an empty headroom answer from a caught failure, and log plan workers' memory in full ([#1070](https://github.com/chrischall/warapp-mcp/issues/1070)) ([88ab66e](https://github.com/chrischall/warapp-mcp/commit/88ab66e9b99fd3c0ae9259cba37b3e73a8c56abc))
+* **hosted:** plan and check big boards 2-7x faster, with the same answers ([#1069](https://github.com/chrischall/warapp-mcp/issues/1069)) ([8fbf5b0](https://github.com/chrischall/warapp-mcp/commit/8fbf5b0d80c241c9c6e9591cce1c6c56accb7dce))
+* **hosted:** run check_plan's comparison, commander checks and submit checks in the plan worker ([#1066](https://github.com/chrischall/warapp-mcp/issues/1066)) ([dc201b5](https://github.com/chrischall/warapp-mcp/commit/dc201b5bec8e3ef25de268f26fd807ef778420ea))
+* **hosted:** run plans in two worker threads, so one game's plan never waits behind another's ([#1068](https://github.com/chrischall/warapp-mcp/issues/1068)) ([3cb4cd5](https://github.com/chrischall/warapp-mcp/commit/3cb4cd5d4552b8f56feeb989a32fa18e225cda9a))
+* **hosted:** say when a headroom table could not be made, never read it as no border falling ([#1067](https://github.com/chrischall/warapp-mcp/issues/1067)) ([ff4f682](https://github.com/chrischall/warapp-mcp/commit/ff4f6827cef25216eafdb433550b3473950d834e))
+* **writes:** refuse a write whose call was cancelled before anything is sent ([#1063](https://github.com/chrischall/warapp-mcp/issues/1063)) ([ea2daa1](https://github.com/chrischall/warapp-mcp/commit/ea2daa1b5cf3583518ca808485baf14a232e9256))
+
 ## [0.42.0](https://github.com/chrischall/warapp-mcp/compare/v0.41.0...v0.42.0) (2026-12-11)
 
 
