@@ -235,7 +235,9 @@ export function registerGameTool(
           'and `oddsNote` say what they assume, or why they are null), and ' +
           '`settings` (each card in play with a `duration`, and Sanctions\' `percentage` — negative raises the target\'s income — ' +
           'with its `effect` and `targets`: opponents, or your side when negative) — a ' +
-          'failed read is `cardsUnread`, never an error. ' +
+          'failed read is `cardsUnread`, never an error. #997: `activeCards` lists every card in effect on the board — card, ' +
+          '`playedBy`, the `players` a Diplomacy card keeps apart or the Sanctions `target` (GameFeed ids), `fromTurn`/`untilTurn`, ' +
+          '`onMe`, and `relied` when the plan acts on it — absent when none. ' +
           'While the game is played and this server kept turns of it, `turnOrder` (#693) says who moves before me: per ' +
           'turn (the last turns read, this one and the next five) the order when known, else `beforeMe`/`afterMe`/`unknown` by ' +
           'player id, each row `known` (read from that turn) or `projected` (Cycle: the order reverses every turn); ' +

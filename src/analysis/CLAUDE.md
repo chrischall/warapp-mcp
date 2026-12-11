@@ -131,8 +131,9 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   fewer than asked, or none (a percentage order: none), carries `limitedBy` — `source-lost`, `not-adjacent`,
   `attack-only`, `transfer-only` (the skips), `fewer-armies` (never held that many), `guard`, `emptied` (earlier orders
   moved armies out), `attacked` (lost armies defending), `arrived` (armies that arrived cannot move again) or
-  `multi-attack-off` (a capture's or a failed attack's armies, without Multi-Attack) — and `limitLine` says it in one
-  line by id. 7b: `tests/analysis/send-invariant.test.ts` checks the golden corpus's plans (the default set) against
+  `multi-attack-off` (a capture's or a failed attack's armies, without Multi-Attack), `diplomacy` (#997: `SimInput.blockedAttacks`
+  lists a player's attacks on another player's land a Diplomacy card cancels; one way, the armies stay) — and `limitLine`
+  says it in one line by id. 7b: `tests/analysis/send-invariant.test.ts` checks the golden corpus's plans (the default set) against
   warapp_submit_turn's over-send rule (`sendCheck`, `src/analysis/send-check.ts`, the walk `validateTurn` runs): no
   move of armies over-sends, and (since the owner's 2026-12-06 guard decision, rule 1w) no commander-alone move of 0 armies
   either: suite input 1180's walk off a territory of 0 armies, once "sends 0, can send -1", now stays put. Since
