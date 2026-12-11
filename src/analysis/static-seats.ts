@@ -44,6 +44,16 @@ export function isStaticSeat(p: SeatPlayer, endRules?: SeatEndRules): boolean {
 }
 
 /**
+ * #971: whether `p` still orders moves: playing, or out by a surrender or boot with an AI now playing the seat (the
+ * converse of {@link isStaticSeat} for those two). An eliminated seat or a game ended by vote orders nothing.
+ */
+export function ordersMoves(p: SeatPlayer, endRules?: SeatEndRules): boolean {
+  const state = p.state ?? 'Playing';
+  if (state === 'Playing') return true;
+  return (state === 'SurrenderAccepted' || state === 'Booted') && !isStaticSeat(p, endRules);
+}
+
+/**
  * The static seats among `players`, by id, with the state that put each out. Never `me`, nor a
  * teammate of mine: a teammate's land is not a neutral to attack (an order into it is a transfer
  * unless it sets attack_teammates), and the planner never targets it anyway.

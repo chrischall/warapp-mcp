@@ -1,5 +1,6 @@
 // #693: the turn order for a game, from this server's decision log (the visible orders of each resolved turn it kept,
 // #570) and, when given, the live board's own last turn — no request of its own. Pure model: src/analysis/turn-order.ts.
+import { ordersMoves } from '../analysis/static-seats.js';
 import { factOfTurn, readTurnOrder, type OrderFact, type TurnOrderRead, type TurnOrderRow } from '../analysis/turn-order.js';
 import { readDecisionLog, type DecisionLog } from '../decision-log.js';
 import type { Game } from '../normalize.js';
@@ -100,7 +101,8 @@ export async function turnOrderFor(a: {
   const log = a.log ?? (await readDecisionLog(a.dataDir, game.id, me).catch(() => undefined));
   const seen = a.info !== undefined ? readSeenTurn(a.info, game.players) : undefined;
   const facts = orderFacts(log, me, seen && seen.turn === turn - 1 ? { seen } : {});
-  const playing = game.players.filter((p) => p.id !== me && p.state === 'Playing').map((p) => p.id);
+  // #971: a seat an AI took over after a surrender or boot still moves in the snake; a static seat does not.
+  const playing = game.players.filter((p) => p.id !== me && ordersMoves(p, game.endRules)).map((p) => p.id);
   return {
     ...readTurnOrder({ moveOrder: game.settings?.moveOrder, turn, me, playing, facts, horizon: TURN_ORDER_HORIZON }),
     note: TURN_ORDER_NOTE,

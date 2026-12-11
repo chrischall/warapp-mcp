@@ -2,6 +2,7 @@
 // every other player's moves, with Order Priority / Order Delay plays (mine, or others' when known or stated). Read-only:
 // one GameFeed read (no map) and this server's own stores (the decision log's kept turns, #693; the kept first mover,
 // #127). Pure model: src/analysis/move-timing.ts.
+import { ordersMoves } from '../analysis/static-seats.js';
 import { McpToolError } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -100,7 +101,8 @@ export function registerMoveTimingTool(
       if (me === undefined) throw new McpToolError('Cannot tell which seat is yours: no turn of this game is kept and the signed-in account did not read.');
       if (game.players.find((p) => p.id === me)?.state !== 'Playing') throw new McpToolError(`Your seat (${me}) is not playing in game ${game.id}.`);
       const seated = new Set(game.players.map((p) => p.id));
-      const others = game.players.filter((p) => p.id !== me && p.state === 'Playing').map((p) => p.id);
+      // #971: an AI playing a surrendered or booted seat still moves; a static seat does not.
+      const others = game.players.filter((p) => p.id !== me && ordersMoves(p, game.endRules)).map((p) => p.id);
       for (const id of [...(only ?? []), ...(cards ?? []).flatMap((c) => (c.player === undefined ? [] : [c.player]))]) {
         if (!seated.has(id)) throw new McpToolError(`Player ${id} is not in game ${game.id}.`);
       }
