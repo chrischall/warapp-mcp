@@ -114,7 +114,11 @@ export function registerReactTool(server: McpServer, ctx: LiveContext, opts: { e
         }
         const has = hasMine(line.reactions, me.inGameId, reaction);
         if (add && has) refuse(`You already reacted ${reaction} to message ${message_id}, so nothing was sent.`, 'Pass `remove: true` to take it back.');
-        if (!add && !has && !line.reactionsUnread) {
+        // A removal is refused only when the read shows reactions on the message and none of this kind of mine: a
+        // message read with no reactions at all may still carry mine (live 2026-12-11: a group message's reaction, set
+        // and seen in the app, did not show in the read). war.app's reply says what it did.
+        const noneRead = !line.reactions?.length && !line.reactionsUnread;
+        if (!add && !has && !line.reactionsUnread && !noneRead) {
           refuse(`Message ${message_id} has no ${reaction} reaction of yours, so there is nothing to remove and nothing was sent.`, 'Check its `reactions` with warapp_get_chat.');
         }
         const account = writeAccount(token)!;
@@ -141,6 +145,9 @@ export function registerReactTool(server: McpServer, ctx: LiveContext, opts: { e
               },
               game: { id: game.id, name: game.name === undefined ? null : untrustedText(game.name), state: game.state },
               ...(line.reactionsUnread ? { reactionsUnread: 'The message\'s current reactions could not be read.' } : {}),
+              ...(!add && noneRead
+                ? { reactionsNotRead: "no reactions were read on this message, so whether yours is set is not known; war.app's reply will say." }
+                : {}),
               ...(auto ? { automated: true, automatedNote: 'An automated reaction (WARAPP_CHAT_AUTOMATION is on): the owner did not ask for it.' } : {}),
               unverified: UNVERIFIED,
               untrusted: UNTRUSTED_PREVIEW_NOTE,

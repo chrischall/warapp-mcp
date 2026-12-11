@@ -223,7 +223,10 @@ export type RefreshChatFailure = 'no-result' | 'no-chat' | 'decode';
  * The chat of a GameRefresh reply (the body positioned at the result-present flag), oldest first, or why there is
  * none ({@link RefreshChatFailure}). Never throws.
  */
-export function readGameRefreshChatOrWhy(bundle: ClassReader, body: Reader): { lines: ChatLine[] } | { failure: RefreshChatFailure } {
+export function readGameRefreshChatOrWhy(
+  bundle: ClassReader,
+  body: Reader,
+): { lines: ChatLine[]; reactionsDict?: unknown } | { failure: RefreshChatFailure } {
   try {
     if (!body.bool()) return { failure: 'no-result' };
     const ret = bundle.readClass(GAME_DETAILS_AND_CHAT, body);
@@ -234,7 +237,9 @@ export function readGameRefreshChatOrWhy(bundle: ClassReader, body: Reader): { l
     const lines = webLines(list);
     if (!lines) return { failure: 'decode' };
     applyReactionsDict(lines, rf[GDC_REACTIONS]);
-    return { lines };
+    // Live 2026-12-11: the dict also names messages GameRefresh left out (a seen group message), which the history
+    // reads bring back; the caller applies it to those too, as the client does to any message it holds by id.
+    return rf[GDC_REACTIONS] == null ? { lines } : { lines, reactionsDict: rf[GDC_REACTIONS] };
   } catch {
     return { failure: 'decode' };
   }
@@ -253,7 +258,7 @@ export function readGameRefreshChat(bundle: ClassReader, body: Reader): ChatLine
  * The details' reactions dict (message id → its reactions), when present and readable: as the client shows a
  * message, an entry there replaces the message's own list. A dict in another shape is ignored.
  */
-function applyReactionsDict(lines: ChatLine[], dict: unknown): void {
+export function applyReactionsDict(lines: ChatLine[], dict: unknown): void {
   if (!Array.isArray(dict)) return;
   const byId = new Map<string, readonly unknown[] | null>();
   for (const pair of dict) {

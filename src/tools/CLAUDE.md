@@ -352,13 +352,16 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   **Reactions and shared images (#634, docs/WEB-PROTOCOL.md "Chat reactions and shared images"; UNVERIFIED live).**
   `src/chat.ts` reads `GameMessage` field 5 (image keys) into `ChatLine.images` and field 7 (`MessageReaction`: the
   reactor's in-game id, their name, a one-byte kind, `REACTION_TYPES`) into `reactions`, overridden per message by
-  `GameDetailsAndChat`'s reactions dict (field 5) when the details carry it, as the client shows them; a reaction in
+  `GameDetailsAndChat`'s reactions dict (field 5) when the details carry it, as the client shows them — applied after
+  the history reads too (`readChat`), so a message only RetrieveChat or a group's history returned gets its reactions
+  (live 2026-12-11: a group message's reaction, seen in the app, read as none; that the dict carries it is UNVERIFIED); a reaction in
   another shape leaves that message's out (`reactionsUnread`), never the chat. `shown()` (so `warapp_get_chat`,
   `warapp_chat_inbox` and the plan's chat) gives `images` (keys through `untrustedText`, never a URL) and `reactions`
   (`type`, `from` delimited, `fromId` the GameFeed id of a reactor in the game, `mine`). `warapp_react_to_message`
   (`src/tools/react.ts`, confirm-gated, not destructive, idempotent) sends `SetReaction` (287,
   `writeSetReactionParams`, golden-pinned: target 0, the message id, 0, the kind, add) for one message of the web chat
-  read; it refuses a GameFeed-only read, a message not found, a reaction already set or one to remove that is not,
+  read; it refuses a GameFeed-only read, a message not found, a reaction already set or one to remove that the read
+  shows reactions without (a message read with none at all previews with `reactionsNotRead`: the reply says what it did),
   and `automated: true` with `WARAPP_CHAT_AUTOMATION` off (other players see a reaction: the chat send's rule). The
   outcome comes from the reply, the message's reactions after it (`readSetReactionReply`): `confirmed` / `unconfirmed`
   / `accepted` (unreadable) / `unknown` (never resent); the result is name-free (counts per kind and `mine`). Sending

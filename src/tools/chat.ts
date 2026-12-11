@@ -17,6 +17,7 @@ import {
   readGameGroups,
   readGameRefreshChat,
   readGameRefreshChatOrWhy,
+  applyReactionsDict,
   readMessageHistoryReply,
   readSendChatReply,
   type ChatChannel,
@@ -411,6 +412,8 @@ export async function readChatWithReason(ctx: LiveContext, game: Game, me: ChatM
     const refreshed = readGameRefreshChatOrWhy(bundle, env.body);
     if ('lines' in refreshed) {
       const { lines, olderUnread } = await withOlder(ctx, game, me, refreshed.lines, groups);
+      // The details' reactions dict covers the messages the history reads added too (live 2026-12-11: a group message's).
+      if (refreshed.reactionsDict !== undefined) applyReactionsDict(lines, refreshed.reactionsDict);
       const read: ChatRead = lines.length < (feed?.length ?? 0) ? withFeed(lines, feed!) : { source: 'web', lines };
       return { read: olderUnread.length ? { ...read, olderUnread } : read };
     }

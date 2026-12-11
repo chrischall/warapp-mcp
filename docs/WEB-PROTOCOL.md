@@ -853,7 +853,8 @@ either side of the text.
 - **`GameDetailsAndChat`** (7 fields in 243/244): the messages, the game, a string the client parses as a number
   (it keeps the highest it has seen: a reactions version, presumably), my mod data, a list, **a dict of message id
   (decimal text) → that message's reactions**, then the game groups. The client shows a message's reactions from that
-  dict when it holds the message's id, else from the message's own field. Whether a chat-only GameRefresh carries the
+  dict when it holds the message's id, else from the message's own field; this server applies the dict to the
+  messages the history reads return too (live 2026-12-11: a seen group message's reaction, set and seen in the app, read as none; the dict is the likely carrier, UNVERIFIED). Whether a chat-only GameRefresh carries the
   dict is not known; `src/chat.ts` applies it whenever it is there. A reaction list or dict in another shape leaves
   that message's reactions out (`reactionsUnread`), never the chat.
 - **`SetReaction` (287)**, `POST /Services?m=SetReaction&js=1`. After the auth block: the target
@@ -866,7 +867,7 @@ either side of the text.
 - **How this server uses them:** `warapp_get_chat` and `warapp_chat_inbox` show `images` and `reactions` per message
   (`type`, `from` delimited, `fromId` the GameFeed id when the reactor is in the game, `mine`).
   `warapp_react_to_message` (confirm-gated) sends 287 for one message found in the web chat read, refuses a
-  reaction already set or one to remove that is not, and reads the effect from the reply (`confirmed` when it shows
+  reaction already set or one to remove that a read showing the message's reactions lacks, and reads the effect from the reply (`confirmed` when it shows
   mine as asked, `unconfirmed` when not, `accepted` when unreadable, `unknown` without an answer, never resent).
 - **Sending an image is not built.** `UploadSharedImage` (129): after the auth block an optional byte array (int32
   length, then the bytes) and an optional int32, written into a 9 MB request buffer (other calls start at 512 bytes); the reply is the image key,
