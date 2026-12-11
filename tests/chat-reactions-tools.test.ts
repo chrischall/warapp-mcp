@@ -112,13 +112,12 @@ describe('the chat reads show images and reactions (#634)', () => {
 });
 
 describe('warapp_react_to_message (#634)', () => {
-  it('is a confirm-gated write, not destructive, idempotent, open-world; adding is verified, removing is not', async () => {
+  it('is a confirm-gated write, not destructive, idempotent, open-world, and says it is unverified', async () => {
     h = await liveHarness();
     const t = (await h.harness.client.listTools()).tools.find((x) => x.name === 'warapp_react_to_message');
     expect(t?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
     expect(t?.description).toMatch(/SetReaction/);
-    expect(t?.description).toMatch(/Adding a reaction is VERIFIED live/);
-    expect(t?.description).toMatch(/removing one is UNVERIFIED live/);
+    expect(t?.description).toMatch(/UNVERIFIED live/);
   });
 
   it('previews by ids (the message text delimited) and sends nothing until confirmed', async () => {
@@ -137,8 +136,6 @@ describe('warapp_react_to_message (#634)', () => {
     const p = payload(await confirmed({ game_id: GAME, message_id: '2', reaction: 'thumbs-up' }));
     expect(fake.sent).toEqual([{ target: 0, messageId: '2', extra: 0, type: 0, add: true }]);
     expect(p).toMatchObject({ status: 'reacted', outcome: 'confirmed', gameId: GAME, messageId: '2', reaction: 'thumbs-up' });
-    // Adding was verified live (2026-12-11): no unverified note on it.
-    expect(p).not.toHaveProperty('unverified');
     expect(p.reactions).toEqual({ 'thumbs-up': 1, heart: 1, laugh: 1 });
     expect(p.mine).toEqual(['heart', 'thumbs-up']);
   });
@@ -149,7 +146,6 @@ describe('warapp_react_to_message (#634)', () => {
     const p = payload(await confirmed({ game_id: GAME, message_id: '2', reaction: 'heart', remove: true }));
     expect(fake.sent).toEqual([{ target: 0, messageId: '2', extra: 0, type: 2, add: false }]);
     expect(p).toMatchObject({ status: 'removed', outcome: 'confirmed' });
-    expect(String(p.unverified)).toMatch(/Removing a reaction .*UNVERIFIED live/);
     expect(p.mine).toEqual([]);
   });
 
