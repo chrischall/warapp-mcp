@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.39.1](https://github.com/chrischall/warapp-mcp/compare/v0.39.0...v0.39.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **cards:** stop warning that a Sanctions play is unverified, now that it is verified live ([#1037](https://github.com/chrischall/warapp-mcp/issues/1037)) ([f4ad6af](https://github.com/chrischall/warapp-mcp/commit/f4ad6afe177a6988ee55c76417dc5d3352dab1f6))
+* **chat:** say when the inbox's unchanged answer skipped games war.app shows read ([#1034](https://github.com/chrischall/warapp-mcp/issues/1034)) ([15160e1](https://github.com/chrischall/warapp-mcp/commit/15160e145185435922e04de6ad38e48204f5794c))
+* **chat:** show reactions on messages the history reads bring back, and let a removal through when the read shows none ([#1035](https://github.com/chrischall/warapp-mcp/issues/1035)) ([238da2e](https://github.com/chrischall/warapp-mcp/commit/238da2e81250128faa4fe1978d630621019364d9))
+* **planner:** read an opponent with no bonus at the game's own base income, not at least 5 ([#1040](https://github.com/chrischall/warapp-mcp/issues/1040)) ([2a0be55](https://github.com/chrischall/warapp-mcp/commit/2a0be5590fbd00eeb288ad953ac8588d3655323d))
+
+
+### Documentation
+
+* **teams:** say team vision is verified live, and that a teammate's vision card reveals to the team ([#1038](https://github.com/chrischall/warapp-mcp/issues/1038)) ([063f101](https://github.com/chrischall/warapp-mcp/commit/063f1019a07beaebed302cfc5eacfd47c33b22ad))
+
 ## [0.39.0](https://github.com/chrischall/warapp-mcp/compare/v0.38.0...v0.39.0) (2026-12-11)
 
 
