@@ -115,15 +115,18 @@ export function captureRules(pc: PlanCtx, ps: PlanState, book: DeployBook, threa
    * `lost`: the attackers the capture of `t` loses (#422), for the payback exemption below.
    */
   const defensible = (t: number, survivors: number, lost?: number): boolean => {
-    const after = new Set([...mine, ...captured]);
-    const completes = g.map.bonuses
-      .filter((b) => {
-        const ts = bonusTerritories(g, b.id);
-        return b.value > 0 && ts.includes(t) && ts.every((x) => after.has(x));
-      })
+    // Only the bonuses `t` is in can complete with it (`bonusesWith`), checked before `after` is built: most
+    // captures complete none, and building the set and scanning every bonus on the map was most of a big plan's time.
+    const holdsNow = (x: number) => mineSet.has(x) || captured.has(x);
+    const completes = (pc.bonusesWith.get(t) ?? [])
+      .map((id) => g.bonusById.get(id)!)
+      .filter((b) => b.value > 0 && bonusTs.get(b.id)!.every(holdsNow))
       .sort((a, b) => a.id - b.id);
     if (!completes.length) return true;
-    const nextIncome = keptIncome(after);
+    const after = new Set([...mine, ...captured]);
+    // The next income is read only by a completion the plain test does not let through.
+    let nextIncomeMemo: number | undefined;
+    const nextIncomeOf = () => (nextIncomeMemo ??= keptIncome(after));
     const spare = Math.max(0, ps.budget - reserve);
     const stays = (m: number) => {
       if (mineSet.has(m)) return avail.get(m)! + guardAt(m) + (incoming.get(m) ?? 0);
@@ -164,7 +167,7 @@ export function captureRules(pc: PlanCtx, ps: PlanState, book: DeployBook, threa
       const anyway = exposed.filter((e) => e.added < e.need);
       // A completion that adds no exposure (total 0) is never refused: refusing it saves nothing,
       // whatever the earlier completions need (it only adds income).
-      if (total === 0 || total + before <= nextIncome + Math.min(spare, held)) {
+      if (total === 0 || total + before <= nextIncomeOf() + Math.min(spare, held)) {
         // #422: judged holdable now (a later try, with more income), so no longer a payback completion.
         ps.paybackBonuses.delete(b.id);
         if (anyway.length && guarded)
@@ -184,21 +187,21 @@ export function captureRules(pc: PlanCtx, ps: PlanState, book: DeployBook, threa
           .filter((m) => captured.has(m) && !mineSet.has(m))
           .reduce((n, m) => n + (m === t && lost !== undefined ? lost : straightKills(defenceAt(m), rates.defensiveKillRate)), 0);
         if (killed + left <= b.value) {
-          const line = `Complete bonus ${bonusName(b.id)} though its frontier cannot be held next turn (it needs ${total} more armies${before ? `, on top of the ${before} this turn's other completions need` : ''}, next income ${nextIncome}): it can lose at most ${killed + left} armies (${killed} killed taking it, ${left} left on ${falls.map((e) => label(e.id)).join(', ')}), no more than the +${b.value} it pays next turn (#422).`;
+          const line = `Complete bonus ${bonusName(b.id)} though its frontier cannot be held next turn (it needs ${total} more armies${before ? `, on top of the ${before} this turn's other completions need` : ''}, next income ${nextIncomeOf()}): it can lose at most ${killed + left} armies (${killed} killed taking it, ${left} left on ${falls.map((e) => label(e.id)).join(', ')}), no more than the +${b.value} it pays next turn (#422).`;
           payback.push({ line, bonusId: b.id, falls: falls.map((e) => e.id) });
           continue;
         }
       }
       const worst = [...exposed].sort((a, b) => b.added - a.added || b.need - a.need || a.id - b.id)[0]!;
-      const head = `completing ${bonusName(b.id)} leaves ${label(worst.id)} indefensible (player ${worst.player} can take it for ${worst.take}; next income ${nextIncome})`;
+      const head = `completing ${bonusName(b.id)} leaves ${label(worst.id)} indefensible (player ${worst.player} can take it for ${worst.take}; next income ${nextIncomeOf()})`;
       if (guarded) {
         if (!notCompleted.has(b.id)) {
           notCompleted.set(b.id, {
             warning: `${head}: not completed`,
             holdCost: total,
-            nextIncome,
+            nextIncome: nextIncomeOf(),
             worst,
-            why: `Do not complete bonus ${bonusName(b.id)}: holding its frontier next turn needs ${total} more armies (${exposed.map((e) => `${label(e.id)} ${e.added}`).join(', ')})${before ? `, on top of the ${before} this turn's other completions need` : ''}, more than the next income of ${nextIncome}${held ? ` plus the ${Math.min(spare, held)} left this turn` : ''}, so it would fall next turn; the armies stay for defence.`,
+            why: `Do not complete bonus ${bonusName(b.id)}: holding its frontier next turn needs ${total} more armies (${exposed.map((e) => `${label(e.id)} ${e.added}`).join(', ')})${before ? `, on top of the ${before} this turn's other completions need` : ''}, more than the next income of ${nextIncomeOf()}${held ? ` plus the ${Math.min(spare, held)} left this turn` : ''}, so it would fall next turn; the armies stay for defence.`,
           });
         }
         ok = false;
