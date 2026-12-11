@@ -13,13 +13,13 @@ import { modRelationsView } from './mod-alliances.js';
 import { McpToolError, type EnvSource } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { findChokepoints, planTurn, type MapGraph } from '../analysis/index.js';
+import { findChokepoints, type MapGraph } from '../analysis/index.js';
+import { planPool } from '../plan-pool.js';
 import {
   diplomacyFacts,
   MAX_NOTICE_TURNS,
   offerChecks,
   partyRefusal,
-  priceTruce,
   scopeRefusal,
   sharedBorder,
   agreementState,
@@ -158,7 +158,8 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
       const input = setup.input;
       // The no-deal plan, shared by every partner with no recorded relation; for one with a relation
       // the input already holds its truce, so priceTruce plans the no-deal side itself.
-      const without = planTurn(input);
+      // #1065: in the plan pool's worker, as every plan below.
+      const without = await planPool().run('planTurn', input);
       const related = new Set((input.relations ?? []).map((r) => r.player));
       const board = setup.board;
       const chokepoints = new Set(findChokepoints(graph).map((c) => c.territoryId));
@@ -201,12 +202,13 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
       const price = async (partner: number, terms: AgreementTerms, agreement?: string) => {
         const record = await recordFacts(ctx.dataDir, partner, env);
         const endgame = endgameWith(partner);
-        const priced = priceTruce(input, partner, terms, {
+        // #1065: the with-truce plan (and a no-deal one for a related partner) in the plan pool's worker.
+        const priced = await planPool().run('priceTruce', { input, player: partner, terms, opts: {
           ...(related.has(partner) ? {} : { without }),
           record: record.facts,
           ...(endgame ? { trust: 'watch' as const, watch: ['endgame' as const] } : {}),
           ...(agreement !== undefined ? { agreement } : {}),
-        });
+        } });
         // A recorded truce keeps the board's reading (priceTruce): a breach or a watch flag is a `no`, with it as the reason.
         const verdict = truceVerdict(priced, setup.income);
         return { priced, verdict, recordState: record.state, related: related.has(partner) };

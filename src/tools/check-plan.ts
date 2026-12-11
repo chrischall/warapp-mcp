@@ -93,7 +93,7 @@ export function diplomacyCheckWarning(
 }
 import { CARD_SANCTIONS, sanctionsPlayed } from './sanctions-played.js';
 import type { CommanderAirlift, CommanderSafety } from '../analysis/commander-safety.js';
-import { COMMANDER_SIZING, commanderCheckOn, defaultFoggedCount, foggedAttackersArg, foggedCommanderOn, foggedCommanderText, myLargestStack } from './commander-check.js';
+import { COMMANDER_SIZING, commanderOpponents, defaultFoggedCount, foggedAttackersArg, foggedCommanderOn, foggedCommanderText, myLargestStack } from './commander-check.js';
 import { DEFAULT_FOGGED_ATTACKERS, foggedStack } from '../analysis/commander-fog.js';
 import { captureCheck, checkPlanLog } from './decision-capture.js';
 import type { CardPlayKind } from '../protocol/methods.js';
@@ -752,11 +752,12 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // opponents, each reply at the larger of its estimate and my income (enemy_deploy only raises it,
         // and so does an untrusted opponent's figure, #275),
         // both move orders whatever first_mover says, my Airlifts simulated.
-        const checked = commanderCheckOn({
+        // #1065: in the plan pool's worker, as the stress test above.
+        const checked = await planPool().run('commanderCheck', {
           graph,
           me: me.id,
           settings,
-          so,
+          so: commanderOpponents(so),
           income,
           deploys,
           moves,

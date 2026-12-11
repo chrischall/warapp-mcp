@@ -13,7 +13,8 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { readAward } from '../analysis/award.js';
 import { paidCompletions } from '../analysis/bonuses.js';
-import { planEnemyEstimates, planTurn } from '../analysis/planner.js';
+import { planEnemyEstimates } from '../analysis/planner.js';
+import { planPool } from '../plan-pool.js';
 import { briefAsks, briefConflicts, opponentIncomes, pickOverlap, picksLost } from '../analysis/team-brief.js';
 import { advisedOrderPriority, type Card } from '../cards.js';
 import { parseGameId } from '../client.js';
@@ -157,7 +158,8 @@ export function registerTeamBriefTool(server: McpServer, ctx: LiveContext): void
       const [{ territories, info }, history] = await Promise.all([loadLiveGame(ctx, game), boardHistory(ctx, game, me, turn)]);
       // award: false — reading the award on turn 1 writes it, and a team plan does not use it (two players only).
       const setup = await livePlanSetup(ctx, { game, map, me, turn, territories, info, history, award: false, teamsKnown });
-      const plan = planTurn(setup.input);
+      // #1065: in the plan pool's worker, as warapp_plan_turn's plan.
+      const plan = await planPool().run('planTurn', setup.input);
       const { estimates } = planEnemyEstimates({
         graph,
         board: setup.board,

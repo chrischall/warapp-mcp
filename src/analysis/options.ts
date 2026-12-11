@@ -15,7 +15,8 @@ import type { BoardState, TerritoryState } from '../board.js';
 import { bonusTerritories, paidCompletions } from './bonuses.js';
 import { armiesToTake } from './combat.js';
 import { neighborsOf, type MapGraph } from './graph.js';
-import { planTurn, type PlanGoal, type PlanInput, type TurnPlan } from './planner.js';
+import { planTurn, type PlanGoal, type PlanInput, type PlannerSettings, type TurnPlan } from './planner.js';
+import { stressPlan } from './stress.js';
 
 /** Said with every `strategy` view: what the options are, and what they are not. */
 export const STRATEGY_NOTE =
@@ -242,5 +243,64 @@ export function stressSummary(r: {
     ...(r.worst
       ? { worst: { opponent: r.worst.opponent, lost: r.worst.lost, capturesFailed: r.worst.capturesFailed, incomeLost: r.worst.incomeLost } }
       : {}),
+  };
+}
+
+/** #1065: warapp_plan_turn's `strategy: true` compute as one plan pool job: plain data in, so it crosses to the worker. */
+export interface StrategyJob {
+  /** The planner's input the plan was made from (the alternatives plan again on it, one goal each). */
+  input: PlanInput;
+  plan: TurnPlan;
+  graph: MapGraph;
+  board: BoardState;
+  me: number;
+  settings: PlannerSettings;
+  /** Each opponent's deploy estimate (the plan's), in the plan's order. */
+  estimates: readonly { playerId: number; estimate: number }[];
+  teams?: ReadonlyMap<number, number>;
+  /** My teammates (outside a team game: none). */
+  friends?: ReadonlySet<number>;
+}
+
+/**
+ * The ranked options and the alternative plans, each alternative stress-tested against every opponent's single best
+ * reply at its estimate (no look-ahead); a stress test that throws leaves that alternative without one. Pure.
+ */
+export function strategyOptions(j: StrategyJob): { options: ReturnType<typeof turnOptions>; alternatives: AlternativePlan[] } {
+  const { graph, board, settings, estimates, me } = j;
+  const deployOf = (p: number) => estimates.find((e) => e.playerId === p)?.estimate ?? 0;
+  const stressOpp = estimates.map((e) => ({ id: e.playerId, deploy: e.estimate }));
+  const stress = (p: TurnPlan) => {
+    if (!stressOpp.length) return undefined;
+    try {
+      return stressSummary(
+        stressPlan({
+          graph,
+          board,
+          me,
+          deploys: p.deploys,
+          moves: p.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies })),
+          opponents: stressOpp,
+          settings,
+          ...(j.teams ? { teams: j.teams } : {}),
+          lookAhead: false,
+          maxReplies: 1,
+        }),
+      );
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    options: turnOptions({
+      graph,
+      board,
+      me,
+      deployOf,
+      rates: { offensiveKillRate: settings.offensiveKillRate, defensiveKillRate: settings.defensiveKillRate },
+      guard: settings.oneArmyStandsGuard !== false,
+      ...(j.friends ? { friends: j.friends } : {}),
+    }),
+    alternatives: alternativePlans(j.input, j.plan, stress),
   };
 }

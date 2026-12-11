@@ -4,7 +4,11 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
+import { belowPlanOn } from '../src/analysis/below-plan.js';
+import { strategyOptions } from '../src/analysis/options.js';
 import { planTurn } from '../src/analysis/planner.js';
+import { plannerSettings } from '../src/analysis/planner-settings.js';
+import { PLAN_JOBS } from '../src/plan-jobs.js';
 import { workerPlanPool } from '../src/plan-pool.js';
 import { suiteInputs, syntheticInput } from './analysis/golden/corpus.js';
 import { planHash } from './analysis/golden/hash.js';
@@ -24,3 +28,44 @@ it.skipIf(!existsSync(WORKER))('the built worker gives the same plans as this th
     pool.close();
   }
 }, 120_000);
+
+// #1065: the compound jobs give the same answers in the worker as on this thread (their results compared as JSON: a
+// structured clone keeps every field a JSON round trip does).
+it.skipIf(!existsSync(WORKER))('the built worker gives the same comparisons, strategy views and submit checks', async () => {
+  const pool = workerPlanPool(WORKER);
+  try {
+    const inputs = [...Array.from({ length: 10 }, (_, i) => syntheticInput(i * 200)), ...suiteInputs().slice(0, 30)];
+    for (const input of inputs) {
+      const plan = planTurn(input);
+      const settings = input.settings ?? plannerSettings(undefined);
+      // The plan's deploys without its moves: a set of orders that differs from the default plan.
+      const given = { deploys: plan.deploys, moves: [] };
+      const below = { input, holds: { graph: input.graph, board: input.board, me: input.me, settings }, given };
+      expect(JSON.stringify(await pool.run('belowPlan', below))).toBe(JSON.stringify(belowPlanOn(below)));
+      const strategy = {
+        input,
+        plan,
+        graph: input.graph,
+        board: input.board,
+        me: input.me,
+        settings,
+        // Every other player on the board at the plan's enemy deploy.
+        estimates: [
+          ...new Set(input.board.territories.flatMap((t) => (t.owner.kind === 'player' && t.owner.playerId !== input.me ? [t.owner.playerId] : []))),
+        ].map((playerId) => ({ playerId, estimate: plan.enemyDeploy })),
+      };
+      expect(JSON.stringify(await pool.run('strategy', strategy))).toBe(JSON.stringify(strategyOptions(strategy)));
+      const headroom = {
+        graph: input.graph,
+        board: input.board,
+        me: input.me,
+        deploys: plan.deploys,
+        moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies })),
+        settings,
+      };
+      expect(JSON.stringify(await pool.run('submitChecks', headroom))).toBe(JSON.stringify(PLAN_JOBS.submitChecks(headroom)));
+    }
+  } finally {
+    pool.close();
+  }
+}, 240_000);
