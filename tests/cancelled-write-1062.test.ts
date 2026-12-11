@@ -65,6 +65,20 @@ describe('#1062: a cancelled write sends nothing', () => {
     expect(s.sent).toEqual([]);
   });
 
+  it('spends the token on a cancelled confirm, and its hint says to preview again', async () => {
+    const s = surrenderServer();
+    h = await liveHarness({ pages: { 'https://war.app/InviteToken': `<p>Your invite token is ${ME}</p>` }, feed: [feedGame()], warapp: s.warapp });
+    const preview = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
+    call.signal = aborted();
+    const cancelled = await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken: preview.confirmToken });
+    expect(cancelled.isError).toBe(true);
+    expect(textOf(cancelled)).toMatch(/preview it again/);
+    call.signal = undefined;
+    const again = await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken: preview.confirmToken });
+    expect(textOf(again)).toMatch(/TOKEN_REUSED/);
+    expect(s.sent).toEqual([]);
+  });
+
   it('refuses the token-only confirm too (warapp_confirm replays the write under its own call)', async () => {
     const s = surrenderServer();
     h = await liveHarness({ pages: { 'https://war.app/InviteToken': `<p>Your invite token is ${ME}</p>` }, feed: [feedGame()], warapp: s.warapp });
@@ -73,6 +87,29 @@ describe('#1062: a cancelled write sends nothing', () => {
     const r = await h.call('warapp_confirm', { confirmToken: preview.confirmToken, expect_tool: 'warapp_surrender' });
     expect(r.isError).toBe(true);
     expect(textOf(r)).toMatch(/cancelled before anything was sent/);
+    expect(s.sent).toEqual([]);
+  });
+
+  // A cancel right behind its call (both queued while the loop was blocked) already stops the call at its first read,
+  // which honours the cancel; this pins that ordering end to end. The check before the send covers a cancel that
+  // arrives after the reads (the tests above).
+  it('sends nothing for a call whose cancel arrives right behind it, as both did once the blocked loop freed (real cancel, no mock)', async () => {
+    const s = surrenderServer();
+    h = await liveHarness({ pages: { 'https://war.app/InviteToken': `<p>Your invite token is ${ME}</p>` }, feed: [feedGame()], warapp: s.warapp });
+    const preview = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
+    // The request and its notifications/cancelled reach the server back to back, as both sat in the child's input
+    // while the loop was blocked: written straight down the client's transport, so no client-side check intervenes.
+    const transport = (h.harness.client as unknown as { transport: { send: (m: unknown) => Promise<void> } }).transport;
+    const id = 990001;
+    void transport.send({
+      jsonrpc: '2.0',
+      id,
+      method: 'tools/call',
+      params: { name: 'warapp_surrender', arguments: { game_id: GAME_ID, confirmToken: preview.confirmToken } },
+    });
+    void transport.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'test' } });
+    // Let the server finish whatever the dispatched call does.
+    await new Promise((r) => setTimeout(r, 200));
     expect(s.sent).toEqual([]);
   });
 

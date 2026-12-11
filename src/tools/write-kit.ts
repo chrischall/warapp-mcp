@@ -85,9 +85,11 @@ import { runWriteCall } from './write-call.js';
  */
 export function refuseIfCancelled(): void {
   if (currentCallSignal()?.aborted) {
+    // kind 'unknown' as #272's "not sent" refusal: mcp-utils has no not-applied kind, and the text says nothing changed.
     throw new McpToolError('The call was cancelled before anything was sent, so nothing changed.', {
       kind: 'unknown',
-      hint: 'Nothing reached war.app. Repeat the action if it is still wanted.',
+      // The gate has already spent the confirmToken (single use), so a repeat needs a fresh preview.
+      hint: 'Nothing reached war.app. If the action is still wanted, preview it again (call the tool without confirmToken): this approval is used up.',
     });
   }
 }
