@@ -48,4 +48,19 @@ describe('startMainWatchdog', () => {
       closeSync(fd);
     }
   });
+
+  it('says so on its descriptor when the watchdog thread fails to start, so silence is never read as no block', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'watchdog-'));
+    const file = join(dir, 'err.log');
+    const fd = openSync(file, 'w');
+    const dog = startMainWatchdog({ fd, script: 'throw new Error("boom")' });
+    try {
+      await expect(dog.ready).rejects.toThrow();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(readFileSync(file, 'utf8')).toBe('[warapp] main-thread watchdog did not start: a hung call with no blocked line proves nothing\n');
+    } finally {
+      await dog.stop();
+      closeSync(fd);
+    }
+  });
 });

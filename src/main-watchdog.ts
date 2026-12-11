@@ -5,6 +5,7 @@
 // the watchdog writes "[warapp] main thread blocked N s so far (last call started: <tool>)" straight to the file
 // descriptor (stderr) once the heartbeat goes stale, again every `repeatMs` while it stays stale. Tool names only.
 // Started with the call log (WARAPP_CALL_LOG, on hosted).
+import { writeSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 
 /** How often the main thread writes its heartbeat (ms). */
@@ -64,7 +65,10 @@ parentPort.postMessage('ready');
 `;
 
 /** Starts the watchdog thread and the main thread's heartbeat; neither keeps the process alive. */
-export function startMainWatchdog(o: { fd?: number; beatMs?: number; watchMs?: number; stallMs?: number; repeatMs?: number } = {}): MainWatchdog {
+export function startMainWatchdog(
+  o: { fd?: number; beatMs?: number; watchMs?: number; stallMs?: number; repeatMs?: number; /** Tests only: the thread's code. */ script?: string } = {},
+): MainWatchdog {
+  const fd = o.fd ?? 2;
   const beatBuf = new SharedArrayBuffer(8);
   const beat = new Float64Array(beatBuf);
   const nameBuf = new SharedArrayBuffer(NAME_BYTES);
@@ -74,12 +78,12 @@ export function startMainWatchdog(o: { fd?: number; beatMs?: number; watchMs?: n
     beat[0] = Date.now();
   }, o.beatMs ?? BEAT_MS);
   timer.unref();
-  const worker = new Worker(WATCHER(stallLine.toString()), {
+  const worker = new Worker(o.script ?? WATCHER(stallLine.toString()), {
     eval: true,
     workerData: {
       beat: beatBuf,
       name: nameBuf,
-      fd: o.fd ?? 2,
+      fd,
       watchMs: o.watchMs ?? WATCH_MS,
       stallMs: o.stallMs ?? STALL_MS,
       repeatMs: o.repeatMs ?? REPEAT_MS,
@@ -90,8 +94,12 @@ export function startMainWatchdog(o: { fd?: number; beatMs?: number; watchMs?: n
     worker.once('message', () => resolve());
     worker.once('error', reject);
   });
-  // A watchdog that fails is no reason to fail the server.
-  ready.catch(() => {});
+  // A watchdog that fails is no reason to fail the server, but it is said, or its silence would read as "not blocked".
+  ready.catch(() => {
+    try {
+      writeSync(fd, '[warapp] main-thread watchdog did not start: a hung call with no blocked line proves nothing\n');
+    } catch {}
+  });
   const encoder = new TextEncoder();
   return {
     ready,
