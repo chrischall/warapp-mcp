@@ -112,12 +112,15 @@ describe('the chat reads show images and reactions (#634)', () => {
 });
 
 describe('warapp_react_to_message (#634)', () => {
-  it('is a confirm-gated write, not destructive, idempotent, open-world, and says it is unverified', async () => {
+  it('is a confirm-gated write, not destructive, idempotent, open-world, and says it is verified live', async () => {
     h = await liveHarness();
     const t = (await h.harness.client.listTools()).tools.find((x) => x.name === 'warapp_react_to_message');
     expect(t?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
     expect(t?.description).toMatch(/SetReaction/);
-    expect(t?.description).toMatch(/UNVERIFIED live/);
+    // Add and remove verified live 2026-12-11: a thumbs-up set showed in the app, and removed, the reply read none.
+    expect(t?.description).toMatch(/VERIFIED live 2026-12-11/);
+    expect(t?.description).not.toMatch(/UNVERIFIED/);
+    expect(t?.description).toMatch(/all five kinds/);
   });
 
   it('previews by ids (the message text delimited) and sends nothing until confirmed', async () => {
@@ -128,6 +131,7 @@ describe('warapp_react_to_message (#634)', () => {
     expect(fake.sent).toEqual([]);
     expect(methods()).not.toContain(Method.SetReaction);
     expect(JSON.stringify(preview)).toContain('message 2');
+    expect(JSON.stringify(preview)).not.toMatch(/unverified/i);
   });
 
   it('adds my reaction: target 0, the message id, 0, the kind, add; confirmed by the reply', async () => {
@@ -138,6 +142,7 @@ describe('warapp_react_to_message (#634)', () => {
     expect(p).toMatchObject({ status: 'reacted', outcome: 'confirmed', gameId: GAME, messageId: '2', reaction: 'thumbs-up' });
     expect(p.reactions).toEqual({ 'thumbs-up': 1, heart: 1, laugh: 1 });
     expect(p.mine).toEqual(['heart', 'thumbs-up']);
+    expect(p).not.toHaveProperty('unverified');
   });
 
   it('removes my reaction (`remove: true`), confirmed when the reply no longer has it', async () => {

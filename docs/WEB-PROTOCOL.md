@@ -179,7 +179,7 @@ elsewhere in this document beside a method's name are protocol 242's unless mark
 | 325 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
 | 326 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
 | 327 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
-| 287 [—] | **SetReaction** | params: byte target (0 a game message), string message id, int32 0, byte reaction kind, bool add; reply: present flag, list of optional `MessageReaction` — see [Chat reactions and shared images](#chat-reactions-and-shared-images) (read from the bundle, UNVERIFIED live) |
+| 287 [—] | **SetReaction** | params: byte target (0 a game message), string message id, int32 0, byte reaction kind, bool add; reply: present flag, list of optional `MessageReaction` — see [Chat reactions and shared images](#chat-reactions-and-shared-images) (read from the bundle; add and remove VERIFIED live 2026-12-11) |
 | 129 [—] | UploadSharedImage | params: optional byte array (the image), optional int32; reply: string (the image key SendChat's last list carries) — not used, see [Chat reactions and shared images](#chat-reactions-and-shared-images) |
 | 333 | **GetLadderStats** | params: none after the auth block; reply an optional list of optional `LadderStat` — see [Ladders](#ladders) (UNVERIFIED live) |
 | 295 [243: 293] | **GetGameByInviteCode** | params: nullable string code; reply: result flag, then `GameInviteCode` — see [Invitations and invite codes](#invitations-and-invite-codes) (read from the bundle, UNVERIFIED live) |
@@ -838,7 +838,9 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
 
 ## Chat reactions and shared images
 
-**Read from the client bundle (client `v6.09.0`, protocol 244, 2026-11-28, issue #634); UNVERIFIED live.** Since 243
+**Read from the client bundle (client `v6.09.0`, protocol 244, 2026-11-28, issue #634).** `SetReaction` is VERIFIED live
+2026-12-11 (a thumbs-up added on a group message showed in the app; removing it, the reply read no reactions); reading
+reactions back is not (below). Since 243
 a `GameMessage` has 12 fields (the table above is 242's 10): the shared images (5) and the reactions (7) sit
 either side of the text.
 
@@ -864,7 +866,8 @@ either side of the text.
   as a string (the message id as decimal text; the client writes `"null"` for none), an int32 (0 from the game chat;
   a forum post sends its thread there), the kind (one byte), and a bool (true adds that reaction of mine, false
   removes it). Reply: a present flag, then the message's reactions after the change (a list of optional
-  `MessageReaction`). The client words error 639 as "You can't react while you're timed out." and 773, 774, 17,
+  `MessageReaction`). VERIFIED live 2026-12-11 for add and remove of all five kinds; one player held laugh and angry
+  on one message at once, and removing one left the other. The client words error 639 as "You can't react while you're timed out." and 773, 774, 17,
   333, 5, 421, 430, 425, 443, 424 and 428 as "You can't react to this message."
 - **How this server uses them:** `warapp_get_chat` and `warapp_chat_inbox` show `images` and `reactions` per message
   (`type`, `from` delimited, `fromId` the GameFeed id when the reactor is in the game, `mine`).
