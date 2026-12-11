@@ -98,7 +98,7 @@
         },
         {
           "name": "WARAPP_PLAN_MAX_HEAP_MB",
-          "description": "The heap limit, in MB, of the worker thread turn plans run in (warapp_plan_turn, warapp_check_plan, warapp_turn_queue). Default 256 hosted, 512 locally; past it that plan fails with \"the plan ran out of memory\" and the server goes on. Hosted, raise the registration's memory with it: the main thread and the worker share it.",
+          "description": "The heap limit, in MB, of each worker thread turn plans run in (warapp_plan_turn, warapp_check_plan, warapp_turn_queue). Default 512 locally; hosted 192 with the default two workers (256 with one); past it that plan fails with \"the plan ran out of memory\" and the server goes on. Hosted, raise the registration's memory with it: the main thread and the workers share it.",
           "isRequired": false,
           "format": "number"
         },
@@ -107,6 +107,12 @@
           "description": "off runs turn plans on the server's main thread, as before: other calls then wait while a plan runs. Default: a worker thread.",
           "isRequired": false,
           "format": "string"
+        },
+        {
+          "name": "WARAPP_PLAN_WORKERS",
+          "description": "How many worker threads turn plans run in (1 to 4; default 2), each taking the next plan asked, so one game's plan never waits behind another game's long one. Hosted, the heaps share one budget: 256 MB with one worker, 192 MB each with two.",
+          "isRequired": false,
+          "format": "number"
         },
         {
           "name": "WARAPP_CALL_LOG",

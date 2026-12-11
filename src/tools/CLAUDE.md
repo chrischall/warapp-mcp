@@ -1119,9 +1119,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   timer — the turn queue's per-game timeout, a client cancel — could stop it. `planPool()` runs the jobs of
   `PLAN_JOBS` (`planTurn`, `stressPlan`, `headroomTable`, the card plans `airliftPlan`, `bombPlan`, `wallPlan`,
   `blockadePlan`, and since #1065 `belowPlan`, `commanderCheck`, `submitChecks`, `strategy`, `priceTruce`: pure functions
-  of structured-cloneable data) in one worker,
-  one job at a time in the order asked; a stop (the job's signal, or the call's own, `currentCallSignal`) terminates the
-  worker at once and the next job gets a fresh one. In it: warapp_plan_turn's main plan and headroom (so the turn
+  of structured-cloneable data) in worker
+  threads, in the order asked; a stop (the job's signal, or the call's own, `currentCallSignal`) terminates that job's
+  worker at once and the next job there gets a fresh one. **Two workers by default** (owner, 2026-12-11, after a small
+  game's check_plan waited 30 minutes behind big-map work on 0.42.0): `WARAPP_PLAN_WORKERS` (1 to 4) workers each take
+  the next job from one queue, so one call's long job never holds another's; hosted the heaps share
+  `HOSTED_PLAN_HEAP_BUDGET_MB` (384: 192 each for two, 256 for one worker alone). **Memory (#1068 review):** a stopped
+  or dead worker keeps its lane until its thread has exited (`retire`), so two heaps never overlap in one lane; a job that
+  runs out of memory runs once more at `planRetryHeapMb` (hosted, two or more workers and no heap set: the one-worker 256)
+  alone — once every other worker is idle and its thread gone, nothing starting beside it — and fails as before if it
+  runs out again; and with the call log each job of `PLAN_JOB_LOG_MS` (1 s) or more logs `planJobLine`: "plan job <kind>
+  N s, worker heap M MB of L" (the worker's V8 total heap when the job ended), the only measure of what a big map needs. In it: warapp_plan_turn's main plan and headroom (so the turn
   queue's), its card plans, its `strategy: true` options and alternatives (`strategyOptions`, a plan and a stress test per
   alternative goal), warapp_check_plan's stress test and headroom, and (#1065) every commander check (`commanderCheckOn`;
   `so` is the plain `CommanderOpponents`, `commanderOpponents(so)`, its `deployEstimates` a map in place of the
@@ -1153,7 +1161,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   structured-cloned as a worker's would be, so the whole suite runs across the same boundary. Heap
   `WARAPP_PLAN_MAX_HEAP_MB` (default 512, hosted `HOSTED_PLAN_MAX_HEAP_MB` 256: the child's whole memory, main thread and
   worker, must fit the registration's, or the host stops the child); running out fails that plan alone. Where plans run
-  is never silent (#1052 review): `warapp_session_status` carries `planner` (`{mode: 'worker', heapMb}` or
+  is never silent (#1052 review): `warapp_session_status` carries `planner` (`{mode: 'worker', heapMb, workers}` or
   `{mode: 'main-thread', reason: 'off' | 'no-worker-file'}`), and hosted (or with `WARAPP_CALL_LOG=on`) the pool logs
   that mode once to stderr when it is first used. `tests/plan-worker-equivalence.test.ts`
   (needs a build) checks the worker's plans byte for byte against this thread's on 240 golden inputs. The turn queue's
