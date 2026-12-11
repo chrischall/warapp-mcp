@@ -1190,7 +1190,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   everything the plan leaves there (leftover, margins, idle stacks), not the least that holds it, so a border
   named may still hold (the headroom table says what takes it). `bordersBelowPlan` (`src/tools/turn.ts`)
   makes the one extra plan per call as warapp_plan_turn makes it with no args: `livePlanSetup` with
-  `award: 'read'` (the award of picks and the first mover read, nothing written), then `planTurn`;
+  `award: 'read'` (the award of picks and the first mover read, nothing written), then `planTurn` (#1065: the plan, the
+  guess, the comparison and the bonus delay as one plan pool job, `belowPlanOn` in `src/analysis/below-plan.ts`);
   warapp_check_plan passes the history warapp_plan_turn reads, while the submit preview reads the board cache
   alone (`cacheOnly`, no GameFeed request added) and its warning names the recent turns the cache lacks
   (`historyGap`), where warapp_plan_turn's plan may differ. When the given deploys are
