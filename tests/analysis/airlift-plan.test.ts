@@ -1,5 +1,6 @@
 // The Airlift plan beside the plain plan (owner request 2026-11-24, part 3): an Airlift that saves a bonus the
 // plain plan concedes, scored by the plain plan's own measure, the plain plan unchanged. Synthetic maps only.
+import { searchCandidates } from '../../src/analysis/airlift-plan.js';
 import { describe, expect, it } from 'vitest';
 import {
   airliftCandidates,
@@ -51,6 +52,26 @@ const input: PlanInput = {
 
 describe('the Airlift plan', () => {
   const plain = planTurn(input);
+
+  // #1048: a time budget stops the search between candidates; what was tried is kept, marked partial.
+  it('stops between candidates when told to (never before the first), saying it is partial', () => {
+    const seen: number[] = [];
+    let asked = 0;
+    expect(searchCandidates([1, 2, 3], (x) => seen.push(x), () => ++asked > 1)).toEqual({ tried: 2, partial: true });
+    expect(seen).toEqual([1, 2]);
+    expect(searchCandidates([1, 2], () => {}, () => true)).toEqual({ tried: 1, partial: true });
+    expect(searchCandidates([1], () => {}, () => true)).toEqual({ tried: 1, partial: false });
+    expect(searchCandidates([1, 2], () => {})).toEqual({ tried: 2, partial: false });
+  });
+
+  it('reports its candidates, and a stop after the first keeps that one as the best so far', () => {
+    const all = planAirlift({ input, plain, cards: 1 });
+    expect(all.candidates).toBe(1);
+    expect(all.partial).toBeUndefined();
+    const r = planAirlift({ input, plain, cards: 2, stop: () => true });
+    expect(r).toMatchObject({ considered: 1, candidates: 1 });
+    expect(r.best?.airlifts).toEqual([{ from: 6, to: 3, armies: 59, kind: 'reinforce' }]);
+  });
 
   it('the plain plan concedes the bonus border it cannot hold', () => {
     expect(plain.conceded).toContain(3);

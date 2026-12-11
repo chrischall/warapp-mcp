@@ -3,6 +3,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
+import { inProcessPlanPool, resetPlanPool, type PlanPool } from '../src/plan-pool.js';
+import { cardPlanBudget } from '../src/tools/turn.js';
 import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import { writeMyGamesReturn, type SyntheticGame } from './protocol/my-games-bundle.js';
@@ -24,7 +26,27 @@ afterEach(async () => {
   await h?.harness.close();
   h = undefined;
   airlift.calls = 0;
+  resetPlanPool();
+  cardPlanBudget.ms = 20_000;
 });
+
+/** A pool that runs every job on this thread and records each job's kind and budget (#1048). */
+function recordingPool(): { pool: PlanPool; jobs: Array<{ kind: string; budgetMs?: number }> } {
+  const inner = inProcessPlanPool();
+  const jobs: Array<{ kind: string; budgetMs?: number }> = [];
+  const pool: PlanPool = {
+    run: (kind, input, opts) => {
+      const b = (input as { budgetMs?: number }).budgetMs;
+      jobs.push({ kind, ...(b !== undefined ? { budgetMs: b } : {}) });
+      return inner.run(kind, input, opts);
+    },
+    get queued() {
+      return inner.queued;
+    },
+    close: () => inner.close(),
+  };
+  return { pool, jobs };
+}
 
 const GAME = 12345678;
 const ANN = { feed: '3312345644', inGame: 123456 };
@@ -93,6 +115,32 @@ describe('#1048: the turn queue plans without the card plans', () => {
     h = await start();
     const q = payload<{ games: Array<{ id: number; status: string }> }>(await h.call('warapp_turn_queue', {}));
     expect(q.games).toEqual([expect.objectContaining({ id: GAME, status: 'planned' })]);
+    expect(airlift.calls).toBe(0);
+  });
+});
+
+describe('#1048: the card plans run in the plan worker, under one time budget', () => {
+  it('runs the Airlift search as a plan job with what is left of the budget', async () => {
+    const rec = recordingPool();
+    resetPlanPool(rec.pool);
+    h = await start();
+    const p = payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { game_id: GAME, structured: false }));
+    expect(p).toHaveProperty('airliftPlan');
+    const job = rec.jobs.find((j) => j.kind === 'airliftPlan');
+    expect(job?.budgetMs).toBeGreaterThan(0);
+    expect(job?.budgetMs).toBeLessThanOrEqual(cardPlanBudget.ms);
+    expect(airlift.calls).toBe(1);
+  });
+
+  it('tries no card plan once the budget is spent, and says so', async () => {
+    const rec = recordingPool();
+    resetPlanPool(rec.pool);
+    cardPlanBudget.ms = 0;
+    h = await start();
+    const p = payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { game_id: GAME, view: 'full' }));
+    expect(p.airliftPlan).toBeNull();
+    expect(String(p.airliftPlanNote)).toMatch(/time budget .* ran out before it was tried \(#1048\)/);
+    expect(rec.jobs.some((j) => j.kind === 'airliftPlan')).toBe(false);
     expect(airlift.calls).toBe(0);
   });
 });

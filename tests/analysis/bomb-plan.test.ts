@@ -32,6 +32,13 @@ const input: PlanInput = { graph: buildGraph(MAP), board: board([me(1, 2), me(2,
 describe('the Bomb plan', () => {
   const plain = planTurn(input);
 
+  it('always tries its first candidate, a stop or not (#1048): one candidate is never partial', () => {
+    const r = planBomb({ input, plain, cards: 1, stop: () => true });
+    expect(r).toMatchObject({ considered: 1, candidates: 1 });
+    expect(r.partial).toBeUndefined();
+    expect(r.best?.bomb.target).toBe(4);
+  });
+
   it('leaves half the armies, rounded down (the client bundle\'s rule)', () => {
     expect([bombLeaves(30), bombLeaves(13), bombLeaves(1), bombLeaves(0)]).toEqual([15, 6, 0, 0]);
     expect(bombedBoard(input.board, 4).territories.find((t) => t.territoryId === 4)?.armies).toBe(8);

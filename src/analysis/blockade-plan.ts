@@ -27,7 +27,7 @@
 // both incomes; the two-turn score is that plus 0.8 × the denied bonus.
 
 import type { BoardState } from '../board.js';
-import { compareScores, scoreOf, type PlanScore } from './airlift-plan.js';
+import { compareScores, scoreOf, searchCandidates, type CardSearch, type PlanScore } from './airlift-plan.js';
 import { armiesToTake } from './combat.js';
 import { neighborsOf } from './graph.js';
 import { stressPlan } from './stress.js';
@@ -116,24 +116,26 @@ function wallHolds(input: PlanInput, wall: PlannedWall, enemyDeploy: number): bo
 }
 
 /** The best Emergency Blockade plan that beats the plain plan, or none. */
-export function planWall(a: { input: PlanInput; plain: TurnPlan; cards: number; multiplier: number }): { best?: WallPlan; considered: number } {
+export function planWall(a: { input: PlanInput; plain: TurnPlan; cards: number; multiplier: number; stop?: () => boolean }): { best?: WallPlan } & CardSearch {
   if (a.cards < 1 || !(a.multiplier > 0)) return { considered: 0 };
   const plainScore = scoreOf(a.plain);
   let best: WallPlan | undefined;
-  let considered = 0;
-  for (const wall of wallCandidates(a.input, a.plain, a.multiplier).slice(0, MAX_WALL_CANDIDATES)) {
-    considered++;
+  const candidates = wallCandidates(a.input, a.plain, a.multiplier).slice(0, MAX_WALL_CANDIDATES);
+  const search = searchCandidates(candidates, (wall) => {
     const plan = planTurn({ ...a.input, board: walledBoard(a.input.board, wall.target, wall.wall) });
     const score = scoreOf(plan, wall.denied > 0 && wallHolds(a.input, wall, a.plain.enemyDeploy) ? wall.denied : 0);
-    if (compareScores(score, plainScore) >= 0) continue;
+    if (compareScores(score, plainScore) >= 0) return;
     if (!best || compareScores(score, best.score) < 0) best = { plan, wall, score, plainScore, considered: 0 };
-  }
-  if (best) best.considered = considered;
-  return best ? { best, considered } : { considered };
+  }, a.stop);
+  const considered = search.tried;
+  const how = { considered, candidates: candidates.length, ...(search.partial ? { partial: true as const } : {}) };
+  const found = best as WallPlan | undefined;
+  if (found) found.considered = considered;
+  return found ? { best: found, ...how } : how;
 }
 
 /** The best Blockade (phase 60) added to the plain plan's orders, or none (see the header). */
-export function planBlockade(a: { input: PlanInput; plain: TurnPlan; cards: number; multiplier: number }): { best?: WallPlan; considered: number } {
+export function planBlockade(a: { input: PlanInput; plain: TurnPlan; cards: number; multiplier: number; stop?: () => boolean }): { best?: WallPlan } & CardSearch {
   if (a.cards < 1 || !(a.multiplier > 0)) return { considered: 0 };
   const { graph, board, me } = a.input;
   const plainScore = scoreOf(a.plain);
@@ -198,5 +200,5 @@ export function planBlockade(a: { input: PlanInput; plain: TurnPlan; cards: numb
     if (!best || compareScores(score, best.score) < 0) best = { plan: a.plain, wall: c, score, plainScore, considered: 0 };
   }
   if (best) best.considered = considered;
-  return best ? { best, considered } : { considered };
+  return best ? { best, considered, candidates: candidates.length } : { considered, candidates: candidates.length };
 }

@@ -98,6 +98,10 @@ describe('the Emergency Blockade plan', () => {
   });
 
   it('plays nothing without a card or a multiplier', () => {
+    const stopped = planWall({ input, plain, cards: 1, multiplier: 5, stop: () => true });
+    expect(stopped.considered).toBe(1);
+    expect(stopped.candidates).toBeGreaterThanOrEqual(1);
+    expect(stopped.candidates).toBe(planWall({ input, plain, cards: 1, multiplier: 5 }).candidates);
     expect(planWall({ input, plain, cards: 0, multiplier: 5 })).toEqual({ considered: 0 });
     expect(planWall({ input, plain, cards: 1, multiplier: 0 })).toEqual({ considered: 0 });
   });

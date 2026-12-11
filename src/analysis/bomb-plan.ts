@@ -12,7 +12,7 @@
 // halved with it, so a plan sized on this board is never short for that reason.
 
 import type { BoardState } from '../board.js';
-import { compareScores, scoreOf, type PlanScore } from './airlift-plan.js';
+import { compareScores, scoreOf, searchCandidates, type CardSearch, type PlanScore } from './airlift-plan.js';
 import { bombLeaves } from './combat.js';
 import { neighborsOf } from './graph.js';
 import { planTurn } from './planner.js';
@@ -77,18 +77,20 @@ export function bombCandidates(input: PlanInput): PlannedBomb[] {
 }
 
 /** The best Bomb plan that beats the plain plan, or none. */
-export function planBomb(a: { input: PlanInput; plain: TurnPlan; cards: number }): { best?: BombPlan; considered: number } {
+export function planBomb(a: { input: PlanInput; plain: TurnPlan; cards: number; stop?: () => boolean }): { best?: BombPlan } & CardSearch {
   if (a.cards < 1) return { considered: 0 };
   const plainScore = scoreOf(a.plain);
   let best: BombPlan | undefined;
-  let considered = 0;
-  for (const bomb of bombCandidates(a.input).slice(0, MAX_BOMB_CANDIDATES)) {
-    considered++;
+  const candidates = bombCandidates(a.input).slice(0, MAX_BOMB_CANDIDATES);
+  const search = searchCandidates(candidates, (bomb) => {
     const plan = planTurn({ ...a.input, board: bombedBoard(a.input.board, bomb.target) });
     const score = scoreOf(plan);
-    if (compareScores(score, plainScore) >= 0) continue;
+    if (compareScores(score, plainScore) >= 0) return;
     if (!best || compareScores(score, best.score) < 0) best = { plan, bomb, score, plainScore, considered: 0 };
-  }
-  if (best) best.considered = considered;
-  return best ? { best, considered } : { considered };
+  }, a.stop);
+  const considered = search.tried;
+  const how = { considered, candidates: candidates.length, ...(search.partial ? { partial: true as const } : {}) };
+  const found = best as BombPlan | undefined;
+  if (found) found.considered = considered;
+  return found ? { best: found, ...how } : how;
 }
