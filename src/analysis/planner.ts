@@ -277,7 +277,7 @@
 //     enemyDeploy is estimated per opponent (`enemyDeployEstimates`): base
 //     income (the larger of MinimumArmyBonus and, with BonusArmyPer on, its
 //     visible territories / BonusArmyPer) plus the bonuses that player
-//     visibly holds in full, never below max(MIN_ENEMY_DEPLOY, base income).
+//     visibly holds in full, never below the game's base income.
 //     Its stack next to me is no part of it: a stack says how much can *move*,
 //     never how much can be deployed (live, a 0.75 × 15 guess on an all-15
 //     opening board made every base-income opponent look like ~11; and capping
@@ -390,7 +390,7 @@
 //     #164, exact income: under a fog setting that shows every owner (`OWNERS_SHOWN_FOG`: No, Light
 //     and Dense fog, matched by name, never by the engine's order) on a board that shows every
 //     territory's owner, an opponent's estimate is its base plus the bonuses it holds, exactly
-//     (`source` 'exact', no MIN_ENEMY_DEPLOY floor; the opening board keeps its floor): observed,
+//     (`source` 'exact', no base-income floor; the opening board keeps its floor): observed,
 //     tracked and prior figures are reported, not used — a deploy above it was a card or a misread.
 //     Only the army cap, Sanctions and a Reinforcement card are unknown. #164, Reinforcement card
 //     (`game.reinforcement`, the card clock): from the first turn one can be in a hand, its armies

@@ -864,7 +864,10 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   corpus input carries seen plays).
 - **Threat model.** Enemy income is unseen, so the planner estimates each opponent's deploy
   separately: base income + the bonuses it visibly holds in full, never below the game's base
-  income (at least 5) (`enemyDeploy` / `enemy_deploy` overrides all of them). Its stack next to
+  income — the game's own MinimumArmyBonus, 5 only when unread (#731 follow-up, 2026-12-11: the floor was max(5, base),
+  but a base-1 game's players deployed 1 a turn by war.app's own end-of-game stats, and 54 trailer samples in two FFAs
+  with base 1 and 2 read ~5× their true income; golden: 74 of 6253 plans changed beyond the warning's wording, 32 in
+  their orders, all on boards whose base is under 5) (`enemyDeploy` / `enemy_deploy` overrides all of them). Its stack next to
   me is no part of the estimate: a stack says what can move, not what can be deployed (capping
   the figure at 0.75 × a small stack read a visible +10 holder as 5; guessing 0.75 × a 15-stack
   on the opening board read every base-income opponent as ~11). On the opening board (every visible

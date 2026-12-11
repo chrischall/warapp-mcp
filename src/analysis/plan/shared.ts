@@ -77,7 +77,7 @@ export const PLAIN_EXPANSION_LOSS = 2;
  * 1-army withdrawal from a +0 border is not worth a card.
  */
 export const ORDER_PRIORITY_MIN_ARMIES = DEFAULT_BASE_INCOME;
-/** Floor of the default enemy deploy estimate (a player's base income). */
+/** The deploy assumed for an opponent with no estimate at all, the game's base unread (war.app's default base). */
 export const MIN_ENEMY_DEPLOY = DEFAULT_BASE_INCOME;
 
 /**
@@ -270,9 +270,9 @@ export interface PlannerSettings {
  * when the clock says one can be in hand by then (unknown turn: yes, when one is in play). A card
  * play is income it may deploy anywhere.
  */
-export function localFreeOn(base: number, floor: number, clock: ReinforcementClock | undefined, turn: number | null | undefined): number {
+export function localFreeOn(base: number, clock: ReinforcementClock | undefined, turn: number | null | undefined): number {
   const card = clock && clock.armies > 0 && (turn === null || turn === undefined || turn >= clock.firstTurn) ? clock.armies : 0;
-  return Math.max(floor, base) + card;
+  return base + card;
 }
 
 /** #271 review: whether an opponent may have played a Bomb on `turn` (unknown turn: yes, when one is in play). */
@@ -955,7 +955,7 @@ export interface TurnPlan {
   /**
    * The enemy deploy the threat checks assumed: the caller's override, else the
    * largest per-opponent estimate among the players next to me (at least
-   * {@link MIN_ENEMY_DEPLOY}).
+   * the game's base income).
    */
   enemyDeploy: number;
   /** Threatened borders not worth (or not affordable) holding this turn, sorted. */
@@ -1324,7 +1324,7 @@ export function guaranteedFallsReaching(saveCosts: readonly number[], reaches: r
 /** One visible opponent's estimated deploy next turn and how it was reached. */
 export interface EnemyDeployEstimate {
   playerId: number;
-  /** max(base + bonusIncome, MIN_ENEMY_DEPLOY, base) — never below what it visibly holds; that floor on the opening board. */
+  /** base + bonusIncome (base: the game's own base income) — never below what it visibly holds; the base on the opening board. */
   estimate: number;
   /** The territories it visibly owns (owner shown, armies or not): what `base` is computed from. */
   held: number;

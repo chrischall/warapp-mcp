@@ -710,11 +710,12 @@ describe('planTurn — value-aware defence', () => {
     expect(p.rationale.join('\n')).toMatch(/Deploy 5 to T1 \(#1\).*protects \+1\.5\)/);
 
     // With one army per territory held (and no base income it would fall back to),
-    // losing T1 also costs that army of income.
+    // losing T1 also costs that army of income. The opponent earns its 1 territory's army (the game's base, 0, is
+    // its floor: #731 follow-up), so its stack is 10 for the same need of 5.
     const lone = buildGraph(makeMap([1, 8], [[1, 8]], []));
     const q = planTurn({
       graph: lone,
-      board: board([mine(1, 2), enemy(8, 6)]),
+      board: board([mine(1, 2), enemy(8, 10)]),
       me: ME,
       income: 5,
       settings: { ...STD, bonusArmyPer: 1, baseIncome: 0 },
@@ -1254,9 +1255,9 @@ describe('enemy deploy estimate — per opponent, income-aware (R1)', () => {
       base: 3,
       bonusIncome: 5,
     });
-    // Never below the floor.
+    // With no bonus, the game's own base income: 3, not 5 (#731 follow-up).
     const none = board([mine(1, 15), enemy(2, 20), neutral(3, 2), neutral(4, 3)]);
-    expect(enemyDeployEstimates(g, none, ME, { ...STD, baseIncome: 3 })[0]!.estimate).toBe(MIN_ENEMY_DEPLOY);
+    expect(enemyDeployEstimates(g, none, ME, { ...STD, baseIncome: 3 })[0]!.estimate).toBe(3);
   });
 
   it('(c) on the all-equal opening board every opponent is estimated at the floor', () => {

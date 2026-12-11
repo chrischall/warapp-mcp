@@ -10,7 +10,7 @@ import { bonusTerritories } from '../bonuses.js';
 import { neighborsOf, type MapGraph } from '../graph.js';
 import { armyCapIncome, boardIncome, DEFAULT_BASE_INCOME, incomeRules, territoryIncome, type ArmyCapIncome } from '../player.js';
 import { byNum } from './util.js';
-import { LOW_COVERAGE, MIN_ENEMY_DEPLOY, OWNERS_SHOWN_FOG, PRIOR_EVIDENCE_TURNS, TRACKED_MIN_TURNS, bombPossibleOn, fogPaceIncome, localFreeOn, reinforcementArmiesFor } from './shared.js';
+import { LOW_COVERAGE, OWNERS_SHOWN_FOG, PRIOR_EVIDENCE_TURNS, TRACKED_MIN_TURNS, bombPossibleOn, fogPaceIncome, localFreeOn, reinforcementArmiesFor } from './shared.js';
 import type { EnemyDeployEstimate, EnemyIncomePrior, PlannerSettings, ReinforcementClock, ReinforcementPlays } from './shared.js';
 import { observeDeploy, ownerShown, trackCoverage, visibleState } from './observe.js';
 import { coverageBucket, type CoverageBucket } from '../game-lessons.js';
@@ -181,7 +181,7 @@ export function risingTracked(turns: readonly Pick<ObservedTurn, 'from' | 'earne
 /**
  * Per-opponent enemy deploy estimates, one per visible enemy player (sorted by
  * id): base income plus the bonuses that player visibly holds in full, never
- * below max({@link MIN_ENEMY_DEPLOY}, base income). Its stack next to me does not
+ * below the game's base income. Its stack next to me does not
  * limit it — income held in plain view can all be deployed on my border, however
  * small the stack there. Bonuses in the fog are unseen, so this is what the
  * visible board supports. On the opening board (every visible player territory holds
@@ -271,9 +271,10 @@ export function enemyDeployEstimates(
       if (neighborsOf(g, t).some((n) => owner.get(n) === me)) adjacent = Math.max(adjacent, a);
     }
     const largestStack = adjacent || any;
-    // Every opponent earns at least the game's base income (never below the 5 minimum), and
-    // never less than the bonuses it visibly holds: its stack next to me limits neither.
-    const floor = Math.max(MIN_ENEMY_DEPLOY, base);
+    // Every opponent earns at least the game's base income (its own MinimumArmyBonus, which may be below 5: #731
+    // follow-up, a base-1 game's players deployed 1 a turn), and never less than the bonuses it visibly holds: its
+    // stack next to me limits neither.
+    const floor = base;
     const visible = opening ? floor : Math.max(floor, base + bonusIncome);
     // What it was seen to deploy is cut only by what it could earn
     // (#69): its base plus every bonus none of whose territories someone else visibly holds
@@ -385,7 +386,7 @@ export function enemyDeployEstimates(
           // #293: under Local Deployment, growth beside the fog outside every bonus it could hold is
           // deploy only up to its free income.
           ...(settings.localDeployments
-            ? { localFree: localFreeOn(base, MIN_ENEMY_DEPLOY, when.reinforcement ?? settings.opponentReinforcement, when.turn == null ? null : when.turn - 1) }
+            ? { localFree: localFreeOn(base, when.reinforcement ?? settings.opponentReinforcement, when.turn == null ? null : when.turn - 1) }
             : {}),
           ...(when.previousOrders ? { myOrders: when.previousOrders } : {}),
           // #271 review: the turn read is the one before the turn planned.
@@ -638,7 +639,7 @@ export function enemyDeployEstimates(
 /**
  * Default enemy deploy: the largest {@link enemyDeployEstimates} figure among the
  * players with a stack next to me — visible, or its owner shown and its armies hidden (#164) —
- * at least {@link MIN_ENEMY_DEPLOY}. Pass the turn, fog setting and Reinforcement clock (`when`)
+ * at least the game's base income. Pass the turn, fog setting and Reinforcement clock (`when`)
  * and the fog prior {@link planEnemyEstimates} uses, or a mid-game board of equal stacks reads as
  * the opening board (#128), an opponent's card is left out (#164), and the figure disagrees with
  * the planner's. Unlike the planner's, it does not know the teams: a teammate counts.
@@ -665,7 +666,7 @@ export function defaultEnemyDeploy(
   }
   return enemyDeployEstimates(g, board, me, settings, previous, tracks, prior, when).reduce(
     (m, e) => (next.has(e.playerId) ? Math.max(m, e.estimate) : m),
-    MIN_ENEMY_DEPLOY,
+    Math.max(0, Math.floor(settings.baseIncome ?? DEFAULT_BASE_INCOME)),
   );
 }
 

@@ -1805,7 +1805,7 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
         most: e.observedCap!,
         ...(expected !== null ? { expected: Math.max(expected, carriedSoFar) } : {}),
         // #293: the same Local Deployment reading the board-only observation used.
-        ...(settings.localDeployments ? { localFree: localFreeOn(e.base, DEFAULT_BASE_INCOME, settings.opponentReinforcement, from) } : {}),
+        ...(settings.localDeployments ? { localFree: localFreeOn(e.base, settings.opponentReinforcement, from) } : {}),
         // #418: a Bomb it may have played halves a capture's defenders before the proof reads them.
         ...(bombPossibleOn(settings, from) ? { bomb: true } : {}),
       };

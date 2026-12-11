@@ -111,9 +111,10 @@ describe('the planner with Extra Armies for Territories', () => {
 
   it('a territory protects an army of income once the territory armies exceed the base', () => {
     const g = buildGraph(lineMap(2));
+    // The opponent earns its 1 territory's army in a base-0 game (#731 follow-up), so its stack is 10 for a need of 5.
     const p = planTurn({
       graph: g,
-      board: board([mine(1, 2), { territoryId: 2, owner: { kind: 'player', playerId: ENEMY }, armies: 6 }]),
+      board: board([mine(1, 2), { territoryId: 2, owner: { kind: 'player', playerId: ENEMY }, armies: 10 }]),
       me: ME,
       income: 5,
       settings: { ...STD, bonusArmyPer: 1, baseIncome: 0 },

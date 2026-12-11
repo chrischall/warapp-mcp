@@ -36,7 +36,6 @@ import {
   enemyDeployEstimates,
   HOLD_FALL_CHANCE,
   LUCK_WIN_CHANCE,
-  MIN_ENEMY_DEPLOY,
   minWinChanceOf,
   ownerShown,
   PAYBACK_TURNS,
@@ -486,11 +485,11 @@ function opponentsCtx(input: PlanInput): OpponentsCtx {
           )
             ? Math.max(m, e.estimate)
             : m,
-        MIN_ENEMY_DEPLOY,
+        baseIncome,
       );
   const estimates = new Map(estimateList.map((e) => [e.playerId, e]));
   /** The deploy assumed for one opponent's threat: the override, else its own estimate. */
-  const deployOf = (player: number) => (custom ? enemyDeploy : (estimates.get(player)?.estimate ?? MIN_ENEMY_DEPLOY));
+  const deployOf = (player: number) => (custom ? enemyDeploy : (estimates.get(player)?.estimate ?? baseIncome));
   /** One opponent's income per turn: {@link deployOf} less the Reinforcement card it adds (#164). */
   const incomeOfPlayer = (player: number) => {
     const e = custom ? undefined : estimates.get(player);
