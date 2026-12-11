@@ -1145,8 +1145,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   sampler (every `LAG_INTERVAL_MS`) logs `event loop blocked N ms` at `BLOCKED_MS` or more; tool names only, never
   arguments. They go to stderr, which mcp-host's runner keeps per instance (it logs no call of its own), to tell a loop
   blocked by synchronous planning from a call waiting on war.app. `withCallTiming` wraps every other output wrapper. The
-  blocked line is written only once the block ends, so a call still hung shows its start alone (silence is not "not
-  blocked"); a write confirmed through warapp_confirm is logged under warapp_confirm.
+  blocked line is written only once the block ends; so with the call log a watchdog thread (`src/main-watchdog.ts`) reads
+  a heartbeat the main thread writes into shared memory every `BEAT_MS` and, once it is `STALL_MS` (5 s) stale, writes
+  `[warapp] main thread blocked N s so far (last call started: <tool>)` straight to fd 2 while the block lasts (again
+  every `REPEAT_MS`, 30 s). "Last call started" is the latest call to start, not necessarily the one blocking when calls
+  overlap. With the watchdog running (a thread that fails to start says so once: "did not start"), a call hung with no
+  such line was never blocked on this process's main thread (live
+  2026-12-11: a plan_turn showed its start alone for 10 minutes and a healthcheck left no line, which could not be told
+  apart). A write confirmed through warapp_confirm is logged under warapp_confirm.
 - **Result size (owner, 2026-12-04, from a usage audit).** `withMinifiedJson` (`src/tools/minify.ts`), the outermost
   output-layer wrapper in `registerAllTools`, minifies every tool's JSON text (mcp-utils' pretty `textResult`, confirm
   previews and refusals, the healthcheck, every view rung; text that is not JSON untouched); the confirm gate hashes the

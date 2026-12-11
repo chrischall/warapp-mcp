@@ -20,6 +20,7 @@
 import { loadDotenvSafely, runMcp } from '@chrischall/mcp-utils';
 import { callLogEnabled, startLagMonitor } from './call-timing.js';
 import { envFilePath } from './config.js';
+import { startMainWatchdog } from './main-watchdog.js';
 import { runExportCli } from './state-cli.js';
 import { registerAllTools } from './tools/index.js';
 import { SERVER_INSTRUCTIONS } from './tools/instructions.js';
@@ -41,7 +42,11 @@ bridge.ready().catch(() => undefined);
 const logLine = (line: string) => {
   process.stderr.write(`${line}\n`);
 };
-const callTiming = callLogEnabled() ? { log: logLine, now: () => performance.now(), monitor: startLagMonitor(logLine) } : undefined;
+// #1048: with the call log, a watchdog thread says the main thread is blocked while the block lasts.
+const watchdog = callLogEnabled() ? startMainWatchdog() : undefined;
+const callTiming = watchdog
+  ? { log: logLine, now: () => performance.now(), monitor: startLagMonitor(logLine), noteCall: (name: string) => watchdog.noteCall(name) }
+  : undefined;
 
 await runMcp({
   name: SERVER_NAME,

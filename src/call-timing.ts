@@ -71,7 +71,7 @@ export function startLagMonitor(log: (line: string) => void, now: () => number =
  */
 export function withCallTiming(
   server: McpServer,
-  timing: { log: (line: string) => void; now: () => number; monitor: Pick<LagMonitor, 'maxLag'> },
+  timing: { log: (line: string) => void; now: () => number; monitor: Pick<LagMonitor, 'maxLag'>; noteCall?: (name: string) => void },
   register: () => void,
 ): void {
   const target = server as unknown as { registerTool: (...args: unknown[]) => unknown };
@@ -85,6 +85,7 @@ export function withCallTiming(
       args[last] = async (...callArgs: unknown[]) => {
         const start = timing.now();
         timing.log(`[warapp] call ${name} start`);
+        timing.noteCall?.(name);
         let outcome = 'error';
         try {
           const result = (await (handler as (...a: unknown[]) => Promise<CallToolResult>)(...callArgs)) as CallToolResult;

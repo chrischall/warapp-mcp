@@ -48,6 +48,13 @@ describe('withCallTiming on every tool', () => {
     expect(lines).toEqual(['[warapp] call warapp_strategy start', '[warapp] call warapp_strategy ok 250 ms, loop lag max 1234 ms']);
   });
 
+  it('tells the watchdog each call it starts, by name', async () => {
+    const noted: string[] = [];
+    h = await liveHarness({ callTiming: { log: () => {}, now: () => 0, monitor: { maxLag: () => 0 }, noteCall: (n) => noted.push(n) } });
+    await h.call('warapp_strategy', { topic: 'cards' });
+    expect(noted).toEqual(['warapp_strategy']);
+  });
+
   it('a tool that answers with an error result says so; arguments never appear', async () => {
     const lines: string[] = [];
     h = await liveHarness({ callTiming: { log: (l) => lines.push(l), now: () => 0, monitor: { maxLag: () => 0 } } });
