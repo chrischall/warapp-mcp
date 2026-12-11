@@ -9,7 +9,7 @@ import { MapCache } from '../src/client.js';
 import type { DirectFetch } from '../src/direct/transport.js';
 import { WarappBundle } from '../src/protocol/bundle.js';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
-import { registerAllTools } from '../src/tools/index.js';
+import { registerAllTools, type ToolDeps } from '../src/tools/index.js';
 import { CHAT_BUNDLE } from './protocol/chat-bundle.js';
 import { fakeWarapp, mockWarappBridge, type MockBridgeServer, type WarappExchange } from './bridge-mock.js';
 import { LIVE_BUNDLE } from './protocol/live-bundle.js';
@@ -101,6 +101,8 @@ export async function liveHarness(
      * call-order body), so a test whose tool skips some games' reads keeps each game's own answer.
      */
     feedById?: boolean;
+    /** #1048: the call-timing log (src/call-timing.ts); default none, as locally. */
+    callTiming?: ToolDeps['callTiming'];
   } = {},
 ): Promise<Harness> {
   const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), 'warapp-mcp-test-'));
@@ -136,6 +138,7 @@ export async function liveHarness(
       bundle: async () => bundle,
       ...(opts.directFetch ? { directFetch: opts.directFetch } : {}),
       blobStore: opts.blobStore ?? null,
+      ...(opts.callTiming ? { callTiming: opts.callTiming } : {}),
     }),
     // The same instructions src/index.ts passes to runMcp.
     { instructions: SERVER_INSTRUCTIONS, ...(opts.elicitation ? { elicitation: opts.elicitation } : {}) },
