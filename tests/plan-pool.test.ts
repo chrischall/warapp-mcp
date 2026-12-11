@@ -230,7 +230,7 @@ describe('#1068 review: memory', () => {
     pool = workerPlanPool(stubFile(), { maxHeapMb: 64, onJobDone: (d) => done.push(d) });
     await run(pool, 'echo', 1);
     expect(done).toEqual([expect.objectContaining({ kind: 'echo', heapMb: 5, limitMb: 64 })]);
-    expect(planJobLine({ kind: 'planTurn', ms: 61_234, heapMb: 180, limitMb: 192 })).toBe('[warapp] plan job planTurn 61.2 s, worker heap 180 MB of 192');
+    expect(planJobLine({ kind: 'planTurn', ms: 61_234, heapMb: 180, limitMb: 192 })).toBe('[warapp] plan job planTurn 61.2 s, worker heap 180 MB (with external) of 192');
     expect(planJobLine({ kind: 'stressPlan', ms: 900, limitMb: 256, retried: true })).toMatch(/heap unread \(run again alone after running out of memory\)$/);
   });
 

@@ -71,7 +71,7 @@ export const PLAN_JOB_LOG_MS = 1000;
 
 /** The call-log line for a finished job: its duration and the worker's heap against its limit. */
 export function planJobLine(d: PlanJobDone): string {
-  const heap = d.heapMb === undefined ? 'worker heap unread' : `worker heap ${d.heapMb} MB of ${d.limitMb}`;
+  const heap = d.heapMb === undefined ? 'worker heap unread' : `worker heap ${d.heapMb} MB (with external) of ${d.limitMb}`;
   return `[warapp] plan job ${d.kind} ${(d.ms / 1000).toFixed(1)} s, ${heap}${d.retried ? ' (run again alone after running out of memory)' : ''}`;
 }
 
@@ -116,7 +116,7 @@ function signalsOf(own: AbortSignal | undefined): AbortSignal | undefined {
 export interface PlanJobDone {
   kind: string;
   ms: number;
-  /** The worker's heap (V8 total heap size, MB) when the job ended; absent when the worker sent none. */
+  /** The worker's V8 total heap plus its external memory (MB) when the job ended; absent when the worker sent none. */
   heapMb?: number;
   limitMb: number;
   /** Ran alone at the retry heap after running out of memory. */
