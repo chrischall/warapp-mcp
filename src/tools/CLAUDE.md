@@ -1137,7 +1137,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   logs `[warapp] call <tool> start`, then its end with the outcome, duration and worst event-loop lag while it ran, and a
   sampler (every `LAG_INTERVAL_MS`) logs `event loop blocked N ms` at `BLOCKED_MS` or more; tool names only, never
   arguments. They go to stderr, which mcp-host's runner keeps per instance (it logs no call of its own), to tell a loop
-  blocked by synchronous planning from a call waiting on war.app. `withCallTiming` wraps every other output wrapper.
+  blocked by synchronous planning from a call waiting on war.app. `withCallTiming` wraps every other output wrapper. The
+  blocked line is written only once the block ends, so a call still hung shows its start alone (silence is not "not
+  blocked"); a write confirmed through warapp_confirm is logged under warapp_confirm.
 - **Result size (owner, 2026-12-04, from a usage audit).** `withMinifiedJson` (`src/tools/minify.ts`), the outermost
   output-layer wrapper in `registerAllTools`, minifies every tool's JSON text (mcp-utils' pretty `textResult`, confirm
   previews and refusals, the healthcheck, every view rung; text that is not JSON untouched); the confirm gate hashes the

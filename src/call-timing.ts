@@ -5,6 +5,8 @@
 //   only: never its arguments or result);
 // - "event loop blocked N ms" whenever the loop could not run for `blockedMs` or more (synchronous work such as a plan).
 // A call that starts and never ends, with blocked lines beside it, is a blocked loop; one with no lag is waiting on I/O.
+// The blocked line comes only once the block ends (the sampler cannot run during it): a call still hung shows its
+// start alone. A write confirmed through warapp_confirm runs inside that call, so it is logged as warapp_confirm.
 // On by default hosted, off locally; WARAPP_CALL_LOG=on|off overrides.
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
@@ -43,7 +45,8 @@ export function createLagMonitor(o: { now: () => number; log: (line: string) => 
       const at = o.now();
       const lag = Math.max(0, at - last - interval);
       last = at;
-      if (lag > 0) samples.push({ at, lag });
+      // Timer jitter of under a millisecond is no lag worth keeping.
+      if (lag >= 1) samples.push({ at, lag });
       while (samples.length && samples[0]!.at < at - KEEP_MS) samples.shift();
       if (lag >= blocked) o.log(`[warapp] event loop blocked ${Math.round(lag)} ms`);
     },
