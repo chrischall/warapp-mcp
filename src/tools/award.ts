@@ -191,7 +191,7 @@ export function awardView<T>(
       notes.push(
         `Your pick list ranked territor${reading.opponentStarts.length === 1 ? 'y' : 'ies'} ${ids(reading.opponentStarts)} above a pick you were granted, ` +
           `and the first board did not show ${reading.opponentStarts.length === 1 ? 'it' : 'them'} as your teammate's: an opponent's start ` +
-          "(unverified: that teammates see each other's territories; a fogged one could still be your teammate's).",
+          "(team vision is verified: a teammate's territory is never fogged, so a fogged one is not your teammate's).",
       );
     if (!team.length && !reading.opponentStarts.length) notes.push('You were granted the top of your list, so the award shows no start of another player.');
   } else if (reading.opponentStarts.length)

@@ -571,7 +571,7 @@ award order (unverified which war.app uses), reporting the worst of either (`awa
 counts every player, since a teammate's list can take a pick too. The list length stays starts × all
 players; `warapp_submit_picks` warns in a team game when the list is shorter. The award reading
 (`readAward`'s `teammateHeld`, from `loadAward`'s first board) moves a start the board shows as a
-teammate's to `teammateStarts`; a fogged one stays an opponent's (team vision unverified). The output is
+teammate's to `teammateStarts`; a fogged one is an opponent's (team vision verified live 2026-12-11, #722). The output is
 unchanged outside a team game, and the golden corpus (turn plans) is untouched.
 
 *As built (C2, coordination):* `warapp_plan_picks` reads each playing teammate's list with `readTeammatePicks`
@@ -641,7 +641,7 @@ judged as plain expansion. A rationale line ("Skip bonus …: my teammate holds 
 one of its members. `src/analysis/plan/team.ts` reports `team.sharedBonuses` on the plan: each positive bonus
 with members both I and a teammate hold (mine, each teammate's, the count of the others) and `nearer`, whoever
 holds the most members (`even` in the tool when tied), from the start-of-turn board; a teammate's territory in
-the fog counts as unknown (team vision unverified). Advisory: nothing else in the plan reads it. `warapp_plan_turn`
+the fog counts as unknown (never a teammate's: team vision verified live 2026-12-11, #722). Advisory: nothing else in the plan reads it. `warapp_plan_turn`
 shows it with a note. No 1v1 or FFA plan changes; the golden corpus's team boards change where a shared bonus
 was being advanced (moves become plain expansion or are dropped) and every team plan with a shared bonus gains
 the `team` field.

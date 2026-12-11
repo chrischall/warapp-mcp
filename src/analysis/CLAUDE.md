@@ -1610,7 +1610,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     while they stand (no income claimed); one that is then uneconomic stays skipped as before, its members
     never marked uneconomic. `team.sharedBonuses` (advisory) lists each bonus
     we both hold members of and who holds the most (`nearer`), from the start-of-turn board; a fogged
-    teammate territory is unknown (team vision unverified). Absent outside a team game.
+    territory is never a teammate's (team vision verified live 2026-12-11, #722). Absent outside a team game.
   - **Commit to the closest bonus (#101, rule 4f).** While no bonus is held, and in the opening
     and expansion phases, completions and advances go to the bonus fewest turns from completion
     first; equally close ones by the income per army (on the score's cost) of every bonus the capture

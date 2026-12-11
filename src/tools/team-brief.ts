@@ -55,7 +55,7 @@ const CONFLICT_NOTE =
 
 const PICKS_LOST_NOTE =
   'Each pick ranked above one you were granted went to another player first: `teammate` when the first board showed it ' +
-  "as your teammate's, `opponent` otherwise (a fogged one could still be your teammate's: team vision is unverified). " +
+  "as your teammate's, `opponent` otherwise (a fogged one is never your teammate's: team vision is verified). " +
   'An opponent start says where they are.';
 
 export function registerTeamBriefTool(server: McpServer, ctx: LiveContext): void {
