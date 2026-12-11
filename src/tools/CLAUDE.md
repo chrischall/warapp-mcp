@@ -756,7 +756,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and commit — changed since the last list read, or that the list no longer carries, are re-read from GameFeed; no earlier
   list (`game_ids` given) or a failed read re-reads every game; a round's re-read reuses the game's last surrenders, so a
   surrender offered in a reconnect gap shows at the next push, wait or warapp_my_games) and `warapp_plan_turn` (`surrenderPending`, the first warning when
-  owed). Each read costs one GameRefresh; nothing is kept between calls (a surrender can come any moment). **The details
+  owed). Each read costs one GameRefresh; nothing is kept between calls (a surrender can come any moment) — but for
+  warapp_my_games (#875 item 3, owner decision 2026-12-10): it keeps each game's seats (`gameFacts.surrenderSeats`) for
+  `SURRENDER_MEMO_TTL_MS` (60 s), for the same account and the list's same last turn, never a failed read; a push for the
+  game drops it (`src/tools/index.ts`) and so does every confirm-gated write call, refused or not (`dropSurrenderMemos`,
+  in `settlingServer`), so a surrender shows up to 60 s late at most. warapp_accept_surrender and the other writes read fresh. **The details
   read is one helper, `requestGameDetails` (`src/tools/game-refresh.ts`; the surrender reads, `fetchModData`, the chat's
   group reads):** inside a call scope (`inCallScope` / `callScoped`, opened only by warapp_plan_turn and warapp_check_plan)
   a game's details are asked once and each reader decodes its own fork of the reply — a mod game's plan made three, a

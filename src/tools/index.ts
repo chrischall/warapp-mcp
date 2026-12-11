@@ -274,6 +274,8 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
     hosted,
     ...(env ? { env } : {}),
   });
+  // #875 item 3: a push for a game drops its remembered details read (a surrender or a vote may have come).
+  push.onUpdate((u) => live.gameFacts?.surrenderSeats.delete(u.gameId));
   registerPushTools(server, live, push, deps.env ? { env: deps.env } : {});
   // Moving a local install's history in (hosted: only with mcp-host's blob store) and the end-of-game backfill.
   registerStateTools(server, live, {

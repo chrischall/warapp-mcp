@@ -1,3 +1,4 @@
+import type { DetailsSeat } from '../surrender-pending.js';
 // What this process remembers about a game so it is not asked again (the request audit of 2026-12-04). Only facts that
 // cannot change once the game has started (`gameStarted`: being played, or finished — never a lobby or the picking
 // stage, whose settings the host can still change), and the GetHistory reads that gave nothing. In memory only, one set
@@ -22,6 +23,10 @@ export class BoundedMemo<K, V> {
 
   delete(key: K): void {
     this.entries.delete(key);
+  }
+
+  clear(): void {
+    this.entries.clear();
   }
 
   set(key: K, value: V): void {
@@ -53,14 +58,46 @@ export interface GameFacts {
    * with when it answered: not asked again for {@link HISTORY_ASKED_TTL_MS} (use {@link historyAskedRecently}).
    */
   historyAsked: BoundedMemo<string, number>;
+  /**
+   * #875 item 3 (owner decision 2026-12-10): a game's details seats as warapp_my_games last read them, for
+   * {@link SURRENDER_MEMO_TTL_MS}, kept with the account and the list's last turn they were read for. Dropped by a push
+   * for the game and by every confirm-gated write ({@link dropSurrenderMemos}); warapp_accept_surrender never reads it.
+   */
+  surrenderSeats: BoundedMemo<number, SurrenderSeatsMemo>;
+}
+
+/** #875 item 3: how long warapp_my_games trusts a game's details seats (pending surrenders, votes) it read. */
+export const SURRENDER_MEMO_TTL_MS = 60_000;
+
+/** One remembered details read: who asked, on which turn of the list, when, and the seats. */
+export interface SurrenderSeatsMemo {
+  me: number;
+  lastTurn: number;
+  at: number;
+  seats: readonly DetailsSeat[];
+}
+
+/** Every set of facts made in this process, so a write of ours can drop the surrender memos in each. */
+const everyFacts = new Set<WeakRef<GameFacts>>();
+
+/** #875 item 3: a write of ours may change a surrender or a vote: forget every remembered details read. */
+export function dropSurrenderMemos(): void {
+  for (const ref of everyFacts) {
+    const facts = ref.deref();
+    if (facts) facts.surrenderSeats.clear();
+    else everyFacts.delete(ref);
+  }
 }
 
 export function createGameFacts(): GameFacts {
-  return {
+  const facts: GameFacts = {
     modSettings: new BoundedMemo(MAX_GAME_FACTS),
     modIds: new BoundedMemo(MAX_GAME_FACTS),
     historyAsked: new BoundedMemo(MAX_HISTORY_ASKED),
+    surrenderSeats: new BoundedMemo(MAX_GAME_FACTS),
   };
+  everyFacts.add(new WeakRef(facts));
+  return facts;
 }
 
 /** Whether a game (GameFeed state) has started: its settings and mods are fixed. A lobby or picking game has not. */

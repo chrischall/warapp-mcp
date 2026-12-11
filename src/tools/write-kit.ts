@@ -58,6 +58,7 @@
 //   warapp_watch_forum_thread   watching / not-watching → confirmed, or accepted when the thread's
 //                         watchers do not read; unconfirmed; unknown
 //   warapp_link_session   linked → confirmed
+import { dropSurrenderMemos } from './game-facts.js';
 import {
   defineWrite,
   McpToolError,
@@ -283,6 +284,9 @@ function settlingServer(server: McpServer): McpServer {
           } catch (e) {
             if (e instanceof SettledWrite) return respond(undefined, ['compact'], () => e.result);
             throw e;
+          } finally {
+            // #875 item 3: whatever this write did (a surrender, an acceptance, a vote), no remembered details read stands.
+            dropSurrenderMemos();
           }
         });
     },
