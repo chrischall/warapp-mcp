@@ -227,6 +227,53 @@ describe('warapp_record_agreement terms', () => {
   });
 });
 
+describe('#998: a break the partner approved after the fact is reversed', () => {
+  it('goes back to agreed with the attack as an exception, an audit entry, and the break taken off the record', async () => {
+    h = await liveHarness({ feed: [game('4')] });
+    payload(await record({ with: 'Bob', status: 'agreed' }));
+    payload(await record({ agreement_id: 'a1', status: 'broken-by-me' }));
+    payload(await record({ agreement_id: 'a1', retaliated: false }));
+    // An exception for the attack is required, and the status (if given) must be the one restored.
+    expect(textOf(await record({ agreement_id: 'a1', approved_after: true }))).toMatch(/needs `exceptions`/);
+    expect(textOf(await record({ agreement_id: 'a1', approved_after: true, exceptions: [{ territories: [158], turns: 5, direction: 'theirs' }] }))).toMatch(
+      /needs `exceptions`/,
+    );
+    expect(textOf(await record({ agreement_id: 'a1', approved_after: true, status: 'ended', exceptions: [{ territories: [158], turns: 5 }] }))).toMatch(
+      /reverses to agreed/,
+    );
+    expect(textOf(await record({ agreement_id: 'a1', approved_note: 'ok' }))).toMatch(/only with `approved_after/);
+    const done = payload<RecordPayload & { agreement: { reversals: unknown[]; exceptions: unknown[]; retaliated?: boolean } }>(
+      await record({ agreement_id: 'a1', approved_after: true, approved_note: 'Bob said fine', exceptions: [{ territories: [158], turns: 5 }] }),
+    );
+    expect(done.agreement.status).toBe('agreed');
+    expect(done.agreement.state).toBe('active');
+    expect(done.agreement.retaliated).toBeUndefined();
+    expect(done.agreement.reversals).toEqual([{ turn: 5, breakTurn: 5, restored: 'agreed', note: 'Player ' + Number(BOB.feed) + ' said fine' }]);
+    expect(done.agreement.exceptions).toHaveLength(1);
+    expect(done.playerRecord).toBe('updated');
+    const p = payload<RelationsPayload>(await h.call('warapp_get_relations', { game_id: GAME, player: 'Ann' }));
+    expect(p.agreements[0]!.record).toMatchObject({ made: 1, brokenByMe: 0, exceptionsMine: 1, retaliated: 0 });
+    // A second reversal has nothing to reverse.
+    expect(textOf(await record({ agreement_id: 'a1', approved_after: true, exceptions: [{ territories: [158], turns: 5 }] }))).toMatch(
+      /only a break of yours/,
+    );
+  });
+
+  it('restores a notice the break ended, and refuses on a new agreement or a break by them', async () => {
+    h = await liveHarness({ feed: [game('4')] });
+    expect(textOf(await record({ with: 'Bob', status: 'agreed', approved_after: true }))).toMatch(/Pass its `agreement_id`/);
+    payload(await record({ with: 'Bob', status: 'agreed' }));
+    payload(await record({ agreement_id: 'a1', status: 'notice-by-them' }));
+    payload(await record({ agreement_id: 'a1', status: 'broken-by-me' }));
+    const back = payload<RecordPayload>(await record({ agreement_id: 'a1', approved_after: true, exceptions: [{ territories: [158], turns: 5 }] }));
+    expect(back.agreement.status).toBe('notice-by-them');
+    payload(await record({ agreement_id: 'a1', status: 'broken-by-them' }));
+    expect(textOf(await record({ agreement_id: 'a1', approved_after: true, exceptions: [{ territories: [158], turns: 5 }] }))).toMatch(
+      /only a break of yours/,
+    );
+  });
+});
+
 describe('warapp_get_relations: pacts between other players watched for breaches (#686)', () => {
   // Bob's 158 borders Cat's 157 (turn 3); on turn 4 Bob holds 157, in view.
   const catHolds157 = (bobTook: boolean): SyntheticTerritory[] => boardAt().map((t) => (t.id === 157 ? { id: 157, fogLevel: 1, owner: bobTook ? BOB.inGame : CAT.inGame, armies: 2 } : t));

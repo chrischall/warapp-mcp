@@ -195,8 +195,9 @@ export function registerUncommitTool(server: McpServer, ctx: LiveContext): void 
                         `${stillBroken.length === 1 ? 'Agreement' : 'Agreements'} ${stillBroken.join(', ')} ${stillBroken.length === 1 ? 'is' : 'are'} ` +
                         `recorded broken-by-me on turn ${turn} (warapp_submit_turn's break_agreement, when these orders were committed). ` +
                         'If the withdrawn orders were that break, they never ran, but broken-by-me is final: the ledger and the ' +
-                        "partner's player record keep it, and this withdrawal does not undo it. Tell the owner; record a new " +
-                        'agreement (warapp_record_agreement) if the truce is to go on.',
+                        "partner's player record keep it, and this withdrawal does not undo it. Tell the owner. If the partner " +
+                        'approves the attack, warapp_record_agreement with approved_after: true (and the attack as an exception) ' +
+                        'reverses the break (#998); otherwise record a new agreement if the truce is to go on.',
                     }
                   : {}),
               };

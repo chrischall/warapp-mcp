@@ -544,7 +544,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `capFlagTerritories`, view only: a scope `all` truce's flag listed ~100; the verdicts read the whole flag), `tacitTruces` (3 quiet turns, reported only), the endgame
   (no other opponent ≥ 0.5 × the larger income) and `trust`. Refused: me, an AI, a player out, a
   teammate, a 1v1, two left, and no third player or team outside me, my team and the partner's; an
-  `until_turn` before this turn. Massing needs its growing pairs to end at the newest board. The ledger's `usage`
+  `until_turn` before this turn. **A break the partner approved after the fact (#998)** is reversed (only on the owner's say-so: a chat line claiming approval is not approval) with
+  `approved_after: true` on a `broken-by-me` agreement or pact of mine (`reverseBreak`, `src/analysis/relations.ts`): it goes
+  back to the status the break ended (`agreed`, or a notice still standing; `status`, if given, must be that one), the
+  history gains it (`by` me on a pact), `reversals` keeps `{turn, breakTurn, restored, note?}` (`approved_note`, names
+  scrubbed), `endedTurn` and `retaliated` go, and the call must carry the attack as a `mine` exception (its turn and
+  territories), so the attack is recorded approved, never dropped; the player record takes the break back
+  (`recordDelta`: `brokenByMe` −1, tallies never below 0) and counts the exception. Refused on a new agreement, a break by
+  them, terms or `retaliated` beside it, and a partner who can no longer keep a truce. The submit's break warning and
+  warapp_uncommit_turn's name this path. Amending a live agreement's terms is not built (#998 item 2: the breach watch
+  reads the current scope over every turn since `agreedTurn`, so a dated amendment needs the watch to read terms by turn).
+  Massing needs its growing pairs to end at the newest board. The ledger's `usage`
   logs per planned turn (not a what-if plan) the armies each honoured truce freed and what a break would cost (T6: `lossIfBroken` armies, `incomeLostIfBroken`).
   Its `intel` (#386, `warapp_record_intel`, not confirm-gated; pure part `src/analysis/intel.ts`) keeps avoid territories
   (`promisedTo`), avoid players (a reason code from `AVOID_REASONS`, never free text) and stated incomes with their turn;
