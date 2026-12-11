@@ -11,14 +11,19 @@
 // failed call. #829 item 10: a plan past its timeout is stopped — it runs on a context whose war.app reads refuse once
 // it is abandoned (runPlanTurn takes no AbortSignal, so a request already sent still finishes, and the local work
 // between two requests runs to the next one) — and the chat read has its own timeout, so a slow chat read never
-// discards a finished plan. Each brief is cut to MAX_BRIEF_CHARS, saying what was cut.
+// discards a finished plan. Each brief is cut to MAX_BRIEF_CHARS, saying what was cut. #1048: planning is synchronous,
+// so a timer cannot cut a plan short and a long one held up every other call (hosted, a healthcheck past 120 s): the
+// plan now yields at checkpoints between its planner runs (src/plan-checkpoint.ts), so the game's timeout fires there
+// and the abandoned plan stops at the next one; the queue yields between games and briefs no further game once the
+// client cancels the call (`cancelled`); and a brief's plan leaves out the Airlift, Bomb and Blockade plans (up to 20
+// more planner runs, never shown in a brief).
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { EnvSource } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import { isFinished, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
 import { readOutlookLog } from '../outlook-log.js';
 import { readGameNote } from '../game-note-store.js';
-import { McpToolError, withTimeout } from '@chrischall/mcp-utils';
+import { currentCallSignal, McpToolError, withTimeout } from '@chrischall/mcp-utils';
 import { isRecord } from '../scalars.js';
 import { playersByInGameId } from '../live.js';
 import type { Game } from '../normalize.js';
@@ -417,6 +422,7 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
       const briefs: Rec[] = [];
       const more: number[] = [];
       let outOfTime = false;
+      let cancelled = false;
       for (const g of waiting) {
         const plans = briefs.filter((b) => b.status !== 'picks').length;
         if (plans >= limit && g.state !== PICKS_STATE) {
@@ -426,6 +432,13 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
         // The first game is always briefed: a call that answers with nothing is no use, however slow the list read was.
         if (briefs.length > 0 && Date.now() - started >= budgetMs) {
           outOfTime = true;
+          more.push(g.id);
+          continue;
+        }
+        // #1048: a turn for the loop between games; a call the client cancelled briefs no further game.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (currentCallSignal()?.aborted) {
+          cancelled = true;
           more.push(g.id);
           continue;
         }
@@ -471,7 +484,12 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
           : Promise.resolve(undefined);
         let planResult: Awaited<ReturnType<typeof runPlanTurn>>;
         try {
-          planResult = await withTimeout(runPlanTurn(planCtx, opts, { game_id: g.id, structured: true }, { ...(feed ? { feed } : {}), myGames: raw }), timeoutMs, queueDeadline(() => planAbort.abort()));
+          planResult = await withTimeout(
+            // #1048: no card plans (a brief never shows them), and the plan stops at its next checkpoint once abandoned.
+            runPlanTurn(planCtx, opts, { game_id: g.id, structured: true }, { ...(feed ? { feed } : {}), myGames: raw, signal: planAbort.signal, cardPlans: false }),
+            timeoutMs,
+            queueDeadline(() => planAbort.abort()),
+          );
         } catch (e) {
           const dipNow = await chat;
           const withDip = dipNow ? { diplomacy: dipNow } : {};
@@ -512,6 +530,7 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
         waitingOnYou: summary.filter((g) => g.waitingOnYou).length,
         ...(more.length ? { more } : {}),
         ...(outOfTime ? { outOfTime: true } : {}),
+        ...(cancelled ? { cancelled: true } : {}),
         ...(notWaiting.length ? { notWaiting } : {}),
         listed: raw.length,
         complete: !partial,

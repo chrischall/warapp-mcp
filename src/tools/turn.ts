@@ -1,6 +1,7 @@
 // Turn tools: plan a turn from the live board (read-only), and — gated on the
 // user's confirmation — submit one. The plan's `orders` array is the exact
 // input shape of warapp_submit_turn.
+import { planCheckpoint } from '../plan-checkpoint.js';
 import { createHash } from 'node:crypto';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, type WriteDefinition } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
@@ -3499,6 +3500,10 @@ export function runPlanTurn(ctx: LiveContext, opts: { env?: EnvSource }, args: P
 export interface PlanPrefetch {
   feed?: Promise<Game>;
   myGames?: readonly RawMyGame[];
+  /** #1048: the caller gave up (the turn queue's game timeout): the plan stops at its next checkpoint. */
+  signal?: AbortSignal;
+  /** #1048: false leaves out the Airlift, Bomb and Blockade plans (up to 20 more planner runs; the turn queue's briefs never show them). */
+  cardPlans?: boolean;
 }
 
 async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { game_id, player, goal, siege_target, jabs, focus, reserve, enemy_deploy, known_income, fogged_attackers, avoid_territories, avoid_players, land_last, min_win_chance, first_mover, keep_cards, strategy, facts, view, structured, eliminate }: PlanTurnArgs, pre: PlanPrefetch): Promise<CallToolResult> {
@@ -3569,7 +3574,10 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       const { graph, seen, award, board, mover, rules, hand, myHand, myCards, teamClaimed, handUnknown, handEmpty, inGame, cards, income, trend, tracks } = setup;
       const { settings, outlookInput, truces, effect, sanction, estimates } = setup;
       let { outlook } = setup;
+      // #1048: let the loop run (other calls, the caller's timeout) before and after the planner, and stop if given up.
+      await planCheckpoint(pre.signal);
       const plan = planTurn(setup.input);
+      await planCheckpoint(pre.signal);
       // Owner decision 2026-12-05: a land_last pair must be one of the plan's moves.
       checkLandLast(land_last, plan.moves, "the plan's moves");
       // #228: and the plan's profile standing, so an `even` outlook beside `behind` says why they differ.
@@ -4027,7 +4035,10 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       const guessOrders = guess ? guessOrdersOf(orders, guess) : undefined;
       // Owner request 2026-11-24: with Airlift cards in hand, the best plan that plays them, ALONGSIDE the plain
       // plan (whose orders never change): candidates scored by the plain plan's own measure (airlift-plan.ts).
-      const airlift = await airliftPlanView({
+      // #1048: each card plan below is several more planner runs: a checkpoint before each, none at all when not wanted.
+      const cardPlans = pre.cardPlans !== false;
+      if (cardPlans) await planCheckpoint(pre.signal);
+      const airlift = !cardPlans ? undefined : await airliftPlanView({
         ctx,
         game,
         me,
@@ -4050,7 +4061,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         name,
       });
       // Owner request 2026-11-24 (B): with a Bomb card in hand, the best plan that plays it, ALONGSIDE the plain plan.
-      const bomb = await bombPlanView({
+      if (cardPlans) await planCheckpoint(pre.signal);
+      const bomb = !cardPlans ? undefined : await bombPlanView({
         ctx, game, me, map, seen, turn, info, hand, setup, plan, orders, myCards, cards, playedDelay, gift,
         delayOrder: advice.view.orderDelay?.order,
         keepCards: 0,
@@ -4058,7 +4070,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         enemyDeploy: enemy_deploy,
         name,
       });
-      const wallPlan = await blockadePlanView({
+      if (cardPlans) await planCheckpoint(pre.signal);
+      const wallPlan = !cardPlans ? undefined : await blockadePlanView({
         ctx, game, me, map, seen, turn, info, hand, setup, plan, orders, myCards, cards, playedDelay, gift,
         delayOrder: advice.view.orderDelay?.order,
         keepCards: 0,
