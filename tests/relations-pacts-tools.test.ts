@@ -175,3 +175,18 @@ describe('warapp_record_agreement: what becomes of the rest of an n-way truce (`
     expect(textOf(await record({ agreement_id: 'p1', status: 'ended', rest: 'end' }))).toMatch(/`rest` applies only to a notice on a pact/);
   });
 });
+
+describe('#998: a pact break the partner approved after the fact', () => {
+  it('a pact of mine goes back to agreed, the history naming me, with the exception for the partner hit', async () => {
+    h = await liveHarness({ feed: [game('4')] });
+    await record({ parties: [Number(ME), Number(P2), Number(P3)], status: 'agreed' });
+    await record({ agreement_id: 'p1', status: 'broken-by-me' });
+    const back = payload<Recorded & { agreement: { reversals?: unknown[] } }>(
+      await record({ agreement_id: 'p1', approved_after: true, exceptions: [{ territories: [158], turns: 5, parties: [Number(P2)] }] }),
+    );
+    expect(back.agreement).toMatchObject({ status: 'agreed', state: 'active' });
+    expect(back.agreement.reversals).toEqual([{ turn: 5, breakTurn: 5, restored: 'agreed' }]);
+    const p1 = (ledgerFile().pacts as Array<{ history: unknown[] }>)[0]!;
+    expect(p1.history.at(-1)).toEqual({ turn: 5, status: 'agreed', by: Number(ME) });
+  });
+});

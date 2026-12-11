@@ -33,6 +33,7 @@ import {
   tacitTruces,
   TERMINAL_STATUSES,
   transitionAgreement,
+  reverseBreak,
   TRUCE_OUTGROW_RATIO,
   trust,
   truceEndgame,
@@ -287,6 +288,8 @@ function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, run
     },
     ...(a.enforced !== undefined ? { enforced: a.enforced } : {}),
     ...(a.retaliated !== undefined ? { retaliated: a.retaliated } : {}),
+    // #998: breaks of mine the partner approved after the fact, undone.
+    ...(a.reversals?.length ? { reversals: a.reversals } : {}),
     // #833: who knows of it beyond its parties (absent: its parties only).
     ...(a.knownTo !== undefined ? { knownTo: a.knownTo === 'public' ? 'public' : a.knownTo.map(player) } : {}),
     ...(a.exceptions?.length
@@ -1063,6 +1066,13 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
         until_player_out: playerRef.optional().describe('It ends when this player (name or id) is out of the game.'),
         against: playerRef.optional().describe('The player (name or id) it is aimed at, when it names one.'),
         retaliated: z.boolean().optional().describe('After broken-by-me: whether the partner retaliated.'),
+        approved_after: z
+          .literal(true)
+          .optional()
+          .describe(
+            '#998: on an agreement you recorded broken-by-me (break_agreement), the partner approved the attack after the fact: the break is undone — the agreement goes back to the status the break ended (agreed, or a notice still standing), the player record takes the break back — and `exceptions` (required here, at least one `mine`: the turn and territories attacked) records the attack as approved. `status`, if given, must be that status.',
+          ),
+        approved_note: z.string().max(MAX_EXCEPTION_NOTE).optional().describe("With approved_after: the owner's own words on the approval (player names are scrubbed)."),
         exceptions: z
           .array(
             z.object({
@@ -1251,6 +1261,33 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           };
         });
 
+      /**
+       * #998: `a` (broken-by-me) with the break undone, the partner having approved the attack after the fact. Refuses
+       * without a `mine` exception to record the attack, beside terms or `retaliated`, a `status` other than the one
+       * restored, and a partner who can no longer keep a truce.
+       */
+      const reversed = (a: Agreement, partners: readonly number[]): Agreement => {
+        if (!args.exceptions?.some((x) => (x.direction ?? 'mine') === 'mine'))
+          refuse(
+            `Reversing the break of agreement ${a.id} needs \`exceptions\` with the attack the partner approved (direction mine: its turn and territories)`,
+            'Add exceptions: [{ territories: [...], turns: <the break turn> }] so the attack is recorded as approved, not dropped.',
+          );
+        if (termsGiven || args.retaliated !== undefined)
+          refuse('`approved_after` takes no terms and no `retaliated`', 'Record the reversal alone (with its exceptions), then any other change.');
+        const moved = reverseBreak(a, turn, me.id, exceptionNote(args.approved_note, game));
+        if ('refused' in moved) refuse(moved.refused, 'warapp_get_relations shows its status.');
+        const next = (moved as { agreement: Agreement }).agreement;
+        if (args.status !== undefined && args.status !== next.status)
+          refuse(`The break of agreement ${a.id} reverses to ${next.status} (the status it ended), not ${args.status}`, `Omit \`status\`, or pass ${next.status}.`);
+        for (const x of partners) {
+          const why = partyRefusal(players, me.id, x);
+          if (why) refuse(`Agreement ${a.id} cannot go back to ${next.status}: ${why}`, 'Leave the break recorded, or end the agreement.');
+        }
+        return next;
+      };
+
+      if (args.approved_note !== undefined && args.approved_after !== true)
+        refuse('`approved_note` goes only with `approved_after: true`', 'Put the note on the exception instead.');
       const coordGiven = !!args.coordination?.length || !!args.coordination_done?.length;
       // Only coordination notes: no agreement is created or changed.
       const coordOnly =
@@ -1259,6 +1296,7 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
         args.status === undefined &&
         !termsGiven &&
         args.retaliated === undefined &&
+        args.approved_after === undefined &&
         !args.exceptions?.length &&
         !knownGiven;
       /** `ledger`'s coordination with `args`' new notes (partner `partner`) added and `coordination_done` closed. */
@@ -1371,9 +1409,20 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
         if (!found) refuse(`Game ${game.id} has no agreement ${JSON.stringify(args.agreement_id)}`, 'warapp_get_relations lists the agreements recorded.');
         let pact = found!;
         if (args.with !== undefined) refuse(`${pact.id} is a pact: it has \`parties\`, not \`with\``, 'Omit `with` when updating a pact.');
-        if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.exceptions?.length && !capsGiven && !coordGiven && !knownGiven)
+        if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.approved_after && !args.exceptions?.length && !capsGiven && !coordGiven && !knownGiven)
           refuse('Nothing to record: give a new `status`, terms, `retaliated`, `exceptions`, `caps` or `known_to`', 'Pass the status the agreement moved to.');
         if (coordGiven) refuse('A coordination is agreed with one partner', 'Record it with `with` (the partner), not on a pact.');
+        // #998: a break of mine reversed first, so the pact is read as it stands again (a broken one has every party gone).
+        if (args.approved_after) {
+          if (!pact.parties!.includes(me.id)) refuse(`Pact ${pact.id} does not include you: there is no break of yours to reverse`, 'warapp_get_relations lists its parties.');
+          const back = reversed(pact, []);
+          const bound = pactState(back, turn, players, me.id).remaining;
+          for (const x of bound.filter((p) => p !== me.id)) {
+            const why = partyRefusal(players, me.id, x);
+            if (why) refuse(`Pact ${pact.id} cannot go back to ${back.status}: ${why}`, 'Leave the break recorded, or end the pact.');
+          }
+          pact = back;
+        }
         const now = pactState(pact, turn, players, me.id);
         // Mine while I am a party and my own notice has not run; a pact I left or never joined is report only.
         const mine = pact.parties!.includes(me.id) && !now.left.includes(me.id);
@@ -1385,7 +1434,7 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           pact = { ...pact, terms: termsFrom(pact.terms, pact.parties!) };
         }
         const by = args.notice_by !== undefined ? resolvePlayer(game.players, args.notice_by).id : undefined;
-        const status = args.status;
+        const status = args.approved_after ? undefined : args.status;
         if (status === 'notice-by-me' || status === 'notice-by-them') {
           if (status === 'notice-by-me' && !mine)
             refuse(`Pact ${pact.id} does not include you: there is no notice of yours to give`, 'Record theirs with notice-by-them and `notice_by`.');
@@ -1462,6 +1511,7 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           const pact = (ledger.pacts ?? []).find((a) => !TERMINAL_STATUSES.has(a.status) && pactState(a, turn, players, me.id).includesMe && a.parties!.includes(partner.id));
           if (pact) refuse(`Pact ${pact.id} already binds you and player ${partner.id}`, `Update it with agreement_id "${pact.id}", or end it first.`);
           if (args.retaliated !== undefined) refuse('`retaliated` applies only after broken-by-me', 'Record it on the broken agreement.');
+          if (args.approved_after) refuse('`approved_after` reverses a break recorded on an agreement', 'Pass its `agreement_id`.');
           agreement = newAgreement(nextAgreementId(ledger), partner.id, args.status!, turn, termsFrom(undefined, partner.id));
           created = true;
         } else {
@@ -1471,14 +1521,15 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
           before = found;
           if (args.with !== undefined && resolvePlayer(game.players, args.with).id !== agreement.with)
             refuse(`Agreement ${agreement.id} is with player ${agreement.with}`, 'Omit `with` when updating, or record a new agreement.');
-          if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.exceptions?.length && !capsGiven && !coordGiven && !knownGiven)
+          if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.approved_after && !args.exceptions?.length && !capsGiven && !coordGiven && !knownGiven)
             refuse('Nothing to record: give a new `status`, terms, `retaliated`, `exceptions`, `caps`, `coordination` or `known_to`', 'Pass the status the agreement moved to.');
           if (termsGiven) {
             if (agreement.status !== 'proposed-by-me' && agreement.status !== 'proposed-by-them')
               refuse(`The terms of agreement ${agreement.id} (${agreement.status}) can no longer change`, 'End it and record a new agreement with the new terms.');
             agreement = { ...agreement, terms: termsFrom(agreement.terms, agreement.with) };
           }
-          if (args.status !== undefined && args.status !== agreement.status) {
+          if (args.approved_after) agreement = reversed(agreement, [agreement.with]);
+          else if (args.status !== undefined && args.status !== agreement.status) {
             const moved = transitionAgreement(agreement, args.status, turn);
             if ('refused' in moved) refuse(moved.refused, 'warapp_get_relations shows its status.');
             agreement = (moved as { agreement: Agreement }).agreement;
@@ -1588,6 +1639,8 @@ const BACKFILL_ALONE = [
   'until_player_out',
   'against',
   'retaliated',
+  'approved_after',
+  'approved_note',
   'exceptions',
   'coordination',
   'coordination_done',

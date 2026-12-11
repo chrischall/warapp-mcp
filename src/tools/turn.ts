@@ -5326,7 +5326,8 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           warnings.unshift(
             `${breaksText(breaks, moves, bombPlays)}. break_agreement is true: once these orders are committed the ledger records ` +
               `${breaks.length === 1 ? 'it' : 'them'} broken-by-me, and the partner's player record says so. That is final: ` +
-              'withdrawing the orders afterwards (warapp_uncommit_turn) does not undo it.',
+              'withdrawing the orders afterwards (warapp_uncommit_turn) does not undo it. If the partner approves the attack ' +
+              'afterwards, warapp_record_agreement with approved_after: true and the attack as an exception reverses it (#998).',
           );
         // B4: what my chat messages promised (warapp_send_chat's commitments): a warning, never a refusal.
         const promises = commitmentWarnings({
