@@ -126,6 +126,19 @@ describe('#201: the payback horizon once the game is decided', () => {
     expect(bound.rationale.join('\n')).toMatch(/Outlook \(#201\): losing for 3 turns running, so the game is decided/);
   });
 
+  it('#988: losing on a read the surrender line calls thin keeps 10 turns of payback, and says so', () => {
+    const o = outlook('losing', 20, 10, 2000);
+    const thin = { players: [20], coverage: 0.33, reason: 'calibrated' as const, tracked: 160 };
+    const turns = o.turns.map((t) => ({ ...t, estimated: true as const, surrenderThin: thin }));
+    const p = run({ adapt: true, outlook: { state: 'losing', turns } });
+    const text = p.rationale.join('\n');
+    expect(text).not.toMatch(/so the game is decided/);
+    expect(text).toContain('Outlook (#201, #988): losing, but on a thin read (the strongest estimate lifted above its tracked ~160, 33% of its frontier read, as the surrender line judges it): payback stays at 10 turns.');
+    // The same reading without the thin mark shortens the horizon, as before.
+    const solid = run({ adapt: true, outlook: { state: 'losing', turns: o.turns.map((t) => ({ ...t, estimated: true as const })) } });
+    expect(solid.rationale.join('\n')).toMatch(/so the game is decided/);
+  });
+
   it('an explicit goal ignores the outlook', () => {
     const p = run({ goal: 'balanced', outlook: outlook('winning', 120, 10, 20) });
     expect(p.rationale.join('\n')).not.toMatch(/Outlook \(#201\)/);

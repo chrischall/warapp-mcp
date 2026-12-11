@@ -544,11 +544,16 @@ function opponentsCtx(input: PlanInput): OpponentsCtx {
    * #208: winning on the likely high alone (`estimated`) counts that likely high, said as an estimate.
    * #228: losing on the estimate (`estimated`: mine far below the likely high, corroborated by the
    * main front or my income) counts the same figures as losing on the bound, said as an estimate.
+   * #988: never losing on a read the surrender line calls thin (`surrenderThin` on the latest turn: an estimate
+   * lifted above the tracked figure, its frontier read under the evidence bar, the tracked figure alone not below):
+   * the payback stays at PAYBACK_TURNS (`decidedThin`, a rationale line).
    */
+  const lastTurn = opts.outlook?.turns.at(-1);
+  const decidedThin = auto && opts.outlook?.state === 'losing' && lastTurn?.surrenderThin ? lastTurn.surrenderThin : undefined;
   const decidedGame = (() => {
     const o = opts.outlook;
     const last = o?.turns.at(-1);
-    if (!auto || !o || !last || (o.state !== 'winning' && o.state !== 'losing')) return undefined;
+    if (!auto || !o || !last || (o.state !== 'winning' && o.state !== 'losing') || decidedThin) return undefined;
     const likely = o.state === 'winning' && last.estimated && last.likely ? last.likely.high : undefined;
     const lostOnEstimate = o.state === 'losing' && last.estimated === true;
     const loser =
@@ -603,6 +608,7 @@ function opponentsCtx(input: PlanInput): OpponentsCtx {
     incomeOfPlayer,
     untrustedAt,
     decidedGame,
+    ...(decidedThin ? { decidedThin: { coverage: decidedThin.coverage, tracked: decidedThin.tracked } } : {}),
     paybackTurns,
     capturePaybackTurns: paybackTurns,
   };
@@ -989,7 +995,7 @@ export function planContext(input: PlanInput): PlanCtx {
  * every plan, in this order.
  */
 export function noteEstimates(ctx: PlanCtx, state: PlanState): void {
-  const { board, s, opts, earnedIncome: income, estimateList, profile, auto, strike, minimal, pressureFactor, decidedGame } = ctx;
+  const { board, s, opts, earnedIncome: income, estimateList, profile, auto, strike, minimal, pressureFactor, decidedGame, decidedThin } = ctx;
   const { rates, minWin, exactCombat, bombOn, luck, weightedRounding, noSplit, armiesBehindVs } = ctx;
   const { warnings, rationale } = state;
   const profileText = `${profile.format}, ${profile.phase}, ${profile.standing}`;
@@ -1029,6 +1035,12 @@ export function noteEstimates(ctx: PlanCtx, state: PlanState): void {
           ? `the strongest opponent's ${decidedGame.estimated ? 'likely strength' : 'strength'} of ${decidedGame.loser}${decidedGame.estimated ? ' (an estimate, not a bound)' : ''} over my income of ${decidedGame.rate}`
           : `my strength of ${decidedGame.loser} over the strongest opponent's ~${decidedGame.rate} a turn`
       } leaves ~${decidedGame.turns} turns, so every payback test counts ${decidedGame.turns} turns instead of ${PAYBACK_TURNS}.`,
+    );
+  if (decidedThin)
+    rationale.push(
+      `Outlook (#201, #988): losing, but on a thin read (the strongest estimate lifted above its tracked ~${decidedThin.tracked}, ${
+        decidedThin.coverage === null ? 'its frontier unmeasured' : `${Math.round(decidedThin.coverage * 100)}% of its frontier read`
+      }, as the surrender line judges it): payback stays at ${PAYBACK_TURNS} turns.`,
     );
   if (armiesBehindVs) {
     const { myArmies, rival, theirs } = armiesBehindVs;

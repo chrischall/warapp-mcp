@@ -107,6 +107,8 @@ export interface OpponentsCtx {
   untrustedAt: (player: number, t: number) => number;
   /** #201: the game is decided, with the turns it has left. */
   decidedGame: { state: 'winning' | 'losing'; turns: number; loser: number; rate: number; estimated?: true } | undefined;
+  /** #988: losing, but on a read the surrender line calls thin: the payback horizon is not shortened. */
+  decidedThin?: { coverage: number | null; tracked: number };
   /** The turns every payback test counts (#201). */
   paybackTurns: number;
   /**
