@@ -46,7 +46,8 @@
         "WARAPP_TIMEZONE": "${user_config.timezone}",
         "WARAPP_CALL_LOG": "${user_config.call_log}",
         "WARAPP_PLAN_MAX_HEAP_MB": "${user_config.plan_max_heap_mb}",
-        "WARAPP_PLAN_WORKER": "${user_config.plan_worker}"
+        "WARAPP_PLAN_WORKER": "${user_config.plan_worker}",
+        "WARAPP_PLAN_WORKERS": "${user_config.plan_workers}"
       }
     }
   },
@@ -138,13 +139,19 @@
     "plan_max_heap_mb": {
       "type": "number",
       "title": "Plan worker heap limit, MB (optional)",
-      "description": "The heap limit, in MB, of the worker thread turn plans run in (warapp_plan_turn, warapp_check_plan, warapp_turn_queue). Default 512 locally; past it that plan fails with \"the plan ran out of memory\" and the server goes on.",
+      "description": "The heap limit, in MB, of the worker threads turn plans run in, each (warapp_plan_turn, warapp_check_plan, warapp_turn_queue). Default 512 locally; past it that plan fails with \"the plan ran out of memory\" and the server goes on.",
       "required": false
     },
     "plan_worker": {
       "type": "string",
       "title": "Plan in a worker thread (optional)",
       "description": "off runs turn plans on the server's main thread, as before: other calls then wait while a plan runs. Default: a worker thread.",
+      "required": false
+    },
+    "plan_workers": {
+      "type": "number",
+      "title": "Plan worker threads (optional)",
+      "description": "How many worker threads turn plans run in (1 to 4; default 2), each taking the next plan asked, so one game's plan never waits behind another game's long one. Hosted, the heaps share one budget: 256 MB with one worker, 192 MB each with two.",
       "required": false
     }
   },

@@ -1,8 +1,10 @@
 // #1048: planner work off the main thread. Planning is synchronous CPU work; on the main thread a long plan held every
 // other tool call of the process (hosted on 2026-12-11 a healthcheck waited past 120 s, and a timer — a timeout, the
-// client's cancel — could not stop it). The pool runs each job (src/plan-jobs.ts) in one worker thread, one job at a
-// time in the order asked (so plans never compete for the CPU); stopping a job (its signal, or the tool call's own
-// signal that mcp-host forwards on a client cancel) terminates the worker at once, and the next job gets a fresh one.
+// client's cancel — could not stop it). The pool runs each job (src/plan-jobs.ts) in a worker thread, in the order
+// asked; stopping a job (its signal, or the tool call's own signal that mcp-host forwards on a client cancel) terminates
+// its worker at once, and the next job there gets a fresh one. #1066 follow-up (owner, 2026-12-11): more than one worker
+// (`WARAPP_PLAN_WORKERS`, default 2), each taking the next job from one queue, so a small game's job runs beside a big
+// map's stress test instead of waiting behind it (hosted 0.42.0: a small game's check_plan got no answer in 30 minutes).
 // Without the worker's file (a test run from src/) or with WARAPP_PLAN_WORKER=off, jobs run on this thread, after a
 // turn of the event loop, still one at a time.
 import { existsSync } from 'node:fs';
@@ -26,14 +28,36 @@ export const PLAN_MAX_HEAP_MB = 512;
  */
 export const HOSTED_PLAN_MAX_HEAP_MB = 256;
 
+/**
+ * Hosted with more than one worker, the heaps share {@link HOSTED_PLAN_HEAP_BUDGET_MB} (each worker also carries its own
+ * young generation and code, so the budget is kept below twice the one worker's): 192 each for the default two.
+ */
+export const HOSTED_PLAN_HEAP_BUDGET_MB = 384;
+export const HOSTED_PLAN_SHARED_HEAP_MB = HOSTED_PLAN_HEAP_BUDGET_MB / 2;
+
+/** The workers by default, and the most `WARAPP_PLAN_WORKERS` may ask for. */
+export const PLAN_WORKERS = 2;
+export const MAX_PLAN_WORKERS = 4;
+
+/** How many plan workers: `WARAPP_PLAN_WORKERS` (1 to {@link MAX_PLAN_WORKERS}), else {@link PLAN_WORKERS}. */
+export function planWorkers(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = readEnvVar('WARAPP_PLAN_WORKERS', { env })?.trim() ?? '';
+  const n = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  return n >= 1 && n <= MAX_PLAN_WORKERS ? n : PLAN_WORKERS;
+}
+
+/** Each worker's heap limit: `WARAPP_PLAN_MAX_HEAP_MB`, else hosted one worker's 256 or the shared budget split, else 512. */
 export function planHeapMb(env: NodeJS.ProcessEnv = process.env): number {
   const raw = readEnvVar('WARAPP_PLAN_MAX_HEAP_MB', { env })?.trim() ?? '';
   const mb = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
-  return mb >= 32 ? mb : isHosted(env) ? HOSTED_PLAN_MAX_HEAP_MB : PLAN_MAX_HEAP_MB;
+  if (mb >= 32) return mb;
+  if (!isHosted(env)) return PLAN_MAX_HEAP_MB;
+  const workers = planWorkers(env);
+  return workers === 1 ? HOSTED_PLAN_MAX_HEAP_MB : Math.floor(HOSTED_PLAN_HEAP_BUDGET_MB / workers);
 }
 
-/** Where plans run, for warapp_session_status and the one log line: a worker or this thread, and why. */
-export type PlanPoolMode = { mode: 'worker'; heapMb: number } | { mode: 'main-thread'; reason: 'off' | 'no-worker-file' };
+/** Where plans run, for warapp_session_status and the one log line: workers or this thread, and why. */
+export type PlanPoolMode = { mode: 'worker'; heapMb: number; workers: number } | { mode: 'main-thread'; reason: 'off' | 'no-worker-file' };
 
 /** The worker's file beside this module, as tsc emits it (dist/) and as the bundle (dist/bundle.js) finds it. */
 export function planWorkerFile(base: string = import.meta.url): string | undefined {
@@ -43,9 +67,9 @@ export function planWorkerFile(base: string = import.meta.url): string | undefin
 
 export interface PlanPool {
   run<K extends PlanJobKind>(kind: K, input: PlanJobInput<K>, opts?: { signal?: AbortSignal }): Promise<PlanJobResult<K>>;
-  /** Jobs waiting behind the running one. */
+  /** Jobs waiting for a worker. */
   readonly queued: number;
-  /** Terminate the worker and refuse every job waiting. */
+  /** Terminate every worker and refuse every job waiting. */
   close(): void;
 }
 
@@ -65,68 +89,82 @@ function signalsOf(own: AbortSignal | undefined): AbortSignal | undefined {
   return own ?? call;
 }
 
-/** A pool over a worker thread running `file` (the plan-worker protocol). */
-export function workerPlanPool(file: string, opts: { maxHeapMb?: number } = {}): PlanPool {
+/** One worker of the pool: its thread (made on first use) and the job it runs. */
+interface Lane {
+  worker: Worker | undefined;
+  running: (Pending & { id: number }) | undefined;
+}
+
+/** A pool over `workers` worker threads running `file` (the plan-worker protocol), each taking the next job asked. */
+export function workerPlanPool(file: string, opts: { maxHeapMb?: number; workers?: number } = {}): PlanPool {
   const maxHeapMb = opts.maxHeapMb ?? PLAN_MAX_HEAP_MB;
+  const lanes: Lane[] = Array.from({ length: Math.max(1, opts.workers ?? 1) }, () => ({ worker: undefined, running: undefined }));
   const waiting: Pending[] = [];
-  let worker: Worker | undefined;
-  let running: (Pending & { id: number }) | undefined;
   let nextId = 1;
 
-  const spawn = (): Worker => {
+  const spawn = (lane: Lane): Worker => {
     const w = new Worker(file, { resourceLimits: { maxOldGenerationSizeMb: maxHeapMb } });
     w.unref();
     w.on('message', (m: { id: number; ok: boolean; result?: unknown; message?: string }) => {
-      if (!running || m.id !== running.id) return;
-      const job = running;
-      settle();
+      if (lane.worker !== w || !lane.running || m.id !== lane.running.id) return;
+      const job = lane.running;
+      settle(lane);
       if (m.ok) job.resolve(m.result);
       else job.reject(new Error(m.message));
     });
-    w.on('error', (e: Error & { code?: string }) => failWorker(w, e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? new Error(`The plan ran out of memory (its limit is ${maxHeapMb} MB; WARAPP_PLAN_MAX_HEAP_MB sets it).`) : e));
-    w.on('exit', (code) => failWorker(w, new Error(`The plan worker exited (code ${code}) before it finished.`)));
+    w.on('error', (e: Error & { code?: string }) => failWorker(lane, w, e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? new Error(`The plan ran out of memory (its limit is ${maxHeapMb} MB; WARAPP_PLAN_MAX_HEAP_MB sets it).`) : e));
+    w.on('exit', (code) => failWorker(lane, w, new Error(`The plan worker exited (code ${code}) before it finished.`)));
     return w;
   };
 
-  /** The worker died or was stopped: the running job fails with `e`, and the next job gets a new worker. */
-  const failWorker = (w: Worker, e: Error) => {
-    if (worker !== w) return;
-    worker = undefined;
-    const job = running;
-    settle();
+  /** A worker died or was stopped: its running job fails with `e`, and its next job gets a new worker. */
+  const failWorker = (lane: Lane, w: Worker, e: Error) => {
+    if (lane.worker !== w) return;
+    lane.worker = undefined;
+    const job = lane.running;
+    settle(lane);
     job?.reject(e);
   };
 
-  const settle = () => {
-    if (running?.onAbort) running.signal?.removeEventListener('abort', running.onAbort);
-    running = undefined;
+  const settle = (lane: Lane) => {
+    const r = lane.running;
+    if (r?.onAbort) r.signal?.removeEventListener('abort', r.onAbort);
+    lane.running = undefined;
     queueMicrotask(pump);
   };
 
+  /** Give each free worker the next job waiting, in the order asked. */
   const pump = () => {
-    if (running) return;
-    const job = waiting.shift();
-    if (!job) return;
-    if (job.onAbort) job.signal?.removeEventListener('abort', job.onAbort);
-    if (job.signal?.aborted) {
-      job.reject(new PlanWorkStopped());
-      return pump();
+    for (const lane of lanes) {
+      if (lane.running) continue;
+      let job = waiting.shift();
+      while (job) {
+        if (job.onAbort) job.signal?.removeEventListener('abort', job.onAbort);
+        if (!job.signal?.aborted) break;
+        job.reject(new PlanWorkStopped());
+        job = waiting.shift();
+      }
+      if (!job) return;
+      start(lane, job);
     }
+  };
+
+  const start = (lane: Lane, job: Pending) => {
     const id = nextId++;
-    running = { ...job, id };
-    const current = running;
+    const current: Pending & { id: number } = { ...job, id };
+    lane.running = current;
     current.onAbort = () => {
-      if (running !== current) return;
-      // Stop the work now: terminate the worker; its exit is ignored (it is no longer `worker`).
-      const w = worker;
-      worker = undefined;
-      settle();
+      if (lane.running !== current) return;
+      // Stop the work now: terminate this worker; its exit is ignored (it is no longer the lane's).
+      const w = lane.worker;
+      lane.worker = undefined;
+      settle(lane);
       void w?.terminate();
       current.reject(new PlanWorkStopped());
     };
     current.signal?.addEventListener('abort', current.onAbort, { once: true });
-    worker ??= spawn();
-    worker.postMessage({ id, kind: job.kind, payload: job.input });
+    lane.worker ??= spawn(lane);
+    lane.worker.postMessage({ id, kind: job.kind, payload: job.input });
   };
 
   return {
@@ -151,12 +189,15 @@ export function workerPlanPool(file: string, opts: { maxHeapMb?: number } = {}):
       return waiting.length;
     },
     close() {
-      const w = worker;
-      worker = undefined;
-      const job = running;
-      running = undefined;
-      void w?.terminate();
-      job?.reject(new PlanWorkStopped());
+      for (const lane of lanes) {
+        const w = lane.worker;
+        const job = lane.running;
+        if (job?.onAbort) job.signal?.removeEventListener('abort', job.onAbort);
+        lane.worker = undefined;
+        lane.running = undefined;
+        void w?.terminate();
+        job?.reject(new PlanWorkStopped());
+      }
       for (const j of waiting.splice(0)) j.reject(new PlanWorkStopped());
     },
   };
@@ -196,13 +237,15 @@ let sharedMode: PlanPoolMode | undefined;
 /** The mode the process's pool would take: the worker when its file is there and WARAPP_PLAN_WORKER is not `off`. */
 export function planPoolModeFor(env: NodeJS.ProcessEnv, file: string | undefined = planWorkerFile()): PlanPoolMode {
   if (readEnvVar('WARAPP_PLAN_WORKER', { env })?.trim().toLowerCase() === 'off') return { mode: 'main-thread', reason: 'off' };
-  return file ? { mode: 'worker', heapMb: planHeapMb(env) } : { mode: 'main-thread', reason: 'no-worker-file' };
+  return file ? { mode: 'worker', heapMb: planHeapMb(env), workers: planWorkers(env) } : { mode: 'main-thread', reason: 'no-worker-file' };
 }
 
 /** The one stderr line saying where plans run (hosted, a missing worker file must not pass unseen). */
 export function planPoolLine(m: PlanPoolMode): string {
   return m.mode === 'worker'
-    ? `[warapp] plans run in a worker thread (heap limit ${m.heapMb} MB)`
+    ? m.workers === 1
+      ? `[warapp] plans run in a worker thread (heap limit ${m.heapMb} MB)`
+      : `[warapp] plans run in ${m.workers} worker threads (heap limit ${m.heapMb} MB each)`
     : `[warapp] plans run on the main thread (${m.reason === 'off' ? 'WARAPP_PLAN_WORKER=off' : 'the worker file plan-worker.js was not found'}): other calls wait while a plan runs`;
 }
 
@@ -213,7 +256,7 @@ export function planPool(env: NodeJS.ProcessEnv = process.env, log: (line: strin
   if (shared) return shared;
   const file = planWorkerFile();
   sharedMode = planPoolModeFor(env, file);
-  shared = sharedMode.mode === 'worker' && file ? workerPlanPool(file, { maxHeapMb: sharedMode.heapMb }) : inProcessPlanPool();
+  shared = sharedMode.mode === 'worker' && file ? workerPlanPool(file, { maxHeapMb: sharedMode.heapMb, workers: sharedMode.workers }) : inProcessPlanPool();
   if (isHosted(env) || readEnvVar('WARAPP_CALL_LOG', { env })?.trim().toLowerCase() === 'on') log(planPoolLine(sharedMode));
   return shared;
 }

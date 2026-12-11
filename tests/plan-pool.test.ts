@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import {
   HOSTED_PLAN_MAX_HEAP_MB,
+  HOSTED_PLAN_SHARED_HEAP_MB,
   inProcessPlanPool,
   planHeapMb,
   PLAN_MAX_HEAP_MB,
@@ -17,6 +18,7 @@ import {
   planPoolMode,
   planPoolModeFor,
   planWorkerFile,
+  planWorkers,
   PlanWorkStopped,
   resetPlanPool,
   workerPlanPool,
@@ -108,6 +110,73 @@ describe('the worker plan pool', () => {
   });
 });
 
+describe('#1066 follow-up: more than one worker, so a small game never waits behind a big map', () => {
+  const settled = async (p: Promise<unknown>, ms = 100) => Promise.race([p.then(() => 'done', () => 'failed'), new Promise((r) => setTimeout(() => r('pending'), ms))]);
+
+  it('with two workers a job runs beside a long one instead of waiting for it', async () => {
+    pool = workerPlanPool(stubFile(), { workers: 2 });
+    const long = run(pool, 'spin', null);
+    await expect(run(pool, 'echo', 'small')).resolves.toMatchObject({ echo: 'small' });
+    expect(await settled(long)).toBe('pending');
+  });
+
+  it('with one worker the same job waits, as before', async () => {
+    pool = workerPlanPool(stubFile(), { workers: 1 });
+    void run(pool, 'spin', null).catch(() => undefined);
+    expect(await settled(run(pool, 'echo', 'small'), 150)).toBe('pending');
+  });
+
+  it('a third job waits for the first worker free, in the order asked', async () => {
+    pool = workerPlanPool(stubFile(), { workers: 2 });
+    const stop = new AbortController();
+    const a = run(pool, 'spin', null, stop.signal);
+    const b = run(pool, 'spin', null);
+    const c = run(pool, 'echo', 'third');
+    expect(await settled(c)).toBe('pending');
+    expect(pool.queued).toBe(1);
+    stop.abort();
+    await expect(a).rejects.toBeInstanceOf(PlanWorkStopped);
+    await expect(c).resolves.toMatchObject({ echo: 'third' });
+    expect(await settled(b)).toBe('pending');
+  });
+
+  it('stopping a job or a worker dying ends that worker alone', async () => {
+    pool = workerPlanPool(stubFile(), { workers: 2 });
+    const stop = new AbortController();
+    const other = run(pool, 'spin', null);
+    const stopped = run(pool, 'spin', null, stop.signal);
+    await new Promise((r) => setTimeout(r, 30));
+    stop.abort();
+    await expect(stopped).rejects.toBeInstanceOf(PlanWorkStopped);
+    await expect(run(pool, 'exit', null)).rejects.toThrow(/exited \(code 3\)/);
+    await expect(run(pool, 'echo', 'after')).resolves.toMatchObject({ echo: 'after' });
+    expect(await settled(other)).toBe('pending');
+  });
+
+  it('close stops every running job and refuses those waiting', async () => {
+    pool = workerPlanPool(stubFile(), { workers: 2 });
+    const jobs = [run(pool, 'spin', null), run(pool, 'spin', null), run(pool, 'echo', 1)];
+    await new Promise((r) => setTimeout(r, 30));
+    pool.close();
+    for (const j of jobs) await expect(j).rejects.toBeInstanceOf(PlanWorkStopped);
+  });
+
+  it('how many: WARAPP_PLAN_WORKERS (1 to 4), else 2; hosted each heap is smaller so the child still fits', () => {
+    expect(planWorkers({})).toBe(2);
+    expect(planWorkers({ WARAPP_PLAN_WORKERS: '1' })).toBe(1);
+    expect(planWorkers({ WARAPP_PLAN_WORKERS: '4' })).toBe(4);
+    expect(planWorkers({ WARAPP_PLAN_WORKERS: '9' })).toBe(2);
+    expect(planWorkers({ WARAPP_PLAN_WORKERS: 'x' })).toBe(2);
+    const hosted = { MCP_HOST_METER_FILE: '/tmp/meter' };
+    expect(planHeapMb(hosted)).toBe(HOSTED_PLAN_SHARED_HEAP_MB);
+    expect(HOSTED_PLAN_SHARED_HEAP_MB * 2).toBeLessThanOrEqual(384);
+    expect(planHeapMb({ ...hosted, WARAPP_PLAN_WORKERS: '1' })).toBe(HOSTED_PLAN_MAX_HEAP_MB);
+    expect(planHeapMb({ ...hosted, WARAPP_PLAN_WORKERS: '4' })).toBe(96);
+    expect(planHeapMb({ ...hosted, WARAPP_PLAN_MAX_HEAP_MB: '400' })).toBe(400);
+    expect(planHeapMb({})).toBe(PLAN_MAX_HEAP_MB);
+  });
+});
+
 describe('the in-process pool and the job table', () => {
   it('refuses a job that is not in the table', () => {
     expect(() => runPlanJob('toString', {})).toThrow(/no such plan job/);
@@ -129,7 +198,7 @@ describe('the in-process pool and the job table', () => {
   });
 
   it('hosted, the default heap is smaller: the whole child must fit the registration', () => {
-    const hosted = { MCP_HOST_METER_FILE: '/tmp/meter' };
+    const hosted = { MCP_HOST_METER_FILE: '/tmp/meter', WARAPP_PLAN_WORKERS: '1' };
     expect(planHeapMb(hosted)).toBe(HOSTED_PLAN_MAX_HEAP_MB);
     expect(planHeapMb({ ...hosted, WARAPP_PLAN_MAX_HEAP_MB: '400' })).toBe(400);
   });
@@ -151,10 +220,12 @@ describe('where plans run, said', () => {
   afterEach(() => resetPlanPool());
 
   it('the mode: a worker with its heap, or the main thread and why', () => {
-    expect(planPoolModeFor({}, '/x/plan-worker.js')).toEqual({ mode: 'worker', heapMb: PLAN_MAX_HEAP_MB });
+    expect(planPoolModeFor({}, '/x/plan-worker.js')).toEqual({ mode: 'worker', heapMb: PLAN_MAX_HEAP_MB, workers: 2 });
+    expect(planPoolModeFor({ WARAPP_PLAN_WORKERS: '1' }, '/x/plan-worker.js')).toEqual({ mode: 'worker', heapMb: PLAN_MAX_HEAP_MB, workers: 1 });
     expect(planPoolModeFor({}, undefined)).toEqual({ mode: 'main-thread', reason: 'no-worker-file' });
     expect(planPoolModeFor({ WARAPP_PLAN_WORKER: 'off' }, '/x/plan-worker.js')).toEqual({ mode: 'main-thread', reason: 'off' });
-    expect(planPoolLine({ mode: 'worker', heapMb: 256 })).toBe('[warapp] plans run in a worker thread (heap limit 256 MB)');
+    expect(planPoolLine({ mode: 'worker', heapMb: 256, workers: 1 })).toBe('[warapp] plans run in a worker thread (heap limit 256 MB)');
+    expect(planPoolLine({ mode: 'worker', heapMb: 192, workers: 2 })).toBe('[warapp] plans run in 2 worker threads (heap limit 192 MB each)');
     expect(planPoolLine({ mode: 'main-thread', reason: 'no-worker-file' })).toMatch(/main thread \(the worker file plan-worker\.js was not found\): other calls wait/);
   });
 
