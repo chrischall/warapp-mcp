@@ -508,7 +508,9 @@ the planner may rely on (docs/WARAPP-API.md). A Diplomacy played live 2026-11-18
 later boards until the turn expected (#369), so the Diplomacy entry has been seen decoding; the decoder as a
 whole (Sanctions and the rest) is still marked unverified in `cardsInEffect` until each is checked against the game.
 The owner confirmed one Diplomacy card against the game's card panel (#997); the other fields (who played it, Sanctions'
-target and expiry) are not yet checked there. #997: `activeCardsView` (`src/tools/card-effects.ts`) lists every card the
+target and expiry) are not yet checked there. A Sanctions played through `warapp_submit_turn` was read in effect on its
+target the next turn (2026-12-11, the play session: 60%, the target's estimate cut accordingly), so the Sanctions entry
+has been seen decoding too; its expiry is not yet checked. #997: `activeCardsView` (`src/tools/card-effects.ts`) lists every card the
 decoder reads, sure or not, in warapp_get_game, warapp_plan_turn and the turn queue; a synthetic test pins the decoder
 (`tests/cards.test.ts`, "readActiveCards"), and the tool tests go through the encoder and the interpreter.
 

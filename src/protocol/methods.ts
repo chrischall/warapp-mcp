@@ -1344,9 +1344,11 @@ export const TARGETED_CARD_PLAYS: ReadonlySet<CardPlayKind> = new Set([
  * Reconnaissance once war.app accepted it live 2026-11-20 (#443: a turn with the play committed, no error;
  * withdrawn before it resolved, so the reveal itself is not yet seen), and Gift once verified live 2026-11-23
  * (#435: played through warapp_submit_turn to a teammate; after the turn resolved the territory was the
- * teammate's and the card had left the team hand).
+ * teammate's and the card had left the team hand), and Sanctions once verified live 2026-12-11 (played through
+ * warapp_submit_turn, the card read back; after the turn resolved it had left the hand and was read in effect on its
+ * target, whose income the plan then cut by the card's percentage).
  */
-const VERIFIED_CARD_PLAYS: ReadonlySet<CardPlayKind> = new Set<CardPlayKind>(['Airlift', 'Diplomacy', 'Reconnaissance', 'Gift']);
+const VERIFIED_CARD_PLAYS: ReadonlySet<CardPlayKind> = new Set<CardPlayKind>(['Airlift', 'Diplomacy', 'Reconnaissance', 'Gift', 'Sanctions']);
 export const UNVERIFIED_CARD_PLAYS: ReadonlySet<CardPlayKind> = new Set(
   [...TARGETED_CARD_PLAYS].filter((kind) => !VERIFIED_CARD_PLAYS.has(kind)),
 );

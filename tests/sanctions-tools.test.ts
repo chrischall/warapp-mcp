@@ -120,8 +120,9 @@ describe('warapp_submit_turn: the committed Sanctions read back', () => {
     expect(payload(result)).toMatchObject({
       status: 'committed',
       cardReadBack: { status: 'verified', sent: [{ card: SAN, kind: 'Sanctions', player: Number(ANN.feed) }], missing: [], altered: [] },
-      cardPlayCheck: expect.stringMatching(/not yet verified live/),
     });
+    // The Sanctions play is verified live (2026-12-11): no "report it" check on the result any more.
+    expect(payload(result)).not.toHaveProperty('cardPlayCheck');
     expect(payload(result)).not.toHaveProperty('airliftReadBack');
     expect(s.sent).toHaveLength(1);
   });

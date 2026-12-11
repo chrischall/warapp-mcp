@@ -1357,10 +1357,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   Diplomacy play (card by name, `players`) verified live 2026-11-18 (played through `warapp_submit_turn`, in force on
   later boards until the turn expected, #369), and the Gift play (card, `target`, `player`: a teammate) verified live
   2026-11-23 (#435: after the turn resolved the territory was the teammate's and the card had left the team hand);
-  every other targeted card is UNVERIFIED live (Sanctions was played
-  once 2026-11-18, its effect not yet checked). `TARGETED_CARD_PLAYS` (`src/protocol/methods.ts`) is the set whose
+  and the Sanctions play verified live 2026-12-11 (played through `warapp_submit_turn`; after the turn resolved the card had
+  left the hand and was read in effect on its target, the target's income cut by the card's percentage);
+  every other targeted card is UNVERIFIED live. `TARGETED_CARD_PLAYS` (`src/protocol/methods.ts`) is the set whose
   targets are resolved; `UNVERIFIED_CARD_PLAYS` (the preview's encoding warning and the result's `cardPlayCheck`) is
-  it without Airlift (#296), Diplomacy (#369), Gift (#435) and Reconnaissance (#443: accepted live 2026-11-20 — a turn with the play committed with no error, then withdrawn, so the reveal itself is not yet seen; an advised Reconnaissance now goes into `warapp_plan_turn`'s `orders`, #434). `warapp_submit_turn` takes their targets
+  it without Airlift (#296), Diplomacy (#369), Gift (#435), Sanctions (2026-12-11) and Reconnaissance (#443: accepted live 2026-11-20 — a turn with the play committed with no error, then withdrawn, so the reveal itself is not yet seen; an advised Reconnaissance now goes into `warapp_plan_turn`'s `orders`, #434). `warapp_submit_turn` takes their targets
   (`src/tools/card-plays.ts`) and refuses what the bundle's `GameValidateOrders` refuses (a commander
   never gifted or airlifted to a teammate; no Spy on me or a teammate, nor on the neutral — target 0 — unless
   the game's `SpyCard.CanSpyOnNeutral`; no Diplomacy between teammates, nor naming a player out — the
