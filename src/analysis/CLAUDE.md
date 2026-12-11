@@ -189,8 +189,11 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   my land at the start and answers a set a few territories away from the bonuses those are in (`gainWith`,
   `keptIncome` / `keptIncomeNow`: `PlanCtx.incomeGainWith`), adding whole values to the kept sum and any others again
   in id order, as `boardIncome` does; the finish-off's sizing search asks only my land beside its targets. Each is
-  checked against the scan it replaces in `tests/analysis/graph-indexes.test.ts`. On the benchmark's
-  1,295-territory board a plan takes 0.55–1.86 s → 0.32–0.97 s; what is left is the finish-off's exhaustive sizing
+  checked against the scan it replaces in `tests/analysis/graph-indexes.test.ts`. The opponents' deploy estimates
+  are made once per `planTurn` call for the same board, tracks and settings (`planEstimates`, a `callMemo` of
+  `src/analysis/plan/call-memo.ts`: kept by the identity of what they are read from, dropped when the call returns;
+  every pass shares the answer, so nothing may change it — the whole suite passes with it frozen). On the benchmark's
+  1,295-territory board a plan takes 0.55–1.86 s → 0.29–0.88 s; what is left is the finish-off's exhaustive sizing
   (about a third) and the planner's 6–18 passes.
 - **Airlifts are first-class (owner request 2026-11-24).** `turn-sim.ts` takes `airlifts` (phase 43: after every
   deploy, before every move; what lands is marked moved), `stressPlan` and the look-ahead pass them through, and

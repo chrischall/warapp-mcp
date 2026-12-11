@@ -1752,7 +1752,7 @@ import {
   captureCost,
   visibleState,
 } from './plan/shared.js';
-import { emptyPlan, noteEstimates, planContext } from './plan/estimates.js';
+import { emptyPlan, noteEstimates, planContext, planEstimates } from './plan/estimates.js';
 import { neutralizeSeats, seatTerritories, staticSeats } from './static-seats.js';
 import { deployBook } from './plan/orders.js';
 import { holdsPhase, priorOnlyHold, type Threatened, type Unit } from './plan/holds.js';
@@ -1853,7 +1853,8 @@ export function planTurn(input: PlanInput): TurnPlan {
   // territories are planned as neutrals (static armies), and it is no opponent anywhere below.
   const seats = staticSeats(input.game?.players, input.game?.endRules, input.me);
   const held = seatTerritories(input.board, seats);
-  const plan = dropCompletedSkips(planSure(withoutStaticSeats(input, seats)));
+  // The passes below plan one board many times: what they all read from it is made once for this call.
+  const plan = dropCompletedSkips(planEstimates.during(() => planSure(withoutStaticSeats(input, seats))));
   for (const [p, n] of [...held].sort((a, b) => a[0] - b[0]))
     plan.rationale.push(
       `Player ${p} is out (${seats.get(p)}) and no AI plays its seat: it deploys and attacks nothing, so its ${n} territor${n === 1 ? 'y is' : 'ies are'} planned as neutrals — static armies to take, no hold needed beside them (#270).`,
