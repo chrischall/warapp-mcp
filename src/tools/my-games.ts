@@ -129,10 +129,16 @@ export function triageRow(
 ): Record<string, unknown> {
   const unread = unreadChannels(g);
   const left = g.boot?.leftMinutes;
+  // #990: a game my seat has left: its stored plan is from before I left (`stale`), and nothing acts on its surrender line.
+  if (g.out && stored) {
+    const { surrenderLine: _line, plan, ...rest } = stored;
+    stored = { ...rest, ...(plan && typeof plan === 'object' ? { plan: { ...(plan as Record<string, unknown>), stale: true } } : {}) };
+  }
   return {
     id: g.id,
     turn: g.turn,
     ...(g.state !== 'Playing' ? { state: g.state } : {}),
+    ...(g.out ? { out: g.out } : {}),
     ...(g.waitingOnYou ? { waiting: true } : {}),
     ...(surrenderOwed(g.surrenderPending) ? { surrenderOwed: true } : {}),
     ...(left !== undefined && left !== null ? { bootMinutes: left, ...(g.boot?.soon ? { bootSoon: true } : {}) } : {}),
@@ -151,7 +157,8 @@ export const TRIAGE_NOTE =
   'flags unread: flags, not counts; warapp_chat_inbox reads them); plan (from the last turn this server planned for the game, kept ' +
   "on this machine: its turn, your income and the strongest opponent side's estimate with its range) and surrenderLine (on that " +
   'plan, under the advice-only surrender line: crossed, turns below, thin: a thin read, not judged); note (the first 80 characters of your own strategy note ' +
-  'for the game, warapp_set_game_note; warapp_plan_turn shows it whole). A field left out: none, or nothing stored.';
+  'for the game, warapp_set_game_note; warapp_plan_turn shows it whole); out (#990: my seat has left the game — its state; ' +
+  'listed only with include_out, last, its plan `stale` and no surrenderLine). A field left out: none, or nothing stored.';
 
 /** #791: whether a game passes `waiting_only` / `unread_only` (both given: either). No filter: every game. */
 function passes(waiting: boolean, unread: boolean, waitingOnly?: boolean, unreadOnly?: boolean): boolean {
@@ -379,6 +386,8 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           '" — boot in …" (" — opening turn, boot in …") to them. ' +
           'Pending surrenders and votes come from each game\'s details, kept up to 60 s between calls (a push for the ' +
           'game or any write of yours reads them again); warapp_accept_surrender always reads fresh. ' +
+          'A game your seat has left while it goes on (surrendered, booted, eliminated) carries `out` (your seat\'s state), ' +
+          'comes last and is counted in `outGames`; triage leaves it out unless `include_out` (`outLeftOut`). ' +
           'Finished games are left out unless ' +
           '`include_finished` (`finishedLeftOut` counts them). `listed` is how many games war.app returned and ' +
           '`complete` false (with a `warning`) means the list may be partial. Use the id with the other warapp tools. ' +
@@ -418,9 +427,16 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           .boolean()
           .optional()
           .describe('Only the games where war.app flags unread chat on any channel. With waiting_only, a game passing either. Default false.'),
+        include_out: z
+          .boolean()
+          .optional()
+          .describe(
+            'Triage only: list the games your seat has left (`out`: surrendered, booted, eliminated) too, last, their stored plan ' +
+              'marked `stale`. Default false: left out and counted in `outLeftOut`. The compact view always lists them, last.',
+          ),
       }),
     },
-    async ({ view, include_finished, waiting_only, unread_only }) => {
+    async ({ view, include_finished, waiting_only, unread_only, include_out }) => {
       const { me, games: raw, partial } = await fetchMyGames(ctx);
       // #312: the end-of-game sweep, bounded per call; best effort, never throws.
       const token = ctx.dataDir ? await ctx.myInviteToken().catch(() => undefined) : undefined;
@@ -451,15 +467,19 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
       const filteredOut = all.length - games.length;
       const unread = all.filter((g) => g.surrenderPending === null && byGame.has(g.id)).length;
       if (view === 'triage') {
+        // #990: a game my seat has left needs nothing from me: left out unless asked for.
+        const outLeftOut = include_out ? 0 : games.filter((g) => g.out).length;
+        const shown = include_out ? games : games.filter((g) => !g.out);
         // #791: the last stored plan per game, from this machine's outlook log as the signed-in account (no request).
         const dir = ctx.dataDir;
-        const logs = dir && token !== undefined ? await Promise.all(games.map((g) => readOutlookLog(dir, g.id, token))) : [];
+        const logs = dir && token !== undefined ? await Promise.all(shown.map((g) => readOutlookLog(dir, g.id, token))) : [];
         // #791 item 8: my own strategy note per game, as the signed-in account (a disk read).
-        const notes = dir && token !== undefined ? await Promise.all(games.map((g) => readGameNote(dir, g.id, token))) : [];
+        const notes = dir && token !== undefined ? await Promise.all(shown.map((g) => readGameNote(dir, g.id, token))) : [];
         return respond(undefined, ['compact'], () => ({
-          games: games.map((g, i) => triageRow(g, storedPlanOf(logs[i]), notes[i]?.text, notes[i]?.ownerApproves)),
-          count: games.length,
+          games: shown.map((g, i) => triageRow(g, storedPlanOf(logs[i]), notes[i]?.text, notes[i]?.ownerApproves)),
+          count: shown.length,
           ...(filteredOut ? { filteredOut } : {}),
+          ...(outLeftOut ? { outLeftOut } : {}),
           waitingOnYou: all.filter((g) => g.waitingOnYou).length,
           unreadGames: all.filter((g) => anyUnreadChat(g.unreadChat ?? undefined)).length,
           surrenderPending: all.filter((g) => surrenderOwed(g.surrenderPending)).length,
@@ -486,6 +506,8 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
         games,
         count: games.length,
         ...(filteredOut ? { filteredOut } : {}),
+        // #990: games my seat has left (each marked `out`, listed last).
+        ...(all.some((g) => g.out) ? { outGames: all.filter((g) => g.out).length } : {}),
         waitingOnYou: all.filter((g) => g.waitingOnYou).length,
         unreadPrivateGames: all.filter((g) => g.unreadChat?.private === true).length,
         mail,
