@@ -72,6 +72,16 @@ export interface BonusDelay {
   spread: boolean;
 }
 
+/**
+ * What {@link bonusDelay} works out from the default plan alone, kept by the caller beside that plan so that several
+ * order sets compared with one plan (a check and its alternatives) pay for it once. Only ever shared between calls
+ * with the same input, plan and planner.
+ */
+export interface BonusDelayMemo {
+  /** The turn the plan's own orders finish each bonus on. */
+  planned?: Map<number, number>;
+}
+
 const simSettingsOf = (s: NonNullable<PlanInput['settings']>): SimSettings => ({
   ...(s.offensiveKillRate !== undefined ? { offensiveKillRate: s.offensiveKillRate } : {}),
   ...(s.defensiveKillRate !== undefined ? { defensiveKillRate: s.defensiveKillRate } : {}),
@@ -151,7 +161,14 @@ const paidBy = (finish: number, horizon: number) => Math.max(0, horizon - finish
  * neither. The losses are weighed against the gains. `undefined` otherwise: no such capture dropped, no loss, gains
  * that make up for the losses (net >= 0), or no figure. Pure.
  */
-export function bonusDelay(a: { input: PlanInput; plan: TurnPlan; given: GivenOrders; planner?: (i: PlanInput) => TurnPlan }): BonusDelay | undefined {
+export function bonusDelay(a: {
+  input: PlanInput;
+  plan: TurnPlan;
+  given: GivenOrders;
+  planner?: (i: PlanInput) => TurnPlan;
+  /** What earlier calls with this same `input`, `plan` and `planner` worked out (see {@link BonusDelayMemo}). */
+  memo?: BonusDelayMemo;
+}): BonusDelay | undefined {
   const { input, plan, given } = a;
   const turn = input.turn ?? input.game?.turn;
   const c = planCloseness(plan);
@@ -165,7 +182,9 @@ export function bonusDelay(a: { input: PlanInput; plan: TurnPlan; given: GivenOr
   if (!dropped.length) return undefined;
   const planner = a.planner ?? planTurn;
   const horizon = turn + BONUS_DELAY_HORIZON;
-  const planned = finishTurns(input, turn, horizon + 1, { deploys: plan.deploys, moves: plan.moves }, planner);
+  // The plan's own finish turns depend on no given order: one simulation and one plan, kept for the next order set.
+  const planned = a.memo?.planned ?? finishTurns(input, turn, horizon + 1, { deploys: plan.deploys, moves: plan.moves }, planner);
+  if (a.memo) a.memo.planned = planned;
   const got = finishTurns(input, turn, horizon + 1, given, planner);
   const delays: BonusShift[] = [];
   const gains: BonusShift[] = [];

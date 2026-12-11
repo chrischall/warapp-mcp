@@ -2,6 +2,8 @@
 // warapp_submit_turn's own preview and the token its gate mints (same binding, single use, expiry), never approval.
 // Synthetic fixtures only.
 import { afterEach, describe, expect, it } from 'vitest';
+import { defaultPlanStats, resetDefaultPlans } from '../src/analysis/below-plan.js';
+import { planMemoStats, resetPlanMemo } from '../src/plan-jobs.js';
 import { payload, textOf, type Harness } from './helpers.js';
 import { ANN, BOB, GAME, GOOD, OTHER, harness as start, signedIn, type Phase1 } from './turn-calls-fixture.js';
 
@@ -61,6 +63,43 @@ describe('warapp_check_plan prepare_submit', () => {
     const done = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken, expect_tool: 'warapp_submit_turn' }));
     expect(done).toMatchObject({ status: 'committed', orderCount: 3 });
     expect(s.sent).toHaveLength(1);
+  });
+
+  it('the confirm that follows plans afresh but works no plan job out again: the same board gives the same inputs', async () => {
+    const s = await harness();
+    resetPlanMemo();
+    resetDefaultPlans();
+    const p = payload<Prepared>(await check({ prepare_submit: true }));
+    const jobs = planMemoStats();
+    const plans = defaultPlanStats();
+    // The check made its jobs, and the submit preview's comparison found the check's default plan (or its whole answer).
+    expect(jobs.misses).toBeGreaterThan(0);
+    expect(plans.misses).toBe(1);
+    const reads = h!.exchanges.length;
+    const done = payload<Record<string, unknown>>(await h!.call('warapp_confirm', { confirmToken: p.submit.confirmToken, expect_tool: 'warapp_submit_turn' }));
+    expect(done).toMatchObject({ status: 'committed', orderCount: 3 });
+    expect(s.sent).toHaveLength(1);
+    // The gate's plan step ran again on fresh reads…
+    expect(h!.exchanges.length).toBeGreaterThan(reads);
+    // …and every job it asked for was answered from the kept results.
+    expect(planMemoStats().misses).toBe(jobs.misses);
+    expect(planMemoStats().hits).toBeGreaterThan(jobs.hits);
+    expect(defaultPlanStats().misses).toBe(1);
+  });
+
+  it('a check after warapp_plan_turn compares its orders with the plan that call made, and a second plan is answered whole', async () => {
+    await harness();
+    resetPlanMemo();
+    resetDefaultPlans();
+    await h!.call('warapp_plan_turn', { game_id: GAME });
+    expect(defaultPlanStats()).toMatchObject({ hits: 0, misses: 1 });
+    await check({});
+    // The comparison's default plan is the one warapp_plan_turn made: the same reads give the same input.
+    expect(defaultPlanStats()).toMatchObject({ hits: 1, misses: 1 });
+    const jobs = planMemoStats();
+    await h!.call('warapp_plan_turn', { game_id: GAME });
+    expect(planMemoStats().misses).toBe(jobs.misses);
+    expect(planMemoStats().hits).toBeGreaterThan(jobs.hits);
   });
 
   it("is accepted by submit_turn's full confirm with the same orders, and refused for other orders", async () => {

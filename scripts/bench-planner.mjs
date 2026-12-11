@@ -166,13 +166,16 @@ await timed('check_plan ×2 (1 alternative)', async () => {
 });
 await timed('check_plan prepare_submit', prepareSubmit);
 // The confirm replays the submit's plan step on fresh reads: the game is built again, so no object is shared.
-await timed('confirm after prepare_submit', () => previewOrders(structuredClone(deploys), structuredClone(moves), inputsOn(benchGame(args))), async () => {
+let again;
+await timed('confirm after prepare_submit', () => previewOrders(structuredClone(deploys), structuredClone(moves), again), async () => {
   cold();
+  again = inputsOn(benchGame(args));
   await prepareSubmit();
 });
 // warapp_plan_turn (its plan as a job), then a check of that plan's orders.
-await timed('check_plan after plan_turn', () => checkOrders(deploys, moves, inputsOn(benchGame(args))), async () => {
+await timed('check_plan after plan_turn', () => checkOrders(deploys, moves, again), async () => {
   cold();
+  again = inputsOn(benchGame(args));
   await pool.run('planTurn', input);
 });
 

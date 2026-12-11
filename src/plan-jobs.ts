@@ -2,16 +2,18 @@
 // structured-cloneable data (plain objects, arrays, Maps and Sets: the golden codec round-trips every PlanInput), so
 // the worker (src/plan-worker.ts) and the in-process fallback run exactly the same code and give the same plan.
 import { planAirlift, type AirliftPlanInput } from './analysis/airlift-plan.js';
-import { belowPlanOn, type BelowPlanJob, type BelowPlanOutcome } from './analysis/below-plan.js';
+import { deserialize, serialize } from 'node:v8';
+import { belowPlanOn, defaultPlanOf, type BelowPlanJob, type BelowPlanOutcome } from './analysis/below-plan.js';
 import { planBlockade, planWall } from './analysis/blockade-plan.js';
 import { planBomb } from './analysis/bomb-plan.js';
 import { headroomTable, type HeadroomInput, type HeadroomRow } from './analysis/headroom.js';
 import { priceTruce } from './analysis/relations.js';
 import { strategyOptions, type StrategyJob } from './analysis/options.js';
-import { planTurn, type PlanInput, type TurnPlan } from './analysis/planner.js';
+import type { PlanInput, TurnPlan } from './analysis/planner.js';
 import { stressPlan, type StressInput } from './analysis/stress.js';
 import { simulateMyOrders } from './tools/bonus-cost.js';
 import { commanderCheckOn, type CommanderCheckInput } from './tools/commander-check.js';
+import { contentKey, lruMemo, type LruMemo, type MemoStats } from './plan-memo.js';
 
 /**
  * A card plan's job (#1048): its search's input, and the time it must stop by (`deadline`, epoch ms on `Date.now`'s
@@ -38,7 +40,8 @@ const withStop = <T extends { deadline?: number }>({ deadline, ...rest }: T) => 
 type WallArgs = Parameters<typeof planWall>[0];
 
 export const PLAN_JOBS = {
-  planTurn: (input: PlanInput): TurnPlan => planTurn(input),
+  // The plan is kept in this thread by its input's content, so the comparison with it (`belowPlan`) plans nothing again.
+  planTurn: (input: PlanInput): TurnPlan => defaultPlanOf(input).plan,
   stressPlan: (input: StressInput): ReturnType<typeof stressPlan> => stressPlan(input),
   // #1066 follow-up: a board the table cannot be carried out on is an empty table here, in the job, so a rejection from
   // the pool is always the worker's own failure (out of memory, an exit), which the callers say.
@@ -82,9 +85,55 @@ export type PlanJobKind = keyof typeof PLAN_JOBS;
 export type PlanJobInput<K extends PlanJobKind> = Parameters<(typeof PLAN_JOBS)[K]>[0];
 export type PlanJobResult<K extends PlanJobKind> = ReturnType<(typeof PLAN_JOBS)[K]>;
 
-/** One job by name: the worker and the in-process pool both call this. */
+/**
+ * The jobs whose answer is kept by content (src/plan-memo.ts): each a pure function of its input alone. The card plans
+ * are left out: their searches stop on the clock (`deadline`), so the same input may answer differently.
+ */
+const KEPT_JOBS: ReadonlySet<string> = new Set<PlanJobKind>([
+  'planTurn',
+  'stressPlan',
+  'headroomTable',
+  'belowPlan',
+  'submitChecks',
+  'strategy',
+  'priceTruce',
+  'commanderCheck',
+]);
+
+/** The kept answers' bounds, in serialized bytes: all of them, and one answer (a larger one is not kept). */
+export const PLAN_MEMO_MAX_BYTES = 16 * 1024 * 1024;
+export const PLAN_MEMO_MAX_ENTRY_BYTES = 4 * 1024 * 1024;
+const PLAN_MEMO_MAX_ENTRIES = 256;
+
+const newMemo = (maxBytes: number): LruMemo<Buffer> =>
+  lruMemo<Buffer>({ maxEntries: PLAN_MEMO_MAX_ENTRIES, maxBytes, maxEntryBytes: Math.min(maxBytes, PLAN_MEMO_MAX_ENTRY_BYTES) });
+
+/** This thread's kept answers (the worker's, or the main thread's under the in-process pool), as structured-clone bytes. */
+let kept = newMemo(PLAN_MEMO_MAX_BYTES);
+
+/** What the memo has kept and answered in this thread. */
+export const planMemoStats = (): MemoStats => kept.stats();
+
+/** Test seam: forget every kept answer (`maxBytes` 0 keeps none from here on). */
+export function resetPlanMemo(o: { maxBytes?: number } = {}): void {
+  kept = newMemo(o.maxBytes ?? PLAN_MEMO_MAX_BYTES);
+}
+
+/**
+ * One job by name: the worker and the in-process pool both call this. A kept job asked again with the same input
+ * (by content: the caller read the game afresh, the data came out the same) is not worked out again. Its answer is
+ * always a copy read back from the kept bytes — the first time too, so no caller holds an object this thread keeps
+ * (the default plan above) — which is exactly what crossing to the caller makes of it. A job that throws is never kept.
+ */
 export function runPlanJob(kind: string, payload: unknown): unknown {
   const job = (PLAN_JOBS as Record<string, ((p: never) => unknown) | undefined>)[kind];
   if (!job || !Object.hasOwn(PLAN_JOBS, kind)) throw new Error(`no such plan job: ${kind}`);
-  return job(payload as never);
+  const key = KEPT_JOBS.has(kind) ? contentKey(payload, kind) : undefined;
+  if (key === undefined) return job(payload as never);
+  const bytes = kept.get(key);
+  if (bytes) return deserialize(bytes);
+  // An answer that cannot be cloned throws here, as it would on its way to the caller.
+  const made = serialize(job(payload as never));
+  kept.set(key, made, made.length);
+  return deserialize(made);
 }

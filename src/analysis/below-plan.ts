@@ -3,10 +3,11 @@
 // below it, and #505's bonus delay. One job, so the plan stays in the thread that made it: `bonusDelay` reads
 // `planCloseness`, a WeakMap keyed by the plan object, which a structured clone loses. Pure: the caller reads the
 // live board, the history and the guess salt first.
-import { bonusDelay, type BonusDelay } from './bonus-delay.js';
+import { contentKey, lruMemo, type MemoStats } from '../plan-memo.js';
+import { bonusDelay, type BonusDelay, type BonusDelayMemo } from './bonus-delay.js';
 import { borderGuess, type GuessInput } from './guess.js';
 import { BELOW_PLAN_MIN_SHORT, holdsBelowPlan, type HoldDiffInput, type HoldOrders, type HoldShortfall } from './hold-diff.js';
-import { planTurn, type PlanInput } from './planner.js';
+import { planTurn, type PlanInput, type TurnPlan } from './planner.js';
 
 export interface BelowPlanJob {
   /** The planner's input, as warapp_plan_turn builds it (`livePlanSetup`). */
@@ -37,6 +38,41 @@ function sameDeploys(a: HoldOrders['deploys'], b: HoldOrders['deploys']): boolea
   return x.size === y.size && [...x].every(([t, n]) => y.get(t) === n);
 }
 
+/** A default plan kept in this thread, and what #505 worked out on it that no given order changes. */
+interface KeptPlan {
+  plan: TurnPlan;
+  delay: BonusDelayMemo;
+}
+
+/** The plans kept at once: a check, its alternatives and the submit preview share one input; a few games may interleave. */
+const KEPT_PLANS = 4;
+
+/**
+ * The default plans made in this thread, by their input's content (src/plan-memo.ts). The plan OBJECT is kept, not a
+ * copy: `bonusDelay` reads `planCloseness`, keyed by it. Nothing here or downstream changes a plan once made.
+ */
+const plans = lruMemo<KeptPlan>({ maxEntries: KEPT_PLANS });
+
+/** What the kept default plans answered in this thread. */
+export const defaultPlanStats = (): MemoStats => plans.stats();
+
+/** Test seam: forget the kept default plans. */
+export const resetDefaultPlans = (): void => plans.clear();
+
+/**
+ * The default plan on `input`, made once per input content in this thread: the main check, each `alternatives` row,
+ * the submit preview and the confirm after it all compare their orders with the same plan. An input that cannot be
+ * keyed is planned each time, as before.
+ */
+export function defaultPlanOf(input: PlanInput): KeptPlan {
+  const key = contentKey(input);
+  const kept = key === undefined ? undefined : plans.get(key);
+  if (kept) return kept;
+  const made: KeptPlan = { plan: planTurn(input), delay: {} };
+  if (key !== undefined) plans.set(key, made);
+  return made;
+}
+
 /**
  * The borders `given` leaves below the default plan (or its border guess, when the given deploys are the guess's),
  * and the bonus those orders finish later (#505; `undefined` when it cannot be worked out). Throws when the plan
@@ -44,7 +80,7 @@ function sameDeploys(a: HoldOrders['deploys'], b: HoldOrders['deploys']): boolea
  */
 export function belowPlanOn(j: BelowPlanJob): BelowPlanOutcome {
   const { input, given } = j;
-  const plan = planTurn(input);
+  const { plan, delay: delayMemo } = defaultPlanOf(input);
   const guessed = j.guess ? borderGuess({ ...j.guess, plan }) : undefined;
   const guess = guessed?.kind === 'guess' && sameDeploys(given.deploys, guessed.deploys) ? guessed : undefined;
   const rows = holdsBelowPlan({
@@ -63,7 +99,7 @@ export function belowPlanOn(j: BelowPlanJob): BelowPlanOutcome {
   // the turn + 4 (one more plan per order set, only when a capture toward the nearest bonus is dropped).
   let delay: BonusDelay | undefined;
   try {
-    delay = bonusDelay({ input, plan, given });
+    delay = bonusDelay({ input, plan, given, memo: delayMemo });
   } catch {
     delay = undefined;
   }
