@@ -134,6 +134,21 @@ export const CHEAP_COMPLETION_VALUE_TURNS = 1;
  */
 export const LEGACY_CHEAP_COST = 'legacy-cheap-cost';
 
+/**
+ * #777 (research): `write-off-<N>` writes off a #203 lead step whose capture LOSES (the reinforced defenders' kills plus
+ * the one left on it, #125's charge) more than N × the value of the best positive bonus it is in: a retake under a big
+ * enemy stack that costs more than the bonus returns in N turns. Off unless the experiment names N.
+ */
+export const WRITE_OFF_PREFIX = 'write-off-';
+
+/** #777: the write-off's N from `PlanOptions.experiments`, or null when off. */
+export function writeOffTurns(experiments: readonly string[] | undefined): number | null {
+  const e = experiments?.find((x) => x.startsWith(WRITE_OFF_PREFIX));
+  if (!e) return null;
+  const n = Number(e.slice(WRITE_OFF_PREFIX.length));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /** #954: the arena's switch back to before (no cheap completions through an opponent's territory). */
 export const LEGACY_COMPLETIONS = 'legacy-completions';
 
@@ -433,6 +448,7 @@ export function captureTargets(
    * closest bonus's enemy member lost its deploy to a farther bonus's step.
    */
   const leadSteps = new Map<number, { player: number; defenders: number; extra: number; full: number; fronts: number }>();
+  const writeOff = writeOffTurns(pc.opts.experiments);
   const leadStepsOn = (auto || pc.siege !== undefined) && balanced && profile.format === 'ffa' && profile.opponents >= 2 && leadLever && !noSplit;
   const leadTry = new Map<number, LeadTry>();
   /**
@@ -515,6 +531,17 @@ export function captureTargets(
       const { extra, full, fronts } = repulsed.has(t) ? unshared(reinforcementAt(t)) : leadDeployAt(t);
       const sure = costAt(t, defenders + extra);
       if (sure === null) continue;
+      // #777: write off a step that loses more than the bonus returns in N turns.
+      if (writeOff !== null) {
+        const value = Math.max(...g.map.bonuses.filter((b) => b.value > 0 && bonusTs.get(b.id)!.includes(t)).map((b) => b.value));
+        const lost = Math.min(sure - 1, straightKills(defenders + extra, pc.rates.defensiveKillRate)) + 1;
+        if (lost > writeOff * value) {
+          rationale.push(
+            `Write off ${label(t)}: taking it loses ~${lost} armies against its ${defenders} + ${extra} defenders, more than ${writeOff} turns of its bonus (+${value}) return (#777).`,
+          );
+          continue;
+        }
+      }
       leadSteps.set(t, { player: (st.owner as { playerId: number }).playerId, defenders, extra, full, fronts });
       targets.set(t, { id: t, cost: sure, enemy, sources });
       continue;

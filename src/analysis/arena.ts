@@ -455,6 +455,8 @@ export interface FfaArenaOptions {
   height?: number;
   /** #978 (research): bonuses too costly to finish (`arenaMap`'s `bigBonuses`). */
   bigBonuses?: boolean;
+  /** #777 (research): a lead position — this seat's income is multiplied by `factor` every turn (rounded). */
+  boost?: { seat: number; factor: number };
 }
 
 export interface FfaSeatResult {
@@ -524,7 +526,10 @@ export function playArenaFfa(o: FfaArenaOptions): FfaArenaResult {
     const alive = held.map((h) => h.size > 0);
     if (alive.filter(Boolean).length <= 1) break;
     result.turns = turn;
-    const incomes = held.map((h) => boardIncome(g, h, { base: BASE_INCOME, per: 0 }).total);
+    const incomes = held.map((h, i) => {
+      const plain = boardIncome(g, h, { base: BASE_INCOME, per: 0 }).total;
+      return o.boost?.seat === i ? Math.round(plain * o.boost.factor) : plain;
+    });
     const living = players.filter((_, j) => alive[j]);
     const orders = players.map((p, i): BotOrders => {
       if (!alive[i]) return { deploys: [], moves: [] };
