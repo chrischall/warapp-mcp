@@ -136,6 +136,9 @@ describe('warapp_chat_inbox short_if_unchanged (#876)', () => {
     expect(p).toMatchObject({ unchanged: true, read: 1, quietCount: 1 });
     expect(p).not.toHaveProperty('games');
     expect(p).not.toHaveProperty('quiet');
+    // #875 A2: the list shows the game read, so neither GameFeed nor the web chat is asked.
+    expect(h.calls).toHaveLength(0);
+    expect(h.exchanges.map((e) => e.request.method)).not.toContain(Method.GameRefresh);
   });
 
   it('answers in full when war.app flags a channel unread, even with nothing new here', async () => {
@@ -148,7 +151,7 @@ describe('warapp_chat_inbox short_if_unchanged (#876)', () => {
   });
 
   it('answers in full when a game could not be read', async () => {
-    const fake = warapp({ unread: {} });
+    const fake = warapp({ unread: { public: true } });
     const handler = (req: DecodedRequest) => (req.method === Method.GameRefresh ? { error: { code: 17, message: 'no' } } : fake.handler(req));
     h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: handler });
     const p = payload(await h.call('warapp_chat_inbox', { short_if_unchanged: true }));

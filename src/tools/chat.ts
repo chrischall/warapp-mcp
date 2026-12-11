@@ -481,13 +481,15 @@ async function withOlder(
       .sort((a, b) => a - b)
       .slice(0, MAX_PRIVATE_HISTORY);
     let failed = false;
-    for (const counterpart of counterparts) {
+    const got = await inBatches(counterparts, (counterpart) => {
       const withThem = (l: ChatLine) =>
         l.channel === 'private' && (l.to === counterpart || (l.sender === counterpart && l.to === me.inGameId));
-      const got = await history('RetrievePrivateMessageHistory', Method.RetrievePrivateMessageHistory, (w) =>
+      return history('RetrievePrivateMessageHistory', Method.RetrievePrivateMessageHistory, (w) =>
         writeRetrievePrivateMessageHistoryParams(w, { gameId: game.id, before: oldestId(refreshed, withThem), counterpart }),
       );
-      if (got) lines = mergeChatLines(lines, got);
+    });
+    for (const g of got) {
+      if (g) lines = mergeChatLines(lines, g);
       else failed = true;
     }
     if (failed) olderUnread.push('private');
@@ -511,18 +513,32 @@ async function withOlder(
       ids = myGroupIds(lines, groups, game.id, me.inGameId);
     }
     let failed = false;
-    for (const group of ids.slice(0, MAX_GROUP_HISTORY)) {
-      const got = await history('RetrieveGameGroupMessageHistory', Method.RetrieveGameGroupMessageHistory, (w) =>
-        writeRetrieveGameGroupMessageHistoryParams(w, { gameId: game.id, before: oldestId(lines, (l) => l.group === group), group }),
-      );
+    const asked = ids.slice(0, MAX_GROUP_HISTORY);
+    const before = lines;
+    const got = await inBatches(asked, (group) =>
+      history('RetrieveGameGroupMessageHistory', Method.RetrieveGameGroupMessageHistory, (w) =>
+        writeRetrieveGameGroupMessageHistoryParams(w, { gameId: game.id, before: oldestId(before, (l) => l.group === group), group }),
+      ),
+    );
+    got.forEach((g, i) => {
       // A history line names its group; one that does not (read as public: the client sends a group message on channel
       // -1) is the group asked for.
-      if (got) lines = mergeChatLines(lines, got.map((l) => (l.group === undefined && l.to === undefined ? inGroup(l, group) : l)));
+      if (g) lines = mergeChatLines(lines, g.map((l) => (l.group === undefined && l.to === undefined ? inGroup(l, asked[i]!) : l)));
       else failed = true;
-    }
+    });
     if (failed) olderUnread.push('unknown');
   }
   return { lines, olderUnread };
+}
+
+/** #875 A1 (owner decision 2026-12-10): how many older-message reads of one game go at once. */
+export const CHAT_HISTORY_BATCH = 4;
+
+/** `read` over `items`, {@link CHAT_HISTORY_BATCH} at a time; the answers in `items`' order. */
+async function inBatches<T, R>(items: readonly T[], read: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += CHAT_HISTORY_BATCH) out.push(...(await Promise.all(items.slice(i, i + CHAT_HISTORY_BATCH).map(read))));
+  return out;
 }
 
 /** A line of a group's history that does not name its group, as a message in it. */

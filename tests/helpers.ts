@@ -96,11 +96,26 @@ export async function liveHarness(
     beforeFeed?: (url: string) => Promise<void>;
     /** The mcp-host blob store (upload slots, the state import); default none. */
     blobStore?: BlobStore;
+    /**
+     * #875 A2: answer a GameFeed call with the `feed` body whose `id` is the URL's GameID (the first such, else the
+     * call-order body), so a test whose tool skips some games' reads keeps each game's own answer.
+     */
+    feedById?: boolean;
   } = {},
 ): Promise<Harness> {
   const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), 'warapp-mcp-test-'));
   const feed = opts.feed?.length ? opts.feed : [lobbyFixture()];
-  const { calls, fetchImpl: answer } = stubFetch(...feed);
+  const stub = stubFetch(...feed);
+  const { calls } = stub;
+  const answer: typeof fetch = opts.feedById
+    ? (async (url: string | URL, init?: RequestInit) => {
+        const id = new URL(String(url)).searchParams.get('GameID');
+        const body = feed.find((f) => typeof f === 'object' && f !== null && String((f as { id?: unknown }).id) === id);
+        if (body === undefined) return stub.fetchImpl(url, init);
+        calls.push({ url: String(url), init: init ?? {} });
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch
+    : stub.fetchImpl;
   const fetchImpl = (opts.beforeFeed
     ? async (url: string | URL, init?: RequestInit) => {
         await opts.beforeFeed!(String(url));

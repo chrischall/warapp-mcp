@@ -56,6 +56,11 @@ import type { Game } from '../normalize.js';
  */
 export const FINISHED_CLEAR_WINDOW = 3;
 
+/** #875 A2: why some quiet games were not read. */
+export const NOT_READ_CLEAR_NOTE =
+  "Games war.app's list shows with every chat read were not read (counted quiet). A message read in the app before " +
+  'this server saw it is not new here; warapp_get_chat reads a game whole.';
+
 /** The newest `FINISHED_CLEAR_WINDOW` finished games (by id) whose flags read clear, which `chatGameIds` leaves out. */
 export function recentClearFinished(games: readonly RawMyGame[]): number[] {
   const listed = new Set(chatGameIds(games));
@@ -234,7 +239,9 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
           'read missed part of its chat — a game group\'s history, or the web client\'s chat — never `quiet`; two or more ' +
           'games whose web chat could not be read are said once in `summary.webChatUnread`; a game war.app gives no web ' +
           "chat for — a refusal, no result, no chat list — is read from GameFeed's copy and listed in `gamefeedOnly`, " +
-          'not `failed`). At most ' +
+          'not `failed`). From the list, a game war.app shows with every chat flag clear is not read and counts ' +
+          '`quiet` (`notReadClear`: a message read in the app before this server saw it is not new here; ' +
+          'warapp_get_chat reads a game whole), but for the newest finished games. At most ' +
           `\`max_games\` games (default and max ${MAX_INBOX_GAMES}) are read per call, one at a time: pass \`next\` ` +
           'back as `cursor` for the rest — or pass `all: true` to read every page in this one call (it stops at a ' +
           'time budget with `partial: true` and `next`: call again with that cursor). Unread is the union of war.app\'s ' +
@@ -359,6 +366,7 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
       const channels: ChatChannel[] = [...CHAT_CHANNELS];
       const withNew: Array<Record<string, unknown>> = [];
       const quiet: number[] = [];
+      const notReadClear: number[] = [];
       const filtered: number[] = [];
       let newMessages = 0;
       let newPrivateToMe = 0;
@@ -375,6 +383,15 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
           break;
         }
         batch.push(id);
+        // #875 A2 (owner decision 2026-12-10): a game the list shows with every chat flag clear is not read (a message
+        // read or sent in the app before this server saw it no longer shows as new here; warapp_get_chat still reads
+        // it whole). The newest finished games stay read (#322: a GameFeed-only "gg" leaves the flags clear).
+        const listFlags = list ? unreadChatOf(list.games, id) : undefined;
+        if (listFlags && !anyUnreadChat(listFlags) && !clearFinished.includes(id)) {
+          quiet.push(id);
+          notReadClear.push(id);
+          continue;
+        }
         try {
           const game = await ctx.client.getGame(id, { chat: true, map: false, settings: true });
           const { read, webUnread } = await readChatWithReason(ctx, game, me);
@@ -527,6 +544,7 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
         ...(markRead ? { markRead } : {}),
         games: withNew,
         quiet,
+        ...(notReadClear.length ? { notReadClear: notReadClear.length, notReadClearNote: NOT_READ_CLEAR_NOTE } : {}),
         failed,
         ...(gamefeedOnly.length ? { gamefeedOnly, gamefeedOnlyNote: GAMEFEED_ONLY_NOTE } : {}),
         read: batch.length,
