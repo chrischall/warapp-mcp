@@ -249,12 +249,6 @@ export function headroomView(
 /** The rows `headroomWarnings` spells out; the rest are counted (warapp_check_plan's `headroom` lists them all). */
 export const HEADROOM_WARNING_ROWS = 5;
 
-/**
- * #275 (c): one warning naming the borders of held bonuses that fall to a single deploy below my own income, by id:
- * the worst {@link HEADROOM_WARNING_ROWS} (the smallest deploy first, then the most bonus income at stake, then id)
- * as compact rows, and a count of the rest. A warning, never a refusal. `mayBeTeammate`: the teams are unknown, and
- * the warning says so. (One ~225-character sentence per border before, restating check_plan's rows.)
- */
 /** A row {@link headroomWarnings} may name: a held bonus's border that falls to a deploy below my income. */
 function headroomWarned(r: HeadroomRow, myIncome: number): r is HeadroomRow & { deploy: number } {
   return r.bonuses.length > 0 && r.deploy !== null && r.deploy < myIncome;
@@ -268,6 +262,12 @@ export function partnerRowsNeeded(rows: readonly HeadroomRow[], myIncome: number
   return ids.size > 0 && rows.some((r) => headroomWarned(r, myIncome) && ids.has(r.opponent));
 }
 
+/**
+ * #275 (c): one warning naming the borders of held bonuses that fall to a single deploy below my own income, by id:
+ * the worst {@link HEADROOM_WARNING_ROWS} (the smallest deploy first, then the most bonus income at stake, then id)
+ * as compact rows, and a count of the rest. A warning, never a refusal. `mayBeTeammate`: the teams are unknown, and
+ * the warning says so. (One ~225-character sentence per border before, restating check_plan's rows.)
+ */
 export function headroomWarnings(
   rows: readonly HeadroomRow[],
   myIncome: number,
