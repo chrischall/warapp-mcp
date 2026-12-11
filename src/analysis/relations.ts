@@ -100,7 +100,10 @@ export interface TermsAmendment {
   note?: string;
 }
 
-/** #998: amendments kept per agreement (the newest). */
+/**
+ * #998: amendments kept per agreement (the newest). Past it the oldest are dropped, so a turn before the oldest kept one
+ * reads that one's `previous` (the terms after a dropped amendment), not the original terms.
+ */
 export const MAX_AMENDMENTS = 20;
 
 /** #998: the statuses whose terms an amendment may change (a proposal's terms change in place). */
