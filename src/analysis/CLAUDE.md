@@ -1650,6 +1650,16 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     10 → 11, 13 → 14); against planner opponents (30 seeds, all won either way) median 12 → 8, 25 faster, 2 slower
     (8 → 13, 5 → 10); on smaller leads (30 seeds, the lever on in few) wins 8 → 11, though 2 seeds main won at turn 26
     went unwon by the turn limit and 1 finished a turn later (15 → 16). Golden: 5 of 6253 plans changed (s605, s709, u1001 rationale only, u2578, u3376).
+  - **Writing off a costly lead step (#777, research only, off by default).** `experiments: ['write-off-<N>']`
+    (`writeOffTurns`, `plan/targets.ts`) skips a #203 lead step whose capture loses (its defenders plus the deploy share
+    it is sized for: their kills plus the one left, #125's charge) more than N × the best positive bonus it is in, with a
+    "Write off … (#777)" line. Measured in the FFA arena on lead positions (`scripts/arena-ffa.mjs --boost 1.8`: seat 0's
+    income × 1.8 every turn, the variant on seat 0 only; 3 players, fog, 30 seeds, paired with the baseline) it made the
+    leader slower at every N: plain maps N = 1 slower on 21 seeds and faster on 2, N = 2 15/9, N = 3 11/7, N = 5 7/10
+    (every game won either way, median turns 19–20); big-bonus maps (`--big-bonuses`) N = 1 lost 2 of 29 wins and left
+    13 opponents alive against 10, N = 2 left 20, N = 3 16, N = 5 even (9 better, 9 worse). The arena's planner
+    opponents rarely leave a big stack on a broken member, so the live case (45788351, turns 35–40) is not reproduced:
+    no default change until a measurement shows one.
   - **A big single-territory bonus two moves away is a two-turn completion (#439, `plan/two-move.ts`).** A bonus of
     one territory worth at least `TWO_MOVE_MIN_VALUE` (5), two moves from mine through a visible neutral target (the
     territory a visible neutral, or fogged and costed at its picking-board size), costs that neutral plus the territory
