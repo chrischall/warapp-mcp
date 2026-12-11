@@ -356,9 +356,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `GameDetailsAndChat`'s reactions dict (field 5) when the details carry it, as the client shows them — applied after
   the history reads too (`readChat`), so a message only RetrieveChat or a group's history returned gets its reactions
   (live 2026-12-11: a group message's reaction, seen in the app, read as none; #1041: the chat GameRefresh now sends the
-  reactions version `REACTIONS_FROM_START` (0; refused, it is asked again without it) and, when the lines show group
-  messages, one more chat GameRefresh with those groups' views (`groupViewsOf`: group → highest id read, at most
-  `MAX_GROUP_HISTORY`) whose dict is applied too — what the client sends; that the dict then comes is UNVERIFIED); a reaction in
+  reactions version `REACTIONS_FROM_START` (0, what a fresh client sends; refused, it is asked again without it) — that
+  the dict then comes is UNVERIFIED; the client's group views (`groupViewsOf`) are sent only by `debug_reactions`,
+  since a view is a "seen" mark that may count the group read on war.app, and this read is read-only); a reaction in
   another shape leaves that message's out (`reactionsUnread`), never the chat. `shown()` (so `warapp_get_chat`,
   `warapp_chat_inbox` and the plan's chat) gives `images` (keys through `untrustedText`, never a URL) and `reactions`
   (`type`, `from` delimited, `fromId` the GameFeed id of a reactor in the game, `mine`). `warapp_react_to_message`
@@ -373,7 +373,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   **`debug_reactions` (#1041, `src/tools/chat-reactions-debug.ts`, read-only):** live 2026-12-11 a group message's
   reaction, set and seen in the app, read as none, so where war.app sends it is not known. With it, warapp_get_chat asks
   GameRefresh (chat only, then with the details, then chat only with the reactions version 0, then with that and the
-  group views: `reactionsSince` / `groupViews` in each entry) and each of my groups' history (≤ `MAX_GROUP_HISTORY`) once more and
+  group views: `reactionsSince` / `groupViews` in each entry; the views may mark those groups read, UNVERIFIED, which the
+  note and the option's description say) and each of my groups' history (≤ `MAX_GROUP_HISTORY`) once more and
   reports `reactionsDebug.reads`: per reply the messages' own field 7 (`field7`), the reactions dict (`dict`: `absent`,
   `unreadable` or its entries; GameRefresh only) and `trailingBytes` after the part read (`probeRefreshReactions`,
   `probeHistoryReactions` in `src/chat.ts`), message ids and kinds only; a failed read is `error`, never thrown.

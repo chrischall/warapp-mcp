@@ -16,7 +16,8 @@ import type { LiveContext } from './live-context.js';
 export const REACTIONS_DEBUG_NOTE =
   'Diagnostics for #1041: where war.app sends a message\'s reactions. Each read is asked once: `field7` the reactions in ' +
   "each message's own field, `dict` GameRefresh's reactions dict (message id → reactions), `trailingBytes` what the reply " +
-  'held after the part read. Ids and kinds only.';
+  'held after the part read. Ids and kinds only. The last GameRefresh sends group views (the highest id read per ' +
+  'group), as the client does: war.app may count those groups read (UNVERIFIED).';
 
 type DebugRead =
   | ({ read: 'GameRefresh'; chat: true; details: boolean; reactionsSince?: string; groupViews?: number[] } & (ReactionsProbe | { error: string }))

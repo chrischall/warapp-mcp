@@ -422,12 +422,6 @@ export async function readChatWithReason(ctx: LiveContext, game: Game, me: ChatM
       const { lines, olderUnread } = await withOlder(ctx, game, me, refreshed.lines, groups);
       // The details' reactions dict covers the messages the history reads added too (live 2026-12-11: a group message's).
       if (refreshed.reactionsDict !== undefined) applyReactionsDict(lines, refreshed.reactionsDict);
-      // #1041: the client's refresh names the groups it shows; their messages' reactions may come only so.
-      const views = groupViewsOf(lines);
-      if (views.size) {
-        const dict = await groupReactionsDict(ctx, game.id, lobby, views);
-        if (dict !== undefined) applyReactionsDict(lines, dict);
-      }
       const read: ChatRead = lines.length < (feed?.length ?? 0) ? withFeed(lines, feed!) : { source: 'web', lines };
       return { read: olderUnread.length ? { ...read, olderUnread } : read };
     }
@@ -444,7 +438,9 @@ const laterId = (a: string, b: string): boolean => (a.length !== b.length ? a.le
 
 /**
  * #1041: the group chat views the client's GameRefresh sends — per game group the lines show (at most
- * {@link MAX_GROUP_HISTORY}, the newest groups first), the highest message id read there.
+ * {@link MAX_GROUP_HISTORY}; war.app numbers groups upwards, so the highest ids are the newest), the highest message id
+ * read there. Only `debug_reactions` sends them: a view is a "seen up to here" mark, and whether war.app then counts the
+ * group read is UNVERIFIED, so the read-only chat read never sends one.
  */
 export function groupViewsOf(lines: readonly ChatLine[]): Map<number, string> {
   const top = new Map<number, string>();
@@ -454,20 +450,6 @@ export function groupViewsOf(lines: readonly ChatLine[]): Map<number, string> {
     if (seen === undefined || laterId(l.id, seen)) top.set(l.group, l.id);
   }
   return new Map([...top].sort((a, b) => b[0] - a[0]).slice(0, MAX_GROUP_HISTORY));
-}
-
-/**
- * #1041: one more chat GameRefresh naming the groups shown (`views`) with the reactions version, for the reactions dict
- * it carries; `undefined` when the read fails, does not decode or carries none. Never throws.
- */
-async function groupReactionsDict(ctx: LiveContext, gameId: number, lobby: boolean, views: ReadonlyMap<number, string>): Promise<unknown> {
-  try {
-    const env = await requestGameChat(ctx, gameId, { lobby, reactionsSince: REACTIONS_FROM_START, groupViews: views });
-    const read = readGameRefreshChatOrWhy(await ctx.bundle(), env.body);
-    return 'lines' in read ? read.reactionsDict : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** The most private conversations whose history one chat read asks for (one request each). */
@@ -1018,9 +1000,11 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
           .boolean()
           .optional()
           .describe(
-            'Diagnostics (#1041): ask each read that may carry reactions once more — GameRefresh chat only, GameRefresh ' +
-              "with the details, each of my groups' history — and report `reactionsDebug`: per read the messages' own " +
-              'reactions, the reactions dict and the bytes left after it (ids and kinds only). Default false.',
+            'Diagnostics (#1041): ask each read that may carry reactions once more — GameRefresh chat only, with the ' +
+              "details, with the reactions version 0, and with that and my groups' views; each of my groups' history — and " +
+              "report `reactionsDebug`: per read the messages' own reactions, the reactions dict and the bytes left after it " +
+              '(ids and kinds only). The group views are "seen up to here" marks: war.app may count those groups read ' +
+              '(UNVERIFIED). Default false.',
           ),
       }),
     },

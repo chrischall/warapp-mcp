@@ -320,7 +320,9 @@ describe('reactions on messages from the history reads (live 2026-12-11)', () =>
 // #1041 (live 2026-12-11): a reaction on a group message, set and confirmed, showed in no reply the chat read asked —
 // GameRefresh carried no reactions dict and the group's history no reactions. The client's own GameRefresh sends two
 // things this server left absent: the reactions version it last received (the last value) and its group chat views
-// (the second dict: group id → highest id seen). The fake below answers the dict only to a read that sends them.
+// (the second dict: group id → highest id seen). The fake below answers the dict only to a read that sends them. The
+// chat read sends the version; a group view is a "seen" mark, so only debug_reactions (opt-in) sends one until it is
+// known not to mark the group read on war.app.
 describe('the reactions version and group views on the chat read (#1041)', () => {
   const GROUP = 77;
   const threeSeats = () => {
@@ -378,21 +380,14 @@ describe('the reactions version and group views on the chat read (#1041)', () =>
     expect(f.refreshes[0]).toEqual({ chat: true, nonChat: false, views: null, since: '0' });
   });
 
-  it('then one more chat read names each group shown with the highest message id read there, and applies its dict', async () => {
+  it('the read-only chat read never sends group views: a view is a "seen up to here" mark that may mark the group read', async () => {
     const f = fake('views');
     h = await liveHarness({ feed: [threeSeats()], pages: SIGNED_IN_ANN, warapp: f.handler });
-    expect((await groupMessage()).reactions).toEqual(THUMBS_UP_FROM_BOB);
-    expect(f.refreshes).toEqual([
-      { chat: true, nonChat: false, views: null, since: '0' },
-      { chat: true, nonChat: false, views: [[GROUP, '5']], since: '0' },
-    ]);
-  });
-
-  it('a game whose chat shows no group message asks no group-views read', async () => {
-    const f = fake('views');
-    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: f.handler });
-    await h.call('warapp_get_chat', { game_id: GAME });
-    expect(f.refreshes).toHaveLength(1);
+    // A war.app that sends the dict only to a group view: the chat read shows none rather than send one.
+    expect(await groupMessage()).not.toHaveProperty('reactions');
+    expect(f.refreshes).toEqual([{ chat: true, nonChat: false, views: null, since: '0' }]);
+    await h.call('warapp_chat_inbox', { game_ids: [GAME] });
+    expect(f.refreshes.every((r) => r.views === null)).toBe(true);
   });
 
   it('war.app refusing the reactions version: the chat read is asked again without it, and the chat still reads', async () => {
@@ -401,6 +396,6 @@ describe('the reactions version and group views on the chat read (#1041)', () =>
     const p = payload(await h.call('warapp_get_chat', { game_id: GAME, all: true }));
     expect(p.source).toBe('web');
     expect((p.messages as Array<Record<string, unknown>>).map((m) => m.id)).toEqual(['1', '5']);
-    expect(f.refreshes.map((r) => r.since)).toEqual(['0', null, '0']);
+    expect(f.refreshes.map((r) => r.since)).toEqual(['0', null]);
   });
 });

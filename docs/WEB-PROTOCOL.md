@@ -828,9 +828,11 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
   as RetrieveChat's. Live 2026-12-01 a group message the client showed was missing from GameRefresh (no line carried a
   group), as seen messages are on the other channels, so `warapp_get_chat` asks this per group (see `src/tools/CLAUDE.md`).
   The client's own GameRefresh sends its group chat views (group id → highest id seen; only groups with one seen) in the
-  second dict. Since #1041 the chat read, once the history reads show group messages, asks one more chat GameRefresh
-  naming those groups (the highest id read in each) with the reactions version 0, and applies its reactions dict.
-  UNVERIFIED live.
+  second dict. This server's chat read sends it absent: a view is a "seen up to here" mark, like the public and team
+  markers it sends as `-1`, and whether war.app then counts the group read is UNVERIFIED, so only `debug_reactions`
+  (#1041, opt-in) sends one (per group the highest id read). Live 2026-12-11 a game whose chat was all in groups
+  answered GameRefresh with no message at all (chat only and with the details): its group messages came only from
+  the group histories, so never assume GameRefresh lists a group's messages.
 - **Other chat methods** (not used): 357 LeaveGameGroup, 358 AddToGameGroup. Push 242
   `ChatRoomNewMessage` is the site's chat rooms, not a game's chat.
 - **Push:** `GameUpdated` (246 in 244, 245 in 243, 241 in 242) carries, after the game id, two bools the client's handler logs as
@@ -864,9 +866,11 @@ either side of the text.
   reaction set on a group message came back in no read this server then asked — GameRefresh, chat only or with the
   details, carried no dict, and the group's history no field 7 and nothing after its list. Those GameRefresh reads sent
   the reactions version and the group views absent, where the client always sends its version and the groups it shows
-  (read from the bundle's GameRefresh caller and writer). So the chat read now sends the version 0 (a fresh client's)
-  and, when group messages show, asks once more with those groups' views (above); that this brings the dict is
-  UNVERIFIED live, and `debug_reactions` now reports both variants. A refusal of the version is asked again without it. A reaction list or dict in another shape leaves
+  (read from the bundle's GameRefresh caller and writer). So the chat read now sends the version 0 (a fresh client's;
+  a server error answering it is asked again without it, while a reply that does not decode falls back to GameFeed as
+  any such reply does); the group views it does not send (above). That the version alone brings the dict is UNVERIFIED
+  live: `debug_reactions` reports the version alone and with the group views, so one live read settles which is needed
+  and whether a view marks the group read. A reaction list or dict in another shape leaves
   that message's reactions out (`reactionsUnread`), never the chat.
 - **`SetReaction` (287)**, `POST /Services?m=SetReaction&js=1`. After the auth block: the target
   (`EnumSerialization_ReactionTarget`, one byte: the game chat sends 0, a chat room 1, a forum post 2), the target id
