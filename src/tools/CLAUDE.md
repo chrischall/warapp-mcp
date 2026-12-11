@@ -811,8 +811,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   open, none open, a vote already cast, not my proposal); read back `proposed`/`accepted`/`declined`/`withdrawn` from my
   vote, `surrendered` from GameFeed. `warapp_vote_to_end` (`withdraw` takes it back) refuses a vote already cast or none to
   take back, says when mine is the last (`endsGameNow`: the game ends by vote, no winner); read back `voted`/`withdrawn`,
-  `ended` (my seat `EndedByVote` or the game over). `warapp_boot_player` (`player`) is gated on GameFeed: `DirectBoot`
-  minutes against `leavers`' wait from `lastTurnTime` (`directBootBlock`; off at 0 or ≥ `NO_BOOT_MINUTES`), never myself,
+  `ended` (my seat `EndedByVote` or the game over). `warapp_boot_player` (`player`) is gated on the player's own boot clock (#1011:
+  `leaverClocks`, `src/tools/leaver-clocks.ts`, the same details read as warapp_get_game's `leavers` — turn start + `DirectBoot`
+  + bank, `basis: clock`), else GameFeed's `DirectBoot` minutes against `leavers`' wait from `lastTurnTime` (`basis:
+  lastTurnTime`, `clockUnread`) (`directBootBlock`; off at 0 or ≥ `NO_BOOT_MINUTES`), never myself,
   a committed player or an AI; banked time and vacations are not in GameFeed, so war.app may still refuse (38, nothing
   changes); 445 (booted and turned into an AI) reads back as a boot; `booted` from GameFeed (`Booted` or turned AI). Its preview shows `turnStartedAt` and `directBootAt` (absolute ISO times), never the minutes waited: the
   preview is hashed into the confirmation (mcp-utils `confirmWrite` binds `shown: preview`), so a clock-derived count
@@ -829,7 +831,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `InstantSurrender` says so, and MAY be needed with more than two players when it is unread (#228) — /
   `still_playing` after an undo — GameFeed has no pending state — / `unchanged`; lobbies refused), never from the reply, which has no result.
   Its `leavers` (opponents within 24 hours of a boot) carry `autoBootAt` / `directBootAt` and `turnStartedAt`, absolute
-  times, not minutes from the clock (the hashed preview must not change before the confirm); only a player crossing
+  times — #1011: each from the opponent's own clock when the details read (`basis: clock`, bank counted), else from
+  `lastTurnTime` (`basis: lastTurnTime`; `clockUnread` says why) — not minutes from the clock (the hashed preview must not change before the confirm); only a player crossing
   into the 24-hour window between preview and confirm still changes it.
 - **A speed first turn hides the board until Begin.** With MoveOrder `NoLuckCycle` war.app sends
   no standing on turn 1 (or while picking) until the player presses Begin, which starts their

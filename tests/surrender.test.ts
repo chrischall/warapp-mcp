@@ -393,7 +393,7 @@ describe('warapp_surrender', () => {
       const l = v.leavers as { players: Array<Record<string, unknown>>; unverified: string };
       // Absolute times only: a minute count from the clock would change the hashed preview before the confirm.
       expect(l.players).toEqual([
-        { id: 1001, name: '⟦Opponent 1⟧', becomes: 'neutral', autoBootAt: '2026-01-03T00:00:00.000Z', directBootAt: '2026-01-03T00:00:00.000Z' },
+        { id: 1001, name: '⟦Opponent 1⟧', becomes: 'neutral', basis: 'lastTurnTime', autoBootAt: '2026-01-03T00:00:00.000Z', directBootAt: '2026-01-03T00:00:00.000Z' },
       ]);
       expect(l).toMatchObject({ turnStartedAt: '2026-01-01T00:00:00.000Z' });
       expect(l.unverified).toMatch(/lastTurnTime/);
