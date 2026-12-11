@@ -71,6 +71,14 @@ describe('warapp_get_game: boots from each player’s own clock (#983)', () => {
     expect(seen.filter((m) => m === Method.GameRefresh)).toHaveLength(1);
   });
 
+  it('view "full" lists no leavers, so it makes no details read for their clocks', async () => {
+    seen = [];
+    h = await harness((w) => writeGameDetailsAndChat(w, null, [{ id: BOB.inGame, bankMs: 8 * HOUR }]));
+    const res = await h.call('warapp_get_game', { game_id: GAME, view: 'full' });
+    expect(res.isError, textOf(res)).toBeFalsy();
+    expect(seen.filter((m) => m === Method.GameRefresh)).toHaveLength(0);
+  });
+
   it('an unreadable details read falls back to lastTurnTime and says the boots may be far too soon', async () => {
     seen = [];
     h = await harness('fail');

@@ -12,6 +12,7 @@ import { recordFinalResult } from '../outlook-log.js';
 import { historyWindow, type HistoryWindow } from '../history-window.js';
 import { historyReport } from '../trend.js';
 import { currentTurn, gameIdArg, mapSummary, readAnnotations, respond, turnsCompleted, untrustedDescription, viewArg } from './common.js';
+import { resolveView } from '@chrischall/mcp-utils';
 import type { CardStateRead } from './card-state-view.js';
 import { lookupMeta } from './hints.js';
 import { lossReport } from './how-lost.js';
@@ -320,7 +321,8 @@ export function registerGameTool(
       }
       const cardRead = cards ? await cards(game) : {};
       const modsRead = mods ? await mods(game) : {};
-      const clocks = await leaverClocks(game, seats);
+      // #983: only the compact view lists leavers, so only it pays the details read for their clocks.
+      const clocks = resolveView(view, VIEWS) === 'compact' ? await leaverClocks(game, seats) : {};
       // #693: the move order this turn and the next ones, from the turns this server kept (no request). The account is
       // the decision log's own.
       const log = dir && game.state === 'Playing' ? await readDecisionLog(dir(), game.id).catch(() => undefined) : undefined;
