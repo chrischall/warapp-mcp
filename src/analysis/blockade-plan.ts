@@ -135,7 +135,7 @@ export function planWall(a: { input: PlanInput; plain: TurnPlan; cards: number; 
 }
 
 /** The best Blockade (phase 60) added to the plain plan's orders, or none (see the header). */
-export function planBlockade(a: { input: PlanInput; plain: TurnPlan; cards: number; multiplier: number; stop?: () => boolean }): { best?: WallPlan } & CardSearch {
+export function planBlockade(a: { input: PlanInput; plain: TurnPlan; cards: number; multiplier: number }): { best?: WallPlan } & CardSearch {
   if (a.cards < 1 || !(a.multiplier > 0)) return { considered: 0 };
   const { graph, board, me } = a.input;
   const plainScore = scoreOf(a.plain);

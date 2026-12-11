@@ -2498,17 +2498,19 @@ export const cardPlanBudget = { ms: 20_000 };
 /** How the card plans run (#1048): the call's signal and the time left of {@link cardPlanBudget}. */
 interface CardRun {
   signal: AbortSignal | undefined;
+  /** When the card plans must stop (epoch ms): each search gets it as is, so a job's wait in the pool counts. */
+  deadline: number;
   /** Milliseconds left; 0 or less: the budget is spent. */
   left(): number;
 }
 
-/** A card plan's search, run as a plan-worker job with what is left of the budget. */
+/** A card plan's search, run as a plan-worker job that stops by the card plans' deadline. */
 async function runCardSearch<K extends 'airliftPlan' | 'bombPlan' | 'wallPlan' | 'blockadePlan'>(
   run: CardRun,
   kind: K,
-  input: Omit<PlanJobInput<K>, 'budgetMs'>,
+  input: Omit<PlanJobInput<K>, 'deadline'>,
 ): Promise<PlanJobResult<K>> {
-  return planPool().run(kind, { ...input, budgetMs: Math.max(1, run.left()) } as PlanJobInput<K>, run.signal ? { signal: run.signal } : {});
+  return planPool().run(kind, { ...input, deadline: run.deadline } as PlanJobInput<K>, run.signal ? { signal: run.signal } : {});
 }
 
 /** The line a card plan's answer carries when its search stopped at the budget (#1048). */
@@ -4079,7 +4081,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       const cardPlans = pre.cardPlans !== false;
       // #1048: one budget for the three, from here; each search runs in the plan worker and stops at it.
       const cardDeadline = Date.now() + cardPlanBudget.ms;
-      const cardRun: CardRun = { signal: pre.signal, left: () => cardDeadline - Date.now() };
+      const cardRun: CardRun = { signal: pre.signal, deadline: cardDeadline, left: () => cardDeadline - Date.now() };
       if (cardPlans) await planCheckpoint(pre.signal);
       const airlift = !cardPlans ? undefined : await airliftPlanView({
         run: cardRun,

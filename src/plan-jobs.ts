@@ -8,21 +8,25 @@ import { headroomTable, type HeadroomInput, type HeadroomRow } from './analysis/
 import { planTurn, type PlanInput, type TurnPlan } from './analysis/planner.js';
 import { stressPlan, type StressInput } from './analysis/stress.js';
 
-/** A card plan's job (#1048): its search's input, and the time it may take (ms), checked between candidates. */
-export type CardJob<T> = Omit<T, 'stop'> & { budgetMs?: number };
+/**
+ * A card plan's job (#1048): its search's input, and the time it must stop by (`deadline`, epoch ms on `Date.now`'s
+ * clock, which the worker shares), checked between candidates. A deadline, not a duration: a job that waits behind
+ * another in the pool has used its time waiting.
+ */
+export type CardJob<T> = Omit<T, 'stop'> & { deadline?: number };
 
 /**
- * A stop for a search given `budgetMs` from now (none without one). Wall-clock by design: a card plan is advice beside
- * the plain plan, and the budget only bounds how long it may hold the worker; a search it cuts says so (`partial`).
+ * A stop for a search that must end by `deadline` (none without one). Wall-clock by design: a card plan is advice
+ * beside the plain plan, and the deadline only bounds how long it may hold the worker; a search it cuts says so
+ * (`partial`).
  */
-export function stopAfter(budgetMs: number | undefined, now: () => number = () => performance.now()): (() => boolean) | undefined {
-  if (budgetMs === undefined) return undefined;
-  const end = now() + budgetMs;
-  return () => now() >= end;
+export function stopAfter(deadline: number | undefined, now: () => number = Date.now): (() => boolean) | undefined {
+  if (deadline === undefined) return undefined;
+  return () => now() >= deadline;
 }
 
-const withStop = <T extends { budgetMs?: number }>({ budgetMs, ...rest }: T) => {
-  const stop = stopAfter(budgetMs);
+const withStop = <T extends { deadline?: number }>({ deadline, ...rest }: T) => {
+  const stop = stopAfter(deadline);
   return { ...rest, ...(stop ? { stop } : {}) };
 };
 
@@ -36,7 +40,8 @@ export const PLAN_JOBS = {
   airliftPlan: (a: CardJob<AirliftPlanInput>): ReturnType<typeof planAirlift> => planAirlift(withStop(a)),
   bombPlan: (a: CardJob<Parameters<typeof planBomb>[0]>): ReturnType<typeof planBomb> => planBomb(withStop(a)),
   wallPlan: (a: CardJob<WallArgs>): ReturnType<typeof planWall> => planWall(withStop(a)),
-  blockadePlan: (a: CardJob<Parameters<typeof planBlockade>[0]>): ReturnType<typeof planBlockade> => planBlockade(withStop(a)),
+  // The Blockade makes no plan per candidate (one stress test, then a scoring loop): it takes no stop.
+  blockadePlan: ({ deadline: _deadline, ...a }: CardJob<Parameters<typeof planBlockade>[0]>): ReturnType<typeof planBlockade> => planBlockade(a),
 } as const;
 
 export type PlanJobKind = keyof typeof PLAN_JOBS;

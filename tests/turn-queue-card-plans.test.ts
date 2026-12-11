@@ -31,13 +31,13 @@ afterEach(async () => {
 });
 
 /** A pool that runs every job on this thread and records each job's kind and budget (#1048). */
-function recordingPool(): { pool: PlanPool; jobs: Array<{ kind: string; budgetMs?: number }> } {
+function recordingPool(): { pool: PlanPool; jobs: Array<{ kind: string; deadline?: number }> } {
   const inner = inProcessPlanPool();
-  const jobs: Array<{ kind: string; budgetMs?: number }> = [];
+  const jobs: Array<{ kind: string; deadline?: number }> = [];
   const pool: PlanPool = {
     run: (kind, input, opts) => {
-      const b = (input as { budgetMs?: number }).budgetMs;
-      jobs.push({ kind, ...(b !== undefined ? { budgetMs: b } : {}) });
+      const d = (input as { deadline?: number }).deadline;
+      jobs.push({ kind, ...(d !== undefined ? { deadline: d } : {}) });
       return inner.run(kind, input, opts);
     },
     get queued() {
@@ -120,15 +120,17 @@ describe('#1048: the turn queue plans without the card plans', () => {
 });
 
 describe('#1048: the card plans run in the plan worker, under one time budget', () => {
-  it('runs the Airlift search as a plan job with what is left of the budget', async () => {
+  it('runs the Airlift search as a plan job that stops by the card plans\' deadline', async () => {
     const rec = recordingPool();
     resetPlanPool(rec.pool);
+    const before = Date.now();
     h = await start();
     const p = payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { game_id: GAME, structured: false }));
     expect(p).toHaveProperty('airliftPlan');
     const job = rec.jobs.find((j) => j.kind === 'airliftPlan');
-    expect(job?.budgetMs).toBeGreaterThan(0);
-    expect(job?.budgetMs).toBeLessThanOrEqual(cardPlanBudget.ms);
+    // An absolute deadline (autoplay's review): a job that waits in the pool has used its time waiting.
+    expect(job?.deadline).toBeGreaterThan(before);
+    expect(job?.deadline).toBeLessThanOrEqual(Date.now() + cardPlanBudget.ms);
     expect(airlift.calls).toBe(1);
   });
 

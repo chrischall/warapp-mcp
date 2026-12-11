@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { runPlanJob, stopAfter } from '../src/plan-jobs.js';
 
 describe('stopAfter', () => {
-  it('stops once the budget has passed on the given clock', () => {
+  it('stops once the deadline has passed on the given clock', () => {
     let t = 1000;
-    const stop = stopAfter(50, () => t)!;
+    const stop = stopAfter(1050, () => t)!;
     expect(stop()).toBe(false);
     t = 1049;
     expect(stop()).toBe(false);
@@ -13,7 +13,7 @@ describe('stopAfter', () => {
     expect(stop()).toBe(true);
   });
 
-  it('gives no stop without a budget', () => {
+  it('gives no stop without a deadline', () => {
     expect(stopAfter(undefined)).toBeUndefined();
   });
 });
@@ -25,8 +25,8 @@ describe('the card plan jobs', () => {
     expect(() => runPlanJob('toString', {})).toThrow(/no such plan job/);
   });
 
-  it('play nothing without a card, budget or not', () => {
-    expect(runPlanJob('bombPlan', { cards: 0, budgetMs: 10 })).toEqual({ considered: 0 });
+  it('play nothing without a card, deadline or not', () => {
+    expect(runPlanJob('bombPlan', { cards: 0, deadline: Date.now() + 10 })).toEqual({ considered: 0 });
     expect(runPlanJob('airliftPlan', { cards: 0 })).toEqual({ considered: 0, invalid: 0 });
   });
 });

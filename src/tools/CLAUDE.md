@@ -1123,7 +1123,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   worker at once and the next job gets a fresh one. In it: warapp_plan_turn's main plan and headroom (so the turn
   queue's), its card plans, warapp_check_plan's stress test and headroom. **The card plans share one time budget**
   (`cardPlanBudget`, 20 s from the first one asked; each candidate is a whole plan, and a full hand on a 1,300-territory
-  foggy board ran ~80 s): each search gets what is left (`budgetMs`, `stopAfter` in `src/plan-jobs.ts`), stops between
+  foggy board ran ~80 s): each search gets its deadline (`deadline`, epoch ms, so a wait in the pool counts; `stopAfter` in
+  `src/plan-jobs.ts`; the Blockade, one stress test and no plan per candidate, takes none), stops between
   candidates once it is spent (never before the first: `searchCandidates`, `src/analysis/airlift-plan.ts`) and returns
   the best so far with `partial`; the plan's answer then carries `partial` (a line: n of m candidates tried), and a card
   plan not reached says the budget ran out before it (`outOfTime`). The plain plan and its orders never depend on it.
