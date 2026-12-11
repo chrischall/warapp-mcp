@@ -75,7 +75,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   **Every seat's order (#693, `src/analysis/turn-order.ts` pure, `src/tools/turn-order.ts`).** From the client
   bundle's ServerGame: a Cycle / NoLuckCycle game keeps one `CyclicMoveOrder`, taken forward on even turn counts and
   reversed on odd ones by the seats still playing, re-sorted for its own turn by Order Priority / Order Delay plays;
-  Random draws every turn. A resolved turn kept in the decision log (`seen`, #570; the live board's last turn too) is
+  Random draws every turn. The seats in the order (#971, `ordersMoves` in `src/analysis/static-seats.ts`, shared by
+  `turnOrderFor` and warapp_move_order): every opponent playing, plus a surrendered or booted seat an AI now plays
+  (`humanTurnedIntoAI`, or the game's `surrenderedTurnIntoAI` / `bootedTurnIntoAI`); a static seat (#270), an eliminated
+  one or a game ended by vote orders nothing. A resolved turn kept in the decision log (`seen`, #570; the live board's last turn too) is
   a fact: the GameTurn's own `MoveOrder` when war.app sends it (`readSeenTurn` keeps it as `moveOrder`; null on every
   live read so far but in two No-luck Cycle games, 2026-12-01), else `factOfTurn`'s inference: moves run one per player
   per round and the order REVERSES after every round (A B C, C B A, …), so a player's j-th visible move run before my
