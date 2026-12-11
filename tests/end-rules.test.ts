@@ -72,9 +72,37 @@ describe('leavers (#178)', () => {
   it('lists humans who have not committed, with the time left to each boot and what the seat becomes', () => {
     const r = leavers(base, at(40));
     expect(r.players).toEqual([
-      { playerId: 1001, waitingMinutes: 2400, autoBootInMinutes: 480, directBootInMinutes: 480, becomes: 'neutral' },
+      { playerId: 1001, waitingMinutes: 2400, autoBootInMinutes: 480, directBootInMinutes: 480, becomes: 'neutral', basis: 'lastTurnTime' },
     ]);
     expect(r.unverified).toMatch(/lastTurnTime/);
+  });
+
+  it("#983: with the player's own clock, the boot is its turn start + boot time + bank, and says so", () => {
+    // The issue's case: boots of 2880, a bank of 8 h, the player's own turn began 38 h 10 m ago while lastTurnTime
+    // reads 45 h ago. The client showed a turn clock of 9:50 and 8 h banked: ~17 h 50 m to the boot, not ~3 h.
+    const now = at(45);
+    const rules = { ...base, endRules: { ...base.endRules!, autoBootMinutes: 2880, directBootMinutes: 2880 } };
+    const clock = { committed: false, bankMs: 8 * 3_600_000, turnStartedAt: new Date(now - (38 * 60 + 10) * 60_000), turnTimesSec: [1800, 5400] };
+    const plain = leavers(rules, now);
+    expect(plain.players[0]).toMatchObject({ autoBootInMinutes: 180, basis: 'lastTurnTime' });
+    const r = leavers(rules, now, { clockOf: (id) => (id === 1001 ? clock : undefined) });
+    expect(r.players[0]).toMatchObject({
+      playerId: 1001,
+      waitingMinutes: 38 * 60 + 10,
+      autoBootInMinutes: 17 * 60 + 50,
+      directBootInMinutes: 17 * 60 + 50,
+      basis: 'clock',
+      clock: { turnClockMinutes: 9 * 60 + 50, bankLeftMinutes: 480, bankMinutes: 480, averageTurnMinutes: 60 },
+    });
+    expect(r.unverified).toMatch(/Clock dialog/);
+    expect(r.unverified).not.toMatch(/lastTurnTime/);
+    // A clock with no turn start falls back to lastTurnTime for that player, and the note says which rows.
+    const mixed = leavers(rules, now, { clockOf: () => ({ ...clock, turnStartedAt: null }) });
+    expect(mixed.players[0]).toMatchObject({ basis: 'lastTurnTime', autoBootInMinutes: 180 });
+    expect(mixed.unverified).toMatch(/lastTurnTime/);
+    // Past the turn clock the bank is being eaten: turn clock 0, the bank left is what remains.
+    const late = leavers(rules, now + (12 * 60) * 60_000, { clockOf: () => clock });
+    expect(late.players[0]!.clock).toMatchObject({ turnClockMinutes: 0, bankLeftMinutes: 5 * 60 + 50, directBootInMinutes: 5 * 60 + 50 });
   });
 
   it('says a booted seat becomes an AI when the setting says so, and a boot already open is 0 minutes away', () => {

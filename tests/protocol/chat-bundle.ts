@@ -49,14 +49,17 @@ export const CHAT_BUNDLE = [
   // (a byte), 29 Surrendered, 30 the team, 31 the team-surrender vote (#630). The rest are placeholders.
   'function Gpl(){}W["warlight.shared.GamePlayer"]=Gpl;',
   'Gpl.mc=function(a){var b=new Gpl;a instanceof Gwl&&(b.wl=a);return b};',
+  // #983: 11 committed (a bool), 27 the recent turn times (an optional list of int32, seconds), 32 the bank (a
+  // TimeSpan) and 35 when the player's turn began (a date), as in the real reader.
   'Gpl.Ha=function(a,b,d){b=Gpl.mc(b);b.p0=a.Ua()?new Z(P.Ya(a)):new Z;' +
-    Array.from({ length: 13 }, (_, i) => `b.p${i + 1}=P.Ya(a);`).join('') +
+    Array.from({ length: 10 }, (_, i) => `b.p${i + 1}=P.Ya(a);`).join('') +
+    'b.p11=P.Yc(a);b.p12=P.Ya(a);b.p13=P.Ya(a);' +
     'b.p14=P.Yc(a);' +
     Array.from({ length: 5 }, (_, i) => `b.p${i + 15}=P.Ya(a);`).join('') +
     'b.p20=a.Ua()?new Z(P.Ya(a)):new Z;b.p21=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.Td(a)}):null;' +
-    Array.from({ length: 6 }, (_, i) => `b.p${i + 22}=P.Ya(a);`).join('') +
-    'b.p28=P.uq(a);b.p29=P.Yc(a);' +
-    Array.from({ length: 7 }, (_, i) => `b.p${i + 30}=P.Ya(a);`).join('') +
+    Array.from({ length: 5 }, (_, i) => `b.p${i + 22}=P.Ya(a);`).join('') +
+    'b.p27=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
+    'b.p28=P.uq(a);b.p29=P.Yc(a);b.p30=P.Ya(a);b.p31=P.Ya(a);b.p32=P.uy(a);b.p33=P.Ya(a);b.p34=P.Ya(a);b.p35=P.Td(a);b.p36=P.Ya(a);' +
     'return b};',
   'W["warlight.shared.GameMessage"]=Gmg;',
   'Gmg.Ha=function(a,b,d){null==d&&(d=244);return Gmg.rd(a,d)};',
@@ -143,22 +146,34 @@ export interface SyntheticSeat {
   team?: number;
   /** #630: the team-surrender vote (0 none, the default; 1 proposed; 2 yes; 3 no). */
   teamVote?: number;
+  /** #983: committed this turn (default false). */
+  committed?: boolean;
+  /** #983: recent turn times in seconds (`null`/absent: the list is absent). */
+  turnTimesSec?: number[] | null;
+  /** #983: banked time in ms (default 0). */
+  bankMs?: number;
+  /** #983: when its turn began (default 2026-11-02; `null`: no date). */
+  turnStartedAt?: Date | null;
 }
 
 /** One GamePlayer record (no present flag). */
 export function writeGamePlayer(w: Writer, s: SyntheticSeat): void {
   optInt(w, s.aiId);
-  for (let i = 1; i <= 13; i++) w.int32(i);
+  for (let i = 1; i <= 10; i++) w.int32(i);
+  w.bool(s.committed ?? false).int32(12).int32(13);
   w.bool(s.turnedAI ?? false);
   for (let i = 15; i <= 19; i++) w.int32(i);
   optInt(w, s.id);
   const accepted = s.acceptedBy === undefined ? [] : s.acceptedBy;
   if (accepted === null) w.bool(false);
   else w.bool(true).list(accepted, (ww, id) => ww.int32(id).date(new Date(Date.UTC(2026, 10, 2))));
-  for (let i = 22; i <= 27; i++) w.int32(i);
+  for (let i = 22; i <= 26; i++) w.int32(i);
+  if (!s.turnTimesSec) w.bool(false);
+  else w.bool(true).list(s.turnTimesSec, (ww, t) => ww.int32(t));
   w.u8(s.state ?? 2).bool(s.surrendered ?? false);
   w.int32(s.team ?? -1).int32(s.teamVote ?? 0);
-  for (let i = 32; i <= 36; i++) w.int32(i);
+  w.float64(s.bankMs ?? 0).int32(33).int32(34);
+  w.date(s.turnStartedAt === undefined ? new Date(Date.UTC(2026, 10, 2)) : s.turnStartedAt).int32(36);
 }
 
 /** Mod data per mod id (XML text), as the details carry it; `null` leaves the dict out. */

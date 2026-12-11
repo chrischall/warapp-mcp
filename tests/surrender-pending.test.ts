@@ -12,6 +12,8 @@ const bytes = (fill: (w: Writer) => void) => {
 };
 const read = (seats: SyntheticSeat[] | null, b = bundle) => readGameDetailsSeats(b, bytes((w) => writeGameDetailsAndChat(w, null, seats)));
 
+const DEFAULT_CLOCK = { bankMs: 0, committed: false, turnStartedAt: new Date(Date.UTC(2026, 10, 2)), turnTimesSec: null };
+
 describe('readGameDetailsSeats', () => {
   it('reads each seat: id, AI, state, the Surrendered flag and who accepted', () => {
     expect(
@@ -21,12 +23,22 @@ describe('readGameDetailsSeats', () => {
         { aiId: 5 },
         { id: 44, state: 7, turnedAI: true, acceptedBy: null },
       ]),
-    ).toEqual([
-      { id: 11, ai: false, turnedAI: false, state: 2, surrendered: false, acceptedBy: [], team: -1, teamVote: 0, votedToEnd: false },
-      { id: 22, ai: false, turnedAI: false, state: 2, surrendered: true, acceptedBy: [33], team: -1, teamVote: 0, votedToEnd: false },
-      { id: 5, ai: true, turnedAI: false, state: 2, surrendered: false, acceptedBy: [], team: -1, teamVote: 0, votedToEnd: false },
-      { id: 44, ai: false, turnedAI: true, state: 7, surrendered: false, acceptedBy: [], team: -1, teamVote: 0, votedToEnd: false },
-    ]);
+    ).toEqual(
+      [
+        { id: 11, ai: false, turnedAI: false, state: 2, surrendered: false, acceptedBy: [], team: -1, teamVote: 0, votedToEnd: false },
+        { id: 22, ai: false, turnedAI: false, state: 2, surrendered: true, acceptedBy: [33], team: -1, teamVote: 0, votedToEnd: false },
+        { id: 5, ai: true, turnedAI: false, state: 2, surrendered: false, acceptedBy: [], team: -1, teamVote: 0, votedToEnd: false },
+        { id: 44, ai: false, turnedAI: true, state: 7, surrendered: false, acceptedBy: [], team: -1, teamVote: 0, votedToEnd: false },
+      ].map((x) => ({ ...x, clock: DEFAULT_CLOCK })),
+    );
+  });
+
+  it("#983: reads each seat's boot clock: committed, turn times, bank and turn start", () => {
+    const start = new Date(Date.UTC(2026, 11, 6, 3, 0));
+    const [seat] = read([{ id: 11, committed: true, turnTimesSec: [3600, 7200], bankMs: 8 * 3_600_000, turnStartedAt: start }])!;
+    expect(seat!.clock).toEqual({ committed: true, turnTimesSec: [3600, 7200], bankMs: 8 * 3_600_000, turnStartedAt: start });
+    // No turn start: the clock still reads, its start null (nothing is worked out from it).
+    expect(read([{ id: 11, turnStartedAt: null }])![0]!.clock!.turnStartedAt).toBeNull();
   });
 
   it('is unknown (undefined) without a result, a game, players, or in a shape it does not know', () => {

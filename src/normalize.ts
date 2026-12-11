@@ -3,6 +3,7 @@
 // are number arrays, and settings are mostly real JSON types. Everything is
 // turned into real types here, once, so nothing downstream re-parses strings.
 
+import { bootClockOf, type BootClock, type SeatClock } from './boot-clock.js';
 import { McpToolError } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import { boardFromStanding, type BoardState } from './board.js';
@@ -634,7 +635,20 @@ interface Leaver {
   directBootInMinutes?: number;
   /** What its seat becomes when booted: an AI (`BootedPlayersTurnIntoAIs`) or neutral land. */
   becomes: 'AI' | 'neutral';
+  /**
+   * #983: what the boot minutes were worked out from: `clock`, the game details' own turn start and bank for this
+   * player (as the client's Clock dialog), or `lastTurnTime` (the game's, bank not counted).
+   */
+  basis: 'clock' | 'lastTurnTime';
+  /** #983: with `basis: 'clock'`, the clock itself (turn clock and bank left, both boot times, average turn). */
+  clock?: BootClock;
 }
+
+/** #983: the note when every leaver's boot was read from its own clock. */
+export const LEAVERS_CLOCK_NOTE =
+  "Read from the game details, as the client's Clock dialog works it out (UNVERIFIED live): each player's boot is the " +
+  'boot time plus its banked time, less the time since its own turn began; the turn clock runs down first, then the bank. ' +
+  'Vacations are not counted.';
 
 const LEAVERS_UNVERIFIED =
   "Read from the game's lastTurnTime, taken as the moment this turn began (UNVERIFIED: it may mean something else), " +
@@ -645,27 +659,44 @@ const LEAVERS_UNVERIFIED =
  * what their seat becomes (#178). `withinMinutes` keeps only those whose nearest boot is that close.
  * Empty unless the game is being played and `lastTurnTime` reads. Never throws.
  */
-export function leavers(game: Game, now: number, opts: { withinMinutes?: number } = {}): { players: Leaver[]; unverified: string } {
+export function leavers(
+  game: Game,
+  now: number,
+  opts: {
+    withinMinutes?: number;
+    /** #983: a player's clock from the game details, by GameFeed id; absent or `undefined`: `lastTurnTime` is used. */
+    clockOf?: (playerId: number) => SeatClock | undefined;
+  } = {},
+): { players: Leaver[]; unverified: string } {
   const out = { players: [] as Leaver[], unverified: LEAVERS_UNVERIFIED };
   if (game.state !== 'Playing') return out;
   const start = parseFeedTime(game.lastTurnTime);
-  if (start === undefined) return out;
   const rules = game.endRules ?? {};
-  const waiting = Math.max(0, Math.floor((now - start) / 60_000));
-  const left = (m: number | undefined) => (m !== undefined && m > 0 ? Math.max(0, Math.ceil(m - waiting)) : undefined);
+  const waiting = start === undefined ? undefined : Math.max(0, Math.floor((now - start) / 60_000));
+  const left = (m: number | undefined) =>
+    m !== undefined && m > 0 && waiting !== undefined ? Math.max(0, Math.ceil(m - waiting)) : undefined;
+  let clocked = 0;
   for (const p of game.players) {
     if ((p.state ?? 'Playing') !== 'Playing' || p.isAI || p.humanTurnedIntoAI || p.hasCommittedOrders) continue;
-    const auto = left(rules.autoBootMinutes);
-    const direct = left(rules.directBootMinutes);
+    const seat = opts.clockOf?.(p.id);
+    const clock = seat ? bootClockOf(seat, rules, now) : undefined;
+    if (!clock && waiting === undefined) continue;
+    const auto = clock ? clock.autoBootInMinutes : left(rules.autoBootMinutes);
+    const direct = clock ? clock.directBootInMinutes : left(rules.directBootMinutes);
     const nearest = Math.min(auto ?? Infinity, direct ?? Infinity);
     if (opts.withinMinutes !== undefined && !(nearest <= opts.withinMinutes)) continue;
+    if (clock) clocked++;
     out.players.push({
       playerId: p.id,
-      waitingMinutes: waiting,
+      waitingMinutes: clock ? clock.elapsedMinutes : waiting!,
       ...(auto !== undefined ? { autoBootInMinutes: auto } : {}),
       ...(direct !== undefined ? { directBootInMinutes: direct } : {}),
       becomes: rules.bootedTurnIntoAI ? 'AI' : 'neutral',
+      basis: clock ? 'clock' : 'lastTurnTime',
+      ...(clock ? { clock } : {}),
     });
   }
+  if (out.players.length && clocked === out.players.length) out.unverified = LEAVERS_CLOCK_NOTE;
+  else if (clocked) out.unverified = `${LEAVERS_CLOCK_NOTE} Rows with basis lastTurnTime: ${LEAVERS_UNVERIFIED}`;
   return out;
 }

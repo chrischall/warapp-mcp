@@ -21,6 +21,7 @@ import { fields, isObj } from './protocol/decoded.js';
 import { GAME_DETAILS_AND_CHAT } from './chat.js';
 import { playerStateName } from './player-states.js';
 import { isInt, isIntOrNull } from './scalars.js';
+import type { SeatClock } from './boot-clock.js';
 
 export const GAME_WL = 'warlight.shared.GameWL';
 export const GAME_PLAYER = 'warlight.shared.GamePlayer';
@@ -33,6 +34,12 @@ const GW_END_VOTES = 13;
 /** GamePlayer: its field count (protocol 243 added an int32 at 31) and the positions read, in read order. */
 export const GAME_PLAYER_FIELDS = 37;
 const GPL = { aiId: 0, turnedAI: 14, id: 20, accepted: 21, state: 28, surrendered: 29, team: 30, teamVote: 31 } as const;
+/**
+ * #983: the boot clock's fields (read from the bundle's GamePlayer reader and its Clock dialog, UNVERIFIED live):
+ * committed this turn (11), the recent turn times in seconds (27, an optional list of int32), the banked time (32, a
+ * TimeSpan) and when this player's turn began (35, a date).
+ */
+const GPL_CLOCK = { committed: 11, turnTimes: 27, bank: 32, turnStart: 35 } as const;
 
 
 /** One seat as the game details give it. */
@@ -53,6 +60,8 @@ export interface DetailsSeat {
   teamVote?: number;
   /** #631: whether this seat voted to end the game; absent when the votes did not read. */
   votedToEnd?: boolean;
+  /** #983: the boot clock's fields (src/boot-clock.ts); absent when they did not read. */
+  clock?: SeatClock;
 }
 
 /** A surrender waiting for the others to accept it. */
@@ -105,7 +114,26 @@ function seatOf(p: unknown): DetailsSeat | undefined {
   const teamVote = f[GPL.teamVote];
   if (isInt(team)) seat.team = team;
   if (isInt(teamVote)) seat.teamVote = teamVote;
+  const clock = clockOf(f);
+  if (clock) seat.clock = clock;
   return seat;
+}
+
+/** A span read as milliseconds: a finite number under ten years (war.app's "never" is far larger). */
+const spanMs = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 3.2e11 ? v : null);
+
+/** #983: a seat's boot clock fields; `undefined` when the committed flag is not a bool (a layout this server does not know). */
+function clockOf(f: readonly unknown[]): SeatClock | undefined {
+  const committed = f[GPL_CLOCK.committed];
+  if (typeof committed !== 'boolean') return undefined;
+  const start = f[GPL_CLOCK.turnStart];
+  const times = f[GPL_CLOCK.turnTimes];
+  return {
+    committed,
+    bankMs: spanMs(f[GPL_CLOCK.bank]),
+    turnStartedAt: start instanceof Date && Number.isFinite(start.getTime()) && start.getTime() < 8e15 ? start : null,
+    turnTimesSec: Array.isArray(times) && times.every((t) => isInt(t)) ? (times as number[]) : null,
+  };
 }
 
 /**
