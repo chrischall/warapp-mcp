@@ -5,7 +5,7 @@ import { callerWantsProgress, currentCallSignal, McpToolError, reportProgress, t
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { parseGameId } from '../client.js';
-import { activeGameIds } from '../my-games.js';
+import { activeGameIds, listFingerprint, type RawMyGame } from '../my-games.js';
 import type { Game } from '../normalize.js';
 import { foldKeptProfile } from './profile-hook.js';
 import { endOfGame } from './end-of-game.js';
@@ -97,6 +97,9 @@ export function checkOf(game: Game, playerId: number, surrenders?: PendingSurren
   };
 }
 
+/** Why a game is read: the wait's first check, a push for it, or a (re)connect's round (#875 item 2). */
+export type CheckReason = 'start' | 'push' | 'round';
+
 interface WaitOptions {
   gameIds: readonly number[];
   timeoutMs: number;
@@ -112,7 +115,13 @@ interface WaitOptions {
    * Read one game's current state from GameFeed. Throws for a game the account does not play in:
    * every game is checked before any is watched (#131).
    */
-  check: (gameId: number) => Promise<GameCheck>;
+  check: (gameId: number, why: CheckReason) => Promise<GameCheck>;
+  /**
+   * #875 item 2 (owner decision 2026-12-10): on each (re)connect, which watched games changed since the last round
+   * (one game-list read); only those are re-read, for the reason `round`. Undefined (or a throw): re-read every game.
+   * Without it every game is re-read, as before.
+   */
+  round?: () => Promise<ReadonlySet<number> | undefined>;
   signal?: AbortSignal;
   /** Called at start, on each relevant push, and every `progressEveryMs` while waiting. */
   progress?: (elapsedMs: number, message: string) => void;
@@ -155,6 +164,12 @@ export async function waitForTurn(opts: WaitOptions): Promise<WaitOutcome> {
   const start = now();
   const ids = new Set(opts.gameIds);
   const queue: number[] = [];
+  /** Why each queued game is re-read: a push for it wins over a round. */
+  const why = new Map<number, CheckReason>();
+  const enqueue = (id: number, reason: CheckReason) => {
+    if (reason === 'push' || !why.has(id)) why.set(id, reason);
+    if (!queue.includes(id)) queue.push(id);
+  };
   let wake: (() => void) | undefined;
   let updates = 0;
   let reconnects = 0;
@@ -168,16 +183,31 @@ export async function waitForTurn(opts: WaitOptions): Promise<WaitOutcome> {
     if (u.chat) chatActivity.add(u.gameId);
     // Debounced (#131): a burst of pushes while the game is queued is one re-read; one arriving
     // while its re-read is in flight queues one more (the read in flight may predate the change).
-    if (!queue.includes(u.gameId)) queue.push(u.gameId);
+    enqueue(u.gameId, 'push');
     wake?.();
   });
+  /** Re-read every game, or (#875 item 2) the ones the round says changed. */
+  const reread = (games: Iterable<number> = ids) => {
+    const list = [...games];
+    if (!opts.round) {
+      for (const id of list) enqueue(id, 'round');
+      wake?.();
+      return;
+    }
+    void opts
+      .round()
+      .catch(() => undefined)
+      .then((changed) => {
+        for (const id of list) if (changed === undefined || changed.has(id)) enqueue(id, 'round');
+        wake?.();
+      });
+  };
   const requeue = (reconnect: boolean) => {
     if (reconnect) {
       reconnects++;
       reconnectNote = true;
     }
-    for (const id of ids) if (!queue.includes(id)) queue.push(id);
-    wake?.();
+    reread();
   };
   // Every connect, the first included: watch() returns before the socket connects, so a turn
   // that resolves between the initial check and the first Subscribe is only seen by a re-read.
@@ -206,7 +236,7 @@ export async function waitForTurn(opts: WaitOptions): Promise<WaitOutcome> {
     // Taken before the first checks: a Subscribe for these games that another wait gets through after
     // it (or has in flight when this one watches) makes `watch` say so, and the games are re-read (#148).
     const mark = opts.push.mark?.();
-    const first = await Promise.all([...ids].map(async (id) => [id, await opts.check(id)] as const));
+    const first = await Promise.all([...ids].map(async (id) => [id, await opts.check(id, 'start')] as const));
     for (const [id, c] of first) {
       latest.set(id, c);
       settle(c);
@@ -232,7 +262,7 @@ export async function waitForTurn(opts: WaitOptions): Promise<WaitOutcome> {
     if (live.length) {
       const subscribedNow = await opts.push.watch(live, mark === undefined ? {} : { since: mark });
       watched = live;
-      if (subscribedNow === true) for (const id of live) if (!queue.includes(id)) queue.push(id);
+      if (subscribedNow === true) reread(live);
     }
     opts.progress?.(0, `Waiting for your turn in ${ids.size} game(s).`);
 
@@ -269,8 +299,10 @@ export async function waitForTurn(opts: WaitOptions): Promise<WaitOutcome> {
       }
       const id = queue.shift();
       if (id !== undefined) {
+        const reason = why.get(id) ?? 'round';
+        why.delete(id);
         try {
-          const c = await opts.check(id);
+          const c = await opts.check(id, reason);
           latest.set(id, c);
           settle(c);
           if (c.waitingOnYou) return outcome('your_turn');
@@ -416,7 +448,9 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
           'your seat is out (each says why in `ended`). It checks each game once at the start, then listens to ' +
           "war.app's push notifications — over a direct WebSocket while a linked war.app session serves calls, else " +
           'through your signed-in war.app tab (ContextMint Bridge) — and re-checks a game whenever war.app says it ' +
-          'changed, and every game after the push socket reconnects. It also returns (status `surrender_pending`) when ' +
+          'changed, and after the push socket reconnects every game whose row in one fresh game-list read changed ' +
+          '(every game when the list cannot be read or there is none to compare; a pending surrender is read at the ' +
+          'start and on a push for the game, not on a reconnect). It also returns (status `surrender_pending`) when ' +
           'another player\'s surrender waits for you to accept it (each game\'s `surrenderPending`, read from the game ' +
           'details, unverified live: null when unreadable, never "none"; empty without a read for a lobby, a finished ' +
           'game or one you no longer play in; after one failed read it stops asking for the ' +
@@ -459,10 +493,14 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
     },
     async ({ game_ids, timeout_seconds, ignore_surrenders }) => {
       let ids: number[];
+      /** #875 item 2: each watched game's row in the last game list read (absent until one is read). */
+      let listed: Map<number, string> | undefined;
+      const fingerprints = (games: readonly RawMyGame[]) => new Map(games.map((g) => [g.id, listFingerprint(g)] as const));
       if (game_ids) {
         ids = [...new Set(game_ids.map((g) => parseGameId(g)))];
       } else {
         const { me, games } = await fetchMyGames(ctx);
+        listed = fingerprints(games);
         ids = activeGameIds(games, me).slice(0, MAX_WAIT_GAMES);
         if (!ids.length) {
           throw new McpToolError('None of your war.app games is being played or picked right now, so there is no turn to wait for.', {
@@ -485,7 +523,25 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
           return undefined;
         }
       };
-      const check = async (id: number) => {
+      /**
+       * #875 item 2 (owner decision 2026-12-10): on a (re)connect, one game-list read; the games whose row changed (or
+       * that it does not list) are re-read. With no earlier list to compare, or when the list cannot be read, every game is.
+       */
+      const round = async (): Promise<ReadonlySet<number> | undefined> => {
+        const before = listed;
+        let now: Map<number, string>;
+        try {
+          now = fingerprints((await fetchMyGames(ctx)).games);
+        } catch {
+          return undefined;
+        }
+        listed = now;
+        if (!before) return undefined;
+        return new Set(ids.filter((id) => !now.has(id) || now.get(id) !== before.get(id)));
+      };
+      /** #875 item 2: each game's surrenders as last read; a round's re-read reuses them (read at the start and on a push). */
+      const surrendersSeen = new Map<number, PendingSurrenderView[] | null | undefined>();
+      const check = async (id: number, why: CheckReason = 'start') => {
         // A turn check reads only the game's state: no map (a cold map is ~190 KB per game, #131).
         const game = await readGame(id);
         if (!game.players.some((p) => p.id === token)) {
@@ -498,7 +554,11 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         // #312: its end-of-game pass, once (one history read; best effort, never throws).
         if (game.state === 'Finished') await endOfGame({ client: ctx.client, dataDir: ctx.dataDir, env, picks: picksReader(ctx) }, id, token, game);
         // #317: a surrender waiting on my acceptance (only while the game is in play and my seat plays).
-        const surrenders = await readPendingSurrenders(ctx, game, game.players.find((p) => p.id === token), readSurrenderSeats);
+        const surrenders =
+          why === 'round' && surrendersSeen.has(id)
+            ? surrendersSeen.get(id)
+            : await readPendingSurrenders(ctx, game, game.players.find((p) => p.id === token), readSurrenderSeats);
+        surrendersSeen.set(id, surrenders);
         return checkOf(game, token, surrenders);
       };
       const timeoutSec = timeout_seconds ?? DEFAULT_TIMEOUT_SECONDS;
@@ -515,6 +575,7 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         timeoutMs: timeoutSec * 1000,
         push,
         check,
+        round,
         wakeOnSurrender: ignore_surrenders !== true,
         ...(signal ? { signal } : {}),
         ...(progress ? { progress } : {}),
