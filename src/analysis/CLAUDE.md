@@ -162,6 +162,24 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   transfers, staging, top-ups — guarded: my commander's, a held bonus's member, or (#291) a territory whose loss opens
   held bonuses, so the gate behind a conceded border keeps a hold; #257's step into that conceded border cuts the reach
   through it and is not blocked): change it there, and `exposedNextTurn` and the planner move together.
+- **My orders are resolved once; each reply runs again only what it can meet (`prepareTurn` / `withOthers` /
+  `turnAfter`, `src/analysis/turn-sim.ts`).** The stress test, the headroom table and the look-ahead each resolve the
+  same turn hundreds of times with one opponent's orders added. `simulateTurn` now makes a territory's cell only when
+  an order, deploy or card reaches it (the result still lists every territory), and `prepareTurn` resolves one player's
+  orders alone, keeping per order whether it moved armies (its slot in the zigzag) and the groups of orders linked by a
+  shared territory (union-find over each order's from and to). `withOthers` then resolves the turn with other players'
+  deploys and orders by running only the groups those touch; every other order of mine just takes its slot as it did
+  alone, so the interleaving is the whole turn's. It answers a `TurnPatch`: `at(id)`, `touched` (every other territory
+  ended as with my orders alone), the log of what ran again, and the assumptions those rested on. Exact, not an
+  estimate: `tests/analysis/turn-replay.test.ts` compares it with `simulateTurn` on the golden boards under every
+  option, and `setTurnReplay(false)` forces the whole turn. Resolved whole instead (`whole: true`): a commander
+  anywhere on the board (its death turns a player's land neutral: the one effect that reaches past an order's own two
+  territories) or any card play of mine. `turnAfter` is the next turn on a patch's board (the look-ahead's second
+  step), reading only where its orders reach. `stressPlan`'s `judge` reads a reply's cost from `touched` (losses,
+  broken bonuses, army deltas against the baseline), with each territory's held bonuses, each player's stacks and the
+  largest stack beside each of my territories indexed once. On the benchmark's 1,295-territory board: stress test
+  ~200 ms → ~8 ms, headroom table ~600 ms → ~30 ms. `tests/analysis/checks-golden.test.ts` pins both reports by hash
+  (`CHECKS_GOLDEN_UPDATE=1` only on a change meant to move them).
 - **Airlifts are first-class (owner request 2026-11-24).** `turn-sim.ts` takes `airlifts` (phase 43: after every
   deploy, before every move; what lands is marked moved), `stressPlan` and the look-ahead pass them through, and
   `warapp_check_plan` tries every reply on the board the Airlifts leave (no longer "ignored"). `warapp_submit_turn`

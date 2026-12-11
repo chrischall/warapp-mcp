@@ -91,15 +91,17 @@ import { twoStepReaches } from './lookahead.js';
 import { DEFAULT_BASE_INCOME } from './player.js';
 import { ownerShown } from './plan/shared.js';
 import {
+  prepareTurn,
   roundHalfDown,
   simTerritories,
-  simulateTurn,
+  withOthers,
   type SimDeploy,
   type SimEvent,
   type SimOrder,
   type SimResult,
   type SimSettings,
   type SimTerritory,
+  type TurnPatch,
 } from './turn-sim.js';
 
 interface StressOpponent {
@@ -390,24 +392,32 @@ export function stressPlan(input: StressInput): StressReport {
   const myDeploys: SimDeploy[] = input.deploys.map((d) => ({ player: me, territoryId: d.territoryId, armies: d.armies }));
   const myOrders: SimOrder[] = input.moves.map((m) => ({ ...m }));
   const myAirlifts = (input.airlifts ?? []).map((a) => ({ ...a, player: me }));
-  const simulate = (sides: readonly Side[], moveOrder: number[]): SimResult =>
-    simulateTurn({
-      graph,
-      board,
-      deploys: [...myDeploys, ...sides.flatMap((x) => (x.deploy > 0 ? [{ player: x.player, territoryId: x.deployTo, armies: x.deploy }] : []))],
-      ...(input.bombs?.length ? { bombs: input.bombs.map((target) => ({ player: me, target })) } : {}),
-      ...(input.abandons?.length ? { abandons: input.abandons.map((w) => ({ ...w, player: me })) } : {}),
-      ...(input.blockades?.length ? { blockades: input.blockades.map((w) => ({ ...w, player: me })) } : {}),
-      ...(myAirlifts.length ? { airlifts: myAirlifts } : {}),
-      orders: [{ player: me, orders: myOrders }, ...sides.map((x) => ({ player: x.player, orders: x.orders }))],
+  // My orders are resolved once on their own; each reply is that turn with the opponents' orders added, which runs
+  // again only the orders of mine theirs can meet (`withOthers`: exactly the whole turn's outcome).
+  const prepared = prepareTurn({
+    graph,
+    board,
+    start,
+    deploys: myDeploys,
+    ...(input.bombs?.length ? { bombs: input.bombs.map((target) => ({ player: me, target })) } : {}),
+    ...(input.abandons?.length ? { abandons: input.abandons.map((w) => ({ ...w, player: me })) } : {}),
+    ...(input.blockades?.length ? { blockades: input.blockades.map((w) => ({ ...w, player: me })) } : {}),
+    ...(myAirlifts.length ? { airlifts: myAirlifts } : {}),
+    player: me,
+    orders: myOrders,
+    ...(input.settings ? { settings: input.settings } : {}),
+    ...(teams ? { teams } : {}),
+    ...(input.orderPriority ? { orderPriority: [me] } : {}),
+    ...(input.blockedAttacks?.length ? { blockedAttacks: input.blockedAttacks } : {}),
+  });
+  const simulate = (sides: readonly Side[], moveOrder: number[]): TurnPatch =>
+    withOthers(prepared, {
+      deploys: sides.flatMap((x) => (x.deploy > 0 ? [{ player: x.player, territoryId: x.deployTo, armies: x.deploy }] : [])),
+      orders: sides.map((x) => ({ player: x.player, orders: x.orders })),
       moveOrder,
-      ...(input.settings ? { settings: input.settings } : {}),
-      ...(teams ? { teams } : {}),
-      ...(input.orderPriority ? { orderPriority: [me] } : {}),
-      ...(input.blockedAttacks?.length ? { blockedAttacks: input.blockedAttacks } : {}),
     });
 
-  const baseline = simulate([], [me]);
+  const baseline = prepared.result;
   // A territory I wall off (an Emergency Blockade or a Blockade) is given up on purpose: never a loss to a reply.
   const walled = new Set([...(input.abandons ?? []), ...(input.blockades ?? [])].map((w) => w.target));
   const mineAtStart = new Set([...start].filter(([id, t]) => t.owner === me && !walled.has(id)).map(([id]) => id));
@@ -424,13 +434,17 @@ export function stressPlan(input: StressInput): StressReport {
     });
   const baseBonuses = heldBonuses(baseMine);
   const bonusValue = (id: number): number => graph.bonusById.get(id)?.value ?? 0;
-  /** My bonuses (after my plan) that go with any of these territories. */
-  const bonusesWith = (ids: readonly number[]): number[] => baseBonuses.filter((b) => bonusTerritories(graph, b).some((t) => ids.includes(t)));
+  /** Each territory's bonuses among those I hold after my plan. */
+  const baseBonusesOf = new Map<number, number[]>();
+  for (const b of baseBonuses) {
+    for (const t of new Set(bonusTerritories(graph, b))) baseBonusesOf.set(t, [...(baseBonusesOf.get(t) ?? []), b]);
+  }
+  /** My bonuses (after my plan) that go with any of these territories, in id order. */
+  const bonusesWith = (ids: readonly number[]): number[] =>
+    ids.length === 1 ? (baseBonusesOf.get(ids[0]!) ?? []) : [...new Set(ids.flatMap((t) => baseBonusesOf.get(t) ?? []))].sort(byNum);
   /** What a territory is worth to an attacker choosing a target: the bonuses of mine it breaks. */
   const worth = (id: number): number => bonusesWith([id]).reduce((n, b) => n + bonusValue(b), 0);
 
-  const armiesOf = (r: SimResult, test: (owner: unknown) => boolean): number =>
-    [...r.territories.values()].reduce((n, t) => n + (test(t.owner) ? t.armies : 0), 0);
   const holdsAny = (r: SimResult, player: number): boolean => [...r.territories.values()].some((t) => t.owner === player);
 
   const besideFog = (id: number): boolean => neighborsOf(graph, id).some((n) => start.get(n)?.owner === 'unknown');
@@ -486,11 +500,11 @@ export function stressPlan(input: StressInput): StressReport {
     }
   }
   const allOf = (s: number, deploy: number): number => (start.get(s)?.armies ?? 0) + deploy;
-  const stacksOf = (id: number): number[] =>
-    [...start]
-      .filter(([, t]) => t.owner === id)
-      .map(([t]) => t)
-      .sort(byNum);
+  /** Each player's stacks on the board, in id order. */
+  const stacksBy = new Map<number, number[]>();
+  for (const [t, at] of start) if (typeof at.owner === 'number') stacksBy.set(at.owner, [...(stacksBy.get(at.owner) ?? []), t]);
+  for (const ts of stacksBy.values()) ts.sort(byNum);
+  const stacksOf = (id: number): readonly number[] => stacksBy.get(id) ?? [];
 
   /** The best chain out of `s` (see the header), or none of two attacks or more that takes a territory of mine. */
   const chainFrom = (opp: number, s: number, dep: number): Candidate | undefined => {
@@ -639,10 +653,24 @@ export function stressPlan(input: StressInput): StressReport {
 
   // Joint (#180): two opponents on one territory of mine.
   const pactKeys = new Set((input.pacts ?? []).map(([x, y]) => `${Math.min(x, y)},${Math.max(x, y)}`));
-  const largestBeside = (id: number, t: number): number | undefined =>
-    stacksOf(id)
-      .filter((s) => neighborsOf(graph, s).includes(t))
-      .sort((x, y) => (start.get(y)?.armies ?? 0) - (start.get(x)?.armies ?? 0) || x - y)[0];
+  /** Per opponent: each territory of mine (now, or after my plan) and the largest of its stacks beside it. */
+  const largestBy = new Map<number, Map<number, number>>();
+  const largestBeside = (id: number, t: number): number | undefined => {
+    let beside = largestBy.get(id);
+    if (!beside) {
+      beside = new Map();
+      for (const st of stacksOf(id)) {
+        for (const n of neighborsOf(graph, st)) {
+          if (!mineEither.has(n)) continue;
+          const known = beside.get(n);
+          // The largest, the lowest id among equals (the stacks come in id order).
+          if (known === undefined || (start.get(st)?.armies ?? 0) > (start.get(known)?.armies ?? 0)) beside.set(n, st);
+        }
+      }
+      largestBy.set(id, beside);
+    }
+    return beside.get(t);
+  };
   for (let i = 0; i < opponents.length; i++) {
     for (let j = i + 1; j < opponents.length; j++) {
       const [a, b] = [opponents[i]!, opponents[j]!];
@@ -681,7 +709,6 @@ export function stressPlan(input: StressInput): StressReport {
   // ---- run them ----
   const assumptions = new Set(baseline.assumptions);
   const baseCaptured = new Set(baseline.log.filter((e) => e.player === me && e.result === 'captured').map((e) => e.to));
-  const baseMyArmies = armiesOf(baseline, (o) => o === me);
   /**
    * Players my plan kills the commander of, or leaves with nothing — only on a board with no fog:
    * with fog, a player may hold territories nobody sees.
@@ -690,6 +717,10 @@ export function stressPlan(input: StressInput): StressReport {
   const finished = [...new Set([...start.values()].flatMap((t) => (typeof t.owner === 'number' && t.owner !== me ? [t.owner] : [])))]
     .filter((p) => baseline.eliminated.includes(p) || (noFog && !holdsAny(baseline, p)))
     .sort(byNum);
+  const finishedSet = new Set(finished);
+  const plannedSet = new Set(planned);
+  /** What my own orders already cost me of what I held at the start (a failed walk-out never does; kept for exactness). */
+  const lostAlone = [...mineAtStart].filter((id) => !baseMine.has(id));
   let runs = 0;
   let harmfulCandidates = 0;
   /** B2 T6: replies that break no truce, and those of them that cost something. */
@@ -699,23 +730,46 @@ export function stressPlan(input: StressInput): StressReport {
   const dodges: StressDodge[] = [];
   const joints = new Map<number, StressJoint>();
 
-  const judge = (c: Candidate, r: SimResult, run: Run): StressReply | undefined => {
-    const after = mineAfter(r);
-    const lost = [...mineAtStart].filter((id) => !after.has(id)).sort(byNum);
+  /**
+   * What a reply costs, read from the territories it may have changed (`r.touched`): every other one ended as it
+   * does with my orders alone, so each count is the baseline's, moved by those territories.
+   */
+  const judge = (c: Candidate, r: TurnPatch, run: Run): StressReply | undefined => {
+    const sides: Side[] = [c, ...(c.partner ? [c.partner] : [])];
+    const theirs = (o: unknown) => sides.some((x) => x.player === o);
+    const lostNow = new Set<number>();
+    const goneNow: number[] = [];
+    const broken = new Set<number>();
+    const holding = new Set<number>();
+    let myArmies = 0;
+    let theirArmies = 0;
+    for (const id of r.touched) {
+      const now = r.at(id)!;
+      const alone = baseline.territories.get(id);
+      if (now.owner === me) myArmies += now.armies;
+      else {
+        if (mineAtStart.has(id)) lostNow.add(id);
+        if (plannedSet.has(id)) goneNow.push(id);
+        if (baseMine.has(id)) for (const b of baseBonusesOf.get(id) ?? []) broken.add(b);
+        if (theirs(now.owner)) theirArmies += now.armies;
+        if (typeof now.owner === 'number' && finishedSet.has(now.owner)) holding.add(now.owner);
+      }
+      if (alone?.owner === me) myArmies -= alone.armies;
+      else if (alone && theirs(alone.owner)) theirArmies -= alone.armies;
+    }
+    for (const id of lostAlone) if (r.at(id)?.owner !== me) lostNow.add(id);
+    const lost = [...lostNow].sort(byNum);
     const tookHere = new Set(r.log.filter((e) => e.player === me && e.result === 'captured').map((e) => e.to));
     const commanderLost = r.eliminated.includes(me);
     // With my commander gone everything is: which captures stuck no longer means anything.
-    const gone = commanderLost ? [] : planned.filter((id) => !after.has(id));
+    const gone = commanderLost ? [] : goneNow.sort(byNum);
     const retaken = gone.filter((id) => tookHere.has(id));
     const capturesFailed = gone.filter((id) => !tookHere.has(id));
-    const held = new Set(heldBonuses(after));
-    const bonusesLost = baseBonuses.filter((id) => !held.has(id)).map((id) => ({ id, value: bonusValue(id) }));
-    const eliminationsFailed = commanderLost ? [] : finished.filter((p) => !r.eliminated.includes(p) && holdsAny(r, p));
+    const bonusesLost = baseBonuses.filter((id) => broken.has(id)).map((id) => ({ id, value: bonusValue(id) }));
+    const eliminationsFailed = commanderLost ? [] : finished.filter((p) => !r.eliminated.includes(p) && holding.has(p));
     if (!lost.length && !retaken.length && !capturesFailed.length && !bonusesLost.length && !commanderLost && !eliminationsFailed.length) {
       return undefined;
     }
-    const sides: Side[] = [c, ...(c.partner ? [c.partner] : [])];
-    const theirs = (o: unknown) => sides.some((x) => x.player === o);
     const sent = r.log.find((e) => e.player === c.player && e.index === 0)?.sent;
     const single = c.kind === 'attack' || c.kind === 'dodge' || c.kind === 'joint' || c.kind === 'chain';
     return {
@@ -742,9 +796,9 @@ export function stressPlan(input: StressInput): StressReport {
       incomeLost: bonusesLost.reduce((n, b) => n + b.value, 0),
       commanderLost,
       eliminationsFailed,
-      myArmies: armiesOf(r, (o) => o === me) - baseMyArmies,
+      myArmies,
       // Against what they would have with their deploys and nothing else happening.
-      theirArmies: armiesOf(r, theirs) - (armiesOf(baseline, theirs) + sides.reduce((n, x) => n + x.deploy, 0)),
+      theirArmies: theirArmies - sides.reduce((n, x) => n + x.deploy, 0),
       ...(breaksTruce(c) ? { breaksTruce: true as const } : {}),
     };
   };
@@ -764,7 +818,7 @@ export function stressPlan(input: StressInput): StressReport {
     const sides: Side[] = [c, ...(c.partner ? [c.partner] : [])];
     const plan = runsFor(c);
     const found: StressReply[] = [];
-    let theyFirst: { r: SimResult; harmful: boolean } | undefined;
+    let theyFirst: { r: TurnPatch; harmful: boolean } | undefined;
     let falls = false;
     for (const run of plan) {
       const r = simulate(sides, run.moveOrder);
@@ -773,7 +827,7 @@ export function stressPlan(input: StressInput): StressReport {
       const reply = judge(c, r, run);
       if (reply) found.push(reply);
       if (run.firstMover === 'opponent') theyFirst ??= { r, harmful: reply !== undefined };
-      if (c.kind === 'joint' && r.territories.get(c.orders[0]!.to)?.owner !== me) falls = true;
+      if (c.kind === 'joint' && r.at(c.orders[0]!.to)?.owner !== me) falls = true;
     }
     if (found.length) harmfulCandidates++;
     if (!breaksTruce(c)) {
@@ -799,7 +853,7 @@ export function stressPlan(input: StressInput): StressReport {
       const { stack, exit, exitOwner } = c.dodge;
       const r = theyFirst.r;
       const out = r.log.find((e) => e.player === c.player && e.index === 0);
-      const end = r.territories.get(exit);
+      const end = r.at(exit);
       const took = end?.owner === c.player && (out?.result === 'captured' || out?.result === 'transferred');
       dodges.push({
         opponent: c.player,

@@ -36,7 +36,7 @@ import { neutralizeSeats } from './static-seats.js';
 import { armiesToTake, COMMANDER_STRENGTH } from './combat.js';
 import type { MapGraph } from './graph.js';
 import { neighborsOf } from './graph.js';
-import { simTerritories, simulateTurn, type SimOrder, type SimResult, type SimSettings, type SimTerritory } from './turn-sim.js';
+import { prepareTurn, simTerritories, withOthers, type SimOrder, type SimSettings, type SimTerritory, type TurnPatch } from './turn-sim.js';
 
 export interface HeadroomInput {
   graph: MapGraph;
@@ -123,42 +123,52 @@ export function headroomTable(input: HeadroomInput): HeadroomRow[] {
     ...graph,
     neighbors: new Map([...graph.neighbors, [FILL_A, [FILL_B]], [FILL_B, [FILL_A]]]),
   };
-  const fillStart = (player: number) =>
-    new Map([...start, [FILL_A, { owner: player, armies: myOrders.length + 2 + guard }], [FILL_B, { owner: player, armies: guard }]]);
+  const fills = new Map<number, Map<number, SimTerritory>>();
+  const fillStart = (player: number): Map<number, SimTerritory> => {
+    let f = fills.get(player);
+    if (!f) {
+      f = new Map([
+        [FILL_A, { owner: player, armies: myOrders.length + 2 + guard }],
+        [FILL_B, { owner: player, armies: guard }],
+      ]);
+      fills.set(player, f);
+    }
+    return f;
+  };
 
-  const run = (
-    attack: { player: number; from: number; to: number; deploy: number; fillers: number } | undefined,
-    first: 'me' | 'opponent',
-  ): SimResult =>
-    simulateTurn({
-      graph: attack?.fillers ? fillGraph : graph,
-      board,
-      ...(attack?.fillers ? { start: fillStart(attack.player) } : {}),
-      deploys: [...myDeploys, ...(attack && attack.deploy > 0 ? [{ player: attack.player, territoryId: attack.from, armies: attack.deploy }] : [])],
+  // My orders are resolved once on their own; each attack tried is that turn with one opponent's orders added, which
+  // runs again only the orders of mine the attack can meet (`withOthers`: exactly the whole turn's outcome).
+  const prepared = prepareTurn({
+    graph,
+    board,
+    start,
+    deploys: myDeploys,
+    player: me,
+    orders: myOrders,
+    ...(input.settings ? { settings: input.settings } : {}),
+    ...(teams ? { teams } : {}),
+    ...(input.orderPriority ? { orderPriority: [me] } : {}),
+    ...(input.airlifts?.length ? { airlifts: input.airlifts.map((a) => ({ player: me, ...a })) } : {}),
+  });
+  const run = (attack: { player: number; from: number; to: number; deploy: number; fillers: number }, first: 'me' | 'opponent'): TurnPatch =>
+    withOthers(prepared, {
+      deploys: attack.deploy > 0 ? [{ player: attack.player, territoryId: attack.from, armies: attack.deploy }] : [],
       orders: [
-        { player: me, orders: myOrders },
-        ...(attack
-          ? [
-              {
-                player: attack.player,
-                orders: [
-                  ...Array.from({ length: attack.fillers }, () => ({ from: FILL_A, to: FILL_B, armies: 1 })),
-                  {
-                    from: attack.from,
-                    to: attack.to,
-                    armies: (start.get(attack.from)?.armies ?? 0) + attack.deploy,
-                    ...(start.get(attack.from)?.commander === attack.player ? { withCommander: true } : {}),
-                  },
-                ],
-              },
-            ]
-          : []),
+        {
+          player: attack.player,
+          orders: [
+            ...Array.from({ length: attack.fillers }, () => ({ from: FILL_A, to: FILL_B, armies: 1 })),
+            {
+              from: attack.from,
+              to: attack.to,
+              armies: (start.get(attack.from)?.armies ?? 0) + attack.deploy,
+              ...(start.get(attack.from)?.commander === attack.player ? { withCommander: true } : {}),
+            },
+          ],
+        },
       ],
-      moveOrder: attack ? (first === 'me' ? [me, attack.player] : [attack.player, me]) : [me],
-      ...(input.settings ? { settings: input.settings } : {}),
-      ...(teams ? { teams } : {}),
-      ...(input.orderPriority ? { orderPriority: [me] } : {}),
-      ...(input.airlifts?.length ? { airlifts: input.airlifts.map((a) => ({ player: me, ...a })) } : {}),
+      moveOrder: first === 'me' ? [me, attack.player] : [attack.player, me],
+      ...(attack.fillers ? { graph: fillGraph, start: fillStart(attack.player) } : {}),
     });
 
   /**
@@ -185,7 +195,7 @@ export function headroomTable(input: HeadroomInput): HeadroomRow[] {
     return out;
   };
 
-  const baseline = run(undefined, 'me');
+  const baseline = prepared.result;
   const mineAfter = new Set([...baseline.territories].filter(([, t]) => t.owner === me).map(([id]) => id));
   const bonusIds = [...graph.bonusById.keys()].sort(byNum);
   const held = bonusIds.filter((id) => {
@@ -213,7 +223,7 @@ export function headroomTable(input: HeadroomInput): HeadroomRow[] {
     for (const s of stacks) {
       const player = start.get(s)!.owner as number;
       const takes = (d: number, first: 'me' | 'opponent', fills: readonly number[]) =>
-        fills.some((fillers) => run({ player, from: s, to: b, deploy: d, fillers }, first).territories.get(b)?.owner === player);
+        fills.some((fillers) => run({ player, from: s, to: b, deploy: d, fillers }, first).at(b)?.owner === player);
       const found = orders.map((first) => {
         // A guess from the board after my orders: what takes it, less what the stack sends.
         const defenders = there.armies + (there.commander === me ? COMMANDER_STRENGTH : 0);

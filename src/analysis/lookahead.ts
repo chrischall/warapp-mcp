@@ -17,7 +17,7 @@ import type { BoardState } from '../board.js';
 import { COMMANDER_STRENGTH, DEFAULT_OFFENSIVE_KILL_RATE, straightKills } from './combat.js';
 import type { MapGraph } from './graph.js';
 import { neighborsOf } from './graph.js';
-import { simTerritories, simulateTurn, type SimDeploy, type SimOrder, type SimResult, type SimSettings } from './turn-sim.js';
+import { prepareTurn, simTerritories, turnAfter, withOthers, type SimDeploy, type SimOrder, type SimSettings, type TurnPatch } from './turn-sim.js';
 
 interface TwoStepInput {
   graph: MapGraph;
@@ -77,22 +77,26 @@ export function twoStepReaches(input: TwoStepInput): TwoStepReach[] {
     owner === me || (typeof owner === 'number' && teams !== undefined && teams.get(owner) !== undefined && teams.get(owner) === teams.get(me));
   const myDeploys: SimDeploy[] = (input.deploys ?? []).map((d) => ({ player: me, territoryId: d.territoryId, armies: d.armies }));
   const myOrders: SimOrder[] = (input.moves ?? []).map((m) => ({ ...m }));
-  const simulate = (deploys: SimDeploy[], theirs: { player: number; orders: SimOrder[] } | undefined, moveOrder: number[]): SimResult =>
-    simulateTurn({
-      graph,
-      board,
-      deploys: [...myDeploys, ...deploys],
-      ...(input.bombs?.length ? { bombs: input.bombs.map((target) => ({ player: me, target })) } : {}),
-      ...(input.abandons?.length ? { abandons: input.abandons.map((w) => ({ ...w, player: me })) } : {}),
-      ...(input.blockades?.length ? { blockades: input.blockades.map((w) => ({ ...w, player: me })) } : {}),
-      ...(input.airlifts?.length ? { airlifts: input.airlifts.map((a) => ({ ...a, player: me })) } : {}),
-      orders: [{ player: me, orders: myOrders }, ...(theirs ? [theirs] : [])],
-      moveOrder,
-      ...(input.settings ? { settings: input.settings } : {}),
-      ...(teams ? { teams } : {}),
-      ...(input.orderPriority ? { orderPriority: [me] } : {}),
-    });
-  const baseline = simulate([], undefined, [me]);
+  // My orders are resolved once on their own; each stack's step is that turn with its orders added, which runs again
+  // only the orders of mine it can meet (`withOthers`: exactly the whole turn's outcome).
+  const prepared = prepareTurn({
+    graph,
+    board,
+    start,
+    deploys: myDeploys,
+    ...(input.bombs?.length ? { bombs: input.bombs.map((target) => ({ player: me, target })) } : {}),
+    ...(input.abandons?.length ? { abandons: input.abandons.map((w) => ({ ...w, player: me })) } : {}),
+    ...(input.blockades?.length ? { blockades: input.blockades.map((w) => ({ ...w, player: me })) } : {}),
+    ...(input.airlifts?.length ? { airlifts: input.airlifts.map((a) => ({ ...a, player: me })) } : {}),
+    player: me,
+    orders: myOrders,
+    ...(input.settings ? { settings: input.settings } : {}),
+    ...(teams ? { teams } : {}),
+    ...(input.orderPriority ? { orderPriority: [me] } : {}),
+  });
+  const simulate = (deploys: SimDeploy[], theirs: { player: number; orders: SimOrder[] }, moveOrder: number[]): TurnPatch =>
+    withOthers(prepared, { deploys, orders: [theirs], moveOrder });
+  const baseline = prepared.result;
   const mineAfter = new Set([...baseline.territories].filter(([, t]) => t.owner === me).map(([id]) => id));
   const only = input.only ?? (() => true);
   const off = input.settings?.offensiveKillRate ?? DEFAULT_OFFENSIVE_KILL_RATE;
@@ -114,36 +118,31 @@ export function twoStepReaches(input: TwoStepInput): TwoStepReach[] {
         const beyond = neighborsOf(graph, via).filter((t) => t !== from && mineAfter.has(t) && !beside.has(t) && only(t));
         if (!beyond.length) continue;
         // This turn: the stack takes it, under whichever move order leaves it strongest there.
-        let first: SimResult | undefined;
+        let first: TurnPatch | undefined;
         for (const order1 of firsts) {
           const r = simulate(
             theirDeploy(from),
             { player: opp.id, orders: [{ from, to: via, armies: (start.get(from)?.armies ?? 0) + deploy, withCommander: true }] },
             order1 === 'me' ? [me, opp.id] : [opp.id, me],
           );
-          const held = r.territories.get(via);
+          const held = r.at(via);
           if (held?.owner !== opp.id) continue;
-          if (!first || held.armies > (first.territories.get(via)?.armies ?? 0)) first = r;
+          if (!first || held.armies > (first.at(via)?.armies ?? 0)) first = r;
         }
         if (!first) continue;
         for (const territory of beyond) {
-          const there = first.territories.get(territory);
+          const there = first.at(territory);
           if (!there || there.owner !== me) continue;
           // Next turn: it deploys there again and attacks on; I add nothing.
-          const second = simulateTurn({
-            graph,
-            board,
-            start: first.territories,
+          const second = turnAfter(prepared, first, {
             deploys: theirDeploy(via),
-            orders: [{ player: opp.id, orders: [{ from: via, to: territory, armies: (first.territories.get(via)?.armies ?? 0) + deploy, withCommander: true }] }],
+            orders: [{ player: opp.id, orders: [{ from: via, to: territory, armies: (first.at(via)?.armies ?? 0) + deploy, withCommander: true }] }],
             moveOrder: [opp.id],
-            ...(input.settings ? { settings: input.settings } : {}),
-            ...(teams ? { teams } : {}),
           });
           const blow = second.log[0];
           if (!blow) continue;
           const attackers = blow.sent;
-          const power = attackers + (first.territories.get(via)?.commander === opp.id ? COMMANDER_STRENGTH : 0);
+          const power = attackers + (first.at(via)?.commander === opp.id ? COMMANDER_STRENGTH : 0);
           out.push({
             territory,
             armies: there.armies,
@@ -153,7 +152,7 @@ export function twoStepReaches(input: TwoStepInput): TwoStepReach[] {
             attackers,
             power,
             needs: straightKills(power, off) + 1,
-            falls: second.territories.get(territory)?.owner !== me,
+            falls: second.at(territory)?.owner !== me,
           });
         }
       }
