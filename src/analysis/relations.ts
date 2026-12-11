@@ -87,6 +87,58 @@ export function reverseBreak(a: Agreement, turn: number, me: number, note?: stri
   };
 }
 
+/**
+ * #998 item 2: a dated amendment of an agreement's terms, recorded on the owner's word. From `turn` on the agreement's
+ * `terms` bind; the turns before it are judged by `previous`, the terms then in force (never rewritten).
+ */
+export interface TermsAmendment {
+  /** The turn it was recorded: its terms bind from this turn's orders on. */
+  turn: number;
+  /** The terms in force before it. */
+  previous: AgreementTerms;
+  /** The owner's own words, player names scrubbed to `Player <id>`; absent when none. */
+  note?: string;
+}
+
+/**
+ * #998: amendments kept per agreement (the newest). Past it the oldest are dropped, so a turn before the oldest kept one
+ * reads that one's `previous` (the terms after a dropped amendment), not the original terms.
+ */
+export const MAX_AMENDMENTS = 20;
+
+/** #998: the statuses whose terms an amendment may change (a proposal's terms change in place). */
+export const AMENDABLE_STATUSES: readonly AgreementStatus[] = ['agreed', 'notice-by-me', 'notice-by-them'];
+
+/** #998: the terms in force on `turn` (the orders of that turn): the agreement's own, or those an amendment replaced. */
+export function termsOn(a: Pick<Agreement, 'terms' | 'amendments'>, turn: number): AgreementTerms {
+  for (const m of a.amendments ?? []) if (turn < m.turn) return m.previous;
+  return a.terms;
+}
+
+const sameScope = (x: AgreementScope, y: AgreementScope) => JSON.stringify(x) === JSON.stringify(y);
+
+/**
+ * #998 item 2: `a` with `terms` from `turn` on, the terms it replaces kept as a dated amendment. Only the scope, the
+ * border cap, the notice and the last turn may change (`untilPlayerOut` and `against` say what the truce is: a new
+ * one), and only while it binds: agreed or in notice, the notice length not while a notice runs.
+ */
+export function amendTerms(a: Agreement, terms: AgreementTerms, turn: number, note?: string): { agreement: Agreement } | { refused: string } {
+  if (!AMENDABLE_STATUSES.includes(a.status)) return { refused: `agreement ${a.id} is ${a.status}: only an agreed truce or one in notice can be amended` };
+  if (terms.untilPlayerOut !== a.terms.untilPlayerOut || terms.against !== a.terms.against)
+    return { refused: `an amendment changes the scope, border cap, notice or last turn of agreement ${a.id}, not who it is about (until_player_out, against)` };
+  const noticeRuns = a.status !== 'agreed' || !!a.notices?.length;
+  if (noticeRuns && terms.noticeTurns !== a.terms.noticeTurns) return { refused: `a notice on agreement ${a.id} is already running: its notice length cannot change now` };
+  if (terms.untilTurn !== undefined && terms.untilTurn < turn) return { refused: `until_turn ${terms.untilTurn} is before this turn (${turn})` };
+  const changed =
+    !sameScope(terms.scope, a.terms.scope) ||
+    terms.noticeTurns !== a.terms.noticeTurns ||
+    terms.borderCap !== a.terms.borderCap ||
+    terms.untilTurn !== a.terms.untilTurn;
+  if (!changed) return { refused: `the terms given are those agreement ${a.id} already has` };
+  const amendment: TermsAmendment = { turn, previous: a.terms, ...(note ? { note } : {}) };
+  return { agreement: { ...a, terms, amendments: [...(a.amendments ?? []), amendment].slice(-MAX_AMENDMENTS) } };
+}
+
 /** Which status may follow which ({@link transitionAgreement}). */
 export const AGREEMENT_TRANSITIONS: Readonly<Record<AgreementStatus, readonly AgreementStatus[]>> = {
   'proposed-by-me': ['proposed-by-them', 'agreed', 'ended'],
@@ -177,6 +229,8 @@ export interface Agreement {
    * each `broken-by-me` turned back into the status it broke (`reverseBreak`).
    */
   reversals?: BreakReversal[];
+  /** #998 item 2: dated amendments of `terms`, oldest first (absent when none): {@link termsOn} reads the terms of a turn. */
+  amendments?: TermsAmendment[];
   /** Every status it was recorded in, oldest first (on a pact, a party's notice or its withdrawal names the party: `by`). */
   history: { turn: number; status: AgreementStatus; by?: number }[];
   /**
@@ -702,7 +756,8 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
     const was = territoryMap(from.board);
     const now = territoryMap(to.board);
     const mine = mineOn(from.board, me);
-    const covered = coveredTerritories(graph, a.terms.scope, mine);
+    // #998: the scope in force on that turn (an amendment binds from its own turn on).
+    const covered = coveredTerritories(graph, termsOn(a, from.turn).scope, mine);
     const taken: number[] = [];
     const attacked: number[] = [];
     const ambiguous: number[] = [];
@@ -829,7 +884,7 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
   ) {
     const growth = recent.reduce((s, t) => s + growthByTurn.get(t)!, 0);
     const last = recent.at(-1)!;
-    const covered = coveredTerritories(graph, a.terms.scope, mineOn(byTurn.get(last + 1)!.board, me));
+    const covered = coveredTerritories(graph, termsOn(a, last).scope, mineOn(byTurn.get(last + 1)!.board, me));
     const { grown, byGrowth } = growthNear(graph, covered, recent.map((t) => grownByTurn.get(t)!));
     flags.push({
       kind: 'massing',
@@ -843,15 +898,17 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
   }
   // The cap, on the newest board.
   const newest = turns.at(-1);
-  if (a.terms.borderCap !== undefined && newest !== undefined && newest >= a.agreedTurn && (a.endedTurn === undefined || newest <= a.endedTurn)) {
+  // #998: the cap in force on the newest board's turn.
+  const capTerms = newest !== undefined ? termsOn(a, newest) : a.terms;
+  if (capTerms.borderCap !== undefined && newest !== undefined && newest >= a.agreedTurn && (a.endedTurn === undefined || newest <= a.endedTurn)) {
     const board = byTurn.get(newest)!.board;
     const at = territoryMap(board);
-    const covered = coveredTerritories(graph, a.terms.scope, mineOn(board, me));
+    const covered = coveredTerritories(graph, capTerms.scope, mineOn(board, me));
     const over = new Map<number, number>();
     for (const c of covered)
       for (const n of neighborsOf(graph, c)) {
         const t = visibleState(at.get(n));
-        if (t && ownerOn(t) === partner && (t.armies ?? 0) > a.terms.borderCap) over.set(n, t.armies ?? 0);
+        if (t && ownerOn(t) === partner && (t.armies ?? 0) > capTerms.borderCap) over.set(n, t.armies ?? 0);
       }
     if (over.size) {
       const ids = [...over.keys()].sort(byNum);
@@ -861,8 +918,8 @@ export function breachWatch(input: BreachInput): WatchFlag[] {
         turn: newest,
         territories: ids,
         armies,
-        cap: a.terms.borderCap,
-        evidence: `territories ${ids.join(', ')} on the covered border hold up to ${armies}, over the cap of ${a.terms.borderCap}`,
+        cap: capTerms.borderCap,
+        evidence: `territories ${ids.join(', ')} on the covered border hold up to ${armies}, over the cap of ${capTerms.borderCap}`,
       });
     }
   }

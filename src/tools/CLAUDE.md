@@ -599,8 +599,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   territories), so the attack is recorded approved, never dropped; the player record takes the break back
   (`recordDelta`: `brokenByMe` −1, tallies never below 0) and counts the exception. Refused on a new agreement, a break by
   them, terms or `retaliated` beside it, and a partner who can no longer keep a truce. The submit's break warning and
-  warapp_uncommit_turn's name this path. Amending a live agreement's terms is not built (#998 item 2: the breach watch
-  reads the current scope over every turn since `agreedTurn`, so a dated amendment needs the watch to read terms by turn).
+  warapp_uncommit_turn's name this path. **A live agreement's terms are amended (#998 item 2,
+  owner decisions 2026-12-10)** with `amend: true` (only on the owner's say-so that both sides agreed) on an agreed or
+  in-notice truce or pact of mine: the scope, `border_cap`, `notice_turns` (not while a notice runs) or `until_turn`,
+  never `until_player_out` / `against`, from this turn on (`amendTerms`, `src/analysis/relations.ts`). The old terms stay
+  as `amendments` `{turn, previous, note?}` (`amend_note`, names scrubbed; ≤ `MAX_AMENDMENTS`), and `breachWatch` reads
+  each turn's scope and cap by `termsOn`, so a take before the amendment of a territory it dropped is still a break.
+  Terms given on an agreed truce without `amend` are refused with a hint naming it; warapp_get_relations shows
+  `amendments` (`fromTurn`, `previous`, `note`).
   Massing needs its growing pairs to end at the newest board. The ledger's `usage`
   logs per planned turn (not a what-if plan) the armies each honoured truce freed and what a break would cost (T6: `lossIfBroken` armies, `incomeLostIfBroken`).
   Its `intel` (#386, `warapp_record_intel`, not confirm-gated; pure part `src/analysis/intel.ts`) keeps avoid territories

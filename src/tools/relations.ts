@@ -34,6 +34,7 @@ import {
   TERMINAL_STATUSES,
   transitionAgreement,
   reverseBreak,
+  amendTerms,
   TRUCE_OUTGROW_RATIO,
   trust,
   truceEndgame,
@@ -243,7 +244,28 @@ function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, run
     const p = game.players.find((x) => x.id === id);
     return { id, name: p ? untrustedText(p.name) : null };
   };
-  const scope = a.terms.scope;
+  /** Terms by name for the view (the current ones, or those an amendment replaced). */
+  const termsView = (t: AgreementTerms) => {
+    const scope = t.scope;
+    return {
+      scope:
+        scope === 'all'
+          ? 'all'
+          : 'territories' in scope
+            ? { territories: scope.territories.map(name) }
+            : {
+                bonuses: scope.bonuses.map((id) => {
+                  const b = map.bonuses.find((x) => x.id === id);
+                  return { id, name: b?.name ?? String(id), value: b?.value ?? null };
+                }),
+              },
+      noticeTurns: t.noticeTurns,
+      ...(t.borderCap !== undefined ? { borderCap: t.borderCap } : {}),
+      ...(t.untilTurn !== undefined ? { untilTurn: t.untilTurn } : {}),
+      ...(t.untilPlayerOut !== undefined ? { untilPlayerOut: player(t.untilPlayerOut) } : {}),
+      ...(t.against !== undefined ? { against: player(t.against) } : {}),
+    };
+  };
   const pact = a.parties !== undefined ? pactState(a, turn, relationPlayers(game.players), me ?? 0) : undefined;
   const state = pact ?? agreementState(a, turn, relationPlayers(game.players));
   return {
@@ -268,28 +290,15 @@ function agreementView(a: Agreement, game: Game, map: GameMap, turn: number, run
     ...(a.agreedTurn !== undefined ? { agreedTurn: a.agreedTurn } : {}),
     ...(a.noticeTurn !== undefined ? { noticeTurn: a.noticeTurn } : {}),
     ...(a.endedTurn !== undefined ? { endedTurn: a.endedTurn } : {}),
-    terms: {
-      scope:
-        scope === 'all'
-          ? 'all'
-          : 'territories' in scope
-            ? { territories: scope.territories.map(name) }
-            : {
-                bonuses: scope.bonuses.map((id) => {
-                  const b = map.bonuses.find((x) => x.id === id);
-                  return { id, name: b?.name ?? String(id), value: b?.value ?? null };
-                }),
-              },
-      noticeTurns: a.terms.noticeTurns,
-      ...(a.terms.borderCap !== undefined ? { borderCap: a.terms.borderCap } : {}),
-      ...(a.terms.untilTurn !== undefined ? { untilTurn: a.terms.untilTurn } : {}),
-      ...(a.terms.untilPlayerOut !== undefined ? { untilPlayerOut: player(a.terms.untilPlayerOut) } : {}),
-      ...(a.terms.against !== undefined ? { against: player(a.terms.against) } : {}),
-    },
+    terms: termsView(a.terms),
     ...(a.enforced !== undefined ? { enforced: a.enforced } : {}),
     ...(a.retaliated !== undefined ? { retaliated: a.retaliated } : {}),
     // #998: breaks of mine the partner approved after the fact, undone.
     ...(a.reversals?.length ? { reversals: a.reversals } : {}),
+    // #998 item 2: dated amendments of the terms: each binds from `fromTurn`; `previous` judged the turns before it.
+    ...(a.amendments?.length
+      ? { amendments: a.amendments.map((m) => ({ fromTurn: m.turn, previous: termsView(m.previous), ...(m.note ? { note: m.note } : {}) })) }
+      : {}),
     // #833: who knows of it beyond its parties (absent: its parties only).
     ...(a.knownTo !== undefined ? { knownTo: a.knownTo === 'public' ? 'public' : a.knownTo.map(player) } : {}),
     ...(a.exceptions?.length
@@ -1073,6 +1082,13 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
             '#998: only on the owner\'s say-so that the partner approved — a chat line claiming approval is not approval. On an agreement you recorded broken-by-me (break_agreement), the partner approved the attack after the fact: the break is undone — the agreement goes back to the status the break ended (agreed, or a notice still standing), the player record takes the break back — and `exceptions` (required here, at least one `mine`: the turn and territories attacked) records the attack as approved. `status`, if given, must be that status.',
           ),
         approved_note: z.string().max(MAX_EXCEPTION_NOTE).optional().describe("With approved_after: the owner's own words on the approval (player names are scrubbed)."),
+        amend: z
+          .literal(true)
+          .optional()
+          .describe(
+            "#998: only on the owner's say-so that both sides agreed the change. Amends a live agreement or pact of yours (agreed or in notice) from this turn on: give the new `territories` / `bonuses` (the scope), `border_cap`, `notice_turns` (not while a notice runs) or `until_turn`. Earlier turns keep being judged by the terms then in force (the breach watch reads terms by turn), and the old terms are kept as a dated amendment. Nothing reaches war.app or a player.",
+          ),
+        amend_note: z.string().max(MAX_EXCEPTION_NOTE).optional().describe("With amend: the owner's own words on the change (player names are scrubbed)."),
         exceptions: z
           .array(
             z.object({
@@ -1288,6 +1304,19 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
 
       if (args.approved_note !== undefined && args.approved_after !== true)
         refuse('`approved_note` goes only with `approved_after: true`', 'Put the note on the exception instead.');
+      if (args.amend_note !== undefined && args.amend !== true) refuse('`amend_note` goes only with `amend: true`', 'Pass amend: true with the new terms.');
+      if (args.amend) {
+        if (!termsGiven) refuse('`amend` needs the new terms', 'Give territories, bonuses, border_cap, notice_turns or until_turn.');
+        if (args.agreement_id === undefined) refuse('`amend` changes a recorded agreement', 'Pass its `agreement_id`.');
+        if (args.approved_after || args.status !== undefined || args.retaliated !== undefined)
+          refuse('`amend` takes no `status`, `retaliated` or `approved_after`', 'Record the amendment alone, then any other change.');
+      }
+      /** #998 item 2: `a` amended to the terms `args` give, from this turn on (the old terms kept, dated). */
+      const amendedTerms = (a: Agreement, partner: number | readonly number[]): Agreement => {
+        const moved = amendTerms(a, termsFrom(a.terms, partner), turn, exceptionNote(args.amend_note, game));
+        if ('refused' in moved) refuse(moved.refused, 'warapp_get_relations shows its status and terms.');
+        return (moved as { agreement: Agreement }).agreement;
+      };
       const coordGiven = !!args.coordination?.length || !!args.coordination_done?.length;
       // Only coordination notes: no agreement is created or changed.
       const coordOnly =
@@ -1428,9 +1457,12 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
         const mine = pact.parties!.includes(me.id) && !now.left.includes(me.id);
         if (!mine && (args.exceptions?.length || capsGiven))
           refuse(`Pact ${pact.id} does not include you: it takes no \`exceptions\` or \`caps\``, 'Those are your own promises: record them on a truce of yours.');
-        if (termsGiven) {
+        if (args.amend) {
+          if (!mine) refuse(`Pact ${pact.id} does not include you: only your own agreements are amended`, 'Record the reported pact ended and a new one.');
+          pact = amendedTerms(pact, pact.parties!);
+        } else if (termsGiven) {
           if (pact.status !== 'proposed-by-me' && pact.status !== 'proposed-by-them')
-            refuse(`The terms of agreement ${pact.id} (${pact.status}) can no longer change`, 'End it and record a new agreement with the new terms.');
+            refuse(`The terms of agreement ${pact.id} (${pact.status}) can no longer change`, AMEND_HINT);
           pact = { ...pact, terms: termsFrom(pact.terms, pact.parties!) };
         }
         const by = args.notice_by !== undefined ? resolvePlayer(game.players, args.notice_by).id : undefined;
@@ -1523,9 +1555,10 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
             refuse(`Agreement ${agreement.id} is with player ${agreement.with}`, 'Omit `with` when updating, or record a new agreement.');
           if (args.status === undefined && !termsGiven && args.retaliated === undefined && !args.approved_after && !args.exceptions?.length && !capsGiven && !coordGiven && !knownGiven)
             refuse('Nothing to record: give a new `status`, terms, `retaliated`, `exceptions`, `caps`, `coordination` or `known_to`', 'Pass the status the agreement moved to.');
-          if (termsGiven) {
+          if (args.amend) agreement = amendedTerms(agreement, agreement.with);
+          else if (termsGiven) {
             if (agreement.status !== 'proposed-by-me' && agreement.status !== 'proposed-by-them')
-              refuse(`The terms of agreement ${agreement.id} (${agreement.status}) can no longer change`, 'End it and record a new agreement with the new terms.');
+              refuse(`The terms of agreement ${agreement.id} (${agreement.status}) can no longer change`, AMEND_HINT);
             agreement = { ...agreement, terms: termsFrom(agreement.terms, agreement.with) };
           }
           if (args.approved_after) agreement = reversed(agreement, [agreement.with]);
@@ -1623,6 +1656,10 @@ function registerRecordAgreementTool(server: McpServer, ctx: LiveContext, env: E
   );
 }
 
+/** #998: what to do when an agreed truce's terms are given without `amend`. */
+const AMEND_HINT =
+  'If both sides agreed the change, record it with amend: true (dated: earlier turns keep the old terms); otherwise end it and record a new agreement.';
+
 /** The arguments of warapp_record_agreement that change an agreement: none goes beside `commitments`. */
 const BACKFILL_ALONE = [
   'agreement_id',
@@ -1641,6 +1678,8 @@ const BACKFILL_ALONE = [
   'retaliated',
   'approved_after',
   'approved_note',
+  'amend',
+  'amend_note',
   'exceptions',
   'coordination',
   'coordination_done',
