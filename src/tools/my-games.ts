@@ -35,6 +35,10 @@ export const unreadChannels = (g: Pick<MyGame, 'unreadChat'>): string[] => {
   return u ? (['private', 'team', 'group', 'public'] as const).filter((c) => u[c]) : [];
 };
 
+/** #986: why the outlook's strongest estimate may differ from the planner's figure for the same opponent. */
+export const OUTLOOK_CALIBRATION_NOTE =
+  "the outlook's own calibration: tracked ÷ its band's estimate ÷ truth, undamped (capped at what it could earn); opponents[].estimate damps the same factor (#568), so it reads lower";
+
 /**
  * #791: what the last plan this server stored for a game said (the outlook log's newest turn, figures only): my income
  * against the strongest opponent side's by estimate, and the surrender line while under it. `undefined` without one.
@@ -46,7 +50,18 @@ export function storedPlanOf(log: OutlookLog | undefined): Record<string, unknow
   const out: Record<string, unknown> = {};
   if (t?.income) {
     const i = t.income;
-    out.plan = { turn: latest.turn, myIncome: i.mine, strongest: { estimate: i.estimate, low: i.low, high: i.high, calibrated: i.calibrated } };
+    out.plan = {
+      turn: latest.turn,
+      myIncome: i.mine,
+      strongest: {
+        estimate: i.estimate,
+        low: i.low,
+        high: i.high,
+        calibrated: i.calibrated,
+        // #986: the basis, and that it is not opponents[].estimate (the planner damps the same factor).
+        ...(i.calibration ? { calibration: { ...i.calibration }, calibrationNote: OUTLOOK_CALIBRATION_NOTE } : {}),
+      },
+    };
   } else if (t?.figures) {
     // Before #436 the log kept only the incomes in view.
     out.plan = { turn: latest.turn, myIncome: t.figures.mine.income, strongest: t.figures.strongest ? { inView: t.figures.strongest.income } : null };

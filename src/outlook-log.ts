@@ -62,6 +62,8 @@ export interface OutlookLogTurn {
     estimate: number;
     lean: string;
     calibrated: boolean;
+    /** #986: the outlook's own calibration basis (tracked figure, band, undamped estimate ÷ truth). */
+    calibration?: { tracked: number; band: string; geoMean: number; damping: number };
     /** #522: the side the range is for (its lowest player id; `team` in a team game). Absent on turns logged before #522. */
     playerId?: number;
     team?: number;
@@ -246,6 +248,7 @@ function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
               estimate: t.income.theirs.estimate,
               lean: t.income.lean,
               calibrated: t.income.calibrated,
+              ...(t.income.calibration ? { calibration: { ...t.income.calibration } } : {}),
               playerId: t.income.theirs.playerId,
               ...(t.income.theirs.team !== undefined ? { team: t.income.theirs.team } : {}),
             },

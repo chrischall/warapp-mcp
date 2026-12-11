@@ -540,6 +540,7 @@ export function leanLists(s: Rec): Rec {
     ...(isRecord(o.range) ? { range: [o.range.low, o.range.high] } : {}),
     ...(o.coverage !== undefined ? { coverage: o.coverage } : {}),
     ...(o.cardBonus !== undefined ? { cardBonus: o.cardBonus } : {}),
+    ...(isRecord(o.calibration) ? { calibration: o.calibration } : {}),
   }));
   const weak = arr(s.borders)
     .filter((b) => b.holdable !== true)

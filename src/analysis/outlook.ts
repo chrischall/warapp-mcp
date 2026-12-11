@@ -249,6 +249,14 @@ export const OUTLOOK_FAR_NOTE =
   'strength under the fog would be a prior, not a reading. The surrender line still judges the strongest opponent ' +
   "anywhere, every opponent's estimate included (owner decision 2026-11-23), so a runaway leader far away still counts.";
 
+/** #986: how the outlook's estimate of one opponent was calibrated (report only). */
+export interface OutlookCalibrationBasis {
+  tracked: number;
+  band: CoverageBucket;
+  geoMean: number;
+  damping: 1;
+}
+
 export interface OutlookIncome {
   /** My side's income (card armies out). */
   mine: number;
@@ -258,6 +266,12 @@ export interface OutlookIncome {
   ratio: { low: number | null; high: number | null; estimate: number | null };
   /** The estimate was divided by past games' estimate ÷ truth in its coverage band. */
   calibrated: boolean;
+  /**
+   * #986: that division's basis, for a side of one player: its tracked figure, the coverage band and the band's
+   * estimate ÷ truth, undamped (`damping` 1). The planner's `opponents[].estimate` divides the same tracked figure by
+   * the band's factor damped (#568), so the two may differ. Absent when not calibrated, or for a team side.
+   */
+  calibration?: OutlookCalibrationBasis;
   /** #753: the plan's own estimate of that turn raised the estimate (`planIncomes`). */
   planned?: true;
   /** Each side's income change per turn over the turns judged up to this one; absent on the first. */
@@ -1395,6 +1409,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       /** Owner decision 2026-12-06: the lowest frontier coverage among its players (`null`: one not measured). */
       coverage: number | null;
       ids: number[];
+      calibration?: OutlookCalibrationBasis;
     };
     // One opponent's income range and estimate (#445 reads them one by one: `opponentIncomes`).
     const incomeOf = (r: (typeof rows)[number], evRows: readonly OutlookEvidenceRow[]) => {
@@ -1412,12 +1427,16 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       const planned = estimate > own;
       const lowCov = !open && (tr?.coverage == null || tr.coverage.share < LOW_COVERAGE);
       const high = open ? low : capped(Math.max(estimate, low, lowCov ? r.paceIncome : low));
-      return { low, high, estimate, factor, planned };
+      const calibration: OutlookCalibrationBasis | undefined =
+        factor !== undefined && !open
+          ? { tracked: tr!.income!, band: coverageBucket(tr!.coverage?.share ?? null), geoMean: factor, damping: 1 }
+          : undefined;
+      return { low, high, estimate, factor, planned, calibration };
     };
     const strongestIncome = (from: readonly (typeof rows)[number][], evRows: readonly OutlookEvidenceRow[]): IncomeSide | undefined => {
     const incomeSides = new Map<string, IncomeSide>();
     for (const r of from) {
-      const { low, high, estimate, factor, planned } = incomeOf(r, evRows);
+      const { low, high, estimate, factor, planned, calibration } = incomeOf(r, evRows);
       const cov = evRows.find((x) => x.playerId === r.playerId)?.coverage ?? null;
       const t = teamOf(r.playerId);
       const key = t === undefined ? `p${r.playerId}` : `t${t}`;
@@ -1433,8 +1452,10 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           planned,
           coverage: cov,
           ids: [r.playerId],
+          ...(calibration ? { calibration } : {}),
         });
       else {
+        delete side.calibration;
         side.low += Math.min(low, estimate);
         side.high += high;
         side.estimate += estimate;
@@ -1517,6 +1538,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
             estimate: theirs.estimate > 0 ? round2(myNow / theirs.estimate) : null,
           },
           calibrated: theirs.calibrated,
+          ...(theirs.calibration ? { calibration: theirs.calibration } : {}),
           ...(theirs.planned ? { planned: true as const } : {}),
           lean: 'even',
         }
