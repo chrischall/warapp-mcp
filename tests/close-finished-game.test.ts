@@ -196,6 +196,83 @@ describe('warapp_close_finished_game (#523)', () => {
       });
     });
 
+    describe('when a send fails (#1022)', () => {
+      const ids = [GAME_ID, OTHER, THIRD];
+      const games = ids.map((id) => feedFor(id));
+      const unseen = ids.map((id) => listedAs(id, false));
+      /** Each game's GetEndGameWindowData answered by `replies` (default: accepted); the read-back shows every game seen. */
+      function failing(replies: Record<number, Partial<ReplyFrame>>) {
+        const sent: number[] = [];
+        let lists = 0;
+        const warapp = (req: DecodedRequest): Partial<ReplyFrame> => {
+          if (req.method === Method.GetEndGameWindowData) {
+            const id = req.body.int32();
+            sent.push(id);
+            return replies[id] ?? { body: (w) => w.bool(false) };
+          }
+          if (req.method === Method.GetMyGames) {
+            // The preview's and the confirm's plans read the list unseen; the read-back reads every game seen.
+            return { body: (w) => writeMyGamesReturn(w, lists++ < 2 ? unseen : ids.map((id) => listedAs(id, true))) };
+          }
+          throw new Error(`unexpected method ${req.method}`);
+        };
+        return { sent, warapp };
+      }
+
+      it('a war.app refusal marks that game refused and still sends the rest', async () => {
+        const s = failing({ [OTHER]: { error: { code: 17, message: 'no' } } });
+        h = await liveHarness({ pages: SIGNED_IN, feed: [...games, ...games], warapp: s.warapp });
+        const p = payload(await confirmed({ game_ids: ids }));
+        expect(s.sent).toEqual(ids);
+        expect(p).toMatchObject({
+          status: 'unconfirmed',
+          outcome: 'unconfirmed',
+          games: [
+            { id: GAME_ID, status: 'closed', outcome: 'confirmed' },
+            { id: OTHER, status: 'refused', outcome: 'not_applied', warning: expect.stringMatching(/war\.app refused it/) },
+            { id: THIRD, status: 'closed', outcome: 'confirmed' },
+          ],
+        });
+      });
+
+      it('no answer marks that game unknown and sends none of the rest (never resent)', async () => {
+        const s = failing({ [OTHER]: { msgNum: 999 } });
+        h = await liveHarness({ pages: SIGNED_IN, feed: [...games, ...games], warapp: s.warapp });
+        const p = payload(await confirmed({ game_ids: ids }));
+        expect(s.sent).toEqual([GAME_ID, OTHER]);
+        expect(p).toMatchObject({
+          status: 'unknown',
+          outcome: 'unknown',
+          games: [
+            { id: GAME_ID, status: 'closed', outcome: 'confirmed' },
+            { id: OTHER, status: 'unknown', outcome: 'unknown', warning: expect.stringMatching(/never resend blindly/) },
+            { id: THIRD, status: 'not-sent', outcome: 'not_applied', warning: expect.stringMatching(/earlier game's request failed/) },
+          ],
+        });
+      });
+
+      it('a first request that never left throws "not sent": nothing changed, nothing else sent', async () => {
+        const s = failing({});
+        h = await liveHarness({ pages: SIGNED_IN, feed: [...games, ...games], warapp: s.warapp });
+        const harness = h;
+        const env = harness.env;
+        const email = env.WARAPP_EMAIL!;
+        // Once both plans have read the three games from GameFeed (six reads), the email reads as unset: the first
+        // GetEndGameWindowData fails before it leaves.
+        const armed = () => harness.calls.length >= 2 * ids.length;
+        Object.defineProperty(env, 'WARAPP_EMAIL', { configurable: true, enumerable: true, get: () => (armed() ? undefined : email) });
+        let res: Awaited<ReturnType<typeof confirmed>>;
+        try {
+          res = await confirmed({ game_ids: ids });
+        } finally {
+          Object.defineProperty(env, 'WARAPP_EMAIL', { configurable: true, enumerable: true, writable: true, value: email });
+        }
+        expect(res.isError).toBe(true);
+        expect(textOf(res)).toMatch(/The request was not sent \(.+\), so nothing changed\./);
+        expect(s.sent).toEqual([]);
+      });
+    });
+
     it('refuses both game_id and game_ids, or neither', async () => {
       h = await liveHarness({ pages: SIGNED_IN, feed: [FINISHED] });
       for (const args of [{}, { game_id: GAME_ID, game_ids: [GAME_ID] }]) {

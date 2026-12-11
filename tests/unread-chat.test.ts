@@ -32,14 +32,26 @@ const seat = (committed: boolean) => [
   { id: ANN.inGame, name: 'Ann', state: 2, committed },
   { id: BOB.inGame, name: 'Bob', state: 2, committed: true },
 ];
-const listed = (id: number, unread: SyntheticGame['unread'] = {}, opts: { committed?: boolean; state?: number } = {}): SyntheticGame => ({
+/** `unread` left out: the fake flags the game from its chat (#875 A2: the inbox reads only flagged games). */
+const listed = (id: number, unread?: SyntheticGame['unread'], opts: { committed?: boolean; state?: number } = {}): SyntheticGame => ({
   id,
   name: `Game ${id}`,
   lastTurn: 2,
   state: opts.state ?? PLAYING,
   players: seat(opts.committed ?? true),
-  unread,
+  ...(unread ? { unread } : {}),
 });
+
+/** The unread flags a chat gives: another player's line flags its channel. */
+function flagsOf(chat: SyntheticMessage[]): NonNullable<SyntheticGame['unread']> {
+  const theirs = chat.filter((m) => m.from !== ANN.inGame);
+  return {
+    public: theirs.some((m) => m.group === undefined && m.privateTo === undefined && (m.channel ?? -1) === -1),
+    team: theirs.some((m) => m.group === undefined && m.privateTo === undefined && (m.channel ?? -1) !== -1),
+    private: theirs.some((m) => m.privateTo !== undefined),
+    group: theirs.some((m) => m.group !== undefined),
+  };
+}
 
 function feedGame(id: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const f = lobbyFixture();
@@ -55,7 +67,7 @@ type Mark = { gameId: number };
 function warapp(games: SyntheticGame[], chats: Record<number, SyntheticMessage[]>) {
   const marks: Mark[] = [];
   const handler = (req: DecodedRequest): Partial<ReplyFrame> => {
-    if (req.method === Method.GetMyGames) return { body: (w) => writeMyGamesReturn(w, games) };
+    if (req.method === Method.GetMyGames) return { body: (w) => writeMyGamesReturn(w, games.map((g) => (g.unread ? g : { ...g, unread: flagsOf(chats[g.id] ?? []) }))) };
     if (req.method === Method.RegisterChatView) {
       const gameId = req.body.int32();
       marks.push({ gameId });
@@ -115,7 +127,7 @@ describe('warapp_my_games: unread chat per game', () => {
   it('reports the flags per game, counts games with unread private chat, and lists them right after the ones waiting on me', async () => {
     const games = [listed(203), listed(204, { public: true }), listed(202, { private: true }), listed(201, {}, { committed: false })];
     const fake = warapp(games, {});
-    h = await liveHarness({ feed: [feedGame(201)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(201)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     const p = payload(await h.call('warapp_my_games'));
     const out = p.games as Array<Record<string, unknown>>;
     expect(out.map((g) => g.id)).toEqual([201, 202, 203, 204]);
@@ -146,7 +158,7 @@ describe('warapp_chat_inbox: every page, filters and both read states', () => {
 
   it('all: true reads 25 games over 3 pages in one call, every message, with the summary', async () => {
     const fake = warapp(IDS.map((id) => listed(id)), many());
-    h = await liveHarness({ feed: IDS.map((id) => feedGame(id)), pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: IDS.map((id) => feedGame(id)), pages: SIGNED_IN_ANN, warapp: fake.handler });
     const p = payload<Inbox>(await h.call('warapp_chat_inbox', { all: true }));
     expect(p.games.map((g) => g.id)).toEqual(IDS);
     expect(p.read).toBe(25);
@@ -159,7 +171,7 @@ describe('warapp_chat_inbox: every page, filters and both read states', () => {
 
   it('all: true stops at the time budget with partial and next', async () => {
     const fake = warapp(IDS.map((id) => listed(id)), many());
-    h = await liveHarness({ feed: IDS.map((id) => feedGame(id)), pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: IDS.map((id) => feedGame(id)), pages: SIGNED_IN_ANN, warapp: fake.handler });
     let t = 0;
     inboxClock.now = () => {
       const v = t;
@@ -182,7 +194,7 @@ describe('warapp_chat_inbox: every page, filters and both read states', () => {
       402: [{ id: 1, date: at(1), from: BOB.inGame, text: 'only public', turn: 1 }],
     };
     const fake = warapp([listed(401), listed(402)], chats);
-    h = await liveHarness({ feed: [feedGame(401), feedGame(402), feedGame(401), feedGame(402)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(401), feedGame(402), feedGame(401), feedGame(402)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     const p = payload<Inbox>(await h.call('warapp_chat_inbox', { only: 'toMe' }));
     expect(p.games.map((g) => g.id)).toEqual([401]);
     expect(p.games[0]!.messages).toHaveLength(1);
@@ -208,7 +220,7 @@ describe('mentionsMe and the public summary (scale)', () => {
 
   it('only: "mentionsMe" shows private messages to me and any naming me (whole word), marked; the rest are filtered', async () => {
     const fake = warapp([listed(601), listed(602)], chats());
-    h = await liveHarness({ feed: [feedGame(601), feedGame(602)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(601), feedGame(602)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     const p = payload<Inbox>(await h.call('warapp_chat_inbox', { only: 'mentionsMe' }));
     expect(p.games.map((g) => g.id)).toEqual([601]);
     expect(p.games[0]!.messages.map((m) => m.mentionsMe ?? false)).toEqual([true, false]);
@@ -218,7 +230,7 @@ describe('mentionsMe and the public summary (scale)', () => {
 
   it('public_chat: "summary" keeps only the public mentions and sums the rest per game', async () => {
     const fake = warapp([listed(601), listed(602)], chats());
-    h = await liveHarness({ feed: [feedGame(601), feedGame(602)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(601), feedGame(602)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     const p = payload<Inbox>(await h.call('warapp_chat_inbox', { public_chat: 'summary' }));
     const g601 = p.games.find((g) => g.id === 601)! as InboxGame & { publicSummary?: Record<string, unknown> };
     expect(g601.messages.map((m) => m.channel)).toEqual(['public', 'private']);
@@ -229,7 +241,7 @@ describe('mentionsMe and the public summary (scale)', () => {
     // Without the option nothing changes: every message, no summary.
     h && (await h.harness.close());
     const fake2 = warapp([listed(601)], chats());
-    h = await liveHarness({ feed: [feedGame(601)], pages: SIGNED_IN_ANN, warapp: fake2.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(601)], pages: SIGNED_IN_ANN, warapp: fake2.handler });
     const q = payload<Inbox>(await h.call('warapp_chat_inbox'));
     expect(q.games[0]!.messages).toHaveLength(4);
     expect(q.games[0]).not.toHaveProperty('publicSummary');
@@ -241,7 +253,7 @@ describe('only + mark_seen (#511)', () => {
   it('a game the filter leaves out is not marked seen: a later call still shows its messages', async () => {
     const chats = { 402: [{ id: 1, date: at(1), from: BOB.inGame, text: 'only public', turn: 1 }] };
     const fake = warapp([listed(402)], chats);
-    h = await liveHarness({ feed: [feedGame(402), feedGame(402)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(402), feedGame(402)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     const p = payload<Inbox>(await h.call('warapp_chat_inbox', { only: 'toMe', mark_seen: true }));
     expect(p.games).toEqual([]);
     expect(p.filtered).toEqual([402]);
@@ -254,14 +266,15 @@ describe('only + mark_seen (#511)', () => {
 describe('read-state drift between war.app and this machine', () => {
   const CHAT = { 501: [{ id: 7, date: at(1), from: BOB.inGame, text: 'truce?', turn: 1 }] };
 
-  it('read on war.app, not here: readState shows it, and scope both clears the local mark without resending', async () => {
+  it('read on war.app, not here: the inbox leaves it unread (#875 A2), and scope both clears the local mark without resending', async () => {
     const fake = warapp([listed(501, {})], CHAT);
-    h = await liveHarness({ feed: [feedGame(501)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(501)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     const p = payload<Inbox>(await h.call('warapp_chat_inbox'));
-    expect(p.games[0]!.readState).toEqual({
-      warapp: { public: false, team: false, private: false, group: false },
-      local: { public: 1, team: 0, private: 0 },
-    });
+    // war.app's list shows it read: the inbox does not read it and counts it quiet, saying why.
+    expect(p.games).toEqual([]);
+    expect(p.quiet).toEqual([501]);
+    expect(p).toMatchObject({ notReadClear: 1, notReadClearNote: expect.stringMatching(/warapp_get_chat/) });
+    expect(h.calls).toHaveLength(0);
     const { result } = await confirmed({ game_id: 501 });
     expect(payload(result)).toMatchObject({ gameId: 501, status: 'read', outcome: 'already-read', local: { status: 'marked' } });
     expect(fake.marks).toEqual([]);
@@ -272,7 +285,7 @@ describe('read-state drift between war.app and this machine', () => {
 
   it('read here, not on war.app: the inbox still lists it (union), and scope both sends the war.app mark', async () => {
     const fake = warapp([listed(501, { public: true })], CHAT);
-    h = await liveHarness({ feed: [feedGame(501)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(501)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     await confirmed({ game_id: 501, scope: 'local' });
     expect(fake.marks).toEqual([]);
     const p = payload<Inbox>(await h.call('warapp_chat_inbox'));
@@ -290,7 +303,7 @@ describe('read-state drift between war.app and this machine', () => {
 
   it('read in both: a no-op, no error', async () => {
     const fake = warapp([listed(501, {})], CHAT);
-    h = await liveHarness({ feed: [feedGame(501)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(501)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     await confirmed({ game_id: 501, scope: 'local' });
     const { result } = await confirmed({ game_id: 501 });
     expect(result.isError).toBeFalsy();
@@ -308,7 +321,7 @@ describe('warapp_mark_chat_read: several games in one call', () => {
     };
     const fake = warapp([listed(601, { public: true }), listed(602, {}), listed(603, {})], chats);
     // The plan reads each game once: GameFeed answers in call order.
-    h = await liveHarness({ feed: [feedGame(601), feedGame(602), feedGame(603)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(601), feedGame(602), feedGame(603)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     const { result } = await confirmed({ game_ids: [601, 602, 603] });
     expect(JSON.stringify(payload(result))).not.toMatch(/"a"|"b"|Bob/);
     expect(fake.marks).toEqual([{ gameId: 601 }]);
@@ -322,7 +335,7 @@ describe('warapp_mark_chat_read: several games in one call', () => {
 
   it('refuses when no game named has anything to mark', async () => {
     const fake = warapp([listed(603, {})], { 603: [] });
-    h = await liveHarness({ feed: [feedGame(603)], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    h = await liveHarness({ feedById: true, feed: [feedGame(603)], pages: SIGNED_IN_ANN, warapp: fake.handler });
     const res = await h.call('warapp_mark_chat_read', { game_ids: [603] });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/No message/);
