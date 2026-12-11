@@ -1255,7 +1255,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   says so). Plus this turn's captures, since a mod's `Server_AdvanceTurn_End` runs after every order (`capturesBasis`):
   `turn-orders` — the resolved turn's moves with results (`readSeenTurn`), the last successful attack on a territory
   deciding its owner (so one another player retook is not mine), used when my moves there carry results or I made none;
-  else `cached-orders` — the attack targets of the orders this server cached for that turn, `capturedThisTurn:
+  with `capturesRead` (#860 live check, ids only: `myMoves`, `withResult`, `attacksWon`, `capturedIds`, at most 20 each) so a capture missing from `mine` can be traced; else `cached-orders` — the attack targets of the orders this server cached for that turn, `capturedThisTurn:
   'attempted'`; else `none`. Never an invented capture. Custom units (`customUnitsOn`, ≤
   `MAX_CUSTOM_UNITS`): on or next to my land first (`nearMe`; the map's `connectedTo`, else on my land only,
   `unitsNearBasis`), each group by `health` where it reads, then board order. **A CustomSpecialUnit's first optional int
