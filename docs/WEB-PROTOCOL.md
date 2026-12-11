@@ -866,7 +866,8 @@ either side of the text.
   as a string (the message id as decimal text; the client writes `"null"` for none), an int32 (0 from the game chat;
   a forum post sends its thread there), the kind (one byte), and a bool (true adds that reaction of mine, false
   removes it). Reply: a present flag, then the message's reactions after the change (a list of optional
-  `MessageReaction`). VERIFIED live 2026-12-11 for add and remove. The client words error 639 as "You can't react while you're timed out." and 773, 774, 17,
+  `MessageReaction`). VERIFIED live 2026-12-11 for add and remove, with a thumbs-up (kind 0); the other four kinds
+  are the bundle's enum, not tried live. The client words error 639 as "You can't react while you're timed out." and 773, 774, 17,
   333, 5, 421, 430, 425, 443, 424 and 428 as "You can't react to this message."
 - **How this server uses them:** `warapp_get_chat` and `warapp_chat_inbox` show `images` and `reactions` per message
   (`type`, `from` delimited, `fromId` the GameFeed id when the reactor is in the game, `mine`).

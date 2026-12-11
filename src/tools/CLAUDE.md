@@ -350,7 +350,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   cached map, `null` and the raw token kept when unknown). The interpreter's registration
   scan allows whitespace after `=` (the real bundle wraps `GameMessage`'s with CRLF).
   **Reactions and shared images (#634, docs/WEB-PROTOCOL.md "Chat reactions and shared images"; SetReaction add and
-  remove VERIFIED live 2026-12-11, the read of reactions on a group message still blind, the rest UNVERIFIED).**
+  remove VERIFIED live 2026-12-11 with a thumbs-up (the other kinds are the bundle's enum), the read of reactions on a group message still blind, the rest UNVERIFIED).**
   `src/chat.ts` reads `GameMessage` field 5 (image keys) into `ChatLine.images` and field 7 (`MessageReaction`: the
   reactor's in-game id, their name, a one-byte kind, `REACTION_TYPES`) into `reactions`, overridden per message by
   `GameDetailsAndChat`'s reactions dict (field 5) when the details carry it, as the client shows them — applied after
