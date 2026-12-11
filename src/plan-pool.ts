@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import { currentCallSignal } from '@chrischall/mcp-utils';
+import { currentCallSignal, readEnvVar } from '@chrischall/mcp-utils';
 import { isHosted } from './hosted.js';
 import { PlanStopped as PlanWorkStopped } from './plan-checkpoint.js';
 import { runPlanJob, type PlanJobInput, type PlanJobKind, type PlanJobResult } from './plan-jobs.js';
@@ -27,7 +27,7 @@ export const PLAN_MAX_HEAP_MB = 512;
 export const HOSTED_PLAN_MAX_HEAP_MB = 256;
 
 export function planHeapMb(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.WARAPP_PLAN_MAX_HEAP_MB?.trim() ?? '';
+  const raw = readEnvVar('WARAPP_PLAN_MAX_HEAP_MB', { env })?.trim() ?? '';
   const mb = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
   return mb >= 32 ? mb : isHosted(env) ? HOSTED_PLAN_MAX_HEAP_MB : PLAN_MAX_HEAP_MB;
 }
@@ -195,7 +195,7 @@ let sharedMode: PlanPoolMode | undefined;
 
 /** The mode the process's pool would take: the worker when its file is there and WARAPP_PLAN_WORKER is not `off`. */
 export function planPoolModeFor(env: NodeJS.ProcessEnv, file: string | undefined = planWorkerFile()): PlanPoolMode {
-  if (env.WARAPP_PLAN_WORKER?.trim().toLowerCase() === 'off') return { mode: 'main-thread', reason: 'off' };
+  if (readEnvVar('WARAPP_PLAN_WORKER', { env })?.trim().toLowerCase() === 'off') return { mode: 'main-thread', reason: 'off' };
   return file ? { mode: 'worker', heapMb: planHeapMb(env) } : { mode: 'main-thread', reason: 'no-worker-file' };
 }
 
@@ -214,7 +214,7 @@ export function planPool(env: NodeJS.ProcessEnv = process.env, log: (line: strin
   const file = planWorkerFile();
   sharedMode = planPoolModeFor(env, file);
   shared = sharedMode.mode === 'worker' && file ? workerPlanPool(file, { maxHeapMb: sharedMode.heapMb }) : inProcessPlanPool();
-  if (isHosted(env) || env.WARAPP_CALL_LOG?.trim().toLowerCase() === 'on') log(planPoolLine(sharedMode));
+  if (isHosted(env) || readEnvVar('WARAPP_CALL_LOG', { env })?.trim().toLowerCase() === 'on') log(planPoolLine(sharedMode));
   return shared;
 }
 

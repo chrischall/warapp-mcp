@@ -162,6 +162,14 @@ env:
     help: >-
       off runs turn plans on the server's main thread, as before: other calls
       then wait while a plan runs. Default: a worker thread.
+  - name: WARAPP_CALL_LOG
+    required: false
+    help: >-
+      on writes one stderr line as each tool call starts and ends (its
+      duration and the longest event-loop block meanwhile) and a line whenever
+      the event loop is blocked for 2 s or more: tool names and times only,
+      never arguments or results. off silences it. Default: on hosted, off
+      locally.
   - name: WARAPP_SESSION_FILE
     required: false
     help: >-

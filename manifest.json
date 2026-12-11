@@ -43,7 +43,10 @@
         "WARAPP_DECISION_LOG": "${user_config.decision_log}",
         "WARAPP_CHAT_AUTOMATION": "${user_config.chat_automation}",
         "WARAPP_CHAT_BLOCKS_TURN": "${user_config.chat_blocks_turn}",
-        "WARAPP_TIMEZONE": "${user_config.timezone}"
+        "WARAPP_TIMEZONE": "${user_config.timezone}",
+        "WARAPP_CALL_LOG": "${user_config.call_log}",
+        "WARAPP_PLAN_MAX_HEAP_MB": "${user_config.plan_max_heap_mb}",
+        "WARAPP_PLAN_WORKER": "${user_config.plan_worker}"
       }
     }
   },
@@ -124,6 +127,24 @@
       "type": "string",
       "title": "Your time zone (optional)",
       "description": "An IANA time zone name (e.g. America/New_York). When set, every time in a tool's answer (chat, notifications, game times) also shows in your zone beside the UTC one (localTime). Unset or not a zone: UTC only.",
+      "required": false
+    },
+    "call_log": {
+      "type": "string",
+      "title": "Log tool call timing (optional)",
+      "description": "on writes one stderr line as each tool call starts and ends (its duration and the longest event-loop block meanwhile) and a line whenever the event loop is blocked for 2 s or more: tool names and times only, never arguments or results. off silences it. Default: on hosted, off locally.",
+      "required": false
+    },
+    "plan_max_heap_mb": {
+      "type": "number",
+      "title": "Plan worker heap limit, MB (optional)",
+      "description": "The heap limit, in MB, of the worker thread turn plans run in (warapp_plan_turn, warapp_check_plan, warapp_turn_queue). Default 512 locally; past it that plan fails with \"the plan ran out of memory\" and the server goes on.",
+      "required": false
+    },
+    "plan_worker": {
+      "type": "string",
+      "title": "Plan in a worker thread (optional)",
+      "description": "off runs turn plans on the server's main thread, as before: other calls then wait while a plan runs. Default: a worker thread.",
       "required": false
     }
   },
