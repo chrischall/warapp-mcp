@@ -65,6 +65,9 @@ Anywhere else, add it to `.mcp.json` in your project (or `~/.claude.json`):
 | `WARAPP_CHAT_AUTOMATION` | no | Whether an agent may send chat replies you did not ask for. Off by default: chat is read, labelled and advised on, and you send every reply. 'on' lets the advice offer the exact send, and an automated send still waits for your confirmation. |
 | `WARAPP_CHAT_BLOCKS_TURN` | no | Whether unread chat that may change the turn (a truce message from a partner, a threat aimed at you from a neighbour, a surrender waiting on your acceptance, a teammate asking about this turn) stops a turn submission until it is read. Off by default: the submit preview only warns. 'on' refuses until the messages are marked seen or the submit says chat_reviewed. |
 | `WARAPP_TIMEZONE` | no | An IANA time zone name (e.g. America/New_York). When set, every time in a tool's answer (chat, notifications, game times) also shows in your zone beside the UTC one (localTime). Unset or not a zone: UTC only. |
+| `WARAPP_CALL_LOG` | no | on writes one stderr line as each tool call starts and ends (its duration and the longest event-loop block meanwhile) and a line whenever the event loop is blocked for 2 s or more: tool names and times only, never arguments or results. off silences it. Default: on hosted, off locally. |
+| `WARAPP_PLAN_MAX_HEAP_MB` | no | The heap limit, in MB, of the worker thread turn plans run in (warapp_plan_turn, warapp_check_plan, warapp_turn_queue). Default 512 locally; past it that plan fails with "the plan ran out of memory" and the server goes on. |
+| `WARAPP_PLAN_WORKER` | no | off runs turn plans on the server's main thread, as before: other calls then wait while a plan runs. Default: a worker thread. |
 
 ### Browser bridge (ContextMint Bridge)
 
