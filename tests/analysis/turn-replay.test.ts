@@ -126,6 +126,7 @@ function check(input: PlanInput, seed: number, count: number, settings?: SimSett
 }
 
 describe('a prepared turn with other players added is the whole turn', () => {
+  // Whole-board simulations by the hundred: 6 s on CI under coverage (PR #1070), past the 5 s default.
   it('on golden boards, replies of every kind', () => {
     let cone = 0;
     let compared = 0;
@@ -137,7 +138,7 @@ describe('a prepared turn with other players added is the whole turn', () => {
     expect(compared).toBeGreaterThan(400);
     // Most boards have no commander and no card play: those are replayed, not resolved whole.
     expect(cone).toBeGreaterThan(compared / 2);
-  });
+  }, 60_000);
 
   it('on larger boards, with the guard off, Multi-Attack and other kill rates', () => {
     const boards: [NonNullable<Parameters<typeof benchGame>[0]>, SimSettings | undefined][] = [
@@ -153,7 +154,7 @@ describe('a prepared turn with other players added is the whole turn', () => {
       if (b.commanders) expect(r.cone).toBe(0);
       else expect(r.cone).toBe(60);
     }
-  });
+  }, 60_000);
 
   it('with teams, Order Priority and a Diplomacy card in force', () => {
     const game = benchGame({ w: 12, h: 10, players: 5, seed: 21 });
