@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.42.0](https://github.com/chrischall/warapp-mcp/compare/v0.41.0...v0.42.0) (2026-12-11)
+
+
+### Features
+
+* **hosted:** log a blocked main thread while the block lasts, naming the call that started it ([#1060](https://github.com/chrischall/warapp-mcp/issues/1060)) ([3ee78e8](https://github.com/chrischall/warapp-mcp/commit/3ee78e86680e5773ef81a6e9128d80577c13653a))
+* **planner:** plan the Airlift, Bomb and Blockade cards in the worker thread, within a 20 s budget ([#1055](https://github.com/chrischall/warapp-mcp/issues/1055)) ([199fa0d](https://github.com/chrischall/warapp-mcp/commit/199fa0d84e846ee0af857b4d1f78b5ecb6e3ec52))
+
+
+### Bug Fixes
+
+* **planner:** plan big foggy turns faster: skip the bonus scan for a capture that completes no bonus ([#1054](https://github.com/chrischall/warapp-mcp/issues/1054)) ([2792b7c](https://github.com/chrischall/warapp-mcp/commit/2792b7c9920878ef6618a6162439500fee3cd66d))
+* **planner:** say an Airlift plan is partial when the time budget skips its two-card pairing ([#1059](https://github.com/chrischall/warapp-mcp/issues/1059)) ([dd9adbf](https://github.com/chrischall/warapp-mcp/commit/dd9adbfd482b04c5491a5e69311acacc65b0cdb9))
+
+
+### Performance
+
+* **planner:** cap the finish-off pressure sizings at 256 combinations, not 1024, so big foggy turns plan 2-4x faster ([#1061](https://github.com/chrischall/warapp-mcp/issues/1061)) ([29af63a](https://github.com/chrischall/warapp-mcp/commit/29af63a61f9517940b9a07e790cafe0086b86a5f))
+* **planner:** work out the headroom table's move-order slots directly, not by walking every round ([#1058](https://github.com/chrischall/warapp-mcp/issues/1058)) ([010fabf](https://github.com/chrischall/warapp-mcp/commit/010fabfc0d5387abea7ac5a2945c95480d12a438))
+
 ## [0.41.0](https://github.com/chrischall/warapp-mcp/compare/v0.40.0...v0.41.0) (2026-12-11)
 
 
