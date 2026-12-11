@@ -171,7 +171,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (#363: an own team message), so the web read also asks `RetrieveChat` (45) and, unless private messaging is off,
   `RetrievePrivateMessageHistory` (46) per other human seat (at most `MAX_PRIVATE_HISTORY`, 8)** — the client's "show
   older messages", markers the oldest id received or `999900000000000000` (`OLDEST_CHAT_MARKER`) — merged by id; a
-  failed one is named in `olderUnread`. A private message to me carries `toMe: true`; inbox entries count them (#387).
+  failed one is named in `olderUnread`; #875 A1 (owner decision 2026-12-10): the private and group history reads go
+  `CHAT_HISTORY_BATCH` (4) at a time, answers merged in the asked order. A private message to me carries `toMe: true`; inbox entries count them (#387).
   **Game groups (#697):** GameRefresh leaves out a group's seen messages too (live 2026-12-01), so the read also asks
   `RetrieveGameGroupMessageHistory` (47) per group I am in (at most `MAX_GROUP_HISTORY`, 8): the groups the lines name,
   else the chat reply's groups list, else one details GameRefresh (chat off). Not asked with private messaging off or
@@ -202,7 +203,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `flaggedUnreadNotRead` + `flaggedUnreadIds` (≤ `MAX_FLAGGED_NOT_READ_IDS`, 10) } and a `summary.text` line, so its
   totals never read as "0 new"; a page that read every game keeps the plain totals), each exactly as `warapp_get_chat` reads it; a game with new messages shows only
   those (`limit` newest, `markedUnshown`), the others are `quiet`, and a failed read is in `failed`, never
-  thrown; a read that missed part of the chat (`incompleteRead`: a failed older-message read, `olderUnread` — a game
+  thrown; #875 A2 (owner decision 2026-12-10): from the list, a game whose flags read and are all clear is not read at
+  all (no GameFeed, no GameRefresh) and counts `quiet` (`notReadClear` + `NOT_READ_CLEAR_NOTE`) — the
+  `FINISHED_CLEAR_WINDOW` finished games aside (#322) — so a message read in the app before this server saw it is no
+  longer new in the inbox (warapp_get_chat still reads it), and `short_if_unchanged` answers with no read; a read that missed part of the chat (`incompleteRead`: a failed older-message read, `olderUnread` — a game
   group's history above all, since GameRefresh leaves out a group message war.app counts as seen — or a web read that
   fell back to GameFeed with the account known) is in `failed` too, never `quiet` or `filtered`, and is not marked seen; two or more games failed only because the web chat could not be read are said once in `summary.webChatUnread` (`games`, `ids`, `text`) and their rows carry `WEB_CHAT_UNREAD_ROW` (`foldWebChatUnread`). #957: `readChatWithReason` says why a web read fell back (`WebChatUnread`): `unavailable` (the request failed, AuthFailed 3, client out of date, the bundle) and `decode` (war.app answered, the reply did not read: `WEB_CHAT_UNDECODED`) stay in `failed`; `refused` (any other server error, with its `code`), `no-result` and `no-chat` are war.app's own answer about the game (`webChatNotGiven`), so GameFeed's copy is read as the chat, quietly — the game is quiet or listed as usual, named in `gamefeedOnly` (+ `gamefeedOnlyNote`), never partial, but kept in sight: `summary.gamefeedOnly` says a private or game-group message there may be missing (`gamefeedOnlyLine`; `warapp_get_chat` reads the same way, so there is no other path to try). Which of these the one game of #957 hit is UNVERIFIED live. A message with an absent text (an image only, a guess at #957's cause) reads as empty text instead of making the whole web chat unreadable. Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
   **#876 (owner decisions 2026-12-10).** `mark_read: true` (off by default) marks war.app's read marks in the same
