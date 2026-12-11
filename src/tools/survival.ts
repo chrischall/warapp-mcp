@@ -2,6 +2,8 @@
 // (src/analysis/tripwire.ts) read over my board history and the survival side store (src/trend.ts), and
 // the headroom table (src/analysis/headroom.ts) in a view. warapp_plan_turn writes the store;
 // warapp_check_plan and warapp_submit_turn only read.
+import { PlanStopped } from '../plan-checkpoint.js';
+import { planPool } from '../plan-pool.js';
 import { headroomTable, type HeadroomInput, type HeadroomRow } from '../analysis/headroom.js';
 import type { EnemyDeployEstimate } from '../analysis/plan/shared.js';
 import { symmetricStart, trackGame, type TurnBoard } from '../analysis/opponents.js';
@@ -179,6 +181,19 @@ export function tripwireWarnings(
           '(the larger of that and your own income), and warapp_check_plan tries that deploy by default.')
     );
   });
+}
+
+/**
+ * #1048: {@link safeHeadroom} in the plan pool (a worker thread), so a large table never holds other calls. An empty
+ * table when the board cannot be carried out; a stop (the signal, or the call cancelled) throws `PlanStopped`.
+ */
+export async function safeHeadroomOffThread(input: HeadroomInput, signal?: AbortSignal): Promise<HeadroomRow[]> {
+  try {
+    return await planPool().run('headroomTable', input, signal ? { signal } : {});
+  } catch (e) {
+    if (e instanceof PlanStopped) throw e;
+    return [];
+  }
 }
 
 /** The headroom table on these orders, never throwing (an empty table when the board cannot be carried out). */

@@ -1,0 +1,98 @@
+// #1048 / #1051: a turn-queue brief plans without the Airlift, Bomb and Blockade plans (a brief never shows them, and
+// each is several more planner runs), while warapp_plan_turn with the same hand still makes them.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
+import { Method } from '../src/protocol/methods.js';
+import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
+import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
+import { writeMyGamesReturn, type SyntheticGame } from './protocol/my-games-bundle.js';
+
+const airlift = vi.hoisted(() => ({ calls: 0 }));
+vi.mock('../src/analysis/airlift-plan.js', async (original) => {
+  const real = await original<typeof import('../src/analysis/airlift-plan.js')>();
+  return {
+    ...real,
+    planAirlift: (...args: Parameters<typeof real.planAirlift>) => {
+      airlift.calls++;
+      return real.planAirlift(...args);
+    },
+  };
+});
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await h?.harness.close();
+  h = undefined;
+  airlift.calls = 0;
+});
+
+const GAME = 12345678;
+const ANN = { feed: '3312345644', inGame: 123456 };
+const BOB = { feed: '7176543229', inGame: 765432 };
+const ME_PAGE = { 'https://war.app/InviteToken': `<p>Your invite token is ${ANN.feed}</p>` };
+const AIR = '55555555666666667777777788888888';
+const piece = { NumPieces: 4, InitialPieces: 0, MinimumPiecesPerTurn: 0, Weight: 1.0 };
+const SETTINGS = { ...(lobbyFixture().settings as Record<string, unknown>), AirliftCard: piece, MaxCardsHold: 5 };
+
+function game(): Record<string, unknown> {
+  const f = lobbyFixture();
+  const who = [
+    { id: ANN.feed, name: 'Ann' },
+    { id: BOB.feed, name: 'Bob' },
+  ];
+  const players = (f.players as Array<Record<string, string>>).slice(0, 2).map((p, i) => ({ ...p, ...who[i]! }));
+  return { ...f, state: 'Playing', numberOfTurns: '2', players, settings: SETTINGS };
+}
+
+const BOARD: SyntheticTerritory[] = [
+  { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 2 },
+  { id: 161, fogLevel: 1, owner: ANN.inGame, armies: 2 },
+  { id: 157, fogLevel: 1, owner: ANN.inGame, armies: 2 },
+  { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 30 },
+  { id: 135, fogLevel: 1, owner: ANN.inGame, armies: 2 },
+  { id: 1567, fogLevel: 1, owner: ANN.inGame, armies: 40 },
+  { id: 453745, fogLevel: 1, owner: ANN.inGame, armies: 1 },
+];
+
+const LIST: SyntheticGame[] = [
+  {
+    id: GAME,
+    name: 'Airlift game',
+    lastTurn: 2,
+    state: 3,
+    players: [
+      { id: ANN.inGame, name: 'Ann', state: 2, committed: false },
+      { id: BOB.inGame, name: 'Bob', state: 2, committed: true },
+    ],
+    bootTimeMs: 72 * 3_600_000,
+  },
+];
+
+async function start(): Promise<Harness> {
+  return liveHarness({
+    feed: [game()],
+    pages: ME_PAGE,
+    warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
+      if (req.method === Method.GetMyGames) return { body: (w: Writer) => writeMyGamesReturn(w, LIST) };
+      if (req.method === Method.GetLatestGameInfo)
+        return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame, BOB.inGame], { [ANN.inGame]: [{ id: AIR, type: 6 }] }) };
+      throw new Error(`unexpected method ${req.method}`);
+    },
+  });
+}
+
+describe('#1048: the turn queue plans without the card plans', () => {
+  it('warapp_plan_turn makes the Airlift plan with an Airlift in hand', async () => {
+    h = await start();
+    const p = payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { game_id: GAME, structured: false }));
+    expect(p).toHaveProperty('airliftPlan');
+    expect(airlift.calls).toBeGreaterThan(0);
+  });
+
+  it('warapp_turn_queue plans the same game and never asks for it', async () => {
+    h = await start();
+    const q = payload<{ games: Array<{ id: number; status: string }> }>(await h.call('warapp_turn_queue', {}));
+    expect(q.games).toEqual([expect.objectContaining({ id: GAME, status: 'planned' })]);
+    expect(airlift.calls).toBe(0);
+  });
+});

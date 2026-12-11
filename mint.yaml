@@ -148,6 +148,28 @@ env:
       harness runs in (default 256). Past it the run fails with "the harness
       ran out of memory" and the server goes on. Raise it only if that
       happens and the machine has room.
+  - name: WARAPP_PLAN_MAX_HEAP_MB
+    required: false
+    help: >-
+      The heap limit, in MB, of the worker thread turn plans run in
+      (warapp_plan_turn, warapp_check_plan, warapp_turn_queue; default 256
+      hosted, 512 locally). Past it that plan fails with "the plan ran out of
+      memory" and the server goes on. Raising it needs the registration's
+      memory raised too: the main thread and the worker share it, and past it
+      the whole server is stopped, not just the plan.
+  - name: WARAPP_PLAN_WORKER
+    required: false
+    help: >-
+      off runs turn plans on the server's main thread, as before: other calls
+      then wait while a plan runs. Default: a worker thread.
+  - name: WARAPP_CALL_LOG
+    required: false
+    help: >-
+      on writes one stderr line as each tool call starts and ends (its
+      duration and the longest event-loop block meanwhile) and a line whenever
+      the event loop is blocked for 2 s or more: tool names and times only,
+      never arguments or results. off silences it. Default: on hosted, off
+      locally.
   - name: WARAPP_SESSION_FILE
     required: false
     help: >-

@@ -20,6 +20,7 @@
 //
 // SECURITY: the AuthToken is a full-account credential. Neither tool returns,
 // logs, or previews it; the status output carries only `capturedAt`/`host`/age.
+import { planPoolMode } from '../plan-pool.js';
 import { paceWarning, type PaceStatus } from './pace.js';
 import { CONFIRM_INJECTION_RULE, toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
@@ -197,6 +198,7 @@ export function registerSessionTools(server: McpServer, deps: SessionToolsDeps):
           ...(wall ? { wall } : {}),
           ...(pt ? { pushTransport: pt } : {}),
           ...decoderView(),
+          planner: planPoolMode(),
           ...paceFields,
           hostedNote: NOTE_HOSTED_DIRECT,
         };
@@ -213,12 +215,13 @@ export function registerSessionTools(server: McpServer, deps: SessionToolsDeps):
           activeTransport: 'fetchproxy' as const,
           ...(pt ? { pushTransport: pt } : {}),
           ...decoderView(),
+          planner: planPoolMode(),
           ...paceFields,
           hostedNote: hostToken === 'malformed' ? NOTE_HOSTED_MALFORMED : NOTE_HOSTED,
         }));
       }
       const pt = deps.pushTransport?.();
-      const push = { ...(pt ? { pushTransport: pt } : {}), ...decoderView(), ...paceFields };
+      const push = { ...(pt ? { pushTransport: pt } : {}), ...decoderView(), planner: planPoolMode(), ...paceFields };
       const server = SERVER_INFO;
       return respond(undefined, ['compact'], () => {
         if (!session) return { server, linked: false, activeTransport, ...push, hint: HINT_NOT_LINKED };
