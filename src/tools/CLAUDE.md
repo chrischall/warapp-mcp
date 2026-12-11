@@ -1140,7 +1140,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   plan not reached says the budget ran out before it (`outOfTime`). The plain plan and its orders never depend on it.
   Still on the main thread (#1065: measured small, or interleaved with reads): the estimate phase (`livePlanSetup`,
   `stressOpponents`, opponent tracking, the outlook), the fogged-attackers commander report (`foggedCommanderOn`: one
-  simulation, its `stackAt` a function), plan_turn's border guess, check_plan's staging report and thin-strike lines. The worker file is found beside the module (`dist/plan-worker.js`); without it (tests from `src/`) or with
+  simulation, its `stackAt` a function), plan_turn's border guess, check_plan's staging report and thin-strike lines. **A failed job is said, never read as safe (#1066 review, `src/tools/off-thread.ts`):** the worker can fail where the
+  main thread could not (out of its heap, an exit), so `runOffThread` returns `{ ok: false, reason }` (a stop still throws):
+  the submit preview leaves the headroom out with "Headroom not checked" and runs my orders alone on this thread as before;
+  `strategy: true` is left out with a warning; a commander check is `{ unchecked }` (`commanderCheckOffThread`): a warning
+  in plan_turn, check_plan (only with my commander on the board), the submit preview and build_orders, the border guess
+  dropped and a card plan not offered — never safe, and never a submit refusal it did not work out. The worker file is found beside the module (`dist/plan-worker.js`); without it (tests from `src/`) or with
   `WARAPP_PLAN_WORKER=off` the jobs run on this thread after a turn of the event loop, the input and result
   structured-cloned as a worker's would be, so the whole suite runs across the same boundary. Heap
   `WARAPP_PLAN_MAX_HEAP_MB` (default 512, hosted `HOSTED_PLAN_MAX_HEAP_MB` 256: the child's whole memory, main thread and
