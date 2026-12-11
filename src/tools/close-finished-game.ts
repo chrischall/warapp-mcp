@@ -9,15 +9,17 @@
 //
 // It reaches no other player. Read back from GetMyGames (All): GameInfo field 20, `seenEndGame` (`closed`, confirmed);
 // still clear or not listed is `unconfirmed`; no answer `unknown`, never resent.
-import { CONFIRM_INJECTION_RULE, toolAnnotations } from '@chrischall/mcp-utils';
+import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type WritePlan } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { parseGameId } from '../client.js';
+import type { Game, Player } from '../normalize.js';
+import { notSent, WarappServerError } from '../protocol/rpc.js';
 import { holdsSeat } from '../player-states.js';
 import { Method, writeGetEndGameWindowDataParams } from '../protocol/methods.js';
 import { gameIdArg, shownAccount } from './common.js';
 import { mintMeta } from './hints.js';
-import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
+import { failureText, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { fetchMyGames } from './my-games.js';
 import { defineGatedWrite, refuse, requireMe, sendAndVerify, settled } from './write-kit.js';
 
@@ -25,6 +27,155 @@ interface CloseState {
   gameId: number;
   /** My GameFeed id, bound by the gate. */
   me: number;
+}
+
+/** #877: the most games one `game_ids` call closes. */
+export const MAX_CLOSE_GAMES = 20;
+
+/** #877: several games in one call: those to send, and what the plan already answered. */
+interface BatchState {
+  batch: true;
+  gameIds: number[];
+  me: number;
+  alreadyClosed: number[];
+  skipped: Array<{ gameId: number; reason: string }>;
+}
+
+/** My seat in a game this tool may close out; refuses (throws) a game not finished or not mine. */
+function closableSeat(game: Game, token: number): Player {
+  if (game.state !== 'Finished') {
+    refuse(`Game ${game.id} is not finished (game state: ${game.state}), so there is nothing to close out and nothing was sent.`, 'Only a finished game leaves My Games this way.');
+  }
+  const seat = game.players.find((p) => p.id === token);
+  if (!seat || !holdsSeat(seat.state)) {
+    refuse(`You did not play game ${game.id} (no seat of yours there), so it is not in your games and nothing was sent.`, 'Check warapp_my_games.');
+  }
+  return seat;
+}
+
+/** Every game's seen flag from one games-list read; `undefined` when the list could not be read. */
+async function seenFlags(ctx: LiveContext): Promise<Map<number, boolean> | undefined> {
+  try {
+    return new Map((await fetchMyGames(ctx)).games.map((g) => [g.id, g.seenEndGame === true]));
+  } catch {
+    return undefined;
+  }
+}
+
+interface GameClose {
+  id: number;
+  status: 'closed' | 'unconfirmed' | 'unknown' | 'refused' | 'not-sent';
+  outcome: 'confirmed' | 'unconfirmed' | 'unknown' | 'not_applied';
+  warning?: string;
+}
+
+/** #877: plan several games: each read and judged as one game is, a refusal or an already-closed game set aside. */
+async function planBatch(ctx: LiveContext, ids: number[]): Promise<WritePlan<BatchState>> {
+  const token = await requireMe(ctx);
+  const flags = await seenFlags(ctx);
+  const toClose: Array<{ id: number; seat: Player }> = [];
+  const alreadyClosed: number[] = [];
+  const skipped: Array<{ gameId: number; reason: string }> = [];
+  for (const id of ids) {
+    try {
+      const game = await ctx.client.getGame(id, { map: false });
+      const seat = closableSeat(game, token);
+      if (flags?.get(id) === true) alreadyClosed.push(id);
+      else toClose.push({ id, seat });
+    } catch (e) {
+      skipped.push({ gameId: id, reason: e instanceof McpToolError ? e.message : failureText(e) });
+    }
+  }
+  if (!toClose.length) {
+    settled({
+      status: 'nothing-to-close' as const,
+      outcome: skipped.length ? ('not_applied' as const) : ('confirmed' as const),
+      sent: false as const,
+      ...(alreadyClosed.length ? { alreadyClosed } : {}),
+      ...(skipped.length ? { skipped } : {}),
+      detail: 'Nothing was sent: every game named is already closed out or was refused (see `skipped`).',
+    });
+  }
+  const gameIds = toClose.map((g) => g.id);
+  const seat = toClose[0]!.seat;
+  return {
+    gate: {
+      action: 'warapp.close_finished_game',
+      summary: `Close out ${gameIds.length} finished war.app game(s) (${gameIds.join(', ')}) so My Games stops listing them`,
+      account: writeAccount(seat.id),
+      target: gameIds[0]!,
+      payload: { method: 'GetEndGameWindowData', gameIds },
+      willSend: { games: gameIds },
+      preview: {
+        note: 'Reaches no other player and changes nothing in the games; each stays readable (warapp_get_game, its history).',
+        account: shownAccount(seat.name, seat.id),
+        games: gameIds,
+        ...(alreadyClosed.length ? { alreadyClosed } : {}),
+        ...(skipped.length ? { skipped } : {}),
+        verification: 'Verified live (2026-11-23), one game per request.',
+      },
+    },
+    state: { batch: true, gameIds, me: seat.id, alreadyClosed, skipped } as BatchState,
+  };
+}
+
+/** #877: send each game's close-out in turn, then read the list back once. */
+async function executeBatch(ctx: LiveContext, st: BatchState) {
+  await requireApprovedAccount(ctx, writeAccount(st.me));
+  const rows = new Map<number, GameClose>();
+  let stopped: string | undefined;
+  for (const id of st.gameIds) {
+    if (stopped !== undefined) {
+      rows.set(id, { id, status: 'not-sent', outcome: 'not_applied', warning: `Not sent: an earlier game's request failed (${stopped}).` });
+      continue;
+    }
+    try {
+      await ctx.rpc.call('GetEndGameWindowData', Method.GetEndGameWindowData, (w) => writeGetEndGameWindowDataParams(w, id));
+    } catch (e) {
+      if (notSent(e) && rows.size === 0 && id === st.gameIds[0]) {
+        throw new McpToolError(`The request was not sent (${failureText(e)}), so nothing changed.`, {
+          kind: 'unknown',
+          hint: 'Fix what stopped it (a signed-in war.app tab open and paired), then confirm the action again.',
+        });
+      }
+      if (e instanceof WarappServerError) {
+        rows.set(id, { id, status: 'refused', outcome: 'not_applied', warning: `war.app refused it: ${failureText(e)}.` });
+        continue;
+      }
+      stopped = failureText(e);
+      rows.set(
+        id,
+        notSent(e)
+          ? { id, status: 'not-sent', outcome: 'not_applied', warning: `Not sent (${stopped}).` }
+          : { id, status: 'unknown', outcome: 'unknown', warning: `war.app did not answer (${stopped}), so it may already be closed out. Check warapp_my_games; never resend blindly.` },
+      );
+    }
+  }
+  const sentIds = st.gameIds.filter((id) => !rows.has(id));
+  const flags = sentIds.length ? await seenFlags(ctx) : undefined;
+  for (const id of sentIds) {
+    const seen = flags?.get(id);
+    rows.set(
+      id,
+      seen === true
+        ? { id, status: 'closed', outcome: 'confirmed' }
+        : {
+            id,
+            status: 'unconfirmed',
+            outcome: 'unconfirmed',
+            warning: `war.app accepted the request, but your games list ${flags === undefined ? 'could not be read' : seen === false ? 'still shows the end-of-game window unseen' : 'does not list the game'}. Check warapp_my_games.`,
+          },
+    );
+  }
+  const games = st.gameIds.map((id) => rows.get(id)!);
+  const outcome = games.some((g) => g.outcome === 'unknown') ? 'unknown' : games.every((g) => g.outcome === 'confirmed') ? 'confirmed' : 'unconfirmed';
+  return {
+    status: outcome === 'confirmed' ? 'closed' : outcome,
+    outcome,
+    games,
+    ...(st.alreadyClosed.length ? { alreadyClosed: st.alreadyClosed } : {}),
+    ...(st.skipped.length ? { skipped: st.skipped } : {}),
+  };
 }
 
 /** The game's seen flag in my games list: `true` seen, `false` listed unseen, `undefined` not listed or unread. */
@@ -66,7 +217,11 @@ export function registerCloseFinishedGameTool(server: McpServer, ctx: LiveContex
         'game. Refuses a game not finished and one you did not play. A game already closed out is answered at once, not an ' +
         'error: `status: already-closed`, outcome `confirmed`, nothing sent and no confirmation asked. Reported `closed` only once ' +
         'your games list shows it seen; `unconfirmed` otherwise, `unknown` when war.app did not answer (never resend ' +
-        `blindly). Verified live: closing a finished game was confirmed by the games-list read-back. ${CONFIRM_INJECTION_RULE}`,
+        `blindly). Several games in one call: \`game_ids\` (at most ${MAX_CLOSE_GAMES}, instead of game_id): each is planned, ` +
+        'one this tool would refuse is listed in `skipped` with its reason, one already closed in `alreadyClosed`, and the ' +
+        'rest are sent under one confirmation, with an outcome per game (`games`); with nothing left to send it answers at ' +
+        'once with `status: nothing-to-close`, no confirmation asked. Verified live: closing a finished game was confirmed ' +
+        `by the games-list read-back. ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Close out a finished war.app game',
         readOnly: false,
@@ -74,17 +229,23 @@ export function registerCloseFinishedGameTool(server: McpServer, ctx: LiveContex
         idempotent: true,
         openWorld: true,
       }),
-      inputSchema: z.object({ game_id: gameIdArg }),
-      async plan({ game_id }) {
-        const game = await ctx.client.getGame(parseGameId(game_id), { map: false });
+      inputSchema: z.object({
+        game_id: gameIdArg.optional(),
+        game_ids: z
+          .array(gameIdArg)
+          .min(1)
+          .max(MAX_CLOSE_GAMES)
+          .optional()
+          .describe(`Several finished games to close out in one call (at most ${MAX_CLOSE_GAMES}); instead of game_id.`),
+      }),
+      async plan({ game_id, game_ids }): Promise<WritePlan<CloseState | BatchState>> {
+        if ((game_id === undefined) === (game_ids === undefined)) {
+          refuse('Name the game with `game_id`, or several with `game_ids` (exactly one of the two).', 'Pass exactly one of game_id or game_ids.');
+        }
+        if (game_ids !== undefined) return planBatch(ctx, [...new Set(game_ids.map((g) => parseGameId(g)))]);
+        const game = await ctx.client.getGame(parseGameId(game_id!), { map: false });
         const token = await requireMe(ctx);
-        if (game.state !== 'Finished') {
-          refuse(`Game ${game.id} is not finished (game state: ${game.state}), so there is nothing to close out and nothing was sent.`, 'Only a finished game leaves My Games this way.');
-        }
-        const seat = game.players.find((p) => p.id === token);
-        if (!seat || !holdsSeat(seat.state)) {
-          refuse(`You did not play game ${game.id} (no seat of yours there), so it is not in your games and nothing was sent.`, 'Check warapp_my_games.');
-        }
+        const seat = closableSeat(game, token);
         // Already closed out: the state asked for. A done answer, not an error (the play loop met 182 such errors), and
         // nothing is sent, so there is nothing to confirm.
         if ((await seenInList(ctx, game.id)) === true) settled(alreadyClosed(game.id));
@@ -106,7 +267,9 @@ export function registerCloseFinishedGameTool(server: McpServer, ctx: LiveContex
           state: { gameId: game.id, me: seat.id } satisfies CloseState,
         };
       },
-      async execute({ gameId, me }: CloseState) {
+      async execute(st: CloseState | BatchState) {
+        if ('batch' in st) return executeBatch(ctx, st);
+        const { gameId, me } = st;
         await requireApprovedAccount(ctx, writeAccount(me));
         const game = { id: gameId };
         const check = 'Check warapp_my_games before doing anything else.';
