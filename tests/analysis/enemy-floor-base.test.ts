@@ -49,6 +49,12 @@ describe('an opponent with no bonus earns the game base income (#731 follow-up)'
   it('keeps the default 5 when the base is unread', () => {
     expect(estimateOf(settings())).toBe(5);
   });
+  it('reads base 0 as 0 with no bonus, and adds a visible bonus on top', () => {
+    expect(estimateOf(settings(0))).toBe(0);
+    // The enemy holds bonus B1 (+3, T1 and T2) in full; I hold T3 beside it.
+    const held = board([enemy(1, 4), enemy(2, 4), mine(3, 5, ME), mine(4, 5, ME)]);
+    expect(enemyDeployEstimates(g, held, ME, settings(0)).find((e) => e.playerId === ENEMY)!.estimate).toBe(3);
+  });
   it('keeps a base above 5 as before', () => {
     expect(estimateOf(settings(8))).toBe(8);
   });
