@@ -291,9 +291,10 @@ describe('feedChatLines (GameFeed)', () => {
         { sender: 'Ann', text: 'by name' },
       ]),
     ).toEqual([
-      { sender: ANN, text: 'gl', time: '2026-11-01T10:00:00Z', timeMs: Date.UTC(2026, 10, 1, 10), turn: 3, channel: 'unknown' },
-      { sender: BOB, text: 'hi', turn: null, channel: 'unknown' },
-      { sender: null, senderName: 'Ann', text: 'by name', turn: null, channel: 'unknown' },
+      // #996: GameFeed lines are marked, since they carry no message id.
+      { sender: ANN, text: 'gl', time: '2026-11-01T10:00:00Z', timeMs: Date.UTC(2026, 10, 1, 10), turn: 3, channel: 'unknown', fromFeed: true },
+      { sender: BOB, text: 'hi', turn: null, channel: 'unknown', fromFeed: true },
+      { sender: null, senderName: 'Ann', text: 'by name', turn: null, channel: 'unknown', fromFeed: true },
     ]);
   });
 
@@ -313,7 +314,7 @@ describe('feedChatLines (GameFeed)', () => {
 
   it('accepts a wrapped list; an unrecognisable shape is undefined', () => {
     expect(feedChatLines({ messages: [{ sender: 'Ann', text: 'hi', date: 5 }] })).toEqual([
-      { sender: null, senderName: 'Ann', text: 'hi', time: '5', turn: null, channel: 'unknown' },
+      { sender: null, senderName: 'Ann', text: 'hi', time: '5', turn: null, channel: 'unknown', fromFeed: true },
     ]);
     expect(feedChatLines([{ odd: 1 }])).toBeUndefined();
     expect(feedChatLines([7])).toBeUndefined();

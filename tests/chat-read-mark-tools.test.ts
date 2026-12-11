@@ -127,6 +127,19 @@ describe('warapp_mark_chat_read (#311)', () => {
     expect(JSON.stringify(p)).not.toMatch(/truce\?|push north|hello|group line|Bob/);
   });
 
+  it('#991: the local mark lists the unread messages it moves past, by ids only; none the second time', async () => {
+    const fake = warapp();
+    h = await liveHarness({ feed: [feedGame(), feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload(await h.call('warapp_mark_chat_read', { game_id: GAME, scope: 'local' }));
+    const text = JSON.stringify(p);
+    expect(text).toContain('"markedUnseen":4');
+    expect(text).toContain(`{"id":"2","fromId":${Number(BOB.feed)},"channel":"private"`);
+    expect(text).toMatch(/markedUnseenNote/);
+    expect(text).not.toMatch(/truce\?|push north|hello|group line/);
+    const again = payload(await h.call('warapp_mark_chat_read', { game_id: GAME, scope: 'local' }));
+    expect(JSON.stringify(again)).not.toContain('markedUnseen');
+  });
+
   it('marks every channel: the highest id on each, private by counterpart, groups by id; confirmed by the list', async () => {
     const fake = warapp();
     h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler });

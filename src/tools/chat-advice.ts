@@ -156,7 +156,14 @@ export function chatReader(
         .slice(-MY_RECENT)
         .map((l) => l.text);
       return readChatMessage(
-        { text: line.text, senderId, channel: line.channel, ...(toMe ? { toMe: true } : {}), ...(myRecent.length ? { myRecent } : {}) },
+        {
+          text: line.text,
+          senderId,
+          channel: line.channel,
+          ...(toMe ? { toMe: true } : {}),
+          ...(myRecent.length ? { myRecent } : {}),
+          ...(line.id !== undefined ? { messageId: line.id } : {}),
+        },
         actx,
         { advise },
       );

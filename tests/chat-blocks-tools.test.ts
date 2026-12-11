@@ -84,6 +84,19 @@ describe('warapp_submit_turn and unread chat (#415 task 4b)', () => {
     expect(r).not.toHaveProperty('chatReviewed');
   });
 
+  it('#991: the preview carries unreadChat (advice only), and none with nothing unread', async () => {
+    let s = server();
+    h = await liveHarness({ feed: [game({ chat: QUIET })], pages: ME_PAGE, warapp: s.warapp });
+    const preview = payload<{ preview: { unreadChat?: Record<string, unknown> } }>(await h.call('warapp_submit_turn', { game_id: GAME, orders: GOOD }));
+    expect(preview.preview.unreadChat).toMatchObject({ total: 2, counts: { unknown: 2 }, note: expect.stringMatching(/Advice only/) });
+    expect(preview.preview.unreadChat).not.toHaveProperty('fromPartner');
+    await h.harness.close();
+    s = server();
+    h = await liveHarness({ feed: [game()], pages: ME_PAGE, warapp: s.warapp });
+    const quiet = payload<{ preview: Record<string, unknown> }>(await h.call('warapp_submit_turn', { game_id: GAME, orders: GOOD }));
+    expect(quiet.preview).not.toHaveProperty('unreadChat');
+  });
+
   it('the same request count with and without chat', async () => {
     const counts: number[][] = [];
     for (const chat of [undefined, THREAT]) {
