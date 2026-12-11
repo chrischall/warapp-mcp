@@ -88,3 +88,15 @@ describe('numbers: an army count on a territory (#844 item 4)', () => {
     expect(kinds('I was 5 in line at the shop')).toEqual([]);
   });
 });
+
+describe('a link token is no figure (#996/#991 review)', () => {
+  it('a sentence with no number of its own is not my numbers, whatever ids its links carry', () => {
+    expect(kinds('I keep my stack at <a t=77> for now')).not.toContain('numbers');
+    expect(kinds('my armies stay near <a b=9>')).not.toContain('numbers');
+    expect(kinds('I hold <a t=78> with my troops')).not.toContain('numbers');
+  });
+  it('a real figure beside a link still is', () => {
+    expect(kinds('I have 40 armies on <a t=77>')).toContain('numbers');
+    expect(kinds('I have 40 on <a t=77>')).toContain('numbers');
+  });
+});

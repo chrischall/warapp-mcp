@@ -341,6 +341,25 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   outcome comes from the reply, the message's reactions after it (`readSetReactionReply`): `confirmed` / `unconfirmed`
   / `accepted` (unreadable) / `unknown` (never resent); the result is name-free (counts per kind and `mine`). Sending
   an image (`UploadSharedImage` 129) is not built: the upload slots are hosted-only and scoped to state bundles.
+- **Message ids, reactions as advice, and chat that arrives mid-turn (#996, #991).** `shown()` gives every message its
+  `id` (GameMessage field 4, what `warapp_react_to_message` takes), null with `idMissing`: `gamefeed` (a line from
+  GameFeed, `ChatLine.fromFeed`, which carries no ids) or `not-in-reply`. The intent `acknowledgement` (a whole message of
+  at most 6 words opening "ok", "sounds good", "agreed", "got it", …, no question; only when nothing but small talk was
+  read, so a short "yes" to my proposal stays an acceptance) and the stance `react` (`chat-advice.ts`): an acknowledgement,
+  banter, gg or greeting from a teammate or an active or in-notice truce partner is answered with `reaction: 'thumbs-up'`;
+  anyone else's bare acknowledgement is `ignore`. `readChatMessage` adds `react` — the exact `warapp_react_to_message`
+  arguments (`game_id`, `message_id`, `reaction`; `automated: true` only with `WARAPP_CHAT_AUTOMATION` on), still
+  confirm-gated — when the message carries an id, else a reason. Emoji go out through `warapp_send_chat` byte for byte
+  (pinned with skin-tone, flag and ZWJ sequences). **#991:** `warapp_send_chat`'s result carries `newSince` (`newSinceSend`):
+  other players' messages on the conversation it went to (the channel; a private message's both directions; the group;
+  public adds private messages to me) that the chat cursor has not marked seen, from the reply the read-back already
+  decoded (no request), the newest `MAX_NEW_SINCE` (5) with ids, `fromId` (GameFeed id, from the seats kept in the state),
+  text through `untrustedBody`, and a warning line. `warapp_submit_turn`'s preview carries `unreadChat`
+  (`submitUnreadChat`: the counts of GameFeed's chat the cursor has not marked seen, and `fromPartner`, the newest of them
+  from a truce partner, cut at `PRIVATE_QUOTE_CHARS`) — advice only, never a refusal; the same preview comes through
+  check_plan's `prepare_submit`. `warapp_mark_chat_read`'s local half reports `markedUnseen` (the count it moved past
+  that the cursor had not marked seen) and `markedUnseenMessages` (the newest `MAX_PASSED_LISTED` (5), ids only: the
+  result stays text-free). Disclosure: a link token's id (`<a t=77>`) is never read as a figure of mine.
 - **Mega games: scale and pace (2026-11-23, game 45736172's 97 seats).** Above `LARGE_GAME_OPPONENTS` (16) opponents
   still playing (`src/analysis/scale.ts`, `opponentScope`) only the opponents near me — holding land within `NEAR_STEPS`
   (2) of mine, or (under fog) any in view — get their own rows: the outlook's rows, comparison and evidence (the rest

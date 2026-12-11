@@ -94,6 +94,15 @@ describe('the chat reads show images and reactions (#634)', () => {
     expect(plain).not.toHaveProperty('reactions');
   });
 
+  it('#996: every message of a web read carries its id, the one warapp_react_to_message takes', async () => {
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: warapp().handler });
+    const messages = payload(await h.call('warapp_get_chat', { game_id: GAME })).messages as Array<Record<string, unknown>>;
+    expect(messages.map((m) => m.id)).toEqual(['1', '2']);
+    expect(messages.some((m) => 'idMissing' in m)).toBe(false);
+    const inbox = textOf(await h.call('warapp_chat_inbox', { game_ids: [GAME] }));
+    expect(inbox).toContain('"id":"2"');
+  });
+
   it('warapp_chat_inbox shows them on the new messages too', async () => {
     h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: warapp().handler });
     const text = textOf(await h.call('warapp_chat_inbox', { game_ids: [GAME] }));

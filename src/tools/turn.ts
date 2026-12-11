@@ -134,7 +134,7 @@ import {
   viewArg,
 } from './common.js';
 import { lookupMeta, mintMeta } from './hints.js';
-import { chatSummary, privateToMeUnread, privateToMeWarning } from './chat.js';
+import { chatSummary, privateToMeUnread, privateToMeWarning, submitUnreadChat } from './chat.js';
 import { blockedLog, CHAT_BLOCKS_NOTE, chatSeats, planChatView, planStanding, turnChatBlocks, withBlocks } from './chat-advice.js';
 import { chatBlockLine } from '../analysis/chat-blocks.js';
 import { chatAutomationMode, chatBlocksTurnMode, type ChatBlocksTurn } from '../chat-automation.js';
@@ -5184,6 +5184,8 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
             },
           );
         }
+        // #991: always say what chat is unread (advice, never a refusal), and the newest from a truce partner.
+        const unreadChat = chatRead ? submitUnreadChat(chatRead, game, chatTruces(ledger ? ledgerTruces(ledger) : undefined, turnNumber, game.players)) : undefined;
         const chatWarnings = blocks.map((b) =>
           blocksGate === 'on'
             ? `chat_reviewed is true: ${chatBlockLine(b)}`
@@ -5647,6 +5649,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
               ...(warnings.length ? { warnings } : {}),
               ...(headroom.omittedPartners ? { headroomOmittedPartners: headroom.omittedPartners } : {}),
               ...(chatWarnings.length ? { chatWarnings } : {}),
+              ...(unreadChat ? { unreadChat } : {}),
               ...(game_note !== undefined ? { gameNote: { text: cleanNote(game_note), saved: 'once the orders are sent' } } : {}),
               // The "why" the token binds, as the decision log will keep it (names scrubbed).
               ...(override_reason !== undefined || override_by !== undefined

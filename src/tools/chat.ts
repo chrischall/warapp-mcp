@@ -574,6 +574,59 @@ const isMine = (l: ChatLine, me: ChatMe) => me !== undefined && l.sender === me.
 const cursorLines = (lines: readonly ChatLine[], me: ChatMe): CursorLine[] =>
   lines.map((l) => ({ channel: l.channel, mine: isMine(l, me), ...(l.timeMs !== undefined ? { timeMs: l.timeMs } : {}) }));
 
+/** #991: at most this many messages `newSince` lists (the newest); the rest are counted in `newSinceMore`. */
+export const MAX_NEW_SINCE = 5;
+
+/**
+ * #991: the messages of another player on the conversation a send went to — the same channel, the recipient's own
+ * messages, the group — that this machine's chat cursor has not marked seen, from the send's own reply (no request).
+ * `undefined` when there are none. Never throws.
+ */
+export async function newSinceSend(
+  ctx: Pick<LiveContext, 'dataDir'>,
+  gameId: number,
+  account: string,
+  meInGame: number | undefined,
+  lines: readonly ChatLine[],
+  to: { kind: 'public' | 'team' | 'private' | 'group'; channel: number; recipient?: number; group?: number },
+  seats: ReadonlyArray<readonly [number, number]>,
+): Promise<{ messages: Record<string, unknown>[]; more: number; warning: string } | undefined> {
+  try {
+    const me: ChatMe = meInGame === undefined ? undefined : { token: Number(account), inGameId: meInGame };
+    const { fresh } = await chatUnread(ctx, gameId, me, lines);
+    const feedOf = new Map(seats.map(([inGame, feed]) => [inGame, feed] as const));
+    const onConversation = (l: ChatLine): boolean =>
+      to.kind === 'group'
+        ? l.group === to.group
+        : to.kind === 'private'
+          ? l.channel === 'private' && (l.to === to.recipient || l.sender === to.recipient)
+          : to.kind === 'team'
+            ? l.channel === 'team' && l.team === to.channel
+            : l.channel === 'public' || (l.channel === 'private' && l.to === meInGame);
+    const hits = lines.filter((l, i) => fresh[i] && !isMine(l, me) && l.sender !== null && onConversation(l));
+    if (!hits.length) return undefined;
+    const shownHits = hits.slice(-MAX_NEW_SINCE).map((l) => ({
+      id: l.id ?? null,
+      fromId: l.sender === null ? null : (feedOf.get(l.sender) ?? null),
+      text: untrustedBody(l.text),
+      ...(l.time !== undefined ? { time: l.time } : {}),
+      channel: l.channel,
+      ...(l.group !== undefined ? { group: l.group } : {}),
+    }));
+    const senders = [...new Set(shownHits.map((m) => m.fromId).filter((x): x is number => x !== null))];
+    const n = hits.length;
+    return {
+      messages: shownHits,
+      more: n - shownHits.length,
+      warning:
+        `${n} message${n === 1 ? '' : 's'}${senders.length ? ` from player ${senders.join(', ')}` : ''} on this conversation ${n === 1 ? 'is' : 'are'} ` +
+        'not marked seen here (see `newSince`): read before acting on the turn — a reply may change the plan (#991).',
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /** The new flags and unread counts of `lines` against the stored cursor. */
 export async function chatUnread(
   ctx: Pick<LiveContext, 'dataDir'>,
@@ -621,6 +674,46 @@ export async function chatSummary(ctx: LiveContext, game: Game): Promise<PlanCha
     if (!lines) return undefined;
     const { unread, fresh } = await chatUnread(ctx, game.id, me, lines);
     return { summary: { unread, source: 'gamefeed', note: CHAT_SUMMARY_NOTE }, lines, fresh, me };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * #991: the submit preview's `unreadChat` — the counts not marked seen here (GameFeed's chat: no channels, so
+ * `unknown`) and the newest such message from a truce partner (`fromPartner`, its text cut to
+ * {@link PRIVATE_QUOTE_CHARS}) — so a partner's reply is never missed at the submit. Advice only. `undefined` with
+ * nothing unread. Never throws.
+ */
+export function submitUnreadChat(
+  read: PlanChatRead,
+  game: Game,
+  partners: ReadonlyMap<number, unknown>,
+): { counts: UnreadCounts; total: number; fromPartner?: { fromId: number; text: string; time?: string }; note: string } | undefined {
+  try {
+    const counts = read.summary.unread;
+    const total = counts.public + counts.team + counts.private + (counts.unknown ?? 0);
+    if (total === 0) return undefined;
+    const byInGame = playersByInGameId(game.players);
+    const feedIdOf = (l: ChatLine): number | undefined =>
+      l.sender === null ? undefined : (byInGame.get(l.sender) ?? game.players.find((p) => p.id === l.sender))?.id;
+    let fromPartner: { fromId: number; text: string; time?: string } | undefined;
+    for (let i = read.lines.length - 1; i >= 0; i--) {
+      const l = read.lines[i]!;
+      const id = read.fresh[i] ? feedIdOf(l) : undefined;
+      if (id === undefined || !partners.has(id)) continue;
+      const cut = l.text.length > PRIVATE_QUOTE_CHARS ? `${l.text.slice(0, PRIVATE_QUOTE_CHARS)}…` : l.text;
+      fromPartner = { fromId: id, text: untrustedBody(cut), ...(l.time !== undefined ? { time: l.time } : {}) };
+      break;
+    }
+    return {
+      counts,
+      total,
+      ...(fromPartner ? { fromPartner } : {}),
+      note:
+        'Chat not marked seen here (#991): read it with warapp_get_chat before confirming — a reply may change the plan. ' +
+        'Advice only; the orders are sent as given. A message that arrives before the confirm changes this preview.',
+    };
   } catch {
     return undefined;
   }
@@ -751,6 +844,9 @@ export function shown(
   // Territory and bonus links (`<a t=ID>` / `<a b=ID>`): rendered as their names, listed in `links`.
   const decoded = decodeChatLinks(line.text, map);
   return {
+    // #996: the id warapp_react_to_message takes; null with why (GameFeed carries none; a web reply may leave it out).
+    id: line.id ?? null,
+    ...(line.id === undefined ? { idMissing: line.fromFeed ? 'gamefeed' : 'not-in-reply' } : {}),
     from,
     fromId,
     text: untrustedBody(decoded.text),
@@ -795,7 +891,8 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
         'Read the chat of a war.app (Warzone) game. By default only what is new: the messages not yet marked seen (the newest ' +
           `${DEFAULT_LIMIT}), with the ${CHAT_CONTEXT} before the first of them for context (with nothing new, the newest ${CHAT_CONTEXT}), ` +
           'and `omitted` counting the older and newer messages left out (`view: "new"`); `since_turn` shows the messages of ' +
-          'that turn on; `limit` or `all: true` the most recent messages as before (default 50). Oldest first, each with its sender ' +
+          'that turn on; `limit` or `all: true` the most recent messages as before (default 50). Oldest first, each with its ' +
+          '`id` (what warapp_react_to_message takes; null with `idMissing` `gamefeed` or `not-in-reply`), its sender ' +
           '(`from`, a delimited name; `fromId`, the GameFeed id), `text` (delimited), `time` (plus `localTime` when WARAPP_TIMEZONE is set), `turn`, `channel` ' +
           '(`public`, `team` with its `team`, `private` with its recipient `to`, or `unknown`; a game-group message is `unknown` ' +
           'with its `group` id), `mine`, and `new` ' +
@@ -945,6 +1042,8 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
     automated?: true;
     /** #833: who reads it besides me (GameFeed ids, or `public`): a recorded propose, accept or notice widens `knownTo`. */
     readers?: 'public' | number[];
+    /** #991: the game's seats, in-game id → GameFeed id, so `newSince` names senders by GameFeed id. */
+    seats?: Array<[number, number]>;
     /** B4: the message's declared commitments, checked; recorded once it is sent. */
     commitments?: Pick<MessageCommitments, 'turn' | 'commitments' | 'players'> & { records: NonNullable<MessageCommitments['checks'][number]['record']>[] };
   }
@@ -995,6 +1094,8 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         '(ContextMint Bridge); the game is read from GameFeed first, so the GameFeed credentials are needed too. ' +
         "The result's `outcome` is `confirmed` when war.app's reply lists it as your newest message on that " +
         'channel, `accepted` when the reply cannot be read, `unconfirmed` when it does not show it. ' +
+        "Emoji go out unchanged. `newSince` lists other players' messages on this conversation not yet marked seen here, from " +
+        'the same reply (no extra request), with a warning: read them before acting on the turn. ' +
         'Whatever the message promises must be declared in `commitments` (no-attack, will-attack, notice, propose, card-play, exception, ' +
         'accept; the text is never read): each is checked against this turn\'s plan (re-planned in the call, or the ' +
         'orders already submitted) and the agreement ledger, a commitment they do not carry refuses the send, and once ' +
@@ -1382,6 +1483,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
             ...(auto ? { automated: true as const } : {}),
             readers,
             account,
+            seats: [...playersByInGameId(game.players)].map(([inGame, p]): [number, number] => [inGame, p.id]),
             ...(promised
               ? {
                   commitments: {
@@ -1395,7 +1497,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
           } satisfies ChatState,
         };
       },
-      async execute({ gameId, text, kind, channel, recipient, group, meInGame, account, commitments, automated, readers }: ChatState) {
+      async execute({ gameId, text, kind, channel, recipient, group, meInGame, account, commitments, automated, readers, seats }: ChatState) {
         await requireApprovedAccount(ctx, account);
         const to: string | Array<{ id: number; name: string }> =
           group?.recipients ?? recipient?.name ?? (kind === 'team' ? `your team (team ${channel})` : 'everyone in the game');
@@ -1490,6 +1592,8 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
           : {};
         const base = { status: 'sent' as const, game: gameId, channel: kind, to, ...groupOut, ...marked };
         let reply: ReplyEnvelope | undefined;
+        /** #991: the reply's message list, kept for `newSince`. */
+        let replyLines: ChatLine[] | undefined;
         let retried = 0;
         const result = await sendAndVerify({
           send: async () => {
@@ -1550,6 +1654,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
           readBack: async () => {
             const lines = reply ? readSendChatReply(await ctx.bundle(), reply.body) : undefined;
             if (!lines) throw new Error('the reply could not be read');
+            replyLines = lines;
             return lines;
           },
           // A reply this server cannot read: war.app's acceptance is all there is.
@@ -1577,8 +1682,14 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         });
         // How the new group's id was read, before anything the send itself warns of.
         const warning = [created?.warning, 'warning' in result ? result.warning : undefined].filter(Boolean).join(' ');
-        const sent = retried ? { ...result, retriedAfterCreate: retried } : result;
-        const out = warning ? { ...sent, warning } : sent;
+        const sent0 = retried ? { ...result, retriedAfterCreate: retried } : result;
+        // #991: what came on this conversation that this machine has not marked seen, from the reply already read.
+        const fresh = replyLines
+          ? await newSinceSend(ctx, gameId, account, meInGame, replyLines, { kind, channel, ...(recipient ? { recipient: recipient.id } : {}), ...(groupId !== undefined ? { group: groupId } : {}) }, seats ?? [])
+          : undefined;
+        const sent = fresh ? { ...sent0, newSince: fresh.messages, ...(fresh.more ? { newSinceMore: fresh.more } : {}) } : sent0;
+        const allWarnings = [fresh?.warning, warning].filter(Boolean).join(' ');
+        const out = allWarnings ? { ...sent, warning: allWarnings } : sent;
         if (!commitments) return out;
         // B4: a message war.app confirmed or accepted made its promises: record them as mine. Otherwise
         // whether it went out is open, and so is whether the promises were made.
