@@ -1021,12 +1021,12 @@ describe('targeted card play orders (bundle writers, UNVERIFIED live)', () => {
 });
 
 describe('targeted and unverified card plays (#296)', () => {
-  it('Airlift (#296), Diplomacy (#369), Reconnaissance (#443) and Gift (#435) are targeted cards whose encodings are verified live; every other targeted card stays unverified', () => {
+  it('Airlift (#296), Diplomacy (#369), Reconnaissance (#443), Gift (#435) and Sanctions (2026-12-11) are targeted cards whose encodings are verified live; every other targeted card stays unverified', () => {
     expect([...TARGETED_CARD_PLAYS].sort()).toEqual(
       ['Airlift', 'Bomb', 'Diplomacy', 'EmergencyBlockade', 'Gift', 'Reconnaissance', 'Sanctions', 'Spy', 'Surveillance'].sort(),
     );
     expect([...UNVERIFIED_CARD_PLAYS].sort()).toEqual(
-      ['Bomb', 'EmergencyBlockade', 'Sanctions', 'Spy', 'Surveillance'].sort(),
+      ['Bomb', 'EmergencyBlockade', 'Spy', 'Surveillance'].sort(),
     );
     for (const kind of UNVERIFIED_CARD_PLAYS) expect(TARGETED_CARD_PLAYS.has(kind), kind).toBe(true);
   });
