@@ -1228,6 +1228,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and a test in `tests/known-mods.test.ts`. Its settings and public data then show by themselves. Write code only when the
   mod changes a rule the planner models and the owner asks for it (as Diplomacy 2's alliances); even then read the
   mod's tables through the shared reader, never a second request.
+- **Cards in effect, listed and enforced (#997).** `activeCardsView` (`src/tools/card-effects.ts`) lists every card the
+  board's ActiveCards carry, sure or not: `card`, `playedBy`, a Diplomacy card's `players` or a Sanctions `target` (GameFeed
+  ids, `null` for one the game does not seat), `fromTurn` (`untilTurn` − the game's Duration for the card, `cardDuration`)
+  and `untilTurn`, `onMe`, and `relied` (`cardsInEffect` is sure of it). warapp_get_game carries it as `activeCards` (with
+  `unsure` and the note, from `readCardState`'s one read), warapp_plan_turn's lean and full views as `activeCards` (rows /
+  the whole view), its `structured` answer and so the turn queue as one line (`activeCardsLine`). A Diplomacy card with me
+  the decoder is sure of cancels my attacks on that player in the simulator: warapp_check_plan passes
+  `blockedAttacks` (me → each partner) to `stressPlan`, so such an attack runs as doing nothing (`limitedBy: 'diplomacy'`,
+  in `shortOrders`) with a warning naming it; warapp_submit_turn's `attacks` mark it `blockedByCard: "Diplomacy, until
+  turn N"` (never `sure`, left out of the hopeless warning) with a warning. One way only: the partner's replies are still
+  tried, since the decoder is confirmed live once. A card the decoder is not sure of changes nothing.
 - **Cards (`src/cards.ts`).** The hand is read from the live board (`LatestGameInfo` standing →
   my in-game id → GUID → card instance, by bundle type name); the card **type is `Gb`, the LAST
   integer field** (the base reader sets it last) and a Reinforcement card's armies are `tc`, the

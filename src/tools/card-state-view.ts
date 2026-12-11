@@ -4,11 +4,14 @@
 import { cardState, type CardState } from '../card-state.js';
 import type { Game } from '../normalize.js';
 import { handOwners } from './card-advice.js';
+import { activeCardsView, type ActiveCardsView } from './card-effects.js';
 import { currentTurn } from './common.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
 
 export interface CardStateRead {
   cards?: CardState;
+  /** #997: every card in effect on the board (Diplomacy, Sanctions, …), sure or not; absent when none. */
+  activeCards?: ActiveCardsView;
   /** Why the card state was not read (the live board failed, or my seat is unknown). */
   cardsUnread?: string;
 }
@@ -27,7 +30,8 @@ export async function readCardState(ctx: LiveContext, game: Game, info?: unknown
     if (!me) return { cardsUnread: 'the signed-in account holds no seat in this game, or could not be read' };
     const read = info ?? (await readLatestBoard(ctx, game.id)).info;
     const cards = cardState(read, handOwners(game, me), game.settings, currentTurn(game));
-    return cards ? { cards } : {};
+    const activeCards = activeCardsView(game, me, currentTurn(game), read);
+    return { ...(cards ? { cards } : {}), ...(activeCards ? { activeCards } : {}) };
   } catch (e) {
     return { cardsUnread: e instanceof Error ? e.message : String(e) };
   }

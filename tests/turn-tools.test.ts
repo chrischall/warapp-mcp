@@ -3331,6 +3331,42 @@ describe('cards in effect in the turn tools (PLAN-TEAMS D3, unverified decoder)'
     expect(p.safeIfTruceHolds).not.toBeUndefined();
   });
 
+  it('#997: warapp_check_plan runs an attack a Diplomacy card cancels as doing nothing, and says so', async () => {
+    h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([dip(4)]) }) });
+    const orders = [{ kind: 'deploy', territory: 159, armies: 5 }, { kind: 'move', from: 159, to: 158, armies: 10 }];
+    const p = payload<{ warnings: string[]; plan: { captures: unknown[]; shortOrders: Array<{ limitedBy?: string }> } }>(
+      await h.call('warapp_check_plan', { game_id: GAME, orders, view: 'full' }),
+    );
+    expect(p.warnings.join('\n')).toMatch(/A Diplomacy card in effect cancels this attack: order 2 \(territory 159 → 158, player \d+: Diplomacy, until turn 5\)/);
+    expect(p.plan.captures).toEqual([]);
+    expect(p.plan.shortOrders).toEqual([expect.objectContaining({ limitedBy: 'diplomacy' })]);
+  });
+
+  it('#997: warapp_submit_turn marks an attack a Diplomacy card cancels blockedByCard, never sure', async () => {
+    h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([dip(4)]) }) });
+    const res = await h.call('warapp_submit_turn', {
+      game_id: GAME,
+      orders: [{ kind: 'deploy', territory: 159, armies: 5 }, { kind: 'move', from: 159, to: 158, armies: 10 }],
+      break_agreement: true,
+    });
+    const text = JSON.stringify(res.isError ? textOf(res) : payload(res));
+    expect(text).toMatch(/"blockedByCard":"Diplomacy, until turn 5"/);
+    expect(text).toMatch(/a card in effect \(Diplomacy, until turn 5\) cancels this attack/);
+    expect(text).not.toMatch(/"sure":true/);
+  });
+
+  it('#997: warapp_plan_turn and warapp_get_game list every card in effect, sure or not', async () => {
+    h = await liveHarness({ feed: [game('Playing'), game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([dip(4), san(9)]) }) });
+    const lean = payload<{ activeCards?: Array<Record<string, unknown>> }>(await h.call('warapp_plan_turn', { game_id: GAME }));
+    expect(lean.activeCards).toEqual([
+      { card: 'Diplomacy', playedBy: Number(BOB.feed), players: [Number(ANN.feed), Number(BOB.feed)], fromTurn: 3, untilTurn: 5, onMe: true, relied: true },
+      { card: 'Sanctions', playedBy: Number(BOB.feed), target: Number(ANN.feed), fromTurn: 9, untilTurn: 10, onMe: true, relied: false },
+    ]);
+    const g = payload<{ activeCards?: { cards: unknown[]; unsure?: string[]; note: string } }>(await h.call('warapp_get_game', { game_id: GAME }));
+    expect(g.activeCards?.cards).toHaveLength(2);
+    expect(g.activeCards?.unsure?.join('\n')).toMatch(/Sanctions/);
+  });
+
   it('#375: avoid_territories and avoid_players keep warapp_plan_turn off them and make warapp_check_plan warn', async () => {
     h = await liveHarness({ feed: [game('Playing')], pages: ME_PAGE, warapp: routes({ [Method.GetLatestGameInfo]: withActive([]) }) });
     const attacked = (p: EffectPayload) =>
