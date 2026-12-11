@@ -137,4 +137,72 @@ describe('warapp_close_finished_game (#523)', () => {
     expect(p).toMatchObject({ status: 'already-closed', outcome: 'confirmed', sent: false });
     expect(s.sent).toEqual([]);
   });
+
+  // #877: several games in one call. The play loop closed games one call each (170 calls, 152 back to back).
+  describe('game_ids (#877)', () => {
+    const OTHER = 4018;
+    const THIRD = 4019;
+    const feedFor = (id: number, state = 'Finished', myState = 'SurrenderAccepted', seated = true) => ({ ...feedGame(state, myState, seated), id: String(id) });
+    const listedAs = (id: number, seen: boolean): SyntheticGame => ({ ...listed(seen), id });
+
+    it('plans each game once, skips what one game would refuse, answers already closed, and sends the rest under one confirmation', async () => {
+      // GameFeed answers in call order: the preview's plan reads the three games, the confirm's plan reads them again.
+      const games = [feedFor(GAME_ID), feedFor(OTHER, 'Playing', 'Playing'), feedFor(THIRD)];
+      const s = server([
+        [listedAs(GAME_ID, false), listedAs(THIRD, true)],
+        [listedAs(GAME_ID, false), listedAs(THIRD, true)],
+        [listedAs(GAME_ID, true), listedAs(THIRD, true)],
+      ]);
+      h = await liveHarness({ pages: SIGNED_IN, feed: [...games, ...games], warapp: s.warapp });
+      const preview = payload(await h.call('warapp_close_finished_game', { game_ids: [GAME_ID, OTHER, THIRD] }));
+      expect(preview.confirmToken).toEqual(expect.any(String));
+      expect(s.sent).toEqual([]);
+      const p = payload(await h.call('warapp_close_finished_game', { game_ids: [GAME_ID, OTHER, THIRD], confirmToken: preview.confirmToken }));
+      expect(s.sent).toEqual([{ gameId: GAME_ID, left: 0 }]);
+      expect(p).toMatchObject({
+        status: 'closed',
+        outcome: 'confirmed',
+        games: [{ id: GAME_ID, status: 'closed', outcome: 'confirmed' }],
+        alreadyClosed: [THIRD],
+        skipped: [{ gameId: OTHER, reason: expect.stringMatching(/not finished/) }],
+      });
+    });
+
+    it('answers at once, nothing sent and no token, when every game is closed already or refused', async () => {
+      const s = server([[listedAs(GAME_ID, true)]]);
+      h = await liveHarness({ pages: SIGNED_IN, feed: [feedFor(GAME_ID), feedFor(OTHER, 'Playing', 'Playing')], warapp: s.warapp });
+      const res = await h.call('warapp_close_finished_game', { game_ids: [GAME_ID, OTHER] });
+      expect(res.isError).toBeFalsy();
+      const p = payload(res);
+      expect(p).toMatchObject({ status: 'nothing-to-close', sent: false, alreadyClosed: [GAME_ID], skipped: [{ gameId: OTHER }] });
+      expect(p.confirmToken).toBeUndefined();
+      expect(s.sent).toEqual([]);
+    });
+
+    it('reports each game unconfirmed when the list still shows it unseen', async () => {
+      const games = [feedFor(GAME_ID), feedFor(THIRD)];
+      const lists = [listedAs(GAME_ID, false), listedAs(THIRD, false)];
+      const s = server([lists, lists, [listedAs(GAME_ID, true), listedAs(THIRD, false)]]);
+      h = await liveHarness({ pages: SIGNED_IN, feed: [...games, ...games], warapp: s.warapp });
+      const p = payload(await confirmed({ game_ids: [GAME_ID, THIRD] }));
+      expect(s.sent.map((x) => x.gameId)).toEqual([GAME_ID, THIRD]);
+      expect(p).toMatchObject({
+        status: 'unconfirmed',
+        outcome: 'unconfirmed',
+        games: [
+          { id: GAME_ID, status: 'closed', outcome: 'confirmed' },
+          { id: THIRD, status: 'unconfirmed', outcome: 'unconfirmed' },
+        ],
+      });
+    });
+
+    it('refuses both game_id and game_ids, or neither', async () => {
+      h = await liveHarness({ pages: SIGNED_IN, feed: [FINISHED] });
+      for (const args of [{}, { game_id: GAME_ID, game_ids: [GAME_ID] }]) {
+        const res = await h.call('warapp_close_finished_game', args);
+        expect(res.isError).toBe(true);
+        expect(textOf(res)).toMatch(/game_id.*game_ids|exactly one/i);
+      }
+    });
+  });
 });

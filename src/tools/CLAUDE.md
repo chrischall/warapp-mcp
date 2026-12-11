@@ -914,7 +914,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and a second call found it already closed with nothing sent). A game the list already shows closed is answered at once,
   not refused (the play loop met 182 such refusals): `status: 'already-closed'`, outcome `confirmed`, `sent: false`, no
   preview or token — `settled()` in `src/tools/write-kit.ts`, which a gated write's `plan` throws only when the request
-  would change nothing; every send keeps the gate.
+  would change nothing; every send keeps the gate. #877: `game_ids` (≤ `MAX_CLOSE_GAMES`, 20) closes several games under one confirmation: each is planned as one
+  game is (one games-list read shared), a game it would refuse is `skipped` with its reason, one already closed is
+  `alreadyClosed`, the rest are sent one by one (a war.app refusal marks that game `refused` and goes on; a request with
+  no answer marks it `unknown` and the rest `not-sent`) and read back from one list read, an outcome per game in `games`;
+  nothing left to send answers `nothing-to-close` at once, no token. `game_id` alone answers exactly as before.
 - **Templates and creating games (#635, `src/templates.ts`, `src/tools/templates.ts`; all read from the client bundle,
   UNVERIFIED live; docs/WEB-PROTOCOL.md "Templates and creating games").** `warapp_list_templates` (read-only) reads
   `GetTemplates` (134, type 2: my saved templates) or `GetTemplatesByID` (135) → `GameTemplateInfo` by type name and
