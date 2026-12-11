@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { trackOpponents, type TurnBoard } from '../../src/analysis/opponents.js';
+import { tookFromMe, trackOpponents, type TurnBoard } from '../../src/analysis/opponents.js';
 import { QUIET_DEPLOY_MAX, QUIET_DEPLOY_SHARE, QUIET_DEPLOY_TURNS, quietBorder, quietFloor } from '../../src/analysis/plan/threats.js';
 import { planTurn, type PlanInput, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
 import type { GameMap } from '../../src/normalize.js';
@@ -36,6 +36,9 @@ describe('quietBorder: the last 3 observed turns, in a row and fresh, each at mo
     expect(quietBorder({ lastTurn: 7, turns: [t(4, 0), t(5, 0), { from: 6, to: 8, topUp: 0 }] })).toBeNull();
     expect(quietBorder({ lastTurn: 8, turns: [t(4, 0), t(5, 0), t(6, 0)] })).toBeNull();
     expect(quietBorder({ lastTurn: 7, turns: [t(4, 0), t(5), t(6, 0)] })).toBeNull();
+  });
+  it('a turn it took land of mine breaks the run, its top-up read 0 or not (#987)', () => {
+    expect(quietBorder({ lastTurn: 7, turns: [t(4, 0), { ...t(5, 0), tookFromMe: true }, t(6, 0)] })).toBeNull();
   });
 });
 
@@ -121,6 +124,18 @@ describe('the Italy corner: a stack beside a quiet border spreads its surplus', 
     // T232 is sized against the whole ~39 deploy (the ~43 threat), not half of it. (#774: on my army lead its
     // stack is then taken sure against player 20's ~13 share, so what stays on T232 is no longer that size.)
     expect(p.rationale.join('\n')).toMatch(/Deploy \d+ to T232 \(#232\) so it holds \(protects \+6\.4\): \d+ armies need \d+ to take, above the ~43 threat/);
+  });
+
+  it('an opponent that deploys and attacks me out of its stack is not quiet (#987)', () => {
+    // Same quiet stack, but on turn 6 it takes T233 from me: its stack beside me read no growth, yet it attacked me.
+    const h = history([1, 0, 0]).map((x) =>
+      x.turn < 6 ? x : { ...x, board: { ...x.board, territories: x.board.territories.map((tt) => (tt.territoryId === 233 ? player(233, FOE, 1) : tt)) } },
+    );
+    expect(tookFromMe(h[1]!.board, h[2]!.board, FOE, ME)).toBe(true);
+    expect(tookFromMe(h[2]!.board, h[3]!.board, FOE, ME)).toBe(false);
+    const tr = trackOpponents(g, h, ME, STD).find((x) => x.playerId === FOE)!;
+    expect(tr.turns.find((x) => x.to === 6)).toMatchObject({ tookFromMe: true });
+    expect(plan(h).rationale.join('\n')).not.toContain('a quiet border');
   });
 
   it('two turns of evidence are not enough, nor an explicit enemy deploy', () => {

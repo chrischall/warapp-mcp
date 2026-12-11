@@ -502,18 +502,19 @@ export const quietFloor = (deploy: number) => Math.ceil(Math.max(0, deploy) * QU
  * top-up beside my land (`ObservedTurn.topUp`: a stack of its beside mine in view with armies on both
  * boards) of at most {@link QUIET_DEPLOY_MAX}. Then it is read like #420's quiet neighbour: every border
  * of mine facing it is sized at its stacks there plus its largest top-up seen, not its whole deploy, and
- * what stands above that is free for captures. `null` when the run is shorter, broken or louder.
+ * what stands above that is free for captures. `null` when the run is shorter, broken or louder, or (#987) when it
+ * took a territory of mine on any turn of the run.
  */
 export function quietBorder(tr: {
   lastTurn: number;
-  turns: readonly { from: number; to: number; topUp?: number }[];
+  turns: readonly { from: number; to: number; topUp?: number; tookFromMe?: true }[];
 }): { deployTurns: number; most: number } | null {
   const run = tr.turns.slice(-QUIET_DEPLOY_TURNS);
   if (run.length < QUIET_DEPLOY_TURNS || run[run.length - 1]!.to !== tr.lastTurn) return null;
   for (let i = 0; i < run.length; i++) {
     const t = run[i]!;
     if (t.to !== t.from + 1 || (i > 0 && run[i - 1]!.to !== t.from)) return null;
-    if (t.topUp === undefined || t.topUp > QUIET_DEPLOY_MAX) return null;
+    if (t.topUp === undefined || t.topUp > QUIET_DEPLOY_MAX || t.tookFromMe) return null;
   }
   return { deployTurns: run.length, most: Math.max(...run.map((t) => t.topUp!)) };
 }
