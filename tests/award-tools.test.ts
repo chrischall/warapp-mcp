@@ -259,14 +259,15 @@ describe('warapp_plan_turn — the award of picks in a team game (C2)', () => {
     expect(p.award!.notes.join(' ')).not.toMatch(/another player's start/);
   });
 
-  it("a fogged lost pick stays an opponent's start, and the note says team vision is unverified", async () => {
+  it("a fogged lost pick is an opponent's start, and the note says team vision is verified", async () => {
     const dir = tmp();
     await writePickList(dir, GAME, ME, [159, 158, 161, 157, 135, 9001]);
     h = await live(board(), teamGame(), dir);
     const p = await plan(h);
     expect(ids(p.award!.opponentStarts)).toEqual([158]);
     expect(ids(p.award!.teammateStarts!)).toEqual([]);
-    expect(p.award!.notes.join(' ')).toMatch(/an opponent's start.*unverified/);
+    expect(p.award!.notes.join(' ')).toMatch(/an opponent's start.*team vision is verified/);
+    expect(p.award!.notes.join(' ')).not.toMatch(/unverified/);
   });
 });
 

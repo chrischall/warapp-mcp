@@ -36,8 +36,8 @@ export interface AwardReading {
   opponentStarts: number[];
   /**
    * A team game only (C2): the starts the award proves that the first board shows as a teammate's,
-   * in list order. A fogged one stays in `opponentStarts` (whether teammates see each other's
-   * territories is unverified).
+   * in list order. A fogged one stays in `opponentStarts` (team vision verified live 2026-12-11, #722: a
+   * teammate's territory always shows).
    */
   teammateStarts?: number[];
   /** Two players: `opponentStarts` is every start the opponent has. */
