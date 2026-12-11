@@ -783,7 +783,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   **Scaled by the stakes (#999, 2026-12-10):** on a big map with a third of a 1v1 opponent's frontier in view it fired on
   nearly every attack, 1–3-army grabs of 0–1-army territories included, and turn agents skipped it. A strike sending a
   known amount of at most `thinSmallBound(income)` — `THIN_SMALL_ARMIES` (3) or `THIN_SMALL_INCOME_SHARE` (a tenth) of my
-  income, rounded down, whichever is more — gets no line of its own: the small ones short of their thin size are one
+  income, rounded down, whichever is more, never above `THIN_SMALL_MAX` (20) — gets no line of its own: the small ones short of their thin size are one
   summary line (`thinSmallSummary`: count, players, armies at risk in all, the first `THIN_SMALL_LISTED` (8) by id with
   what each sends, "(#970, #999)"), and a small one sending enough says nothing. The planner (planPass) does this; the
   sure strikes (#813) keep a line each (they are sized for a whole deploy, never small in practice); check_plan through

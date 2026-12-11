@@ -230,12 +230,14 @@ export function thinShortWarning(name: string, s: ThinSizing, need: number | nul
 export const THIN_SMALL_ARMIES = 3;
 /** …or at most this share of my income, rounded down (#999: a tenth is not yet material). */
 export const THIN_SMALL_INCOME_SHARE = 0.1;
+/** …but never more than this many armies: a big income's tenth is no small strike (#999 review: 124 on 1,247). */
+export const THIN_SMALL_MAX = 20;
 /** The summary names at most this many small strikes; the rest are counted. */
 export const THIN_SMALL_LISTED = 8;
 
 /** The most a strike may send and still be small (#999). */
 export const thinSmallBound = (income: number): number =>
-  Math.max(THIN_SMALL_ARMIES, Math.floor(THIN_SMALL_INCOME_SHARE * Math.max(0, income)));
+  Math.max(THIN_SMALL_ARMIES, Math.min(THIN_SMALL_MAX, Math.floor(THIN_SMALL_INCOME_SHARE * Math.max(0, income))));
 
 /** Whether a strike sending `sent` (a known amount) is small on an income of `income` (#999). */
 export const isSmallThinStrike = (sent: number, income: number, percent = false): boolean => !percent && sent <= thinSmallBound(income);
@@ -262,7 +264,7 @@ export function thinSmallSummary(small: readonly SmallThinStrike[], income: numb
   return (
     `${n} small strike${n === 1 ? '' : 's'} on a thin read (player${players.length === 1 ? '' : 's'} ${players.join(', ')}), ` +
     `${total} arm${total === 1 ? 'y' : 'ies'} at risk in all: ${listed.join(', ')}${more}. Each sends at most ${thinSmallBound(income)} ` +
-    `(${THIN_SMALL_ARMIES} armies or a tenth of my income) and is short of what the fog may hide, but loses little if it fails (#970, #999).`
+    `(${THIN_SMALL_ARMIES} armies or a tenth of my income, at most ${THIN_SMALL_MAX}) and is short of what the fog may hide, but loses little if it fails (#970, #999).`
   );
 }
 

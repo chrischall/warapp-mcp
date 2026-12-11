@@ -271,7 +271,7 @@ describe('#970 in the planner: warn only, the orders unchanged', () => {
     const sent = attacked(p, 5)!.armies;
     expect(sent).toBeLessThanOrEqual(3);
     expect(thinWarnings(p)).toEqual([
-      `1 small strike on a thin read (player 20), ${sent} arm${sent === 1 ? 'y' : 'ies'} at risk in all: T5 (#5) ${sent}. Each sends at most 3 (3 armies or a tenth of my income) and is short of what the fog may hide, but loses little if it fails (#970, #999).`,
+      `1 small strike on a thin read (player 20), ${sent} arm${sent === 1 ? 'y' : 'ies'} at risk in all: T5 (#5) ${sent}. Each sends at most 3 (3 armies or a tenth of my income, at most 20) and is short of what the fog may hide, but loses little if it fails (#970, #999).`,
     ]);
   });
 
@@ -303,6 +303,9 @@ describe('#999: the warning scales with the stakes', () => {
     expect(thinSmallBound(0)).toBe(3);
     expect(thinSmallBound(39)).toBe(3);
     expect(thinSmallBound(50)).toBe(5);
+    // A big income's tenth is capped: 124 armies on 1,247 is no small strike.
+    expect(thinSmallBound(1247)).toBe(20);
+    expect(isSmallThinStrike(124, 1247)).toBe(false);
     expect(isSmallThinStrike(3, 10)).toBe(true);
     expect(isSmallThinStrike(4, 10)).toBe(false);
     expect(isSmallThinStrike(5, 50)).toBe(true);

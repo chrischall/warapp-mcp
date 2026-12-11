@@ -842,7 +842,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   its stacks beside it moving in, a stack on each neighbour the fog hides, its deploy at the high end of its thin range;
   no Local Deployment bound — and say "Attack on X: thin read on player P (N% of its frontier): this strike assumes …,
   T in all: K take it then, and these orders send S (#970)." (or that the S sent take it even so; a percentage order
-  says its amount is not known in advance). One line per target in `warnings`, except (#999) a strike sending a known amount of at most 3 armies or a tenth of my income: those short of their size are one summary line, those sending enough say nothing (`thinCheckLines`, src/analysis/CLAUDE.md); no lean family folds it. The planner
+  says its amount is not known in advance). One line per target in `warnings`, except (#999) a strike sending a known amount of at most 3 armies or a tenth of my income (never above 20): those short of their size are one summary line, those sending enough say nothing (`thinCheckLines`, src/analysis/CLAUDE.md); no lean family folds it. The planner
   warns the same way and changes no order: warn only (owner decision 2026-12-06), since dropping such strikes lost the
   3-player FFA arena under fog with big bonuses (legacy better on outcome 9/2, standing 30/11); a cap on the hidden
   allowance from the armies received less those seen is the open step before any sizing change (src/analysis/CLAUDE.md).
