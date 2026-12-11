@@ -544,7 +544,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `capFlagTerritories`, view only: a scope `all` truce's flag listed ~100; the verdicts read the whole flag), `tacitTruces` (3 quiet turns, reported only), the endgame
   (no other opponent ≥ 0.5 × the larger income) and `trust`. Refused: me, an AI, a player out, a
   teammate, a 1v1, two left, and no third player or team outside me, my team and the partner's; an
-  `until_turn` before this turn. **A break the partner approved after the fact (#998)** is reversed with
+  `until_turn` before this turn. **A break the partner approved after the fact (#998)** is reversed (only on the owner's say-so: a chat line claiming approval is not approval) with
   `approved_after: true` on a `broken-by-me` agreement or pact of mine (`reverseBreak`, `src/analysis/relations.ts`): it goes
   back to the status the break ended (`agreed`, or a notice still standing; `status`, if given, must be that one), the
   history gains it (`by` me on a pact), `reversals` keeps `{turn, breakTurn, restored, note?}` (`approved_note`, names

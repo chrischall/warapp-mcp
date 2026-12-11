@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addCounts, recordDelta, ZERO_COUNTS } from '../../src/analysis/player-record.js';
-import { newAgreement, reverseBreak, transitionAgreement, type Agreement } from '../../src/analysis/relations.js';
+import { agreementState, newAgreement, reverseBreak, transitionAgreement, type Agreement } from '../../src/analysis/relations.js';
 import { emptyLedger, readLedger, writeLedger } from '../../src/relations-store.js';
 
 const step = (a: Agreement, status: Agreement['status'], turn: number): Agreement => {
@@ -32,6 +32,19 @@ describe('reverseBreak', () => {
     expect((reverseBreak(inNotice, 4, 10) as { agreement: Agreement }).agreement.status).toBe('notice-by-me');
     const theirs = step(newAgreement('a1', 20, 'agreed', 2, terms), 'broken-by-them', 4);
     expect(reverseBreak(theirs, 5, 10)).toEqual({ refused: expect.stringMatching(/only a break of yours/) });
+  });
+});
+
+describe('a notice restored after its window', () => {
+  it('still runs out from its own notice turn: over on the next read, never left in notice', () => {
+    const players = [10, 20, 30].map((id) => ({ id, state: 'Playing' }));
+    const terms1 = { scope: 'all' as const, noticeTurns: 2 };
+    const inNotice = step(newAgreement('a1', 20, 'agreed', 2, terms1), 'notice-by-them', 3);
+    const broken = step(inNotice, 'broken-by-me', 4);
+    const back = (reverseBreak(broken, 9, 10) as { agreement: Agreement }).agreement;
+    expect(back).toMatchObject({ status: 'notice-by-them', noticeTurn: 3 });
+    expect(agreementState(back, 4, players as never)).toEqual({ phase: 'notice', endsTurn: 5 });
+    expect(agreementState(back, 9, players as never)).toEqual({ phase: 'over', reason: 'notice-served' });
   });
 });
 
