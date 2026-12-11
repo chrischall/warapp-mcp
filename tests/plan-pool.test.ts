@@ -12,7 +12,9 @@ import {
   HOSTED_PLAN_SHARED_HEAP_MB,
   inProcessPlanPool,
   planHeapMb,
+  planJobLine,
   PLAN_MAX_HEAP_MB,
+  planRetryHeapMb,
   planPool,
   planPoolLine,
   planPoolMode,
@@ -32,7 +34,12 @@ parentPort.on('message', (m) => {
   if (m.kind === 'spin') { for (;;) {} }
   if (m.kind === 'exit') process.exit(3);
   if (m.kind === 'boom') return parentPort.postMessage({ id: m.id, ok: false, message: 'kaboom' });
-  parentPort.postMessage({ id: m.id, ok: true, result: { echo: m.payload, at: Date.now() } });
+  if (m.kind === 'hog') {
+    const keep = [];
+    while (keep.length * 0.8 < m.payload) keep.push(new Array(100000).fill(1.5));
+    return parentPort.postMessage({ id: m.id, ok: true, result: { echo: keep.length }, heapMb: 77 });
+  }
+  parentPort.postMessage({ id: m.id, ok: true, result: { echo: m.payload, at: Date.now() }, heapMb: 5 });
 });
 `;
 
@@ -174,6 +181,81 @@ describe('#1066 follow-up: more than one worker, so a small game never waits beh
     expect(planHeapMb({ ...hosted, WARAPP_PLAN_WORKERS: '4' })).toBe(96);
     expect(planHeapMb({ ...hosted, WARAPP_PLAN_MAX_HEAP_MB: '400' })).toBe(400);
     expect(planHeapMb({})).toBe(PLAN_MAX_HEAP_MB);
+  });
+});
+
+describe('#1068 review: memory', () => {
+  it('a stopped worker keeps its lane until the thread is gone, so two heaps never overlap in one lane', async () => {
+    pool = workerPlanPool(stubFile(), { workers: 1 });
+    const stop = new AbortController();
+    const spinning = run(pool, 'spin', null, stop.signal);
+    await new Promise((r) => setTimeout(r, 30));
+    const next = run(pool, 'echo', 'next');
+    stop.abort();
+    // The next job would start in a microtask, before the stopped thread's exit event (a later turn of the loop).
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(pool.live).toBe(1);
+    await expect(spinning).rejects.toBeInstanceOf(PlanWorkStopped);
+    await expect(next).resolves.toMatchObject({ echo: 'next' });
+    expect(pool.live).toBe(1);
+  });
+
+  it('a job that runs out of memory runs once more, alone, at the retry heap', async () => {
+    const done: { kind: string; retried?: boolean; limitMb: number }[] = [];
+    pool = workerPlanPool(stubFile(), { workers: 2, maxHeapMb: 32, retryHeapMb: 160, onJobDone: (d) => done.push(d) });
+    await expect(run(pool, 'hog', 60)).resolves.toMatchObject({ echo: expect.any(Number) });
+    expect(done).toEqual([expect.objectContaining({ kind: 'hog', retried: true, limitMb: 160 })]);
+  });
+
+  it('without a retry heap it fails as before, saying the limit', async () => {
+    pool = workerPlanPool(stubFile(), { workers: 2, maxHeapMb: 32 });
+    await expect(run(pool, 'hog', 60)).rejects.toThrow(/ran out of memory \(its limit is 32 MB/);
+  });
+
+  it('the retry waits for the other worker to finish, and nothing starts beside it', async () => {
+    pool = workerPlanPool(stubFile(), { workers: 2, maxHeapMb: 32, retryHeapMb: 160 });
+    const stop = new AbortController();
+    const other = run(pool, 'spin', null, stop.signal);
+    const hog = run(pool, 'hog', 60);
+    const settled = (p: Promise<unknown>) => Promise.race([p.then(() => 'done', () => 'failed'), new Promise((r) => setTimeout(() => r('pending'), 300))]);
+    expect(await settled(hog)).toBe('pending');
+    stop.abort();
+    await expect(other).rejects.toBeInstanceOf(PlanWorkStopped);
+    await expect(hog).resolves.toMatchObject({ echo: expect.any(Number) });
+    await expect(run(pool, 'echo', 'after')).resolves.toMatchObject({ echo: 'after' });
+  });
+
+  it("reports each job's duration and the worker's heap; the log line says both", async () => {
+    const done: unknown[] = [];
+    pool = workerPlanPool(stubFile(), { maxHeapMb: 64, onJobDone: (d) => done.push(d) });
+    await run(pool, 'echo', 1);
+    expect(done).toEqual([expect.objectContaining({ kind: 'echo', heapMb: 5, limitMb: 64 })]);
+    expect(planJobLine({ kind: 'planTurn', ms: 61_234, heapMb: 180, limitMb: 192 })).toBe('[warapp] plan job planTurn 61.2 s, worker heap 180 MB of 192');
+    expect(planJobLine({ kind: 'stressPlan', ms: 900, limitMb: 256, retried: true })).toMatch(/heap unread \(run again alone after running out of memory\)$/);
+  });
+
+  it('the retry heap: hosted with two or more workers and no heap set, the one-worker heap', () => {
+    const hosted = { MCP_HOST_METER_FILE: '/tmp/meter' };
+    expect(planRetryHeapMb(hosted)).toBe(HOSTED_PLAN_MAX_HEAP_MB);
+    expect(planRetryHeapMb({ ...hosted, WARAPP_PLAN_WORKERS: '1' })).toBeUndefined();
+    expect(planRetryHeapMb({ ...hosted, WARAPP_PLAN_MAX_HEAP_MB: '300' })).toBeUndefined();
+    expect(planRetryHeapMb({})).toBeUndefined();
+  });
+
+  it('close takes the waiting jobs off their signals', async () => {
+    pool = workerPlanPool(stubFile(), { workers: 1 });
+    const stop = new AbortController();
+    const removed: string[] = [];
+    const remove = stop.signal.removeEventListener.bind(stop.signal);
+    stop.signal.removeEventListener = ((t: string, l: EventListener) => {
+      removed.push(t);
+      remove(t, l);
+    }) as typeof stop.signal.removeEventListener;
+    void run(pool, 'spin', null).catch(() => undefined);
+    const waiting = run(pool, 'echo', 1, stop.signal);
+    pool.close();
+    await expect(waiting).rejects.toBeInstanceOf(PlanWorkStopped);
+    expect(removed).toContain('abort');
   });
 });
 

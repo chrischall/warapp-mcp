@@ -1124,7 +1124,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   worker at once and the next job there gets a fresh one. **Two workers by default** (owner, 2026-12-11, after a small
   game's check_plan waited 30 minutes behind big-map work on 0.42.0): `WARAPP_PLAN_WORKERS` (1 to 4) workers each take
   the next job from one queue, so one call's long job never holds another's; hosted the heaps share
-  `HOSTED_PLAN_HEAP_BUDGET_MB` (384: 192 each for two, 256 for one worker alone). In it: warapp_plan_turn's main plan and headroom (so the turn
+  `HOSTED_PLAN_HEAP_BUDGET_MB` (384: 192 each for two, 256 for one worker alone). **Memory (#1068 review):** a stopped
+  or dead worker keeps its lane until its thread has exited (`retire`), so two heaps never overlap in one lane; a job that
+  runs out of memory runs once more at `planRetryHeapMb` (hosted, two or more workers and no heap set: the one-worker 256)
+  alone — once every other worker is idle and its thread gone, nothing starting beside it — and fails as before if it
+  runs out again; and with the call log each job of `PLAN_JOB_LOG_MS` (1 s) or more logs `planJobLine`: "plan job <kind>
+  N s, worker heap M MB of L" (the worker's V8 total heap when the job ended), the only measure of what a big map needs. In it: warapp_plan_turn's main plan and headroom (so the turn
   queue's), its card plans, its `strategy: true` options and alternatives (`strategyOptions`, a plan and a stress test per
   alternative goal), warapp_check_plan's stress test and headroom, and (#1065) every commander check (`commanderCheckOn`;
   `so` is the plain `CommanderOpponents`, `commanderOpponents(so)`, its `deployEstimates` a map in place of the
