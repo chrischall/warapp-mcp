@@ -293,6 +293,7 @@ describe('warapp_recent_events: land and units a mod took at the end of the turn
       mine?: Array<Record<string, unknown>>;
       mineBasis?: string;
       capturesBasis?: string;
+      capturesRead?: unknown;
       note?: string;
     };
   }
@@ -415,6 +416,8 @@ describe('warapp_recent_events: land and units a mod took at the end of the turn
     });
     const a = payload<Activity>(await h.call('warapp_recent_events', { game_id: GAME })).modActivity!;
     expect(a.capturesBasis).toBe('turn-orders');
+    // #860 live check: what the turn's orders gave, so a missing capture can be traced.
+    expect(a.capturesRead).toEqual({ myMoves: 3, withResult: 3, attacksWon: [157, 162], capturedIds: [157] });
     // Losses first, by the armies the events took; 157 was mine after my attack, then the mod's. 158 failed and 162
     // was retaken by Bob: neither is mine.
     expect(a.mine?.map((m) => [m.territoryId, m.capturedThisTurn ?? false, m.armiesAfter, m.armiesAfterBasis])).toEqual([

@@ -1774,7 +1774,15 @@ import { neverStandStill } from './plan/stand-still.js';
 import { stageTwoMove, twoMoveStages } from './plan/two-move.js';
 import { addEmptyEnemyTargets, dropEmptyEnemyTargets, foggedLastSeen, plainOrderCosts, raceLine, raceTargets, tryEmptyEnemy, withoutTransit } from './plan/vacated.js';
 import { exposedPlain, exposedSkip, freeSkipped, freeSkipsOf, keepRide, RIDE_PLAIN } from './plan/exposed.js';
-import { thinReadOf, thinShortWarning, thinSizing, thinStrikesOn } from './plan/thin-strikes.js';
+import {
+  isSmallThinStrike,
+  type SmallThinStrike,
+  thinReadOf,
+  thinShortWarning,
+  thinSizing,
+  thinSmallSummary,
+  thinStrikesOn,
+} from './plan/thin-strikes.js';
 import { spendUnderCap } from './plan/cap-spend.js';
 import { attackOutOfConceded } from './plan/conceded-out.js';
 import { doomedConcededOut } from './plan/doomed-out.js';
@@ -3774,6 +3782,8 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
   // stack on each neighbour the fog hides and its deploy at the high end of its range. No order changes.
   if (thinStrikesOn(opts) && !pc.custom) {
     const hit = [...new Set(moves.filter((m) => m.kind === 'attack').map((m) => m.to))].sort(byNum);
+    // #999: a small strike gets no line of its own; those short are counted in one summary line.
+    const small: SmallThinStrike[] = [];
     for (const t of hit) {
       // A commander strike (rule 1s) is sized for its owner's whole deploy already.
       if (strikes.has(t)) continue;
@@ -3793,8 +3803,12 @@ function planPass(input: PlanInput, pass: TwoStepPass): TurnPlan {
       });
       const sent = moves.reduce((n, m) => (m.kind === 'attack' && m.to === t ? n + m.armies : n), 0);
       const w = thinShortWarning(label(t), sz, costAt(t, sz.total), sent);
-      if (w) warnings.push(w);
+      if (!w) continue;
+      if (isSmallThinStrike(sent, income)) small.push({ territory: t, player: read.player, sent });
+      else warnings.push(w);
     }
+    const summary = thinSmallSummary(small, income, label);
+    if (summary) warnings.push(summary);
   }
 
   // ---- #277: a held bonus funded before a second attack sized for the same deploy (plan/second-sizing.ts) ----

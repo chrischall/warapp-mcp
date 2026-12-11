@@ -90,7 +90,9 @@ describe('#954 a cheap completion through an opponent territory is planned (1v1)
     const p = planTurn(input(sc));
     expect(attackOn(p, 4)?.reason).toMatch(/^completes bonus B100 \(#100\) \(\+5\)/);
     expect(p.expected.bonusesCompleted).toContain(100);
-    expect(why(p)).toMatch(/Take T4 \(#4\): it completes bonus B100 \(\+5\) this turn for 2 armies \(at most 1 × its value: it repays within a turn\), so it is a bonus target \(#954\)\./);
+    expect(why(p)).toMatch(
+      /Take T4 \(#4\): it completes bonus B100 \(\+5\) this turn for 2 armies, losing ~\d+ \(at most 1 × its value: the losses repay within a turn\), so it is a bonus target \(#954, #992\)\./,
+    );
   });
 
   it('gives a capture in a bonus worth 0 no bonus progress', () => {
@@ -206,5 +208,43 @@ describe('#954 only a completion that repays within a turn', () => {
       ],
     };
     expect(why(planTurn(input(sc)))).not.toMatch(/#954/);
+  });
+});
+
+describe('#992: a cheap completion is judged on the armies it loses, not the armies sent', () => {
+  // A 2v2-style shape in a 1v1: B100 (+10) is T1–T4; T4, its last member, is player 20's on 8, beside my T1 (20).
+  // Taking 8 sends 14 (more than the +10), but loses about 7: the survivors stay mine. Before #992 the #954 gate
+  // read 14 > 10 and the bonus was no candidate; the report then called it "uneconomic".
+  const sc: Scenario = {
+    edges: '1-2 2-3 1-4 4-8 3-9 9-8 1-9',
+    cells: { 1: 'M14', 2: 'M2', 3: 'M10', 4: 'E8', 8: 'E2', 9: 'E25' },
+    bonuses: [
+      [100, 10, [1, 2, 3, 4]],
+      [104, 3, [8, 9]],
+    ],
+    income: 10,
+    turn: 9,
+  };
+  // The sure strikes (#813) would take T4 on their own; off here, so the bonus rule is what is measured.
+  const plain = (c: Scenario, experiments: string[] = []): PlanInput => ({ ...input(c), options: { adapt: true, sureStrikes: false, experiments } });
+  const legacyCost = (): PlanInput => plain(sc, ['legacy-cheap-cost']);
+
+  it('legacy (armies sent): no candidate, and the skipped completion now says an enemy member, not uneconomic', () => {
+    const p = planTurn(legacyCost());
+    expect(p.expected.bonusesCompleted).not.toContain(100);
+    const skipped = p.skippedCompletions?.find((x) => x.bonus === 100);
+    expect(skipped?.reason).toBe('enemy-member');
+  });
+
+  it('completes the bonus, naming the armies sent and lost', () => {
+    const p = planTurn(plain(sc));
+    expect(attackOn(p, 4)?.reason).toMatch(/^completes bonus B100 \(#100\) \(\+10\)/);
+    expect(p.expected.bonusesCompleted).toContain(100);
+    expect(why(p)).toMatch(/Take T4 \(#4\): it completes bonus B100 \(\+10\) this turn for \d+ armies, losing ~\d+ \(at most 1 × its value/);
+  });
+
+  it('a capture that loses more than its value is still no cheap completion', () => {
+    const big = { ...sc, cells: { ...sc.cells, 1: 'M40', 4: 'E20' } };
+    expect(why(planTurn(plain(big)))).not.toMatch(/#992/);
   });
 });

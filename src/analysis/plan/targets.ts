@@ -127,6 +127,28 @@ export const RETAKE_BEHIND_VALUE_TURNS = 1;
  */
 export const CHEAP_COMPLETION_VALUE_TURNS = 1;
 
+/**
+ * #992: the arena's switch back to #954's gate on the armies sent. Without it a completion through an opponent's
+ * territory (not a retake) is cheap when the armies it LOSES — the defenders' kills plus the one left on it, the economy
+ * test's charge (#125) — are at most {@link CHEAP_COMPLETION_VALUE_TURNS} × its value: the survivors stay mine.
+ */
+export const LEGACY_CHEAP_COST = 'legacy-cheap-cost';
+
+/**
+ * #777 (research): `write-off-<N>` writes off a #203 lead step whose capture LOSES (the reinforced defenders' kills plus
+ * the one left on it, #125's charge) more than N × the value of the best positive bonus it is in: a retake under a big
+ * enemy stack that costs more than the bonus returns in N turns. Off unless the experiment names N.
+ */
+export const WRITE_OFF_PREFIX = 'write-off-';
+
+/** #777: the write-off's N from `PlanOptions.experiments`, or null when off. */
+export function writeOffTurns(experiments: readonly string[] | undefined): number | null {
+  const e = experiments?.find((x) => x.startsWith(WRITE_OFF_PREFIX));
+  if (!e) return null;
+  const n = Number(e.slice(WRITE_OFF_PREFIX.length));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /** #954: the arena's switch back to before (no cheap completions through an opponent's territory). */
 export const LEGACY_COMPLETIONS = 'legacy-completions';
 
@@ -288,6 +310,7 @@ export function captureTargets(
       const capTurns = heldBefore ? retakeTurns : CHEAP_COMPLETION_VALUE_TURNS;
       const missing = ts.filter((t) => !mineSet.has(t));
       let cost = 0;
+      let lost = 0;
       const ok = missing.every((t) => {
         const st = state.get(t);
         if (!st || st.armies === null || st.owner.kind === 'unknown' || st.owner.kind === 'available') return false;
@@ -296,9 +319,12 @@ export function captureTargets(
         const c = costAt(t);
         if (c === null) return false;
         cost += c;
+        lost += pc.econCostAt(t);
         return true;
       });
-      if (!ok || cost > capTurns * b.value) continue;
+      // #992: a cheap completion is judged on the armies it loses (#125's charge), a retake on the armies sent.
+      const byLoss = !heldBefore && !pc.opts.experiments?.includes(LEGACY_CHEAP_COST);
+      if (!ok || (byLoss ? lost : cost) > capTurns * b.value) continue;
       const theirs = missing.filter((t) => state.get(t)!.owner.kind === 'player');
       if (!theirs.length) continue;
       if (!heldBefore) {
@@ -306,7 +332,9 @@ export function captureTargets(
         if (theirs.some((t) => pileMembers.has(t))) continue;
         for (const t of theirs) cheapMembers.add(t);
         rationale.push(
-          `Take ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) this turn for ${cost} armies (at most ${CHEAP_COMPLETION_VALUE_TURNS} × its value: it repays within a turn), so ${theirs.length > 1 ? 'they are' : 'it is'} a bonus target (#954).`,
+          byLoss
+            ? `Take ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) this turn for ${cost} armies, losing ~${lost} (at most ${CHEAP_COMPLETION_VALUE_TURNS} × its value: the losses repay within a turn), so ${theirs.length > 1 ? 'they are' : 'it is'} a bonus target (#954, #992).`
+            : `Take ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) this turn for ${cost} armies (at most ${CHEAP_COMPLETION_VALUE_TURNS} × its value: it repays within a turn), so ${theirs.length > 1 ? 'they are' : 'it is'} a bonus target (#954).`,
         );
         continue;
       }
@@ -420,6 +448,7 @@ export function captureTargets(
    * closest bonus's enemy member lost its deploy to a farther bonus's step.
    */
   const leadSteps = new Map<number, { player: number; defenders: number; extra: number; full: number; fronts: number }>();
+  const writeOff = writeOffTurns(pc.opts.experiments);
   const leadStepsOn = (auto || pc.siege !== undefined) && balanced && profile.format === 'ffa' && profile.opponents >= 2 && leadLever && !noSplit;
   const leadTry = new Map<number, LeadTry>();
   /**
@@ -502,6 +531,17 @@ export function captureTargets(
       const { extra, full, fronts } = repulsed.has(t) ? unshared(reinforcementAt(t)) : leadDeployAt(t);
       const sure = costAt(t, defenders + extra);
       if (sure === null) continue;
+      // #777: write off a step that loses more than the bonus returns in N turns.
+      if (writeOff !== null) {
+        const value = Math.max(...g.map.bonuses.filter((b) => b.value > 0 && bonusTs.get(b.id)!.includes(t)).map((b) => b.value));
+        const lost = Math.min(sure - 1, straightKills(defenders + extra, pc.rates.defensiveKillRate)) + 1;
+        if (lost > writeOff * value) {
+          rationale.push(
+            `Write off ${label(t)}: taking it loses ~${lost} armies against its ${defenders} + ${extra} defenders, more than ${writeOff} turns of its bonus (+${value}) return (#777).`,
+          );
+          continue;
+        }
+      }
       leadSteps.set(t, { player: (st.owner as { playerId: number }).playerId, defenders, extra, full, fronts });
       targets.set(t, { id: t, cost: sure, enemy, sources });
       continue;

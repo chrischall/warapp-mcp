@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { simulateTurn, type SimEvent, type SimInput, type SimOrder, type SimSettings } from '../../src/analysis/turn-sim.js';
+import { limitLine, simulateTurn, type SimEvent, type SimInput, type SimOrder, type SimSettings } from '../../src/analysis/turn-sim.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board, fogged, mine, neutral } from './helpers.js';
 
@@ -502,5 +502,28 @@ describe('simulateTurn: what cannot be seen', () => {
       settings: STD,
     });
     expect(JSON.stringify(b)).toBe(before);
+  });
+});
+
+describe('#997: an attack a Diplomacy card cancels', () => {
+  it("is skipped (limitedBy diplomacy) only for the listed player against the listed player's land", () => {
+    // A's 10 attack B's 4 on T2; C's 6 on T3 attack B's T2 too. A is blocked from B; C is not.
+    const blocked = [{ player: A, against: B }];
+    const r = run(3, [own(1, 11, A), own(2, 4, B), own(3, 7, C)], { [A]: [{ from: 1, to: 2, armies: 10 }] }, { blockedAttacks: blocked });
+    expect(r.log.map(brief)).toEqual(['10:1>2 skipped']);
+    expect(r.log[0]).toMatchObject({ sent: 0, limitedBy: 'diplomacy' });
+    expect(at(r, 1)).toMatchObject({ owner: A, armies: 11 });
+    expect(at(r, 2)).toMatchObject({ owner: B, armies: 4 });
+    // One way only: B's attack on A still runs.
+    const back = run(2, [own(1, 3, A), own(2, 11, B)], { [B]: [{ from: 2, to: 1, armies: 10 }] }, { blockedAttacks: blocked });
+    expect(back.log.map(brief)).toEqual(['20:2>1 captured']);
+    // A transfer between my own territories is no attack.
+    const move = run(2, [own(1, 5, A), own(2, 2, A)], { [A]: [{ from: 1, to: 2, armies: 3 }] }, { blockedAttacks: blocked });
+    expect(move.log.map(brief)).toEqual(['10:1>2 transferred']);
+  });
+
+  it('names it in one line', () => {
+    const r = run(2, [own(1, 11, A), own(2, 4, B)], { [A]: [{ from: 1, to: 2, armies: 10 }] }, { blockedAttacks: [{ player: A, against: B }] });
+    expect(limitLine(r.log[0]!)).toBe('Order 1 (territory 1 → 2) did nothing: a Diplomacy card in effect stops player 10 attacking player 20.');
   });
 });

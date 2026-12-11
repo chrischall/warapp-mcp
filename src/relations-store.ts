@@ -37,6 +37,8 @@ import {
   AGREEMENT_STATUSES,
   EXCEPTION_DIRECTIONS,
   MAX_CAPS,
+  MAX_REVERSALS,
+  type BreakReversal,
   MAX_KNOWN_TO,
   MAX_EXCEPTION_NOTE,
   MAX_EXCEPTIONS,
@@ -171,6 +173,9 @@ function agreementLike(v: unknown, idPattern: RegExp): Agreement | undefined {
   if (isInt(v.endedTurn)) a.endedTurn = v.endedTurn;
   if (typeof v.enforced === 'boolean') a.enforced = v.enforced;
   if (typeof v.retaliated === 'boolean') a.retaliated = v.retaliated;
+  // #998: breaks of mine reversed (absent in files before it).
+  const reversals = Array.isArray(v.reversals) ? v.reversals.map(reversalOf).filter((r): r is BreakReversal => r !== undefined).slice(-MAX_REVERSALS) : [];
+  if (reversals.length) a.reversals = reversals;
   const exceptions = Array.isArray(v.exceptions) ? v.exceptions.map(exceptionOf).filter((e): e is AgreementException => e !== undefined).slice(-MAX_EXCEPTIONS) : [];
   if (exceptions.length) a.exceptions = exceptions;
   const caps = Array.isArray(v.caps) ? v.caps.map(capOf).filter((c): c is AgreementCap => c !== undefined).slice(-MAX_CAPS) : [];
@@ -182,6 +187,14 @@ function agreementLike(v: unknown, idPattern: RegExp): Agreement | undefined {
     if (known?.length) a.knownTo = [...new Set(known)].sort((x, y) => x - y).slice(0, MAX_KNOWN_TO);
   }
   return a;
+}
+
+/** #998: a break reversal read back, or `undefined` when it is unusable. */
+function reversalOf(v: unknown): BreakReversal | undefined {
+  if (!isRecord(v) || !isInt(v.turn) || !isInt(v.breakTurn) || !isStatus(v.restored)) return undefined;
+  const r: BreakReversal = { turn: v.turn, breakTurn: v.breakTurn, restored: v.restored };
+  if (typeof v.note === 'string' && v.note.length) r.note = v.note.slice(0, MAX_EXCEPTION_NOTE);
+  return r;
 }
 
 /** A territory cap read back, or `undefined` when it is unusable (files before it have none). */

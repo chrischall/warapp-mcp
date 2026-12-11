@@ -22,6 +22,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { CHAT_CHANNELS, chatViewMarks, type ChatChannel, type ChatViewMarks } from '../chat.js';
 import { parseGameId } from '../client.js';
+import { playersByInGameId } from '../live.js';
 import { CHANNEL_FLAG, unreadChatOf, type RawMyGame, type UnreadChatFlags } from '../my-games.js';
 import { Method, writeRegisterChatViewParams } from '../protocol/methods.js';
 import { chatUnread, markChatSeen, readChat, type ChatRead } from './chat.js';
@@ -60,7 +61,22 @@ type Me = { token: number; inGameId: number };
 /** What the war.app half of one game will do. */
 type WarappPart = { kind: 'send'; marks: ChatViewMarks; flagsKnown: boolean } | { kind: 'already'; channels: ChatChannel[] } | { kind: 'not-asked' };
 /** What the local half will do: write the mark over `read`, or nothing (already seen / not asked). */
-type LocalPart = { kind: 'mark'; read: ChatRead } | { kind: 'seen' } | { kind: 'not-asked' };
+/** #991: one message the local mark moves past that this machine had not marked seen (ids only: the result names no text). */
+interface PassedMessage {
+  id: string | null;
+  fromId: number | null;
+  channel: ChatChannel;
+  time?: string;
+}
+
+/** #991: at most this many of the messages the local mark moves past are listed (the newest); the rest are counted. */
+export const MAX_PASSED_LISTED = 5;
+
+/** #991: what the result says beside the messages a local mark moved past. */
+export const MARKED_UNSEEN_NOTE =
+  'These messages were not marked seen on this machine before this call (read warapp_get_chat with since_turn or all: true for their text): a reply among them may change the turn.';
+
+type LocalPart = { kind: 'mark'; read: ChatRead; passed: PassedMessage[]; passedCount: number } | { kind: 'seen' } | { kind: 'not-asked' };
 
 interface GamePlan {
   gameId: number;
@@ -132,8 +148,19 @@ async function planGame(
     const on = read ? read.lines.filter((l) => requested.includes(l.channel)) : [];
     if (!read || !on.length) refuse(`No message on ${requested.join(', ')} in game ${game.id} to mark read, so nothing was written.`, 'Nothing to do.');
     const { fresh } = await chatUnread(ctx, game.id, me, read.lines);
+    // #991: the unread messages this mark moves past, so a reply nobody read is never marked away unseen.
+    const byInGame = playersByInGameId(game.players);
+    const passedLines = read.lines.filter((l, i) => fresh[i] && requested.includes(l.channel) && l.sender !== null);
+    const passed = passedLines.slice(-MAX_PASSED_LISTED).map(
+      (l): PassedMessage => ({
+        id: l.id ?? null,
+        fromId: l.sender === null ? null : ((byInGame.get(l.sender) ?? game.players.find((p) => p.id === l.sender))?.id ?? null),
+        channel: l.channel,
+        ...(l.time !== undefined ? { time: l.time } : {}),
+      }),
+    );
     const anyNew = read.lines.some((l, i) => fresh[i] && requested.includes(l.channel));
-    local = anyNew ? { kind: 'mark', read } : { kind: 'seen' };
+    local = anyNew ? { kind: 'mark', read, passed, passedCount: passedLines.length } : { kind: 'seen' };
   }
   return { gameId: game.id, channels, warapp, local };
 }
@@ -182,6 +209,8 @@ export function registerMarkChatReadTool(server: McpServer, ctx: LiveContext): v
         '(nothing sent to war.app); read in both is a no-op (`nothingToDo`), not an error. Always as the signed-in ' +
         "account; the war.app outcome is read back from your game list's unread-chat flags (`read`, `unconfirmed` " +
         "while a channel still shows unread, or `unknown` when war.app did not answer — never resend blindly). " +
+        "The local mark's result counts the messages it moved past that were not yet marked seen (`markedUnseen`, the " +
+        `newest ${MAX_PASSED_LISTED} by id in \`markedUnseenMessages\`): read them before acting on the turn. ` +
         `${CHAT_READ_UNVERIFIED}`,
       annotations: toolAnnotations({
         title: "Mark a war.app game's chat read",
@@ -306,7 +335,21 @@ export function registerMarkChatReadTool(server: McpServer, ctx: LiveContext): v
 async function localHalf(ctx: LiveContext, me: Me, p: GamePlan): Promise<Record<string, unknown>> {
   if (p.local.kind !== 'mark') return { status: 'already-seen' };
   const marked = await markChatSeen(ctx, p.gameId, me, p.local.read, p.channels);
-  return marked ? { status: 'marked', channels: marked } : { status: 'not-written', warning: 'This machine keeps no chat marks (no data directory).' };
+  if (!marked) return { status: 'not-written', warning: 'This machine keeps no chat marks (no data directory).' };
+  const { passed, passedCount } = p.local;
+  return {
+    status: 'marked',
+    channels: marked,
+    // #991: what this mark moved past that this machine had not marked seen: read it before acting on the turn.
+    ...(passedCount
+      ? {
+          markedUnseen: passedCount,
+          markedUnseenMessages: passed,
+          ...(passedCount > passed.length ? { markedUnseenMore: passedCount - passed.length } : {}),
+          markedUnseenNote: MARKED_UNSEEN_NOTE,
+        }
+      : {}),
+  };
 }
 
 /** The war.app half of one game: sent and read back, already read, or not asked. */

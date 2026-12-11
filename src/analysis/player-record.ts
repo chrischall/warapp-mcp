@@ -206,6 +206,8 @@ export function recordDelta(before: Agreement | undefined, after: Agreement): Re
     const key = OUTCOME_COUNT[outcomeOf(after).outcome];
     if (key) delta[key] = 1;
   }
+  // #998: a break of mine reversed (the partner approved it after the fact) takes its tally back.
+  if (before?.status === 'broken-by-me' && !TERMINAL_STATUSES.has(after.status)) delta.brokenByMe = -1;
   // Each exception once, by its id: one already on `before` is not counted again.
   const had = new Set((before?.exceptions ?? []).map((e) => e.id));
   for (const e of after.exceptions ?? []) {
@@ -220,7 +222,8 @@ export const isZero = (c: RecordCounts): boolean => COUNT_KEYS.every((k) => c[k]
 
 export function addCounts(a: RecordCounts, b: RecordCounts): RecordCounts {
   const out: RecordCounts = { ...ZERO_COUNTS };
-  for (const k of COUNT_KEYS) out[k] = a[k] + b[k];
+  // Never below 0: a reversal (#998) takes back a tally an older file may never have counted.
+  for (const k of COUNT_KEYS) out[k] = Math.max(0, a[k] + b[k]);
   return out;
 }
 

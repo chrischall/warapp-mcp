@@ -66,6 +66,23 @@ describe('turnOrderFor', () => {
     expect(await turnOrderFor({ dataDir: dir, game: out, me: ME })).toBeUndefined();
   });
 
+  it('#971: a surrendered seat an AI now plays still moves, so it stays an opponent; a static one does not', async () => {
+    await recordSeenTurn(dir, 555, ME, { turn: 8, orders: [mv(A), mv(ME), mv(B)] });
+    const withAi = game({ endRules: { surrenderedTurnIntoAI: true } } as Partial<Game>);
+    withAi.players[2]!.state = 'SurrenderAccepted';
+    const r = (await turnOrderFor({ dataDir: dir, game: withAi, me: ME }))!;
+    expect(r.perOpponent.map((o) => o.player)).toEqual([A, B]);
+    const turned = game();
+    Object.assign(turned.players[2]!, { state: 'Booted', humanTurnedIntoAI: true });
+    expect((await turnOrderFor({ dataDir: dir, game: turned, me: ME }))!.perOpponent.map((o) => o.player)).toEqual([A, B]);
+    const still = game();
+    still.players[2]!.state = 'SurrenderAccepted';
+    expect((await turnOrderFor({ dataDir: dir, game: still, me: ME }))!.perOpponent.map((o) => o.player)).toEqual([A]);
+    const gone = game({ endRules: { surrenderedTurnIntoAI: true } } as Partial<Game>);
+    gone.players[2]!.state = 'Eliminated';
+    expect((await turnOrderFor({ dataDir: dir, game: gone, me: ME }))!.perOpponent.map((o) => o.player)).toEqual([A]);
+  });
+
   it('compactTurnOrder leaves a small game as it is, object for object', async () => {
     await recordSeenTurn(dir, 555, ME, { turn: 8, orders: [mv(A), mv(ME), mv(B)] });
     const r = (await turnOrderFor({ dataDir: dir, game: game(), me: ME }))!;

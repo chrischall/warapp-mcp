@@ -69,6 +69,16 @@ export interface ChatReadMessage {
   toMe?: boolean;
   /** My own messages in the same conversation before it, oldest first (a reply to my proposal). */
   myRecent?: readonly string[];
+  /** #996: the message's id (a web read), for a `react` advice's arguments. */
+  messageId?: string;
+}
+
+/** #996: the exact warapp_react_to_message arguments for a `react` advice; `automated` only with the gate on. */
+export interface ChatReactArgs {
+  game_id: number;
+  message_id: string;
+  reaction: 'thumbs-up';
+  automated?: true;
 }
 
 /** The label as the views show it. */
@@ -92,6 +102,8 @@ export interface ChatReplySend {
 export type ChatReadAdvice = ChatAdvice & {
   automation: ChatAutomation;
   send?: ChatReplySend;
+  /** #996: a `react` advice's warapp_react_to_message arguments (still confirm-gated); absent with no message id. */
+  react?: ChatReactArgs;
   /**
    * #790: `false` on a draft or a price in a game that turns private messages off (the reasons carry the line); #808:
    * `'unknown'` on a private draft when the setting was not read.
@@ -237,6 +249,17 @@ export function readChatMessage(msg: ChatReadMessage, ctx: ChatReadContext, opts
     }
     if (!s) advice.reasons.push(NO_STANDING_REASON);
     else if (classified.intents.some((i) => STANDING_INTENTS.has(i))) advice.reasons.push(`My standing as read from ${s.basis}.`);
+    if (advice.stance === 'react' && advice.reaction) {
+      if (typeof msg.messageId !== 'string' || typeof c.gameId !== 'number')
+        advice.reasons.push('This message carries no id (read from GameFeed), so no reaction can be sent to it: read the chat with warapp_get_chat for its web `id`.');
+      else
+        advice.react = {
+          game_id: c.gameId,
+          message_id: msg.messageId,
+          reaction: advice.reaction,
+          ...(automation === 'on' ? { automated: true as const } : {}),
+        };
+    }
     if (automation === 'off') advice.reasons.push(AUTOMATION_OFF_REASON);
     else if (advice.draft !== undefined) {
       const route = replyRoute(msg.channel, senderId);
@@ -256,11 +279,13 @@ export function readChatMessage(msg: ChatReadMessage, ctx: ChatReadContext, opts
 /** The compact view of an advice: the stance and its first reason. */
 export function compactAdvice(a: ChatAdvice & { privateMessaging?: false | 'unknown' }): {
   stance: ChatStance;
+  reaction?: 'thumbs-up';
   reason?: string;
   privateMessaging?: false | 'unknown';
 } {
   return {
     stance: a.stance,
+    ...(a.reaction !== undefined ? { reaction: a.reaction } : {}),
     ...(a.reasons[0] !== undefined ? { reason: a.reasons[0] } : {}),
     // #790: kept in the compact view too, so a reply is never planned as private where it cannot go.
     ...(a.privateMessaging !== undefined ? { privateMessaging: a.privateMessaging } : {}),

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // LOCAL research script (never in CI), #870: free-for-all arena games, one seat a variant of the planner and every
 // other seat today's planner, against the same seed played with today's planner on every seat (the baseline).
-// Usage: npm run build && node scripts/arena-ffa.mjs --players 3 --seeds 1-100 --fog --config weak-cleanup [--turns 40] [--big-bonuses]
+// Usage: npm run build && node scripts/arena-ffa.mjs --players 3 --seeds 1-100 --fog --config weak-cleanup [--turns 40] [--big-bonuses] [--boost 1.8]
 // `--config` is a comma list of `PlanOptions.experiments` names joined by `+` (`base` for the baseline alone).
 // Prints one JSON line per game: {players, seed, seat, config, turns, fog, result} (seat -1 for the baseline).
 // Summary: node scripts/arena-ffa.mjs --summarize games.jsonl [more.jsonl …] prints one JSON line per config and
@@ -32,19 +32,22 @@ const turns = Number(opt('--turns', '40'));
 const fog = args.includes('--fog');
 const bigBonuses = args.includes('--big-bonuses'); // #978: bonuses too costly to finish
 const configs = opt('--config', 'base').split(',');
+// #777: a lead position — seat 0's income × the factor every turn; the variant then plays seat 0 only.
+const boostFactor = opt('--boost', null);
+const boost = boostFactor === null ? undefined : { seat: 0, factor: Number(boostFactor) };
 
 for (let seed = lo; seed <= hi; seed++)
   for (const config of configs) {
     if (config === 'base') {
       const bots = Array.from({ length: n }, (_, i) => plannerBot(`p${i}`));
-      const result = playArenaFfa({ seed, bots, maxTurns: turns, fog, bigBonuses });
+      const result = playArenaFfa({ seed, bots, maxTurns: turns, fog, bigBonuses, boost });
       console.log(JSON.stringify({ players: n, seed, seat: -1, config, turns, fog, result }));
       continue;
     }
     const experiments = config.split('+');
-    for (let seat = 0; seat < n; seat++) {
+    for (let seat = 0; seat < (boost ? 1 : n); seat++) {
       const bots = Array.from({ length: n }, (_, i) => (i === seat ? plannerBot(config, { experiments }) : plannerBot(`p${i}`)));
-      const result = playArenaFfa({ seed, bots, maxTurns: turns, fog, bigBonuses });
+      const result = playArenaFfa({ seed, bots, maxTurns: turns, fog, bigBonuses, boost });
       console.log(JSON.stringify({ players: n, seed, seat, config, turns, fog, result }));
     }
   }

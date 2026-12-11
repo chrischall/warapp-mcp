@@ -49,6 +49,44 @@ export const OPENING_STATUSES: readonly AgreementStatus[] = ['proposed-by-me', '
 /** Statuses after which nothing more is recorded on the agreement (a new one is recorded instead). */
 export const TERMINAL_STATUSES: ReadonlySet<AgreementStatus> = new Set(['ended', 'broken-by-them', 'broken-by-me']);
 
+/** #998: one break of mine undone because the partner approved it after the fact. */
+export interface BreakReversal {
+  /** The turn the reversal was recorded. */
+  turn: number;
+  /** The turn the break was recorded (`endedTurn` then). */
+  breakTurn: number;
+  /** The status it went back to: the one the break ended. */
+  restored: AgreementStatus;
+  /** The owner's own words, player names scrubbed to `Player <id>`; absent when none. */
+  note?: string;
+}
+
+/** #998: reversals kept per agreement (the newest). */
+export const MAX_REVERSALS = 20;
+
+/**
+ * #998: `a`, `broken-by-me`, back in the status the break ended (`agreed`, or a notice still standing): the partner
+ * approved the attack after the fact. The history gains that status (`by` me on a pact), `reversals` the audit, and
+ * `endedTurn` and `retaliated` go. The attack itself is recorded by the caller as a `mine` exception, never a break.
+ */
+export function reverseBreak(a: Agreement, turn: number, me: number, note?: string): { agreement: Agreement } | { refused: string } {
+  if (a.status !== 'broken-by-me')
+    return { refused: `agreement ${a.id} is ${a.status}: only a break of yours (broken-by-me) can be reversed` };
+  const before = a.history.at(-2)?.status;
+  const restored: AgreementStatus = before === 'notice-by-me' || before === 'notice-by-them' ? before : 'agreed';
+  const { endedTurn, retaliated: _r, ...rest } = a;
+  const reversal: BreakReversal = { turn, breakTurn: endedTurn ?? a.history.at(-1)?.turn ?? turn, restored, ...(note ? { note } : {}) };
+  return {
+    agreement: {
+      ...rest,
+      status: restored,
+      ...(a.agreedTurn === undefined ? { agreedTurn: turn } : {}),
+      history: [...a.history, { turn, status: restored, ...(a.parties ? { by: me } : {}) }],
+      reversals: [...(a.reversals ?? []), reversal].slice(-MAX_REVERSALS),
+    },
+  };
+}
+
 /** Which status may follow which ({@link transitionAgreement}). */
 export const AGREEMENT_TRANSITIONS: Readonly<Record<AgreementStatus, readonly AgreementStatus[]>> = {
   'proposed-by-me': ['proposed-by-them', 'agreed', 'ended'],
@@ -134,6 +172,11 @@ export interface Agreement {
   enforced?: boolean;
   /** After `broken-by-me`: whether the partner retaliated (recorded by the player). */
   retaliated?: boolean;
+  /**
+   * #998: breaks of mine the partner approved after the fact, undone (oldest first; absent when none): the audit of
+   * each `broken-by-me` turned back into the status it broke (`reverseBreak`).
+   */
+  reversals?: BreakReversal[];
   /** Every status it was recorded in, oldest first (on a pact, a party's notice or its withdrawal names the party: `by`). */
   history: { turn: number; status: AgreementStatus; by?: number }[];
   /**

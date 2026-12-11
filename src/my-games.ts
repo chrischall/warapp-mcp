@@ -418,6 +418,15 @@ export function activeGameIds(games: readonly RawMyGame[], myInGameId: number): 
     .map((g) => g.id);
 }
 
+/**
+ * #875 item 2: what the game list says about a game's turn, as one string: its state, last turn, and every seat's
+ * state and commit. Two rounds of the list giving the same string for a game saw no turn change there.
+ */
+export function listFingerprint(g: RawMyGame): string {
+  const seats = [...g.players].sort((a, b) => a.id - b.id).map((p) => `${p.id}:${p.stateCode}:${p.committed ? 1 : 0}`);
+  return `${g.stateCode}|${g.lastTurn}|${seats.join(',')}`;
+}
+
 /** Games I am playing now: being played or picked with my seat playing (the policy's cap counts these, #423). */
 export const attendedGames = (games: readonly RawMyGame[], myInGameId: number): number => activeGameIds(games, myInGameId).length;
 

@@ -18,17 +18,21 @@
 // with an optional wider window. Writes only this server's state; nothing goes to war.app.
 import { backfillWinnerCurves } from './map-curves.js';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
-import { mintUploadSlot, resolveUploadSource, type BlobStore, type UploadSource } from '@chrischall/mcp-utils/export';
+import { deliverFile, mintUploadSlot, resolveUploadSource, type BlobStore, type UploadSource } from '@chrischall/mcp-utils/export';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { COLLECTOR_VERSION, MAX_FINISHED_RECORDS } from '../finished-store.js';
 import { profileEnabled } from '../profile-store.js';
 import {
   applyImport,
+  collectExport,
   decodeBundle,
+  encodeBundle,
   MAX_BUNDLE_BYTES,
+  STORES,
   planImport,
   StateBundleError,
+  type ExportResult,
   type ImportResult,
   type StateBundle,
 } from '../state-bundle.js';
@@ -37,7 +41,7 @@ import { sweepFinished, sweepWindow } from './end-of-game.js';
 import { mintMeta } from './hints.js';
 import { picksReader, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { fetchMyGames, finishedGamesOf } from './my-games.js';
-import { accountUnknown, defineGatedWrite, refuse } from './write-kit.js';
+import { accountUnknown, defineGatedWrite, refuse, requireMe } from './write-kit.js';
 
 const SLOT_TOOL = 'warapp_upload_slots';
 /** Finished games warapp_backfill_history processes per call: the default and the most. */
@@ -60,7 +64,10 @@ interface ImportState {
 export function registerStateTools(server: McpServer, ctx: LiveContext, deps: StateToolsDeps = {}): void {
   const env = deps.env ?? process.env;
   const store = deps.store ?? undefined;
-  if (store) registerImportTools(server, ctx, store);
+  if (store) {
+    registerImportTools(server, ctx, store);
+    registerExportTool(server, ctx, store);
+  }
   registerBackfillTool(server, ctx, env);
 }
 
@@ -218,6 +225,96 @@ function registerImportTools(server: McpServer, ctx: LiveContext, store: BlobSto
             'games not yet processed here get their pass from warapp_backfill_history.',
         };
       },
+    },
+  );
+}
+
+/** How long an export link works: 1 hour (the gateway allows at most 24). */
+export const EXPORT_LINK_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * #813 (owner decision 2026-12-10): this hosted server's own state, the bundle `warapp-mcp export-state` writes
+ * locally, behind a signed, expiring link (mcp-utils `deliverFile`), so the decision logs and boards can be read
+ * offline. Only the signed-in account's files (read fresh; refused when unreadable); never a credential (the
+ * bundle's RULES own no such path). The result names counts and sizes only, never the salt or a file's contents.
+ */
+function registerExportTool(server: McpServer, ctx: LiveContext, store: BlobStore): void {
+  server.registerTool(
+    'warapp_export_state',
+    {
+      title: "Download this server's warapp-mcp state",
+      _meta: mintMeta('other', ['export my warapp history', 'download my decision logs']),
+      description:
+        "Export this hosted server's own warapp-mcp state for the signed-in account as one bundle (the format " +
+        '`warapp-mcp export-state` writes and warapp_import_state reads): the decision logs and boards, the deal ' +
+        'record, profiles, lessons, map and end-of-game records, and the per-game files of games still in play. It ' +
+        'returns a signed link that works for an hour: give it only to the user. The bundle holds the salt behind ' +
+        'the hashed history, so keep the file private. Never a credential (no session, no token, no env file), no ' +
+        'chat, maps or bundle cache. `stores` and `game_ids` narrow it (the salt always comes, so it still imports). ' +
+        "Writes nothing here and reaches no player; one read of the signed-in account.",
+      annotations: toolAnnotations({ title: 'Export state', readOnly: true, destructive: false, idempotent: false, openWorld: true }),
+      inputSchema: z.object({
+        stores: z
+          .array(z.enum(STORES))
+          .min(1)
+          .optional()
+          .describe('Only these stores (default every one), e.g. ["decisions", "boards"].'),
+        game_ids: z
+          .array(z.number().int().positive())
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Only these games' per-game files (files of no game, such as the profiles, are kept unless `stores` leaves them out)."),
+      }),
+    },
+    async ({ stores, game_ids }) => {
+      const dir = ctx.dataDir;
+      if (!dir) refuse('This server has no data directory, so there is nothing to export.', 'Nothing to do here.');
+      const me = await requireMe(ctx, { consequence: 'nothing was exported' });
+      let r: ExportResult;
+      try {
+        r = await collectExport(dir!, { account: me, ...(stores ? { stores } : {}), ...(game_ids ? { gameIds: game_ids } : {}) });
+      } catch (e) {
+        if (e instanceof StateBundleError) refuse(e.message, 'Nothing was exported.');
+        throw e;
+      }
+      const bytes = encodeBundle(r);
+      if (bytes.length > MAX_BUNDLE_BYTES) {
+        refuse(
+          `The bundle is ${bytes.length} bytes, over the ${MAX_BUNDLE_BYTES}-byte limit; nothing was exported.`,
+          'Narrow it with `stores` (e.g. ["decisions"]) or `game_ids`, and export in parts.',
+        );
+      }
+      const delivered = await deliverFile({
+        bytes,
+        fileName: `warapp-state-${r.manifest.createdAt.slice(0, 10)}.json.gz`,
+        mimeType: 'application/gzip',
+        prefer: 'link',
+        store,
+        keyPrefix: 'exports',
+        linkTtlMs: EXPORT_LINK_TTL_MS,
+      });
+      const perStore: Record<string, { files: number; bytes: number }> = {};
+      for (const f of r.files) {
+        const e = (perStore[f.store] ??= { files: 0, bytes: 0 });
+        e.files++;
+        e.bytes += f.bytes.length;
+      }
+      return respond(undefined, ['compact'], () => ({
+        status: 'exported',
+        account: me,
+        via: delivered.via,
+        url: delivered.url,
+        expiresAt: delivered.expiresAt,
+        fileName: delivered.fileName,
+        sizeBytes: delivered.sizeBytes,
+        files: r.files.length,
+        stores: perStore,
+        leftOut: r.leftOut,
+        linkNote:
+          'The link works until expiresAt and anyone holding it can download the file: give it only to the user. ' +
+          'The bundle holds the salt behind the hashed history; keep it private.',
+      }));
     },
   );
 }

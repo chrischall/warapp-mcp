@@ -359,7 +359,8 @@ export function detectDisclosures(input: DisclosureInput): Disclosure[] {
     .filter((s) => {
       if (!FIRST_PERSON.test(s)) return false;
       const t = s.replace(BONUS_VALUE, ' ');
-      return NUMBER_BESIDE.test(t) || countOnPlace(t);
+      // A link token's id is no figure of mine: "my stack at <a t=77>" states no number (#996/#991 review).
+      return NUMBER_BESIDE.test(t.replace(/<a [tb]=\d+>/g, '<a link>')) || countOnPlace(t);
     })
     .map((s) => (s.length > 80 ? `${s.slice(0, 79)}…` : s));
   if (phrases.length) {

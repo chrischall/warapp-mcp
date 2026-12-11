@@ -47,6 +47,7 @@ export const INTENTS = [
   'gg',
   'banter',
   'greeting',
+  'acknowledgement',
   'question-other',
 ] as const;
 export type Intent = (typeof INTENTS)[number];
@@ -66,6 +67,7 @@ const DESCRIPTIONS: Readonly<Record<Intent, string>> = {
   gg: 'good game',
   banter: 'small talk or reaction',
   greeting: 'greeting or good luck',
+  acknowledgement: 'a short acknowledgement (ok, sounds good, agreed)',
   'question-other': 'a question about something else',
 };
 
@@ -519,6 +521,15 @@ function greeting(s: string): Strength | null {
   return null;
 }
 
+/** #996: a short acknowledgement — the whole message, at most this many words. */
+const ACK_MAX_WORDS = 6;
+const ACK_OPENING =
+  /^(ok|okay|k|kk|ok then|sounds good|sounds great|sounds fair|sgtm|agreed|agree|got it|gotcha|will do|roger|copy|cool|perfect|great|good|alright|all right|understood|noted|on it|works for me|fine by me|fine|deal|yes|yep|yeah|yup|sure|np|no problem|thanks|thank you|thx|ty)\b/;
+
+/** #996: a short acknowledgement ("ok", "sounds good", "agreed"), answered best with a reaction; never a question. */
+const acknowledgement = (s: string, hasQuestion: boolean): Strength | null =>
+  !hasQuestion && s.split(' ').length <= ACK_MAX_WORDS && ACK_OPENING.test(s) ? 'high' : null;
+
 const banter = (s: string): Strength | null =>
   /\b(lol|lmao|rofl|ha(ha)+|he(he)+|thanks|thank you|nice|wow|lucky|unlucky|rip|oof|omg|bruh|well done|damn|ouch)\b/.test(s)
     ? 'medium'
@@ -600,6 +611,8 @@ export function classifyMessage(text: string, ctx: ChatIntentContext): Classifie
     put('banter', banter(s));
     // "Hey X, … i accept your terms": the opening greeting does not decide a longer message's label (#460).
     if (found.size === 0 || s.split(' ').length <= GREETING_ALONE_WORDS) put('greeting', greeting(s));
+    // #996: only when nothing but small talk was read (a short "yes" to my proposal stays an acceptance).
+    if ([...found.keys()].every((i) => i === 'banter' || i === 'greeting' || i === 'gg')) put('acknowledgement', acknowledgement(s, hasQuestion));
     if (found.size === 0 && hasQuestion) found.set('question-other', 'medium');
 
     const intents = INTENTS.filter((i) => found.has(i));

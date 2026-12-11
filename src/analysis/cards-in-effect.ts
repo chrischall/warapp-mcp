@@ -159,6 +159,12 @@ const durationOf = (s: Record<string, unknown> | undefined): number | undefined 
   return typeof d === 'number' && Number.isInteger(d) && d >= 1 ? d : undefined;
 };
 
+/** #997: a card's `Duration` in the game's settings (`<Card>Card.Duration`, the card's name without spaces), when given. */
+export function cardDuration(settings: GameSettings | undefined, card: string): number | undefined {
+  const raw = settings?.raw?.[`${card.replace(/\s+/g, '')}Card`];
+  return durationOf(typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined);
+}
+
 /** Why a card's timing is not sure this turn, or `undefined` when it is. */
 function timingDoubt(card: ActiveCard, turn: number | null, duration: number | undefined, name: string): string | undefined {
   if (turn === null) return 'the turn is not known';

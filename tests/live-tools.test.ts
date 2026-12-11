@@ -739,10 +739,10 @@ describe('warapp_get_chat', () => {
       [false, false],
     ]);
     expect(msgs.map(({ intent: _i, advice: _a, ...m }) => m)).toEqual([
-      { from: '⟦Ann⟧', fromId: Number(ANN.feed), text: '⟦good luck⟧', time: '11/11/2026 10:00:00', turn: 1, channel: 'unknown', mine: false, new: true },
-      { from: '⟦Bob⟧', fromId: Number(BOB.feed), text: '⟦you too⟧', turn: null, channel: 'unknown', mine: false, new: true },
-      { from: '999', fromId: null, text: '⟦who?⟧', turn: null, channel: 'unknown', mine: false, new: true },
-      { from: null, fromId: null, text: '⟦system⟧', turn: null, channel: 'unknown', mine: false, new: true },
+      { id: null, idMissing: 'gamefeed', from: '⟦Ann⟧', fromId: Number(ANN.feed), text: '⟦good luck⟧', time: '11/11/2026 10:00:00', turn: 1, channel: 'unknown', mine: false, new: true },
+      { id: null, idMissing: 'gamefeed', from: '⟦Bob⟧', fromId: Number(BOB.feed), text: '⟦you too⟧', turn: null, channel: 'unknown', mine: false, new: true },
+      { id: null, idMissing: 'gamefeed', from: '999', fromId: null, text: '⟦who?⟧', turn: null, channel: 'unknown', mine: false, new: true },
+      { id: null, idMissing: 'gamefeed', from: null, fromId: null, text: '⟦system⟧', turn: null, channel: 'unknown', mine: false, new: true },
     ]);
     expect(msgs[0]).not.toHaveProperty('localTime');
     expect(p.count).toBe(4);
@@ -1408,6 +1408,16 @@ describe('warapp_send_chat', () => {
     ]);
   });
 
+  it('#996: passes emoji through unchanged, multi-codepoint ones included, in the preview and on the wire', async () => {
+    const s = chatServer();
+    h = await liveHarness({ pages: SIGNED_IN_ANN, warapp: s.warapp });
+    const message = 'deal 👍🏽 vive la 🇫🇷 👨‍👩‍👧 ❤️';
+    const preview = payload(await h.call('warapp_send_chat', { game_id: GAME, message }));
+    expect(JSON.stringify(preview)).toContain(message);
+    await confirmed('warapp_send_chat', { game_id: GAME, message });
+    expect(s.sent.map((x) => x.text)).toEqual([message]);
+  });
+
   it('posts privately to a named player by in-game id', async () => {
     const s = chatServer();
     h = await liveHarness({ feed: [game('Playing')], pages: SIGNED_IN_ANN, warapp: s.warapp });
@@ -1616,6 +1626,31 @@ describe('warapp_send_chat', () => {
       const p = payload(await confirmed('warapp_send_chat', { game_id: GAME, message: 'push', channel: 'team' }));
       expect(p.outcome).toBe('unconfirmed');
       expect(p.warning).toMatch(/does not show it .*Check warapp_get_chat before sending it again/);
+    });
+
+    it('#991: newSince lists the other side of the conversation not marked seen, with a warning; none when nothing new', async () => {
+      const s = chatServer(reply([
+        { id: 1, from: BOB.inGame, text: 'which targets?', privateTo: ANN.inGame },
+        { id: 2, from: ANN.inGame, text: 'truce?', privateTo: BOB.inGame },
+        { id: 3, from: BOB.inGame, text: 'no, take X instead', privateTo: ANN.inGame },
+        { id: 4, from: BOB.inGame, text: 'public chatter' },
+      ]));
+      h = await liveHarness({ feed: [teamGame()], pages: SIGNED_IN_ANN, warapp: s.warapp });
+      const p = payload<{ outcome: string; newSince?: Array<Record<string, unknown>>; warning?: string }>(
+        await confirmed('warapp_send_chat', { game_id: GAME, message: 'truce?', to: 'Bob' }),
+      );
+      expect(p.outcome).toBe('confirmed');
+      expect(p.newSince).toEqual([
+        { id: '1', fromId: Number(BOB.feed), text: expect.stringContaining('which targets?'), time: expect.any(String), channel: 'private' },
+        { id: '3', fromId: Number(BOB.feed), text: expect.stringContaining('no, take X instead'), time: expect.any(String), channel: 'private' },
+      ]);
+      expect(p.warning).toMatch(/2 messages from player 7176543229 on this conversation are not marked seen/);
+      await h.harness.close();
+      const quiet = chatServer(reply([{ id: 2, from: ANN.inGame, text: 'truce?', privateTo: BOB.inGame }]));
+      h = await liveHarness({ feed: [teamGame()], pages: SIGNED_IN_ANN, warapp: quiet.warapp });
+      const q = payload(await confirmed('warapp_send_chat', { game_id: GAME, message: 'truce?', to: 'Bob' }));
+      expect(q).not.toHaveProperty('newSince');
+      expect(q).not.toHaveProperty('warning');
     });
 
     it('unconfirmed when my newest message there is another one', async () => {

@@ -96,12 +96,11 @@ describe('mark_seen stays on this machine: the chat reads never write to war.app
     expect(p).not.toHaveProperty('readOnWarapp');
   });
 
-  it('both chat reads are read-only by their annotations', async () => {
+  it('warapp_get_chat is read-only by its annotations; the inbox is not, since #876 mark_read writes read marks', async () => {
     h = await liveHarness({ feed: [feedGame()] });
     const tools = (await h.harness.client.listTools()).tools;
-    for (const name of ['warapp_get_chat', 'warapp_chat_inbox']) {
-      expect(tools.find((x) => x.name === name)?.annotations, name).toMatchObject({ readOnlyHint: true });
-    }
+    expect(tools.find((x) => x.name === 'warapp_get_chat')?.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tools.find((x) => x.name === 'warapp_chat_inbox')?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
   });
 });
 
@@ -125,6 +124,19 @@ describe('warapp_mark_chat_read (#311)', () => {
     expect(fake.marks).toHaveLength(1);
     expect(methods()).toContain(Method.RegisterChatView);
     expect(JSON.stringify(p)).not.toMatch(/truce\?|push north|hello|group line|Bob/);
+  });
+
+  it('#991: the local mark lists the unread messages it moves past, by ids only; none the second time', async () => {
+    const fake = warapp();
+    h = await liveHarness({ feed: [feedGame(), feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const p = payload(await h.call('warapp_mark_chat_read', { game_id: GAME, scope: 'local' }));
+    const text = JSON.stringify(p);
+    expect(text).toContain('"markedUnseen":4');
+    expect(text).toContain(`{"id":"2","fromId":${Number(BOB.feed)},"channel":"private"`);
+    expect(text).toMatch(/markedUnseenNote/);
+    expect(text).not.toMatch(/truce\?|push north|hello|group line/);
+    const again = payload(await h.call('warapp_mark_chat_read', { game_id: GAME, scope: 'local' }));
+    expect(JSON.stringify(again)).not.toContain('markedUnseen');
   });
 
   it('marks every channel: the highest id on each, private by counterpart, groups by id; confirmed by the list', async () => {

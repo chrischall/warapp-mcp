@@ -296,8 +296,8 @@ AttackTransfer  byte 01, bool attackTeammates, byte mode (1 Attack, 2 Transfer,
                 Armies { bool fogged, int32 count, byte specialUnitCount, units… },
                 int32 to, base
 PlayCard*       byte <card tag> (5 Reinforcement, 10 Order Priority, 11 Order Delay,
-                18 Blockade, 12 Airlift, 14 Diplomacy, 13 Gift; UNVERIFIED live: 6 Spy,
-                15 Sanctions, 16 Reconnaissance, 17 Surveillance, 20 Bomb,
+                18 Blockade, 12 Airlift, 14 Diplomacy, 13 Gift, 15 Sanctions; UNVERIFIED live:
+                6 Spy, 16 Reconnaissance, 17 Surveillance, 20 Bomb,
                 8 Emergency Blockade), card fields,
                 GUID cardInstanceId, base
 Discard         byte 09, GUID cardInstanceId, base
@@ -361,7 +361,7 @@ simulator sends what has not moved, less the guard (`src/analysis/turn-sim.ts`).
 | Airlift | 12 | 43 — bundle, verified live 2026-11-16 (card by name, `from`, `to`, `armies`): the source lost the armies, the target gained them, the card left the hand |
 | Gift | 13 | 47 — bundle, verified live 2026-11-23 (card by GUID, `target`, `player`: a teammate): played through `warapp_submit_turn`; after the turn resolved the territory was the teammate's and the card had left the team hand (#435) |
 | Diplomacy | 14 | 75 — bundle, verified live 2026-11-18 (card by name, `players`): played through `warapp_submit_turn`, it was in force on the later boards (the planner's cards in effect read it) until the turn expected |
-| Sanctions | 15 | 80 — bundle, **UNVERIFIED live** |
+| Sanctions | 15 | 80 — bundle, verified live (the play session's report of 2026-12-10, #997): played through `warapp_submit_turn`, it took effect |
 
 Within one phase the encoder writes card plays after the other orders (an Order Delay after
 every AttackTransfer): the shape of the 2026-11-12 commit that verified phase 50, and still the
@@ -412,11 +412,10 @@ phase method gives the phase. Golden tests pin the bytes. An Airlift (card by na
 `armies`) was committed live 2026-11-16 and resolved as the layout says: on the next board the source
 had lost the armies, the target had gained them, and the card had left the hand. A Diplomacy (card by name,
 `players`) was committed live 2026-11-18 and was in force on the later boards — the planner's cards in effect
-read it — until the turn expected (#369). A Sanctions was committed once (2026-11-18) but its effect is not
-yet checked, so it stays unverified. A Reconnaissance was accepted live 2026-11-20 (committed with no error, then withdrawn; #443). A Gift to a teammate
+read it — until the turn expected (#369). A Sanctions was committed once (2026-11-18); its play was reported verified live by the play session on 2026-12-10 (#997). A Reconnaissance was accepted live 2026-11-20 (committed with no error, then withdrawn; #443). A Gift to a teammate
 was committed live 2026-11-23 through `warapp_submit_turn` and resolved: the territory became the teammate's and the
 card left the team hand (#435). No commit carrying any other card in this table (Spy,
-Surveillance, Bomb, Emergency Blockade) has been sent: those, and Sanctions, stay UNVERIFIED live.
+Surveillance, Bomb, Emergency Blockade) has been sent: those stay UNVERIFIED live.
 
 | Card (class) | Tag | Fields after the tag, in write order | Phase |
 |---|---|---|---|
@@ -508,6 +507,10 @@ ordered. `readActiveCards` (`src/cards.ts`) reads them; `src/analysis/cards-in-e
 the planner may rely on (docs/WARAPP-API.md). A Diplomacy played live 2026-11-18 was read in effect on the
 later boards until the turn expected (#369), so the Diplomacy entry has been seen decoding; the decoder as a
 whole (Sanctions and the rest) is still marked unverified in `cardsInEffect` until each is checked against the game.
+The owner confirmed one Diplomacy card against the game's card panel (#997); the other fields (who played it, Sanctions'
+target and expiry) are not yet checked there. #997: `activeCardsView` (`src/tools/card-effects.ts`) lists every card the
+decoder reads, sure or not, in warapp_get_game, warapp_plan_turn and the turn queue; a synthetic test pins the decoder
+(`tests/cards.test.ts`, "readActiveCards"), and the tool tests go through the encoder and the interpreter.
 
 **Teammates' entered orders and picks (C1) — from the client bundle, UNVERIFIED live (V5).** After the
 standings, `LatestGameInfo` carries a dict in-game player id → `warlight.shared.TeammateOrders`

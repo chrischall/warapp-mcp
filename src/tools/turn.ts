@@ -90,7 +90,7 @@ import { readModsView } from './mod-state.js';
 import { assumedWarning, awardView, firstMoverFor, loadAward, openingThreat } from './award.js';
 import { compactTurnOrder, turnOrderFor } from './turn-order.js';
 import type { TurnOrderRead } from '../analysis/turn-order.js';
-import { boardCardsInEffect, CARDS_IN_EFFECT_UNVERIFIED, sanctionMyIncome } from './card-effects.js';
+import { activeCardsLine, activeCardsView, boardCardsInEffect, CARDS_IN_EFFECT_UNVERIFIED, sanctionMyIncome } from './card-effects.js';
 import { sanctionPercentage } from '../analysis/cards-in-effect.js';
 import type { SureDiplomacy } from '../analysis/cards-in-effect.js';
 import { myOrdersOf as committedOrdersOf, readMyOrderList } from '../my-orders.js';
@@ -134,7 +134,7 @@ import {
   viewArg,
 } from './common.js';
 import { lookupMeta, mintMeta } from './hints.js';
-import { chatSummary, privateToMeUnread, privateToMeWarning } from './chat.js';
+import { chatSummary, privateToMeUnread, privateToMeWarning, submitUnreadChat } from './chat.js';
 import { blockedLog, CHAT_BLOCKS_NOTE, chatSeats, planChatView, planStanding, turnChatBlocks, withBlocks } from './chat-advice.js';
 import { chatBlockLine } from '../analysis/chat-blocks.js';
 import { chatAutomationMode, chatBlocksTurnMode, type ChatBlocksTurn } from '../chat-automation.js';
@@ -1105,6 +1105,8 @@ interface AttackSize {
   percent?: number;
   /** My commander goes along (#165): sized as {@link COMMANDER_STRENGTH} more attackers, an approximation. */
   commander?: true;
+  /** #997: a card in effect cancels it ("Diplomacy, until turn N"): the game skips it, so it is never `sure`. */
+  blockedByCard?: string;
 }
 
 /** A move as {@link attackSizes} reads it, with its options (#165). */
@@ -1135,6 +1137,8 @@ export function attackSizes(
   moves: ReadonlyArray<SizedMove>,
   settings: PlannerSettings,
   teammates: ReadonlySet<number> = new Set(),
+  /** #997: in-game owner → the card that cancels an attack on its land ("Diplomacy, until turn N"). */
+  blocked: ReadonlyMap<number, string> = new Map(),
 ): AttackSize[] {
   const standing = new Map(board.map((t) => [t.territoryId, t]));
   const off = settings.offensiveKillRate ?? DEFAULT_OFFENSIVE_KILL_RATE;
@@ -1197,7 +1201,8 @@ export function attackSizes(
       expectedKills: Math.round(expectedKills(power(m), off) * 10) / 10,
       winChance: Math.round(chance * 1000) / 1000,
       // Exactly 1 before rounding (a rounded 1 may be 0.9995): the one row the folded prepared preview may count away.
-      ...(chance === 1 ? { sure: true as const } : {}),
+      // #997: an attack a card cancels never runs, so it is never sure.
+      ...(blocked.has(t.owner) ? { blockedByCard: blocked.get(t.owner)! } : chance === 1 ? { sure: true as const } : {}),
       ...(group.attacks > 1 ? { combined: { ...group } } : {}),
       ...(sequence ? { facing: sequence.facing[at]! } : {}),
       ...(sequence && sequence.captor !== undefined && at < sequence.captor ? { softener: true as const } : {}),
@@ -1211,6 +1216,31 @@ export function attackSizes(
  * attack as before, and attacks on one target together, run in the order listed (#250) — only
  * when even the last of them fails against what the earlier ones leave.
  */
+/** #997: in-game owner → "Diplomacy, until turn N" for each Diplomacy card with me the decoder is sure of. */
+export function diplomacyBlocked(
+  diplomacy: readonly { player: number; untilTurn: number }[],
+  inGameOf: (player: number) => number | undefined,
+): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const d of diplomacy) {
+    const id = inGameOf(d.player);
+    if (id !== undefined) out.set(id, `Diplomacy, until turn ${d.untilTurn}`);
+  }
+  return out;
+}
+
+/** #997: one warning naming the attacks a card in effect cancels (the game skips them; their armies stay). */
+export function blockedAttackWarning(attacks: readonly AttackSize[], label: (place: { id: number; name: string }) => string): string | undefined {
+  const blocked = attacks.filter((a) => a.blockedByCard);
+  if (!blocked.length) return undefined;
+  const cards = [...new Set(blocked.map((a) => a.blockedByCard!))].join('; ');
+  return (
+    `${blocked.map((a) => `${label(a.from)} → ${label(a.to)}`).join(', ')}: a card in effect (${cards}) cancels ` +
+    `${blocked.length === 1 ? 'this attack' : 'these attacks'}: the game skips ${blocked.length === 1 ? 'it' : 'them'} and the armies stay (#997). ` +
+    'The card is read by a decoder confirmed live once (#163): check the game\'s card panel.'
+  );
+}
+
 export function hopelessAttackWarning(
   attacks: readonly AttackSize[],
   label: (place: { id: number; name: string }) => string,
@@ -4164,11 +4194,14 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       if (structured && brief) {
         // Play-session request: warapp_turn_queue's one line of the capturing turns to each next card, from this read.
         const cardsNext = cardsNextLine(cardState(info, handOwners(game, me), game.settings, currentTurn(game)));
+        // #997: the cards in effect, one line (the queue carries it).
+        const activeNow = activeCardsView(game, me, turn, info);
         // #985: `facts` and `strategy` asked for come too (strategy folded as the lean default folds it): a named
         // argument is never silently dropped.
         return respond('compact', VIEWS, () => ({
           ...structuredAnswer(brief),
           ...(cardsNext ? { cardsNext } : {}),
+          ...(activeNow ? { activeCards: activeCardsLine(activeNow, me.id) } : {}),
           ...(strategyView ? { strategy: leanStrategy(strategyView) } : {}),
           ...(factsView ? { facts: factsView } : {}),
         }));
@@ -4234,6 +4267,11 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             ...(setup.incomeCap ? { incomeCapped: setup.incomeCap } : {}),
             ...(setup.commerce ? { commerce: setup.commerce } : {}),
             ...(cardsLean ? { cards: cardsLean } : {}),
+            // #997: every card in effect on the board, sure or not (rows by GameFeed id).
+            ...((() => {
+              const v = activeCardsView(game, me, turn, info);
+              return v ? { activeCards: v.cards } : {};
+            })()),
             ...leanCardPlans([airlift, bomb, wallPlan]),
             ...(strategyView ? { strategy: leanStrategy(strategyView) } : {}),
             ...(factsView ? { facts: factsView } : {}),
@@ -4616,6 +4654,11 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
               },
             }
           : {}),
+        // #997: every card in effect on the board, sure or not (the block above is the ones the plan relied on).
+        ...((() => {
+          const v = activeCardsView(game, me, turn, info);
+          return v ? { activeCards: v } : {};
+        })()),
         // Where the teams came from (GameFeed, else the game list), in a team game only.
         ...(teamSource !== 'none' ? { teamSource } : {}),
         // PLAN-TEAMS C3.3: the bonuses I share with a teammate, advisory.
@@ -5184,6 +5227,8 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
             },
           );
         }
+        // #991: always say what chat is unread (advice, never a refusal), and the newest from a truce partner.
+        const unreadChat = chatRead ? submitUnreadChat(chatRead, game, chatTruces(ledger ? ledgerTruces(ledger) : undefined, turnNumber, game.players)) : undefined;
         const chatWarnings = blocks.map((b) =>
           blocksGate === 'on'
             ? `chat_reviewed is true: ${chatBlockLine(b)}`
@@ -5326,7 +5371,8 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           warnings.unshift(
             `${breaksText(breaks, moves, bombPlays)}. break_agreement is true: once these orders are committed the ledger records ` +
               `${breaks.length === 1 ? 'it' : 'them'} broken-by-me, and the partner's player record says so. That is final: ` +
-              'withdrawing the orders afterwards (warapp_uncommit_turn) does not undo it.',
+              'withdrawing the orders afterwards (warapp_uncommit_turn) does not undo it. If the partner approves the attack ' +
+              'afterwards, warapp_record_agreement with approved_after: true and the attack as an exception reverses it (#998).',
           );
         // B4: what my chat messages promised (warapp_send_chat's commitments): a warning, never a refusal.
         const promises = commitmentWarnings({
@@ -5467,8 +5513,14 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           moves.map((m, i) => ({ ...m, ...(options.estimates.has(i) ? { estimate: options.estimates.get(i)! } : {}) })),
           plannerSettings(game.settings),
           teammates,
+          diplomacyBlocked(boardCardsInEffect(game, me, turnNumber, info).diplomacy, (p) => {
+            const q = game.players.find((x) => x.id === p);
+            return q ? inGameOf(q) : undefined;
+          }),
         );
-        const hopeless = hopelessAttackWarning(attacks, label);
+        const blockedLine = blockedAttackWarning(attacks, label);
+        if (blockedLine) warnings.push(blockedLine);
+        const hopeless = hopelessAttackWarning(attacks.filter((a) => !a.blockedByCard), label);
         if (hopeless) warnings.push(hopeless);
         // The board cache alone (warapp_plan_turn writes it each turn): no GameFeed request is added here.
         const cachedHistory = await boardHistory(ctx, game, me, turnNumber, { cacheOnly: true });
@@ -5646,6 +5698,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
               ...(warnings.length ? { warnings } : {}),
               ...(headroom.omittedPartners ? { headroomOmittedPartners: headroom.omittedPartners } : {}),
               ...(chatWarnings.length ? { chatWarnings } : {}),
+              ...(unreadChat ? { unreadChat } : {}),
               ...(game_note !== undefined ? { gameNote: { text: cleanNote(game_note), saved: 'once the orders are sent' } } : {}),
               // The "why" the token binds, as the decision log will keep it (names scrubbed).
               ...(override_reason !== undefined || override_by !== undefined

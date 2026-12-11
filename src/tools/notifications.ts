@@ -224,6 +224,9 @@ interface DismissState {
   totalBefore: number;
 }
 
+/** #876: per connection, the last page signature answered for each `start` and `unread_only`. */
+const lastPages = new WeakMap<LiveContext, Map<string, string>>();
+
 export function registerNotificationTools(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource } = {}): void {
   const env = opts.env ?? process.env;
 
@@ -251,9 +254,17 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
       inputSchema: z.object({
         start: z.number().int().min(0).max(1_000_000).optional().describe('The paging offset (default 0, the newest page): `next` from the last answer.'),
         unread_only: z.boolean().optional().describe('Show only the unread notifications of the page (default false).'),
+        short_if_unchanged: z
+          .boolean()
+          .optional()
+          .describe(
+            '#876: when the page (every id and its unread flag, and the total) is the one this connection last answered for ' +
+              'the same `start` and `unread_only`, answer in a few fields (`unchanged: true`, `unread`, `total`, `mail`). ' +
+              'A new notification, one marked unread elsewhere, or a restart gives the full answer. Default false.',
+          ),
       }),
     },
-    async ({ start, unread_only }) => {
+    async ({ start, unread_only, short_if_unchanged }) => {
       const from = start ?? 0;
       const { items, total } = await listPage(ctx, from);
       const all = items.map(classifyNotification);
@@ -263,6 +274,24 @@ export function registerNotificationTools(server: McpServer, ctx: LiveContext, o
       const passes = await passEndedGames(ctx, env, ended);
       const profilesFolded = await foldEndedGames(ctx, env, ended);
       const next = from + items.length < total && items.length > 0 ? from + items.length : undefined;
+      // #876: notifications' own "nothing newer" test: the page as this connection last answered it, same arguments.
+      const key = `${from}:${unread_only === true}`;
+      const signature = JSON.stringify([total, all.map((n) => [n.id, n.unread])]);
+      const seen = lastPages.get(ctx) ?? new Map<string, string>();
+      lastPages.set(ctx, seen);
+      const unchanged = seen.get(key) === signature;
+      seen.set(key, signature);
+      if (short_if_unchanged && unchanged) {
+        return respond(undefined, ['compact'], () => ({
+          unchanged: true,
+          unread: all.filter((n) => n.unread).length,
+          total,
+          ...(profilesFolded.length ? { profilesFolded } : {}),
+          ...(passes.processed.length || passes.pending ? { endOfGame: passes } : {}),
+          mail: { ...mailSignal(ctx.rpc.unreadMail), unreadThreads: unreadThreadsOf(all) },
+          unchangedNote: 'The same page this connection last answered (every id, its unread flag, the total): nothing newer.',
+        }));
+      }
       return respond(undefined, ['compact'], () => ({
         notifications,
         count: notifications.length,
