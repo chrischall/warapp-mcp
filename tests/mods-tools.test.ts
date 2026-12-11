@@ -102,7 +102,9 @@ describe('warapp_get_game: every mod with its settings and public data (#860)', 
     h = await harness({}, []);
     const p = payload<ModsBlock>(await h.call('warapp_get_game', { game_id: GAME }));
     expect(p.mods).toBeUndefined();
-    expect(seen.filter((m) => m === Method.GameRefresh || m === Method.GetGameSettings)).toEqual([]);
+    // No mod read; the one details read left is #983's boot clocks (a human has not committed in a game that boots).
+    expect(seen.filter((m) => m === Method.GetGameSettings)).toEqual([]);
+    expect(seen.filter((m) => m === Method.GameRefresh).length).toBeLessThanOrEqual(1);
   });
 
   it('a failed read is said, never an error', async () => {

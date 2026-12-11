@@ -752,7 +752,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   changes); 445 (booted and turned into an AI) reads back as a boot; `booted` from GameFeed (`Booted` or turned AI). Its preview shows `turnStartedAt` and `directBootAt` (absolute ISO times), never the minutes waited: the
   preview is hashed into the confirmation (mcp-utils `confirmWrite` binds `shown: preview`), so a clock-derived count
   refused every confirm made over a minute later as `DRAFT_CHANGED`. Every write preview keeps to stable values.
-  `warapp_get_game`'s `leavers` (at most `MAX_LEAVERS`, 20, the soonest boots first, `omitted` counting the rest: a
+  `warapp_get_game`'s `leavers` (#983: each player's boot from its own clock, as the client's Clock dialog works it out — boot time + its bank − the time since its own turn began, the turn clock first, then the bank (`src/boot-clock.ts`, pure) — from the GameRefresh details' GamePlayer fields 11 committed, 27 turn times, 32 bank, 35 turn start (read from the bundle, UNVERIFIED live); `basis: 'clock'` with `clock`, else `lastTurnTime` with the bank not counted and `clockUnread`; the read is made only while a human has not committed in a game that boots, and the handler runs in a call scope so the mods view shares it; at most `MAX_LEAVERS`, 20, the soonest boots first, `omitted` counting the rest: a
   200-seat game listed every uncommitted seat, 63 KB; and over `MAX_LISTED_PLAYERS` (40) seats its compact `players` lists only
   the first 40 seats still `Playing` in the game's order, my seat — the decision log's account, when kept — always among them,
   with `playersOmitted` `{ count, byState, ai, note }` for the rest; `waitingOn` names every human still, view "full" every

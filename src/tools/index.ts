@@ -14,6 +14,7 @@ import { registerChatInboxTool } from './chat-inbox.js';
 import { registerMarkChatReadTool } from './chat-read-mark.js';
 import { registerBuildOrdersTool } from './build-orders.js';
 import { registerCheckPlanTool } from './check-plan.js';
+import { readDetailsSeats } from './surrender-pending.js';
 import { registerGameTool } from './game.js';
 import { registerHealthcheckTool } from './healthcheck.js';
 import { createLiveContext } from './live-context.js';
@@ -150,7 +151,7 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   client.observeGames((game) => captureSeats(live, game));
   registerHealthcheckTool(server, fetchproxy, bridge, { ...deps, standIn: () => live.decoderReport()?.standIn });
   // The signed-in account names a finished game's player for its end-of-game pass when no board was cached (#312).
-  registerGameTool(server, client, () => dataDir(deps.env), deps.env, () => live.myInviteToken(), (game) => readCardState(live, game), (game) => readModsView(live, game));
+  registerGameTool(server, client, () => dataDir(deps.env), deps.env, () => live.myInviteToken(), (game) => readCardState(live, game), (game) => readModsView(live, game), (game) => readDetailsSeats(live, game.id));
   registerMapTool(server, client, live);
   // Opt-in (WARAPP_STATS=1), never hosted: the tool refuses before any request
   // when off. One collector per registration, so its 1 s throttle spans calls.

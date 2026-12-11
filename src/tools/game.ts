@@ -3,6 +3,10 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { WarappClient } from '../client.js';
 import { leavers, type Game, type GameSettings } from '../normalize.js';
+import type { SeatClock } from '../boot-clock.js';
+import type { DetailsSeat } from '../surrender-pending.js';
+import { inGameOf } from '../live.js';
+import { callScoped } from './game-refresh.js';
 import { isStaticSeat } from '../analysis/static-seats.js';
 import { recordFinalResult } from '../outlook-log.js';
 import { historyWindow, type HistoryWindow } from '../history-window.js';
@@ -75,7 +79,7 @@ function listedPlayers(game: Game, me: number | undefined): Record<string, unkno
   };
 }
 
-function compact(game: Game, me?: number) {
+function compact(game: Game, me?: number, clockOf?: (playerId: number) => SeatClock | undefined, clockUnread?: string) {
   const out: Record<string, unknown> = {
     game: {
       id: game.id,
@@ -102,7 +106,7 @@ function compact(game: Game, me?: number) {
   // #178: humans who have not committed, with the time left to each boot (lastTurnTime UNVERIFIED).
   // Only where a boot setting exists: without AutoBoot or DirectBoot nobody is close to a boot, and
   // the list would repeat `waitingOn`.
-  const l = leavers(game, Date.now());
+  const l = leavers(game, Date.now(), clockOf ? { clockOf } : {});
   const booted = l.players
     .filter((p) => p.autoBootInMinutes !== undefined || p.directBootInMinutes !== undefined)
     .sort((a, b) => soonestBoot(a) - soonestBoot(b));
@@ -120,6 +124,7 @@ function compact(game: Game, me?: number) {
       players,
       ...(booted.length > MAX_LEAVERS ? { omitted: booted.length - MAX_LEAVERS } : {}),
       unverified: l.unverified,
+      ...(clockUnread ? { clockUnread } : {}),
       ...(players.some((p) => p.canBootNow === true)
         ? {
             bootNote:
@@ -145,6 +150,35 @@ function compact(game: Game, me?: number) {
  * (`endOfGame`, #312, src/tools/end-of-game.ts): the account is the board cache's, else `identity` (the
  * signed-in account).
  */
+/**
+ * #983: each player's boot clock from the game details (one GameRefresh), read only when the game is played and some
+ * human has not committed in a game that boots. `unread` says why it was not used, when it was wanted.
+ */
+async function leaverClocks(
+  game: Game,
+  seats: ((game: Game) => Promise<readonly DetailsSeat[] | undefined>) | undefined,
+): Promise<{ clockOf?: (playerId: number) => SeatClock | undefined; unread?: string }> {
+  if (!seats || game.state !== 'Playing') return {};
+  const rules = game.endRules ?? {};
+  const boots = [rules.autoBootMinutes, rules.directBootMinutes].some((m) => m !== undefined && m > 0 && m < NO_BOOT_MINUTES);
+  const waiting = game.players.some((p) => (p.state ?? 'Playing') === 'Playing' && !p.isAI && !p.humanTurnedIntoAI && !p.hasCommittedOrders);
+  if (!boots || !waiting) return {};
+  const read = await seats(game).catch(() => undefined);
+  if (!read) return { unread: CLOCK_UNREAD };
+  const byInGame = new Map(read.filter((s) => s.clock).map((s) => [s.id, s.clock!]));
+  return {
+    clockOf: (playerId) => {
+      const p = game.players.find((x) => x.id === playerId);
+      const id = p ? inGameOf(p) : undefined;
+      return id === undefined ? undefined : byInGame.get(id);
+    },
+  };
+}
+
+const CLOCK_UNREAD =
+  "The game details (each player's turn clock and bank) could not be read, so the boots below are worked out from " +
+  "lastTurnTime with banked time not counted (UNVERIFIED): they may be far too soon.";
+
 export function registerGameTool(
   server: McpServer,
   client: WarappClient,
@@ -155,6 +189,8 @@ export function registerGameTool(
   cards?: (game: Game) => Promise<CardStateRead>,
   /** #860: every mod's settings and public data (src/tools/mod-state.ts); `{}` for a game without mods; absent: not read. */
   mods?: (game: Game) => Promise<Record<string, unknown>>,
+  /** #983: the game details' seats (their boot clocks); `undefined` when unread; absent: not read. */
+  seats?: (game: Game) => Promise<readonly DetailsSeat[] | undefined>,
 ): void {
   server.registerTool(
     'warapp_get_game',
@@ -167,7 +203,7 @@ export function registerGameTool(
           '`waitingOn` still naming every human to commit), and a digest of ' +
           'its settings — fog, kill rates, luck, rounding, base income, army cap, enabled cards — plus which map it ' +
           'is on and whether the board is available for warapp_analyze_board; the end-of-game, boot and AI settings ' +
-          '(`endRules`) and the humans who have not committed with the time left to each boot (`leavers`, when the game boots: ' +
+          '(`endRules`) and the humans who have not committed with the time left to each boot (`leavers`, #983: from the turn start and banked time of each player in the game details, one more read, as the Clock dialog of the client works it out — `basis: clock`, with its turn clock and bank left — else from lastTurnTime with the bank not counted, `clockUnread` saying why; when the game boots: ' +
           `${MAX_LEAVERS} at most, the soonest boots first, \`omitted\` counting the rest; ` +
           '`canBootNow` true once past the direct-boot time, when warapp_boot_player may boot them; from ' +
           'lastTurnTime, whose meaning is unverified). Optional game history and chat. ' +
@@ -258,7 +294,8 @@ export function registerGameTool(
         ),
       }),
     },
-    async ({ game_id, include_history, include_chat, view, history_from, history_to, history_player, history_boards }) => {
+    // #983: the mods view and the boot clocks read the same game details: asked once per call.
+    callScoped(async ({ game_id, include_history, include_chat, view, history_from, history_to, history_player, history_boards }) => {
       const game = await client.getGame(game_id, {
         settings: true,
         ...(include_history ? { history: true } : {}),
@@ -283,6 +320,7 @@ export function registerGameTool(
       }
       const cardRead = cards ? await cards(game) : {};
       const modsRead = mods ? await mods(game) : {};
+      const clocks = await leaverClocks(game, seats);
       // #693: the move order this turn and the next ones, from the turns this server kept (no request). The account is
       // the decision log's own.
       const log = dir && game.state === 'Playing' ? await readDecisionLog(dir(), game.id).catch(() => undefined) : undefined;
@@ -312,7 +350,7 @@ export function registerGameTool(
       };
       return respond(view, VIEWS, (rung) => {
         // A mega game's unknown turn order is counted, not listed (compactTurnOrder); view "full" keeps it whole.
-        if (rung === 'compact') return { ...compact(game, log?.playerId), ...folded, ...(turnOrder ? { turnOrder: compactTurnOrder(turnOrder) } : {}), ...historyRead };
+        if (rung === 'compact') return { ...compact(game, log?.playerId, clocks.clockOf, clocks.unread), ...folded, ...(turnOrder ? { turnOrder: compactTurnOrder(turnOrder) } : {}), ...historyRead };
         // The history is for the server to store and analyse (the end-of-game pass reads it whole); the model gets its
         // summary (`historyRead`) unless it asks for the turns themselves with view "raw" (owner, 2026-12-01).
         if (rung === 'full') {
@@ -325,6 +363,6 @@ export function registerGameTool(
         const b = bounded();
         return { game: b.game, ...(b.historyWindow ? { historyWindow: b.historyWindow } : {}) };
       });
-    },
+    }),
   );
 }
