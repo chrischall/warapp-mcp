@@ -1279,9 +1279,11 @@ describe('warapp_get_chat', () => {
           const s = server({ detailGroups: [mineIn(GROUP), other], group: () => ({ body: (w) => writeSendChatReply(w, [IN_GROUP]) }) });
           h = await liveHarness({ feed: [three()], pages: SIGNED_IN_ANN, warapp: s.warapp });
           const p = payload<{ messages: Array<Record<string, unknown>> } & Record<string, unknown>>(await h.call('warapp_get_chat', { game_id: GAME }));
+          // #1041: then one more chat read naming the group shown, for its reactions.
           expect(s.refreshes).toEqual([
             { chat: true, nonChat: false },
             { chat: false, nonChat: true },
+            { chat: true, nonChat: false },
           ]);
           expect(s.asked.filter((a) => a.m === 'RetrieveGameGroupMessageHistory')).toEqual([
             { m: 'RetrieveGameGroupMessageHistory', gameId: GAME, before: OLDEST, group: GROUP },
@@ -1300,7 +1302,11 @@ describe('warapp_get_chat', () => {
           const s = server({ chat: [MINE, IN_GROUP], group: () => ({ body: (w) => writeSendChatReply(w, [OLDER]) }) });
           h = await liveHarness({ feed: [three()], pages: SIGNED_IN_ANN, warapp: s.warapp });
           const p = payload<{ messages: Array<Record<string, unknown>> }>(await h.call('warapp_get_chat', { game_id: GAME }));
-          expect(s.refreshes).toEqual([{ chat: true, nonChat: false }]);
+          // No details read; #1041: one more chat read naming the group shown, for its reactions.
+          expect(s.refreshes).toEqual([
+            { chat: true, nonChat: false },
+            { chat: true, nonChat: false },
+          ]);
           expect(s.asked.filter((a) => a.m === 'RetrieveGameGroupMessageHistory')).toEqual([
             { m: 'RetrieveGameGroupMessageHistory', gameId: GAME, before: '4', group: GROUP },
           ]);
@@ -1312,8 +1318,11 @@ describe('warapp_get_chat', () => {
           const s = server({ chatGroups: [mineIn(GROUP), mineIn(GROUP + 1)], group: (id) => (id === GROUP ? { body: (w) => writeSendChatReply(w, [bare]) } : { error: { code: 752, message: 'x' } }) });
           h = await liveHarness({ feed: [three()], pages: SIGNED_IN_ANN, warapp: s.warapp });
           const p = payload<{ messages: Array<Record<string, unknown>> } & Record<string, unknown>>(await h.call('warapp_get_chat', { game_id: GAME }));
-          // The groups came with the chat read: no details read.
-          expect(s.refreshes).toHaveLength(1);
+          // The groups came with the chat read: no details read (#1041: the second is the group-views chat read).
+          expect(s.refreshes).toEqual([
+            { chat: true, nonChat: false },
+            { chat: true, nonChat: false },
+          ]);
           expect(p.messages.find((m) => m.text === '⟦no group field⟧')).toMatchObject({ channel: 'unknown', group: GROUP });
           expect(p.olderUnread).toEqual(['unknown']);
         });

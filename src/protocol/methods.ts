@@ -985,25 +985,35 @@ interface GameRefreshParams {
   nonChat: boolean;
   /** The game is a lobby (waiting for players), not one being played. */
   lobby: boolean;
+  /**
+   * #1041: the client's group chat views, the second dict — per game group it shows, the highest message id it has seen
+   * there (decimal text). Absent or empty: no dict.
+   */
+  groupViews?: ReadonlyMap<number, string>;
+  /**
+   * #1041: the reactions version, the last value — the highest `GameDetailsAndChat` field 2 the client has received,
+   * which it always sends (as decimal text). Absent: sent absent.
+   */
+  reactionsSince?: string;
 }
 
 /**
  * GameRefresh(auth, …) per docs/WEB-PROTOCOL.md (read from the client's serializer; UNVERIFIED live):
  * game id, the chat and non-chat flags, the public and team "last seen" markers (decimal text; a
- * client that has seen nothing sends `-1`), the lobby flag, then two optional dicts (game-group chat
- * views; absent). Reply: `GameDetailsAndChat`, the chat list first.
+ * client that has seen nothing sends `-1`), the lobby flag, then two optional dicts of int32 → text (the first absent;
+ * the second the game-group chat views, `groupViews`), then since 243 an optional last value, the reactions version
+ * the client last received (`reactionsSince`, as text; #1041, read from the client's writer: it always sends it).
+ * Reply: `GameDetailsAndChat`, the chat list first.
  */
 export function writeGameRefreshParams(w: Writer, p: GameRefreshParams): void {
-  w.int32(p.gameId)
-    .bool(p.chat)
-    .bool(p.nonChat)
-    .string(NO_CHAT_MARKER)
-    .string(NO_CHAT_MARKER)
-    .bool(p.lobby)
-    .bool(false)
-    .bool(false)
-    // Protocol 243 added a last, optional value (a nullable number the client sends as text): absent.
-    .bool(false);
+  if (p.reactionsSince !== undefined && !MESSAGE_ID_TEXT.test(p.reactionsSince)) {
+    throw new RangeError(`not a reactions version: ${JSON.stringify(p.reactionsSince)}`);
+  }
+  for (const v of p.groupViews?.values() ?? []) if (!MESSAGE_ID_TEXT.test(v)) throw new RangeError(`not a message id: ${JSON.stringify(v)}`);
+  w.int32(p.gameId).bool(p.chat).bool(p.nonChat).string(NO_CHAT_MARKER).string(NO_CHAT_MARKER).bool(p.lobby).bool(false);
+  writeMarkDict(w, p.groupViews);
+  if (p.reactionsSince === undefined) w.bool(false);
+  else w.bool(true).string(p.reactionsSince);
 }
 
 /** A chat read mark: a message id as decimal text, or `-1` (the client's "no mark"). */

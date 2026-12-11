@@ -72,7 +72,7 @@ import { CHAT_ADVICE_NOTE, CHAT_ADVICE_POINTER, chatAdviceContext, chatReader } 
 import { AUTOMATED_CHAT_OFF, chatAutomationMode } from '../chat-automation.js';
 import type { ChatReading } from '../analysis/chat-read.js';
 import { noTeamError, resolveTeams, type ResolvedTeams } from './team-source.js';
-import { requestGameChat, requestGameDetails } from './game-refresh.js';
+import { REACTIONS_FROM_START, requestGameChat, requestGameDetails } from './game-refresh.js';
 import { reactionsDebug } from './chat-reactions-debug.js';
 
 const DEFAULT_LIMIT = 50;
@@ -401,12 +401,19 @@ export async function readChatWithReason(ctx: LiveContext, game: Game, me: ChatM
   const fromFeed: ChatRead | undefined = feed ? { source: 'gamefeed', lines: feed } : undefined;
   if (!me) return { read: fromFeed };
   let webUnread: WebChatUnread;
+  const lobby = game.state === 'WaitingForPlayers';
   try {
     let env: ReplyEnvelope;
     try {
-      env = await requestGameChat(ctx, game.id, { lobby: game.state === 'WaitingForPlayers' });
+      // #1041: the reactions version, as the client always sends it; refused, the read is asked again without it.
+      env = await requestGameChat(ctx, game.id, { lobby, reactionsSince: REACTIONS_FROM_START });
     } catch (e) {
-      return { read: fromFeed, webUnread: webRequestFailure(e) };
+      if (webRequestFailure(e).kind !== 'refused') return { read: fromFeed, webUnread: webRequestFailure(e) };
+      try {
+        env = await requestGameChat(ctx, game.id, { lobby });
+      } catch (e2) {
+        return { read: fromFeed, webUnread: webRequestFailure(e2) };
+      }
     }
     const bundle = await ctx.bundle();
     const groups = readGameGroups(bundle, env.body.fork());
@@ -415,6 +422,12 @@ export async function readChatWithReason(ctx: LiveContext, game: Game, me: ChatM
       const { lines, olderUnread } = await withOlder(ctx, game, me, refreshed.lines, groups);
       // The details' reactions dict covers the messages the history reads added too (live 2026-12-11: a group message's).
       if (refreshed.reactionsDict !== undefined) applyReactionsDict(lines, refreshed.reactionsDict);
+      // #1041: the client's refresh names the groups it shows; their messages' reactions may come only so.
+      const views = groupViewsOf(lines);
+      if (views.size) {
+        const dict = await groupReactionsDict(ctx, game.id, lobby, views);
+        if (dict !== undefined) applyReactionsDict(lines, dict);
+      }
       const read: ChatRead = lines.length < (feed?.length ?? 0) ? withFeed(lines, feed!) : { source: 'web', lines };
       return { read: olderUnread.length ? { ...read, olderUnread } : read };
     }
@@ -424,6 +437,37 @@ export async function readChatWithReason(ctx: LiveContext, game: Game, me: ChatM
     webUnread = { kind: 'unavailable' };
   }
   return { read: fromFeed, webUnread };
+}
+
+/** Message ids are decimal text, past a double's precision: the longer is the greater, then the text order. */
+const laterId = (a: string, b: string): boolean => (a.length !== b.length ? a.length > b.length : a > b);
+
+/**
+ * #1041: the group chat views the client's GameRefresh sends — per game group the lines show (at most
+ * {@link MAX_GROUP_HISTORY}, the newest groups first), the highest message id read there.
+ */
+export function groupViewsOf(lines: readonly ChatLine[]): Map<number, string> {
+  const top = new Map<number, string>();
+  for (const l of lines) {
+    if (l.group === undefined || l.id === undefined || !/^\d{1,20}$/.test(l.id)) continue;
+    const seen = top.get(l.group);
+    if (seen === undefined || laterId(l.id, seen)) top.set(l.group, l.id);
+  }
+  return new Map([...top].sort((a, b) => b[0] - a[0]).slice(0, MAX_GROUP_HISTORY));
+}
+
+/**
+ * #1041: one more chat GameRefresh naming the groups shown (`views`) with the reactions version, for the reactions dict
+ * it carries; `undefined` when the read fails, does not decode or carries none. Never throws.
+ */
+async function groupReactionsDict(ctx: LiveContext, gameId: number, lobby: boolean, views: ReadonlyMap<number, string>): Promise<unknown> {
+  try {
+    const env = await requestGameChat(ctx, gameId, { lobby, reactionsSince: REACTIONS_FROM_START, groupViews: views });
+    const read = readGameRefreshChatOrWhy(await ctx.bundle(), env.body);
+    return 'lines' in read ? read.reactionsDict : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The most private conversations whose history one chat read asks for (one request each). */

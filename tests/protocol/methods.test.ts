@@ -146,6 +146,23 @@ describe('GameRefresh params (UNVERIFIED live, from the client serializer)', () 
     expect(str('-1')).toBe('01022D31');
   });
 
+  it('#1041: group chat views go in the second dict (group id → highest id seen) and the reactions version last, as text', () => {
+    const groupViews = new Map([[11, '900']]);
+    expect(hex((w) => writeGameRefreshParams(w, { gameId: 5, chat: true, nonChat: false, lobby: false, groupViews, reactionsSince: '0' }))).toBe(
+      '05000000' + '01' + '00' + str('-1') + str('-1') + '00' + '00' + '01' + '01000000' + '0B000000' + str('900') + '01' + str('0'),
+    );
+    expect(hex((w) => writeGameRefreshParams(w, { gameId: 5, chat: true, nonChat: false, lobby: false, reactionsSince: '0' }))).toBe(
+      '05000000' + '01' + '00' + str('-1') + str('-1') + '00' + '00' + '00' + '01' + str('0'),
+    );
+  });
+
+  it('#1041: a reactions version or a view mark that is not a decimal number is refused before anything is written', () => {
+    expect(() => hex((w) => writeGameRefreshParams(w, { gameId: 5, chat: true, nonChat: false, lobby: false, reactionsSince: 'x' }))).toThrow(RangeError);
+    expect(() =>
+      hex((w) => writeGameRefreshParams(w, { gameId: 5, chat: true, nonChat: false, lobby: false, groupViews: new Map([[1, '1;2']]) })),
+    ).toThrow(RangeError);
+  });
+
   it('a lobby sets the lobby flag', () => {
     expect(hex((w) => writeGameRefreshParams(w, { gameId: 5, chat: true, nonChat: false, lobby: true }))).toBe(
       '05000000' + '01' + '00' + '01022D31' + '01022D31' + '01' + '00' + '00' + '00',
