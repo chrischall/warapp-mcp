@@ -39,6 +39,17 @@ const withStop = <T extends { deadline?: number }>({ deadline, ...rest }: T) => 
 
 type WallArgs = Parameters<typeof planWall>[0];
 
+/**
+ * Whether the job running now may be kept (#1069 review): a job that caught a throw and answered empty says not, since
+ * a throw under memory pressure (a RangeError, the stack) is not the input's, and kept, its empty answer would stand
+ * for the input for the rest of the thread's life.
+ */
+let keepThis = true;
+const unkept = <T>(v: T): T => {
+  keepThis = false;
+  return v;
+};
+
 export const PLAN_JOBS = {
   // The plan is kept in this thread by its input's content, so the comparison with it (`belowPlan`) plans nothing again.
   planTurn: (input: PlanInput): TurnPlan => defaultPlanOf(input).plan,
@@ -49,7 +60,7 @@ export const PLAN_JOBS = {
     try {
       return headroomTable(input);
     } catch {
-      return [];
+      return unkept([]);
     }
   },
   // #1065: the #275 pattern 3 comparison whole (the default plan, its border guess, the holds and #505's bonus delay,
@@ -62,7 +73,7 @@ export const PLAN_JOBS = {
     try {
       rows = headroomTable(input);
     } catch {
-      rows = [];
+      rows = unkept([]);
     }
     return { rows, mineOnly: simulateMyOrders(input) };
   },
@@ -123,7 +134,8 @@ export function resetPlanMemo(o: { maxBytes?: number } = {}): void {
  * One job by name: the worker and the in-process pool both call this. A kept job asked again with the same input
  * (by content: the caller read the game afresh, the data came out the same) is not worked out again. Its answer is
  * always a copy read back from the kept bytes — the first time too, so no caller holds an object this thread keeps
- * (the default plan above) — which is exactly what crossing to the caller makes of it. A job that throws is never kept.
+ * (the default plan above) — which is exactly what crossing to the caller makes of it. A job that throws is never kept,
+ * nor one that caught a throw (`unkept`).
  */
 export function runPlanJob(kind: string, payload: unknown): unknown {
   const job = (PLAN_JOBS as Record<string, ((p: never) => unknown) | undefined>)[kind];
@@ -133,7 +145,8 @@ export function runPlanJob(kind: string, payload: unknown): unknown {
   const bytes = kept.get(key);
   if (bytes) return deserialize(bytes);
   // An answer that cannot be cloned throws here, as it would on its way to the caller.
+  keepThis = true;
   const made = serialize(job(payload as never));
-  kept.set(key, made, made.length);
+  if (keepThis) kept.set(key, made, made.length);
   return deserialize(made);
 }

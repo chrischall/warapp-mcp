@@ -163,3 +163,16 @@ describe('the comparison with the default plan makes that plan once per input', 
     expect(plan).toEqual(structuredClone(planTurn(fresh())));
   });
 });
+
+describe('#1069 review: an answer from a caught failure is never kept', () => {
+  beforeEach(() => resetPlanMemo());
+
+  it('a headroom table or submit check whose table threw answers empty, and is worked out again next time', () => {
+    // A board the table cannot be carried out on (no graph): the job catches it and answers an empty table, as before,
+    // but a throw under memory pressure is not deterministic, so that empty answer must not stand for the input.
+    const broken = { graph: null, board: { territories: {} }, me: 1, deploys: [], moves: [], settings: {} };
+    expect(runPlanJob('headroomTable', structuredClone(broken))).toEqual([]);
+    expect(runPlanJob('headroomTable', structuredClone(broken))).toEqual([]);
+    expect(planMemoStats()).toMatchObject({ hits: 0, entries: 0 });
+  });
+});

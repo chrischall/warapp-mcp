@@ -1129,7 +1129,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   runs out of memory runs once more at `planRetryHeapMb` (hosted, two or more workers and no heap set: the one-worker 256)
   alone — once every other worker is idle and its thread gone, nothing starting beside it — and fails as before if it
   runs out again; and with the call log each job of `PLAN_JOB_LOG_MS` (1 s) or more logs `planJobLine`: "plan job <kind>
-  N s, worker heap M MB of L" (the worker's V8 total heap when the job ended), the only measure of what a big map needs. In it: warapp_plan_turn's main plan and headroom (so the turn
+  N s, worker heap M MB (with external) of L" (the worker's V8 total heap plus its external memory — the plan memo's
+  kept answers are Buffers — when the job ended), the only measure of what a big map needs. In it: warapp_plan_turn's main plan and headroom (so the turn
   queue's), its card plans, its `strategy: true` options and alternatives (`strategyOptions`, a plan and a stress test per
   alternative goal), warapp_check_plan's stress test and headroom, and (#1065) every commander check (`commanderCheckOn`;
   `so` is the plain `CommanderOpponents`, `commanderOpponents(so)`, its `deployEstimates` a map in place of the
@@ -1178,12 +1179,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   board afresh and builds every job's input again, the gate comparing that fresh preview — works no job out again when
   the reads came out the same as the preview's (`check_plan prepare_submit`, then the confirm: the benchmark's 1.5–2.6 s
   → ~0.01 s), and a changed board changes the bytes. Beside it the default plan itself is kept by its input's content
-  (`defaultPlanOf`, `src/analysis/below-plan.ts`, the last `KEPT_PLANS` (4), the plan object, since `bonusDelay` reads
+  (`defaultPlanOf`, `src/analysis/below-plan.ts`, the last `KEPT_PLANS` (2: live objects with no byte bound, #1069 review), the plan object, since `bonusDelay` reads
   `planCloseness` off it): the `planTurn` job and every comparison with the default plan (`belowPlanOn`: the main check,
   each `alternatives` row with other orders, the submit preview) make that plan once, and #505's finish turns of the
   plan's own orders once (`BonusDelayMemo`). `scripts/bench-planner.mjs` (after `npm run build`) times the jobs and
   these sequences on a synthetic 1,295-territory board. Tests that count planner calls reset both
-  (`resetPlanMemo`, `resetDefaultPlans`).
+  (`resetPlanMemo`, `resetDefaultPlans`). A job that caught a throw and answered empty (the headroom table, the submit
+  checks: `unkept`) is never kept, since a throw under memory pressure is not the input's (#1069 review).
 - **Call timing (#1048, `src/call-timing.ts`).** Hosted (or with `WARAPP_CALL_LOG=on`; `off` turns it off) every tool call
   logs `[warapp] call <tool> start`, then its end with the outcome, duration and worst event-loop lag while it ran, and a
   sampler (every `LAG_INTERVAL_MS`) logs `event loop blocked N ms` at `BLOCKED_MS` or more; tool names only, never

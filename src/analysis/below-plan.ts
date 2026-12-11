@@ -44,8 +44,12 @@ interface KeptPlan {
   delay: BonusDelayMemo;
 }
 
-/** The plans kept at once: a check, its alternatives and the submit preview share one input; a few games may interleave. */
-const KEPT_PLANS = 4;
+/**
+ * The plans kept at once: a check, its alternatives and the submit preview share one input. Live objects on the heap
+ * with no byte bound (a 1,300-territory plan is large), so two (#1069 review): the plan job's own answer is kept as
+ * bytes in `runPlanJob`'s bounded memo besides.
+ */
+const KEPT_PLANS = 2;
 
 /**
  * The default plans made in this thread, by their input's content (src/plan-memo.ts). The plan OBJECT is kept, not a
