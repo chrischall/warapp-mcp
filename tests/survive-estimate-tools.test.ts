@@ -9,6 +9,8 @@ import { Method } from '../src/protocol/methods.js';
 import { readSurvival, writeBoardCache, writeOrdersCache, writeSurvival } from '../src/trend.js';
 import { newAgreement } from '../src/analysis/relations.js';
 import { emptyLedger, writeLedger } from '../src/relations-store.js';
+import { resetPlanPool } from '../src/plan-pool.js';
+import { failingPool } from './failing-plan-pool.js';
 import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -299,6 +301,29 @@ describe('warapp_submit_turn warns of a held bonus left below my income (#275 c)
     );
     expect(p.preview.headroomOmittedPartners).toBe(1);
     expect((p.preview.warnings ?? []).join(' ')).not.toMatch(/#275 headroom/);
+  });
+
+  it('#1066 follow-up: should the partners-neutral table fail in the worker, the partner rows stay in the warning, and it says why', async () => {
+    resetPlanPool(failingPool(['headroomTable']).pool);
+    try {
+      h = await live(held, undefined, [game('2', { allSeats: true })]);
+      expect(await writeLedger(h.dataDir, { ...emptyLedger(GAME, Number(ANN.feed)), agreements: [newAgreement('a1', Number(BOB.feed), 'agreed', 1, { scope: 'all', noticeTurns: 1 })] })).toBe(true);
+      const p = payload<{ preview: { warnings?: string[]; headroomOmittedPartners?: number } }>(
+        await h.call('warapp_submit_turn', {
+          game_id: GAME,
+          orders: [
+            { kind: 'deploy', territory: 157, armies: 7 },
+            { kind: 'move', from: 159, to: 161, armies: 9 },
+          ],
+        }),
+      );
+      const text = (p.preview.warnings ?? []).join('\n');
+      expect(p.preview.headroomOmittedPartners ?? 0).toBe(0);
+      expect(text).toMatch(/#275 headroom: 1 border .*t159/);
+      expect(text).toMatch(/^Headroom with partners' land neutral not checked: the plan worker failed \(The plan ran out of memory/m);
+    } finally {
+      resetPlanPool();
+    }
   });
 
   it('says nothing of a static seat (#270): a player out whose seat no AI plays deploys nothing', async () => {

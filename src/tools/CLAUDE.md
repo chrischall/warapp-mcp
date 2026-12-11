@@ -1130,7 +1130,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   WeakMap keyed by the plan object that a clone loses; `bordersBelowPlan` does the reads — setup, salt, history gap — on
   the main thread, rethrows a stop and reads any other failure as no comparison), the submit preview's headroom table and
   its run of my orders alone (`submitChecks`; the second table with partners neutral only when `partnerRowsNeeded` says
-  the warning reads it, `safeHeadroomOffThread`), and the plans of warapp_team_brief, a chat send's commitments and
+  the warning reads it, `headroomOffThread`), and the plans of warapp_team_brief, a chat send's commitments and
   warapp_advise_diplomacy (its no-deal plan, and each `priceTruce`). **The card plans share one time budget**
   (`cardPlanBudget`, 20 s from the first one asked; each candidate is a whole plan, and a full hand on a 1,300-territory
   foggy board ran ~80 s): each search gets its deadline (`deadline`, epoch ms, so a wait in the pool counts; `stopAfter` in
@@ -1145,7 +1145,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   the submit preview leaves the headroom out with "Headroom not checked" and runs my orders alone on this thread as before;
   `strategy: true` is left out with a warning; a commander check is `{ unchecked }` (`commanderCheckOffThread`): a warning
   in plan_turn, check_plan (only with my commander on the board), the submit preview and build_orders, the border guess
-  dropped and a card plan not offered — never safe, and never a submit refusal it did not work out. The worker file is found beside the module (`dist/plan-worker.js`); without it (tests from `src/`) or with
+  dropped and a card plan not offered — never safe, and never a submit refusal it did not work out. Every headroom table too
+  (`headroomOffThread`, `src/tools/survival.ts`; the job itself answers an empty table for a board it cannot carry out,
+  so a pool rejection is always the worker's): plan_turn and check_plan add "Headroom not checked", and should the
+  submit preview's partners-neutral table fail, no row is filtered and a warning says so. The worker file is found beside the module (`dist/plan-worker.js`); without it (tests from `src/`) or with
   `WARAPP_PLAN_WORKER=off` the jobs run on this thread after a turn of the event loop, the input and result
   structured-cloned as a worker's would be, so the whole suite runs across the same boundary. Heap
   `WARAPP_PLAN_MAX_HEAP_MB` (default 512, hosted `HOSTED_PLAN_MAX_HEAP_MB` 256: the child's whole memory, main thread and

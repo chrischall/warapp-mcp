@@ -5,7 +5,7 @@
 // Read-only on war.app, and it writes nothing but its verdict to the decision log (#437): not the board cache.
 import { planPool } from '../plan-pool.js';
 import { myCommanderTerritory } from '../analysis/commander-safety.js';
-import { commanderCheckOffThread, commanderUncheckedLine, isCommanderUnchecked } from './off-thread.js';
+import { commanderCheckOffThread, commanderUncheckedLine, headroomUncheckedLine, isCommanderUnchecked } from './off-thread.js';
 import type { EnvSource } from '@chrischall/mcp-utils';
 import { bonusDelayWarning } from '../analysis/bonus-delay.js';
 import { armyCapPoolsUncertainty, boardIncome, gameBaseIncome, incomeRules } from '../analysis/player.js';
@@ -36,7 +36,7 @@ import { resolveIntel } from '../analysis/intel.js';
 import { allyAttackLine, attacksOnAllies, modAllianceWarnings } from './mod-alliances.js';
 import { avoidPlayersArg, avoidTerritoriesArg, checkLandLast, landLastArg, gameIdArg, graphOf, knownIncomeArg, namer, playerNamer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
-import { HEADROOM_COMPACT, headroomView, readTripwires, safeHeadroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
+import { HEADROOM_COMPACT, headroomView, readTripwires, headroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { FROZEN_TAB_LINE, loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
 import { playerArg, resolveMe } from './live.js';
 import { bonusCosts, bonusCostWarnings, bonusRisks, bonusRiskWarnings } from './bonus-cost.js';
@@ -1024,7 +1024,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // The orders' own total (#842: before any Local Deployment cut).
         const deployed = given;
         // #275 (a): the smallest single deploy that takes each border of mine after these orders.
-        const headroom = await safeHeadroomOffThread({
+        const headroomRun = await headroomOffThread({
           graph,
           board,
           me: me.id,
@@ -1037,6 +1037,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           // #618: the Airlifts land before the moves, as the stress test above carries them out.
           ...(airlifts.length ? { airlifts } : {}),
         });
+        // #1066 follow-up: a table the worker could not make is said, never read as no border falling.
+        const headroom = headroomRun.rows;
         // #275 pattern 3: each border these orders leave below what the default plan leaves there (one plan per call).
         const belowPlan = await bordersBelowPlan(ctx, { game, map, me, turn, territories, info, history, teamsKnown, given: { deploys, moves }, ...(opts.env ? { env: opts.env } : {}) });
         // #375: an order into a territory to avoid, or one an avoided player holds.
@@ -1131,6 +1133,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           // #842: a deploy warapp_submit_turn refuses is the first thing said.
           ...(ldLine ? [ldLine] : []),
           ...(commanderUnchecked ? [commanderUnchecked] : []),
+          ...(headroomRun.unchecked ? [headroomUncheckedLine(headroomRun.unchecked)] : []),
           // The owner, 2026-11-17: while an older build stands in for a client this server cannot read, say so first.
           ...[standInLine(standInOf(ctx))].filter((w): w is string => w !== undefined),
           ...intel.warnings,

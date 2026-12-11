@@ -54,6 +54,11 @@ export function headroomUncheckedLine(reason: string): string {
   return `Headroom not checked: the plan worker failed (${reason}). The borders a single deploy below your income takes are unknown this time.`;
 }
 
+/** The warning for the submit preview's second table (every partner's land neutral), not made: the rows stay unfiltered. */
+export function partnerHeadroomUncheckedLine(reason: string): string {
+  return `Headroom with partners' land neutral not checked: the plan worker failed (${reason}). The borders below are listed even where a truce or pact partner is the only threat.`;
+}
+
 /** The warning for plan_turn's `strategy: true` view, left out. */
 export function strategyUncheckedLine(reason: string): string {
   return `The strategy view (strategy: true) was left out: the plan worker failed (${reason}). The plan above stands; ask again for the options.`;

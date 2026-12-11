@@ -4,7 +4,7 @@
 import { planCheckpoint, PlanStopped } from '../plan-checkpoint.js';
 import type { GuessInput } from '../analysis/guess.js';
 import { planPool } from '../plan-pool.js';
-import { commanderCheckOffThread, commanderUncheckedLine, headroomUncheckedLine, isCommanderUnchecked, runOffThread, strategyUncheckedLine, type CommanderUnchecked } from './off-thread.js';
+import { commanderCheckOffThread, commanderUncheckedLine, headroomUncheckedLine, isCommanderUnchecked, partnerHeadroomUncheckedLine, runOffThread, strategyUncheckedLine, type CommanderUnchecked } from './off-thread.js';
 import { createHash } from 'node:crypto';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, type WriteDefinition } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
@@ -245,7 +245,7 @@ import { recordIncomeLow } from '../decision-log.js';
 import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
 import { scoutAtFirstContact } from './scout.js';
 import { cardState, cardsNextLine, cardsSeen, handEmptyByRule } from '../card-state.js';
-import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, partnerRowsNeeded, safeHeadroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
+import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, partnerRowsNeeded, headroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { historyAskedRecently } from './game-facts.js';
@@ -4003,7 +4003,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       if (strategyRun && !strategyRun.ok) warnings.push(strategyUncheckedLine(strategyRun.reason));
       const strategyView = strategyRun?.ok ? strategyRun.view : undefined;
       // #275 (a): the smallest single deploy that takes each border of mine after the plan's orders.
-      const headroom = await safeHeadroomOffThread({
+      const headroomRun = await headroomOffThread({
         graph,
         board,
         // #270: a static seat's territories are neutrals, as the plan reads them.
@@ -4017,6 +4017,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         ...(mover.firstMover !== undefined && mover.verified ? { firstMover: mover.firstMover } : {}),
         ...(advised ? { orderPriority: true } : {}),
       }, pre.signal);
+      // #1066 follow-up: a table the worker could not make is said, never read as no border falling.
+      if (headroomRun.unchecked) warnings.push(headroomUncheckedLine(headroomRun.unchecked));
+      const headroom = headroomRun.rows;
       // #698: the low end of next income — the conceded borders and those the headroom says fall to less than
       // their opponent's own estimate gone (report only; kept in the decision log to be scored against the outcome).
       const incomeLow = nextIncomeLow({
@@ -5651,10 +5654,17 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           noticeEndingPartners(agreementsWithMe, turnNumber, game.players),
         );
         // The table with every partner's land neutral, made (in the worker) only when the warning will read it.
-        const rowsWithout = partnerRowsNeeded(headroomRows, modelled, partnerIds)
-          ? await safeHeadroomOffThread({ ...headroomInput, staticSeats: new Map([...headroomInput.staticSeats, ...[...partnerIds].map((id) => [id, 'partner'] as const)]) })
-          : [];
-        const headroom = headroomWarnings(headroomRows, modelled, !teamsKnown, { ids: partnerIds, rowsWithout: () => rowsWithout });
+        const partnerRun = partnerRowsNeeded(headroomRows, modelled, partnerIds)
+          ? await headroomOffThread({ ...headroomInput, staticSeats: new Map([...headroomInput.staticSeats, ...[...partnerIds].map((id) => [id, 'partner'] as const)]) })
+          : { rows: [] };
+        // #1066 follow-up: should that table fail, no row is filtered (an empty one would drop every partner row unseen).
+        if (partnerRun.unchecked) warnings.push(partnerHeadroomUncheckedLine(partnerRun.unchecked));
+        const headroom = headroomWarnings(
+          headroomRows,
+          modelled,
+          !teamsKnown,
+          partnerRun.unchecked ? undefined : { ids: partnerIds, rowsWithout: () => partnerRun.rows },
+        );
         warnings.push(...headroom.warnings);
         // #952: a bonus worth 0 or less these orders complete, my orders alone on the board (report only; `mineOnly` above).
         warnings.push(
