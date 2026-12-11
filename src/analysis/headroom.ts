@@ -87,6 +87,15 @@ export interface HeadroomRow {
   breach: { territories: number[]; income: number };
 }
 
+/**
+ * How many of my `n` orders run before the opponent's order `k` (0-based) in a two-player zigzag: its k-th order runs in
+ * round k, after my k orders and, when I lead that round, one more; capped at `n`. A side leads the even rounds when it
+ * moves first, the odd ones otherwise. Pure.
+ */
+export function myOrdersBefore(k: number, n: number, meFirst: boolean): number {
+  return Math.min(n, k + ((k % 2 === 0) === meFirst ? 1 : 0));
+}
+
 /** The largest deploy searched; a border no deploy up to it takes has `deploy: null`. */
 export const HEADROOM_CAP = 100_000;
 
@@ -154,30 +163,21 @@ export function headroomTable(input: HeadroomInput): HeadroomRow[] {
 
   /**
    * The filler counts worth trying for an attack from `s` on `b`: the attack, as the opponent's order
-   * `k` (0-based), runs after `mineBefore(k)` of my orders (zigzag, every order taking its slot). Two
+   * `k` (0-based), runs after `myOrdersBefore(k)` of my orders (zigzag, every order taking its slot). Two
    * counts are alike when the same number of my orders touching `b` or `s` (from or to) ran before the
    * attack: the attack meets the same armies and the same later orders. One count per kind, fewest first.
    */
   const fillerCounts = (b: number, s: number, first: 'me' | 'opponent'): number[] => {
     const n = myOrders.length;
     const meFirst = input.orderPriority === true || first === 'me';
-    const mineBefore = (k: number): number => {
-      let mine = 0;
-      let theirs = 0;
-      for (let round = 0; ; round++) {
-        const row = (round % 2 === 0) === meFirst ? ['me', 'them'] : ['them', 'me'];
-        for (const who of row) {
-          if (who === 'me') mine = Math.min(n, mine + 1);
-          else if (theirs++ === k) return mine;
-        }
-      }
-    };
     const touches = myOrders.map((o) => o.from === b || o.to === b || o.from === s || o.to === s);
+    // touchedBefore[m]: how many of my first m orders touch b or s.
+    const touchedBefore = [0];
+    for (const t of touches) touchedBefore.push(touchedBefore[touchedBefore.length - 1]! + (t ? 1 : 0));
     const seen = new Set<number>();
     const out: number[] = [];
     for (let k = 0; k <= n; k++) {
-      const m = mineBefore(k);
-      const kind = touches.slice(0, m).filter(Boolean).length;
+      const kind = touchedBefore[myOrdersBefore(k, n, meFirst)]!;
       if (seen.has(kind)) continue;
       seen.add(kind);
       out.push(k);

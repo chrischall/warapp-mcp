@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { HEADROOM_CAP, headroomTable, smallest, type HeadroomInput } from '../../src/analysis/headroom.js';
+import { HEADROOM_CAP, headroomTable, myOrdersBefore, smallest, type HeadroomInput } from '../../src/analysis/headroom.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board, fogged, mine, neutral } from './helpers.js';
 
@@ -145,5 +145,26 @@ describe('headroomTable and static seats (#270)', () => {
     const entries = [mine(1, 1), mine(2, 10), foe(3, 3)];
     expect(table(LINE3, entries)).toHaveLength(1);
     expect(table(LINE3, entries, { staticSeats: new Map([[FOE, 'SurrenderAccepted']]) })).toEqual([]);
+  });
+});
+
+// The zigzag walk the closed form replaced: every round each side's order takes its slot, the first side swapping.
+function walkedBefore(k: number, n: number, meFirst: boolean): number {
+  let mine = 0;
+  let theirs = 0;
+  for (let round = 0; ; round++) {
+    const row = (round % 2 === 0) === meFirst ? ['me', 'them'] : ['them', 'me'];
+    for (const who of row) {
+      if (who === 'me') mine = Math.min(n, mine + 1);
+      else if (theirs++ === k) return mine;
+    }
+  }
+}
+
+describe('myOrdersBefore', () => {
+  it('counts my orders run before the opponent\'s k-th, as the zigzag walk does', () => {
+    for (const meFirst of [true, false])
+      for (let n = 0; n <= 12; n++)
+        for (let k = 0; k <= n + 3; k++) expect(myOrdersBefore(k, n, meFirst), `k=${k} n=${n} meFirst=${meFirst}`).toBe(walkedBefore(k, n, meFirst));
   });
 });
