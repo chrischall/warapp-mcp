@@ -695,6 +695,19 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   vs 897, income at turn 15 1348 vs 1203; fog wins 22–18, eliminations 19/12, lost 646 vs 861, income 1176 vs 1022.
   3-player FFA under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome 1 game better for this rule, 0
   worse; standing 19 better, 5 worse (sign test p 0.007), the rest the same.
+  **Judged on the armies lost, not sent (#992, live 2026-12-10, `LEGACY_CHEAP_COST`).** A +10 bonus one opponent territory
+  short (12 armies sent on turn 8, 17 on turn 9) was never a candidate: the gate compared the armies SENT with the value,
+  though most of them survive and stay mine. A cheap completion (not a retake, which keeps its sizing) now passes when the
+  armies it loses — `econCostAt`, the defenders' kills plus the one left, the economy test's own charge (#125) — are at
+  most `CHEAP_COMPLETION_VALUE_TURNS` × its value; its line names both ("for C armies, losing ~L … (#954, #992)"). The
+  skipped-completion report (`skipped.ts`) no longer calls such a bonus `uneconomic` when no plan exists only because an
+  opponent's member is no target: that is `enemy-member` (uneconomic stays for a member the economy test refused, or a
+  bonus with no opponent's member). `experiments: ['legacy-cheap-cost']` restores the sent-armies gate. Golden: 118 of
+  6253 plans changed against it, 17 in their orders: captures up in 8 and down in none, next income up in 8 and down in
+  none, bonuses completed up in 7, concessions fewer in 4 and more in none; the rest by the line's wording. Arena (paired
+  against `legacy-cheap-cost`, 20 seeds × both seats, 1v1): no fog 20–20, income at turn 15 32.6 vs 32.4; fog 21–19,
+  28.9 vs 27.0. 3-player FFA under fog (20 seeds × 3 seats, the legacy seat as the variant): outcome the same in all 60,
+  standing 5 better and 5 worse.
 - **Captures a stack can retake rank last (#969, gameplay session 2026-12-06, `src/analysis/plan/exposed.ts`).** In a
   3-player FFA an opponent took 10 of my 1–2-army captures in one turn, each beside a large stack of his. Pass 3 (by
   `plainOrderCosts`), rule 5b (`afterLeftoverCaptures`) and #953's sure captures (by rank, then cost) now rank a capture

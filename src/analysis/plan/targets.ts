@@ -127,6 +127,13 @@ export const RETAKE_BEHIND_VALUE_TURNS = 1;
  */
 export const CHEAP_COMPLETION_VALUE_TURNS = 1;
 
+/**
+ * #992: the arena's switch back to #954's gate on the armies sent. Without it a completion through an opponent's
+ * territory (not a retake) is cheap when the armies it LOSES — the defenders' kills plus the one left on it, the economy
+ * test's charge (#125) — are at most {@link CHEAP_COMPLETION_VALUE_TURNS} × its value: the survivors stay mine.
+ */
+export const LEGACY_CHEAP_COST = 'legacy-cheap-cost';
+
 /** #954: the arena's switch back to before (no cheap completions through an opponent's territory). */
 export const LEGACY_COMPLETIONS = 'legacy-completions';
 
@@ -288,6 +295,7 @@ export function captureTargets(
       const capTurns = heldBefore ? retakeTurns : CHEAP_COMPLETION_VALUE_TURNS;
       const missing = ts.filter((t) => !mineSet.has(t));
       let cost = 0;
+      let lost = 0;
       const ok = missing.every((t) => {
         const st = state.get(t);
         if (!st || st.armies === null || st.owner.kind === 'unknown' || st.owner.kind === 'available') return false;
@@ -296,9 +304,12 @@ export function captureTargets(
         const c = costAt(t);
         if (c === null) return false;
         cost += c;
+        lost += pc.econCostAt(t);
         return true;
       });
-      if (!ok || cost > capTurns * b.value) continue;
+      // #992: a cheap completion is judged on the armies it loses (#125's charge), a retake on the armies sent.
+      const byLoss = !heldBefore && !pc.opts.experiments?.includes(LEGACY_CHEAP_COST);
+      if (!ok || (byLoss ? lost : cost) > capTurns * b.value) continue;
       const theirs = missing.filter((t) => state.get(t)!.owner.kind === 'player');
       if (!theirs.length) continue;
       if (!heldBefore) {
@@ -306,7 +317,9 @@ export function captureTargets(
         if (theirs.some((t) => pileMembers.has(t))) continue;
         for (const t of theirs) cheapMembers.add(t);
         rationale.push(
-          `Take ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) this turn for ${cost} armies (at most ${CHEAP_COMPLETION_VALUE_TURNS} × its value: it repays within a turn), so ${theirs.length > 1 ? 'they are' : 'it is'} a bonus target (#954).`,
+          byLoss
+            ? `Take ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) this turn for ${cost} armies, losing ~${lost} (at most ${CHEAP_COMPLETION_VALUE_TURNS} × its value: the losses repay within a turn), so ${theirs.length > 1 ? 'they are' : 'it is'} a bonus target (#954, #992).`
+            : `Take ${theirs.map(label).join(', ')}: ${theirs.length > 1 ? 'they complete' : 'it completes'} bonus ${b.name} (+${b.value}) this turn for ${cost} armies (at most ${CHEAP_COMPLETION_VALUE_TURNS} × its value: it repays within a turn), so ${theirs.length > 1 ? 'they are' : 'it is'} a bonus target (#954).`,
         );
         continue;
       }

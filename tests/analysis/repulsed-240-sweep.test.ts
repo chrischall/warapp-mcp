@@ -129,7 +129,9 @@ describe('#240 review: one repulsed territory at a time, across the whole corpus
         // owner's deploy once my attacks failed on it, it no longer does, so it is no completion target then.
         const cheap =
           plain.moves.some((m) => m.kind === 'attack' && m.to === t && m.reason.includes(CHEAP_EXPANSION)) ||
-          plain.rationale.some((l) => l.startsWith(`Take T${t} (#${t})`) && l.endsWith('(#954).'));
+          plain.rationale.some(
+            (l) => l.startsWith('Take ') && l.split(':')[0]!.includes(`T${t} (#${t})`) && /\(#954(, #992)?\)\.$/.test(l),
+          );
         if (before >= sure && sent === 0 && !cheap) dropped.push(`${name}: T${t} ${before} >= ${sure} -> 0`);
         if (attacks.length === 1 && sent < sure) under.push(`${name}: T${t} ${sent} < ${sure} (${attacks[0]!.reason.slice(0, 60)})`);
       }
