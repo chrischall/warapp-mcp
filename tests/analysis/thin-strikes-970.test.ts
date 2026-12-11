@@ -298,6 +298,41 @@ describe('#970 in the planner: warn only, the orders unchanged', () => {
   });
 });
 
+describe('#989: a big border deploy on a fog guess is named (report only)', () => {
+  // A 1v1: my +8 bonus T1–T3, its border T1 beside player 20's 3 on T5, which borders the fog. Player 20 is tracked at 5
+  // from 20% of its frontier, so its estimate rides the fog prior (my income, 40).
+  const sc: Scenario = {
+    edges: '1-2 2-3 1-3 1-5 5-7 7-8',
+    cells: { 1: 'M4', 2: 'M2', 3: 'M2', 5: 'E3', 7: 'u', 8: 'u' },
+    bonuses: [[1, 8, [1, 2, 3]], [2, 60, [7, 8]]],
+    income: 40,
+  };
+  const duel = (share: number | undefined, o: PlanInput['options'] = {}) => {
+    const i = input(sc, share, o, 5);
+    return { ...i, game: { ...i.game!, players: [{ id: ME }, { id: E }] } };
+  };
+  const guess = (p: TurnPlan) => p.warnings.filter((l) => l.includes('(#989)'));
+
+  it('names the border, the deploy, the prior and the evidence', () => {
+    const p = planTurn(duel(0.2));
+    const dep = p.deploys.find((d) => d.territoryId === 1)!.armies;
+    expect(dep).toBeGreaterThanOrEqual(10);
+    expect(guess(p)).toEqual([
+      expect.stringMatching(
+        new RegExp(
+          `^${dep} of my 40 income goes to T1 \\(#1\\) on a fog guess \\(#989\\): player 20's ~\\d+ is the fog prior's \\(tracked ~5, 20% of its frontier read\\), ` +
+            "against its 2 movable beside it; on the evidence alone the threat there is ~7, not ~\\d+\\. Try warapp_check_plan with enemy_deploy",
+        ),
+      ),
+    ]);
+  });
+
+  it('nothing for a well-read opponent, or under an explicit enemy deploy', () => {
+    expect(guess(planTurn(duel(0.9)))).toEqual([]);
+    expect(guess(planTurn(duel(0.2, { enemyDeploy: 30 })))).toEqual([]);
+  });
+});
+
 describe('#999: the warning scales with the stakes', () => {
   it('a strike is small at up to 3 armies or a tenth of my income, never a percentage order', () => {
     expect(thinSmallBound(0)).toBe(3);

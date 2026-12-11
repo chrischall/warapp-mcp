@@ -682,6 +682,9 @@ export function reportOffence(
   return { sentAt };
 }
 
+/** #989: a border deploy at least this share of my income, sized on a fog-prior estimate, is named. */
+export const FOG_GUESS_SHARE = 0.25;
+
 /** The plan: the offence list, #172's final check, the retaliation warning, the exchanges and the ETAs. */
 export function finishPlan(
   pc: PlanCtx,
@@ -815,6 +818,34 @@ export function finishPlan(
         'it holds this turn only, so add to it or plan for losing the stack.',
     );
   }
+
+  // ---- #989: a big border deploy that rests on the fog prior alone ----
+  // Report only (the cap is the owner's choice): a held border where this plan deploys at least FOG_GUESS_SHARE of my
+  // income, sized for an opponent whose estimate the fog prior sets (`source: 'prior'`) on a thin read (thin evidence)
+  // or with no track, with a threat above its stacks plus what the evidence alone gives.
+  if (!pc.custom && income > 0)
+    for (const b of [...borders.values()].sort((a, c) => a.id - c.id)) {
+      if (conceded.has(b.id) || b.commanderWorst || b.chain) continue;
+      const dep = deployed.get(b.id) ?? 0;
+      if (dep < FOG_GUESS_SHARE * income) continue;
+      const e = pc.estimates.get(b.player);
+      // A thin read (#368's thin evidence) or no track at all: a well-read opponent's prior blend (#235) is evidence-led.
+      if (!e || e.source !== 'prior' || e.known || (!e.thinEvidence && e.tracked !== null)) continue;
+      const evidence = Math.max(e.tracked ?? 0, e.observed ?? 0, e.held);
+      // Only the deploy part of the threat rests on the guess: growth and split attacks (#128) stay as counted.
+      if (e.estimate <= evidence || b.deploy <= evidence) continue;
+      const onEvidence = b.threat - b.deploy + evidence;
+      const cov = e.coverage?.share;
+      const read = [
+        e.tracked !== null ? `tracked ~${e.tracked}` : `visible ~${e.held}`,
+        ...(cov !== undefined && cov !== null ? [`${Math.round(cov * 100)}% of its frontier read`] : []),
+      ].join(', ');
+      warnings.push(
+        `${dep} of my ${income} income goes to ${label(b.id)} on a fog guess (#989): player ${b.player}'s ~${e.estimate} ` +
+          `is the fog prior's (${read}), against its ${b.movable} movable beside it; on the evidence alone the threat there is ` +
+          `~${onEvidence}, not ~${b.threat}. Try warapp_check_plan with enemy_deploy to see the plan on a lower figure.`,
+      );
+    }
 
   // ---- #179: turns to eliminate each visible opponent ----
   const eliminateEta: Record<number, EliminateEta> = {};

@@ -802,6 +802,18 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   what each sends, "(#970, #999)"), and a small one sending enough says nothing. The planner (planPass) does this; the
   sure strikes (#813) keep a line each (they are sized for a whole deploy, never small in practice); check_plan through
   `thinCheckLines`. A percentage order is never small. Golden: 0 of 6253 changed.
+- **A big border deploy on a fog guess is named (#989, report only; `finishPlan` in `plan/report.ts`).** Live, a 1v1
+  turn put 156 of 257 income on one border against a 5-stack, sized for an estimate of 264 that was the fog prior's
+  (tracked 27 from 22% of the frontier). A held border (not conceded, not my commander's worst case, not a Multi-Attack
+  chain) where the plan deploys at least `FOG_GUESS_SHARE` (0.25) of my income, whose threat is sized for an opponent
+  whose estimate the fog prior sets (`source: 'prior'`) on a thin read (thin evidence) or with no track, and whose deploy
+  part there is above the evidence (the most of its tracked, observed and visible income), gets one warning: "D of my I
+  income goes to X on a fog guess (#989): player P's ~E is the fog prior's (tracked ~T, C% of its frontier read),
+  against its S movable beside it; on the evidence alone the threat there is ~A, not ~B" (the threat with the deploy
+  part at the evidence; growth and split attacks kept), pointing to warapp_check_plan's `enemy_deploy`. A well-read
+  opponent's prior blend (#235) is evidence-led and not named; nothing under `enemy_deploy`. The cap the issue also
+  asks for changes plans and waits for the owner's choice. Golden: 38 of 6253 plans changed (31 synthetic, 7 suite), by
+  the warning only.
 - **The bait note (#593 item 5c, `baitNote` in `src/analysis/plan/report.ts`).** A "Not attacking" reason that says a
   neighbour of mine could spare enough for an enemy territory (the cheap-looking ones) adds what that territory's owner's
   stacks beside it can move in before an attack lands (each less its guard, in view only) and what taking it costs
