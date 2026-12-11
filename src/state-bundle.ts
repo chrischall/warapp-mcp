@@ -201,7 +201,15 @@ async function candidates(dir: string): Promise<string[]> {
  */
 export async function collectExport(
   dir: string,
-  opts: { account?: number; now?: Date; /** The decision-log share (tests); default {@link MAX_EXPORT_DECISION_BYTES}. */ decisionBytes?: number } = {},
+  opts: {
+    account?: number;
+    now?: Date;
+    /** The decision-log share (tests); default {@link MAX_EXPORT_DECISION_BYTES}. */ decisionBytes?: number;
+    /** #813: only these stores (the salt is always kept, so the bundle still imports). */
+    stores?: readonly StoreName[];
+    /** #813: only these games' per-game files (files of no game are kept, subject to `stores`). */
+    gameIds?: readonly number[];
+  } = {},
 ): Promise<ExportResult> {
   const saltText = await readFile(join(dir, SALT_PATH), 'utf8').catch(() => undefined);
   const salt = saltText?.trim();
@@ -262,6 +270,8 @@ export async function collectExport(
   const decisions: { path: string; size: number; mtimeMs: number }[] = [];
   for (const p of paths) {
     const { rule, gameId, account: a } = ruleOf(p)!;
+    if (opts.stores && rule.store !== 'salt' && !opts.stores.includes(rule.store)) continue;
+    if (opts.gameIds && gameId !== undefined && !opts.gameIds.includes(gameId)) continue;
     if (a !== undefined && a !== account) {
       otherAccountFiles++;
       continue;

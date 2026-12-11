@@ -203,5 +203,7 @@ egress:
     # serving this connector; its host differs per deployment).
     # warapp_upload_slots signs a PUT URL for a state bundle (a local
     # install's history, `warapp-mcp export-state`), and warapp_import_state
-    # GETs it back and DELETEs it once imported. Signed requests only; no
+    # GETs it back and DELETEs it once imported; warapp_export_state (#813)
+    # PUTs this server's own bundle and returns a signed GET link for it.
+    # Signed requests only; no
     # war.app credential is ever sent there.

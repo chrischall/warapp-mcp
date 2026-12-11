@@ -22,7 +22,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   that differs is kept; under it the displaced file goes to the backup. The salt is written first (by `link`, never
   over one made meanwhile), then each file atomically, 0600 in 0700 folders, under its store's path lock
   (`profiles/.store` for the two profile stores). The upload is deleted after an import and when it is no bundle;
-  an account or salt refusal keeps it for a retry. `warapp_backfill_history` (not confirm-gated: this server's
+  an account or salt refusal keeps it for a retry. **The way back (#813, owner decision 2026-12-10):** `warapp_export_state` (hosted, with the blob store only; read-only, not confirm-gated: this server's own state, nothing reaches a player) builds the same bundle for the signed-in account (read fresh, refused when unreadable: `collectExport`'s `account`), `stores` and `game_ids` narrowing it (`collectExport`'s filters; the salt always kept so it still imports), refuses one over `MAX_BUNDLE_BYTES` (narrow it and export in parts) and hands it back through mcp-utils `deliverFile` as a signed link for `EXPORT_LINK_TTL_MS` (1 h), key prefix `exports`; the result names counts and sizes per store, never the salt or a file's contents (`linkNote` says to give the link only to the user). `warapp_backfill_history` (not confirm-gated: this server's
   state only, never war.app) runs `sweepFinished` with `limit` (default 10, max 25) and an optional `window` (at
   most `MAX_FINISHED_RECORDS`), so each game's history is still read once; it then fills the winners' income curves
   of map-record entries kept before #419 from the kept histories (`winnerCurves`, no request). It lists every game
