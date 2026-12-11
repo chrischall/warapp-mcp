@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
-import { writeGameDetailsAndChat, writeReaction, type SyntheticMessage, type SyntheticReaction } from './protocol/chat-bundle.js';
+import { writeGameDetailsAndChat, writeReaction, writeSendChatReply, type SyntheticMessage, type SyntheticReaction } from './protocol/chat-bundle.js';
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -204,12 +204,13 @@ describe('warapp_react_to_message (#634)', () => {
     expect(fake.sent).toHaveLength(1);
   });
 
-  it('reacts to a message with no reactions yet, and refuses removing one from it', async () => {
+  it('reacts to a message with no reactions yet; a removal there previews, saying none were read (live 2026-12-11)', async () => {
     const fake = warapp();
     h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler });
-    expect(textOf(await h.call('warapp_react_to_message', { game_id: GAME, message_id: '1', reaction: 'laugh', remove: true }))).toMatch(
-      /no laugh reaction of yours/,
-    );
+    const removal = payload(await h.call('warapp_react_to_message', { game_id: GAME, message_id: '1', reaction: 'laugh', remove: true }));
+    expect(removal.confirmToken).toEqual(expect.any(String));
+    expect(JSON.stringify(removal)).toMatch(/no reactions were read on this message/);
+    expect(fake.sent).toEqual([]);
     const p = payload(await confirmed({ game_id: GAME, message_id: '1', reaction: 'laugh' }));
     expect(p).toMatchObject({ status: 'reacted', outcome: 'confirmed', reactions: { laugh: 1 }, mine: ['laugh'] });
   });
@@ -245,5 +246,68 @@ describe('warapp_react_to_message (#634)', () => {
       },
     });
     expect(textOf(await h.call('warapp_react_to_message', { game_id: GAME, message_id: '2', reaction: 'heart' }))).toMatch(/web/);
+  });
+});
+
+// Live 2026-12-11: a reaction added to a game-group message (verified in the app) did not show in warapp_get_chat, so
+// a removal was refused. GameRefresh leaves a seen group message out and the group's history read brings it back, but
+// the details' reactions dict — which the client applies to any message it holds by id — was applied only to
+// GameRefresh's own lines.
+describe('reactions on messages from the history reads (live 2026-12-11)', () => {
+  const GROUP = 77;
+  /** A third human seat with an in-game id: a group's history is read only with two or more other human seats. */
+  const threeSeats = () => {
+    const g = feedGame();
+    const players = (g.players as Array<Record<string, string>>).map((p, i) => (i === 2 ? { ...p, id: '5598765411', name: 'Cat' } : p));
+    return { ...g, players };
+  };
+  const groupLine: SyntheticMessage = { id: 5, date: at(5), from: BOB.inGame, group: GROUP, text: 'group plan', turn: 1 };
+  /** GameRefresh: one public line, the dict naming message 5, the group listed; the group history gives message 5. */
+  function withGroup(dict: ReadonlyMap<number, readonly SyntheticReaction[] | null>) {
+    const sent: Sent[] = [];
+    const handler = (req: DecodedRequest): Partial<ReplyFrame> => {
+      if (req.method === Method.GameRefresh) {
+        return {
+          body: (w) =>
+            writeGameDetailsAndChat(w, [CHAT[0]!], null, {}, {
+              reactions: dict,
+              groups: [{ id: GROUP, gameId: GAME, creator: BOB.inGame, name: 'G', members: [ANN.inGame, BOB.inGame] }],
+            }),
+        };
+      }
+      if (req.method === Method.RetrieveGameGroupMessageHistory) return { body: (w) => writeSendChatReply(w, [groupLine]) };
+      if (req.method === Method.RetrieveChat || req.method === Method.RetrievePrivateMessageHistory) {
+        return { body: (w) => writeSendChatReply(w, []) };
+      }
+      if (req.method === Method.SetReaction) {
+        const r = req.body;
+        const s: Sent = { target: r.u8(), messageId: r.string(), extra: r.int32(), type: r.u8(), add: r.bool() };
+        sent.push(s);
+        return { body: (w) => w.bool(true).list([], (ww, x: SyntheticReaction) => writeReaction(ww.bool(true), x)) };
+      }
+      throw new Error(`unexpected method ${req.method}`);
+    };
+    return { sent, handler };
+  }
+
+  it("applies the details' reactions dict to a message only a history read returned", async () => {
+    const fake = withGroup(new Map([[5, [{ by: ANN.inGame, name: 'Ann', type: 0 }]]]));
+    h = await liveHarness({ feed: [threeSeats()], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const messages = payload(await h.call('warapp_get_chat', { game_id: GAME, all: true })).messages as Array<Record<string, unknown>>;
+    const line = messages.find((m) => m.id === '5')!;
+    expect(line.reactions).toEqual([{ type: 'thumbs-up', from: expect.stringContaining('Ann'), fromId: Number(ANN.feed), mine: true }]);
+    const p = payload(await confirmed({ game_id: GAME, message_id: '5', reaction: 'thumbs-up', remove: true }));
+    expect(fake.sent).toEqual([{ target: 0, messageId: '5', extra: 0, type: 0, add: false }]);
+    expect(p).toMatchObject({ status: 'removed', outcome: 'confirmed' });
+  });
+
+  it('sends a removal when the read shows the message with no reactions at all, saying so in the preview', async () => {
+    const fake = withGroup(new Map());
+    h = await liveHarness({ feed: [threeSeats()], pages: SIGNED_IN_ANN, warapp: fake.handler });
+    const preview = payload(await h.call('warapp_react_to_message', { game_id: GAME, message_id: '5', reaction: 'thumbs-up', remove: true }));
+    expect(JSON.stringify(preview)).toMatch(/no reactions were read on this message/);
+    const p = payload(await h.call('warapp_react_to_message', { game_id: GAME, message_id: '5', reaction: 'thumbs-up', remove: true, confirmToken: preview.confirmToken }));
+    expect(fake.sent).toHaveLength(1);
+    expect(p).toMatchObject({ status: 'removed', outcome: 'confirmed' });
   });
 });
