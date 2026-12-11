@@ -741,7 +741,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   at most `MAX_SURRENDER_READS` games, brief reads none), `warapp_wait_for_turn` (status `surrender_pending`
   unless `ignore_surrenders`; after one failed details read — a frozen tab stalls each until the bridge times
   out, and the rpc layer has no per-call timeout — it stops asking for the rest of that wait and says why once in
-  `surrenderUnread`, with `FROZEN_TAB_HINT`) and `warapp_plan_turn` (`surrenderPending`, the first warning when
+  `surrenderUnread`, with `FROZEN_TAB_HINT`; #875 item 2, owner decision 2026-12-10: a socket (re)connect makes ONE
+  GetMyGames read (`round`), and only the watched games whose `listFingerprint` — state, last turn, every seat's state
+  and commit — changed since the last list read, or that the list no longer carries, are re-read from GameFeed; no earlier
+  list (`game_ids` given) or a failed read re-reads every game; a round's re-read reuses the game's last surrenders, so a
+  surrender offered in a reconnect gap shows at the next push, wait or warapp_my_games) and `warapp_plan_turn` (`surrenderPending`, the first warning when
   owed). Each read costs one GameRefresh; nothing is kept between calls (a surrender can come any moment). **The details
   read is one helper, `requestGameDetails` (`src/tools/game-refresh.ts`; the surrender reads, `fetchModData`, the chat's
   group reads):** inside a call scope (`inCallScope` / `callScoped`, opened only by warapp_plan_turn and warapp_check_plan)
