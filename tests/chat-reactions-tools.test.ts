@@ -120,7 +120,7 @@ describe('warapp_react_to_message (#634)', () => {
     // Add and remove verified live 2026-12-11: a thumbs-up set showed in the app, and removed, the reply read none.
     expect(t?.description).toMatch(/VERIFIED live 2026-12-11/);
     expect(t?.description).not.toMatch(/UNVERIFIED/);
-    expect(t?.description).toMatch(/other four kinds are the client's own codes, not tried live/);
+    expect(t?.description).toMatch(/all five kinds/);
   });
 
   it('previews by ids (the message text delimited) and sends nothing until confirmed', async () => {

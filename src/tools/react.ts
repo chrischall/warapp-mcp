@@ -4,7 +4,7 @@
 // behind WARAPP_CHAT_AUTOMATION as warapp_send_chat's is. The message is found in the web chat read (GameFeed's
 // messages carry no id); the effect is read from the reply, the message's reactions after it. The encoding and the
 // reply were read from the client bundle and VERIFIED live 2026-12-11 (a thumbs-up added showed in the app; removed,
-// the reply read none). Only the thumbs-up kind was tried; the other four are the bundle's enum.
+// the reply read none), each of the five kinds added and removed; one player may hold several kinds at once.
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -62,7 +62,7 @@ export function registerReactTool(server: McpServer, ctx: LiveContext, opts: { e
         "`confirmed` when war.app's reply shows your reaction as asked, `unconfirmed` when it does not, `accepted` when " +
         'the reply cannot be read, `unknown` when war.app did not answer (never resent). Pass `automated: true` for a ' +
         'reaction the owner did not ask for: refused unless WARAPP_CHAT_AUTOMATION is on. Adding and removing VERIFIED live ' +
-        `2026-12-11 with a thumbs-up; the other four kinds are the client's own codes, not tried live. ${CONFIRM_INJECTION_RULE}`,
+        `2026-12-11 for all five kinds; one player may hold several kinds on a message. ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'React to a war.app chat message',
         readOnly: false,
