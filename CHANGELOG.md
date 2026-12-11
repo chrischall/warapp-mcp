@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.39.0](https://github.com/chrischall/warapp-mcp/compare/v0.38.0...v0.39.0) (2026-12-11)
+
+
+### Features
+
+* **cards:** list every card in effect and cancel attacks a Diplomacy card blocks ([#1016](https://github.com/chrischall/warapp-mcp/issues/1016)) ([f30d41b](https://github.com/chrischall/warapp-mcp/commit/f30d41bcdc539fa6c72938454f6393f2a34d869a))
+* **chat:** give each message its id, advise a reaction, and flag chat that arrives mid-turn ([#1017](https://github.com/chrischall/warapp-mcp/issues/1017)) ([0121aca](https://github.com/chrischall/warapp-mcp/commit/0121acaa662a1c4e7d10b22b412c341b16e18794))
+* **chat:** link territory and bonus names by default ([#1004](https://github.com/chrischall/warapp-mcp/issues/1004)) ([986ab01](https://github.com/chrischall/warapp-mcp/commit/986ab0163423515ca8a1cde8cbea7dd4aaa52d83))
+* **chat:** mark read what the inbox returned, and answer short when nothing changed ([#1023](https://github.com/chrischall/warapp-mcp/issues/1023)) ([f737ab3](https://github.com/chrischall/warapp-mcp/commit/f737ab34f7c2c4ec3913a19ad912d422e82e59c4))
+* **close-game:** close several finished games in one call ([#1021](https://github.com/chrischall/warapp-mcp/issues/1021)) ([c74b452](https://github.com/chrischall/warapp-mcp/commit/c74b45282568e12725385256a18a54fd61d0922b))
+* **my-games:** mark games my seat has left and keep their stale plans out of triage ([#1018](https://github.com/chrischall/warapp-mcp/issues/1018)) ([0c79810](https://github.com/chrischall/warapp-mcp/commit/0c79810bb9682d10bdc2950227883c42d4a3467a))
+* **outlook:** hopeless at half the strongest side, after 2 solid turns or 3 calibrated, shown every turn ([#1003](https://github.com/chrischall/warapp-mcp/issues/1003)) ([284dfaf](https://github.com/chrischall/warapp-mcp/commit/284dfafc6c38e99617921173b0f46850146b5a8a))
+* **plan:** name a big border deploy that rests on a fog-prior guess ([#1013](https://github.com/chrischall/warapp-mcp/issues/1013)) ([f9e4423](https://github.com/chrischall/warapp-mcp/commit/f9e44231421b6480a3cc0c57c74288b6aedbf48d))
+* **plan:** scale the thin-read strike warning by the armies at risk ([#1012](https://github.com/chrischall/warapp-mcp/issues/1012)) ([3668e36](https://github.com/chrischall/warapp-mcp/commit/3668e3665c0e4e96a3d1dbeebcb7c78907b9fdb9))
+* **relations:** amend a live truce's terms from this turn on, keeping earlier turns judged by the old terms ([#998](https://github.com/chrischall/warapp-mcp/issues/998)) ([#1033](https://github.com/chrischall/warapp-mcp/issues/1033)) ([aab4d67](https://github.com/chrischall/warapp-mcp/commit/aab4d67a2e2c04c915bb83f49bf2ccb595eb5d4a))
+* **relations:** reverse a truce break the partner approved after the fact ([#1014](https://github.com/chrischall/warapp-mcp/issues/1014)) ([4aefd15](https://github.com/chrischall/warapp-mcp/commit/4aefd15734954438955f9b5ded19cc55b4973d7e))
+* **state:** download this hosted server's own state as a bundle behind a signed link ([#813](https://github.com/chrischall/warapp-mcp/issues/813)) ([#1026](https://github.com/chrischall/warapp-mcp/issues/1026)) ([8907458](https://github.com/chrischall/warapp-mcp/commit/89074582832058f90036472a6dca0995c34ff0ef))
+
+
+### Bug Fixes
+
+* **boot:** count each player's banked time when gating a boot and listing leavers before a surrender ([#1011](https://github.com/chrischall/warapp-mcp/issues/1011)) ([#1032](https://github.com/chrischall/warapp-mcp/issues/1032)) ([0285a39](https://github.com/chrischall/warapp-mcp/commit/0285a390c3f27bb1068a6f659a321bf623acc109))
+* **deps:** Bump the production-dependencies group with 3 updates ([#1001](https://github.com/chrischall/warapp-mcp/issues/1001)) ([537ccfc](https://github.com/chrischall/warapp-mcp/commit/537ccfc0e3a8ec0659f73c13a3a67cd9ada102fe))
+* **game:** read each player's boot clock (turn clock + bank) from the game details ([#1010](https://github.com/chrischall/warapp-mcp/issues/1010)) ([b73247e](https://github.com/chrischall/warapp-mcp/commit/b73247e2896d82e913aa382fa06e7529529db38d))
+* **mods:** show what the turn's orders gave when reading this turn's captures ([#860](https://github.com/chrischall/warapp-mcp/issues/860)) ([#1027](https://github.com/chrischall/warapp-mcp/issues/1027)) ([37c9a1d](https://github.com/chrischall/warapp-mcp/commit/37c9a1d4b3c15b9cd40bf70c1b1c487b6df50e71))
+* **plan:** judge a bonus completion through an opponent's territory on the armies it loses ([#1015](https://github.com/chrischall/warapp-mcp/issues/1015)) ([dc78eba](https://github.com/chrischall/warapp-mcp/commit/dc78ebab8aa3be9c217153e203856d8ab9fbb10a))
+* **planner:** a losing read the surrender line calls thin no longer shortens payback ([#1008](https://github.com/chrischall/warapp-mcp/issues/1008)) ([3f428c5](https://github.com/chrischall/warapp-mcp/commit/3f428c5d83e70d159366b2a1d5a8d161890103e7))
+* **planner:** an opponent that took my land is not a quiet border ([#1007](https://github.com/chrischall/warapp-mcp/issues/1007)) ([0708100](https://github.com/chrischall/warapp-mcp/commit/07081004087228167d27bda248aa5e4a89923602))
+* **plan:** say how each opponent's income estimate was calibrated ([#1009](https://github.com/chrischall/warapp-mcp/issues/1009)) ([1e518f2](https://github.com/chrischall/warapp-mcp/commit/1e518f24802a12050ce7499b2e99a8dcb71e1023))
+* **plan:** structured: true carries the facts and strategy blocks asked for ([#1005](https://github.com/chrischall/warapp-mcp/issues/1005)) ([5df7312](https://github.com/chrischall/warapp-mcp/commit/5df731241b5fc91f5b9e458f48b890e414ba9f97))
+* **team:** a bonus merely shared with a teammate is no longer a teammate conflict ([#1006](https://github.com/chrischall/warapp-mcp/issues/1006)) ([fdff7e4](https://github.com/chrischall/warapp-mcp/commit/fdff7e416d57f2259f902c6c0485d47f4e59c572))
+* **turn-order:** count a surrendered or booted seat an AI now plays among the players who move ([#1020](https://github.com/chrischall/warapp-mcp/issues/1020)) ([a7de467](https://github.com/chrischall/warapp-mcp/commit/a7de46744ddb35329ddbe601068f7bd3842f66f7))
+
+
+### Performance
+
+* **chat:** read chat history 4 at a time, and only the games war.app flags unread in the inbox ([#875](https://github.com/chrischall/warapp-mcp/issues/875)) ([#1028](https://github.com/chrischall/warapp-mcp/issues/1028)) ([9f16fe8](https://github.com/chrischall/warapp-mcp/commit/9f16fe8ecebb405e4de59867f1c4c33ef50b0526))
+* **my-games:** keep each game's pending surrenders for 60 seconds between calls ([#875](https://github.com/chrischall/warapp-mcp/issues/875)) ([#1030](https://github.com/chrischall/warapp-mcp/issues/1030)) ([94cbb52](https://github.com/chrischall/warapp-mcp/commit/94cbb522e280e035decfb1bd68bc90ec00a9a746))
+* **wait:** re-read only the games the game list shows changed when the push socket reconnects ([#875](https://github.com/chrischall/warapp-mcp/issues/875)) ([#1029](https://github.com/chrischall/warapp-mcp/issues/1029)) ([b56e981](https://github.com/chrischall/warapp-mcp/commit/b56e981df79150dec039c52040a21be5f90e916a))
+
 ## [0.38.0](https://github.com/chrischall/warapp-mcp/compare/v0.37.1...v0.38.0) (2026-12-07)
 
 
