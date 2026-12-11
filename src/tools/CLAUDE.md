@@ -1117,11 +1117,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **Plans run in a worker thread (#1048, `src/plan-pool.ts`, `src/plan-worker.ts`, `src/plan-jobs.ts`).** Planning is
   synchronous; on the main thread a long plan held every other call (hosted 2026-12-11, a healthcheck past 120 s) and no
   timer — the turn queue's per-game timeout, a client cancel — could stop it. `planPool()` runs the jobs of
-  `PLAN_JOBS` (`planTurn`, `stressPlan`, `headroomTable`: pure functions of structured-cloneable data) in one worker,
+  `PLAN_JOBS` (`planTurn`, `stressPlan`, `headroomTable`, and the card plans `airliftPlan`, `bombPlan`, `wallPlan`,
+  `blockadePlan`: pure functions of structured-cloneable data) in one worker,
   one job at a time in the order asked; a stop (the job's signal, or the call's own, `currentCallSignal`) terminates the
   worker at once and the next job gets a fresh one. In it: warapp_plan_turn's main plan and headroom (so the turn
-  queue's), warapp_check_plan's stress test and headroom. Still on the main thread, between `planCheckpoint`s:
-  the Airlift, Bomb and Blockade plans, `bordersBelowPlan` (its `bonusDelay` reads `planCloseness`, a WeakMap keyed by
+  queue's), its card plans, warapp_check_plan's stress test and headroom. **The card plans share one time budget**
+  (`cardPlanBudget`, 20 s from the first one asked; each candidate is a whole plan, and a full hand on a 1,300-territory
+  foggy board ran ~80 s): each search gets its deadline (`deadline`, epoch ms, so a wait in the pool counts; `stopAfter` in
+  `src/plan-jobs.ts`; the Blockade, one stress test and no plan per candidate, takes none), stops between
+  candidates once it is spent (never before the first: `searchCandidates`, `src/analysis/airlift-plan.ts`) and returns
+  the best so far with `partial`; the plan's answer then carries `partial` (a line: n of m candidates tried), and a card
+  plan not reached says the budget ran out before it (`outOfTime`). The plain plan and its orders never depend on it.
+  Still on the main thread, between `planCheckpoint`s: `bordersBelowPlan` (its `bonusDelay` reads `planCloseness`, a WeakMap keyed by
   the plan object, lost across a clone), the commander check (`so.estimateOf` is a function) and the submit preview's
   headroom. The worker file is found beside the module (`dist/plan-worker.js`); without it (tests from `src/`) or with
   `WARAPP_PLAN_WORKER=off` the jobs run on this thread after a turn of the event loop, the input and result

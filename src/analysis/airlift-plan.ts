@@ -80,6 +80,31 @@ export interface AirliftPlanInput {
   cards: number;
   /** One army stands guard (default true). */
   guard?: boolean;
+  /**
+   * #1048: asked before each candidate after the first; true stops the search there, keeping the best so far
+   * (`partial`). A time budget, given by the caller, since each candidate is a whole plan.
+   */
+  stop?: () => boolean;
+}
+
+/** What a card plan's search returns beside its best plan (#1048): how far it got. */
+export interface CardSearch {
+  considered: number;
+  /** The candidates it had (the Airlift's pairing aside). */
+  candidates?: number;
+  /** Stopped by `stop` before every candidate was tried. */
+  partial?: true;
+}
+
+/** Runs `each` over `items` until `stop` says so (never before the first): the count tried and whether it stopped. */
+export function searchCandidates<T>(items: readonly T[], each: (item: T) => void, stop?: () => boolean): { tried: number; partial: boolean } {
+  let tried = 0;
+  for (const item of items) {
+    if (tried > 0 && stop?.()) return { tried, partial: true };
+    each(item);
+    tried++;
+  }
+  return { tried, partial: false };
 }
 
 export function scoreOf(plan: TurnPlan, gain = 0): PlanScore {
@@ -288,7 +313,7 @@ const killRates = (input: PlanInput) => ({
 });
 
 /** The best Airlift plan that beats the plain plan, or `undefined` (with nothing better, or no card to play). */
-export function planAirlift(a: AirliftPlanInput): { best?: AirliftPlan; considered: number; invalid: number } {
+export function planAirlift(a: AirliftPlanInput): { best?: AirliftPlan; considered: number; invalid: number } & Omit<CardSearch, 'considered'> {
   const guardOn = a.guard !== false;
   if (a.cards < 1) return { considered: 0, invalid: 0 };
   const plainScore = scoreOf(a.plain);
@@ -309,11 +334,12 @@ export function planAirlift(a: AirliftPlanInput): { best?: AirliftPlan; consider
     tried.push({ airlifts, plan, score: scoreOf(plan, stagingGain(a.input.graph, a.input.board, plan, airlifts, me, guardOn, killRates(a.input))) });
   };
   const candidates = [...airliftCandidates(a.input, a.plain, guardOn).slice(0, MAX_AIRLIFT_CANDIDATES), ...stagingCandidates(a.input, a.plain, guardOn)];
-  for (const c of candidates) run([c]);
+  const search = searchCandidates(candidates, (c) => run([c]), a.stop);
+  const how = { candidates: candidates.length, ...(search.partial ? { partial: true as const } : {}) };
   const rank = (x: (typeof tried)[number], y: (typeof tried)[number]) => compareScores(x.score, y.score);
   tried.sort(rank);
   // With two cards or more: the best two singles together, when their sources and destinations are distinct.
-  if (a.cards >= 2 && tried.length >= 2) {
+  if (a.cards >= 2 && tried.length >= 2 && !search.partial && !a.stop?.()) {
     const [x, y] = [tried[0]!.airlifts[0]!, tried.find((t) => {
       const o = t.airlifts[0]!;
       const first = tried[0]!.airlifts[0]!;
@@ -325,6 +351,6 @@ export function planAirlift(a: AirliftPlanInput): { best?: AirliftPlan; consider
     }
   }
   const top = tried[0];
-  if (!top || compareScores(top.score, plainScore) >= 0) return { considered, invalid };
-  return { best: { plan: top.plan, airlifts: top.airlifts, score: top.score, plainScore, considered, invalid }, considered, invalid };
+  if (!top || compareScores(top.score, plainScore) >= 0) return { considered, invalid, ...how };
+  return { best: { plan: top.plan, airlifts: top.airlifts, score: top.score, plainScore, considered, invalid }, considered, invalid, ...how };
 }

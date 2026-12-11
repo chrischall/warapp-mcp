@@ -104,9 +104,8 @@ import { alternativeOrders, cardsLeftAfter, playsCardType } from './alternative-
 const READ_BACK_TARGETED: ReadonlySet<string> = new Set(['Bomb', 'Blockade', 'EmergencyBlockade']);
 /** The longest `override_reason` warapp_submit_turn keeps (#412); warapp_check_plan's prepare_submit takes the same. */
 export const MAX_OVERRIDE_REASON = 500;
-import { compareScores, planAirlift, STAGING_DISCOUNT } from '../analysis/airlift-plan.js';
-import { planBomb } from '../analysis/bomb-plan.js';
-import { planBlockade, planWall } from '../analysis/blockade-plan.js';
+import { compareScores, STAGING_DISCOUNT } from '../analysis/airlift-plan.js';
+import type { PlanJobInput, PlanJobResult } from '../plan-jobs.js';
 import type { EnemyDeployEstimate, KnownIncome, TurnPlan } from '../analysis/plan/shared.js';
 import { alternativePlans, STRATEGY_NOTE, stressSummary, turnOptions } from '../analysis/options.js';
 import { FACT_PARTS, FACTS_AVAILABLE, type FactPart, MORE_ON_REQUEST, OWN_PLAN_STEPS, pickFacts, type Situation, situation } from '../analysis/situation.js';
@@ -2489,6 +2488,38 @@ function fromTurnOrder(read: TurnOrderRead, settings: GameSettings | undefined, 
 const CARD_AIRLIFT = 6;
 
 /**
+ * #1048: the time the card plans (Airlift, Bomb, walls) may take together, from the first one asked. Each candidate is
+ * a whole plan, so on a big foggy board with a full hand they ran for a minute or more; each search runs in the plan
+ * worker and stops between candidates once its share of this is spent, keeping the best so far (`partial`). Mutable
+ * for tests only.
+ */
+export const cardPlanBudget = { ms: 20_000 };
+
+/** How the card plans run (#1048): the call's signal and the time left of {@link cardPlanBudget}. */
+interface CardRun {
+  signal: AbortSignal | undefined;
+  /** When the card plans must stop (epoch ms): each search gets it as is, so a job's wait in the pool counts. */
+  deadline: number;
+  /** Milliseconds left; 0 or less: the budget is spent. */
+  left(): number;
+}
+
+/** A card plan's search, run as a plan-worker job that stops by the card plans' deadline. */
+async function runCardSearch<K extends 'airliftPlan' | 'bombPlan' | 'wallPlan' | 'blockadePlan'>(
+  run: CardRun,
+  kind: K,
+  input: Omit<PlanJobInput<K>, 'deadline'>,
+): Promise<PlanJobResult<K>> {
+  return planPool().run(kind, { ...input, deadline: run.deadline } as PlanJobInput<K>, run.signal ? { signal: run.signal } : {});
+}
+
+/** The line a card plan's answer carries when its search stopped at the budget (#1048). */
+const partialLine = (f: { considered: number; candidates?: number }) =>
+  `The time budget for the card plans (${cardPlanBudget.ms / 1000} s) ran out after ${f.considered} of ${f.candidates ?? '?'} candidates: this is the best of those tried (#1048).`;
+/** A card plan not tried: the card plans' time had run out before it (#1048). */
+const outOfTime = (what: string) => `No ${what} plan: the card plans' time budget (${cardPlanBudget.ms / 1000} s) ran out before it was tried (#1048).`;
+
+/**
  * Owner request 2026-11-24 (part 3): `airliftPlan`, the best plan that plays my Airlift cards, beside the plain plan
  * (`src/analysis/airlift-plan.ts`; the plain plan and its `orders` never change). Only when I hold an Airlift card:
  * `undefined` otherwise, so a hand without one adds no field. Its orders are the plain orders' card plays and
@@ -2497,6 +2528,7 @@ const CARD_AIRLIFT = 6;
  * commander check would refuse while the plain plan passes it is not offered.
  */
 async function airliftPlanView(a: {
+  run: CardRun;
   ctx: LiveContext;
   game: Game;
   me: Player;
@@ -2531,12 +2563,14 @@ async function airliftPlanView(a: {
     );
   if (a.gift.cards.length) return none('The plain plan plays a Gift, which lands after an Airlift: no Airlift plan is made beside it.');
   const guardOn = a.game.settings?.oneArmyStandsGuard !== false;
-  const found = planAirlift({ input: a.setup.input, plain: a.plan, cards: playable, guard: guardOn });
+  if (a.run.left() <= 0) return none(outOfTime('Airlift'));
+  const found = await runCardSearch(a.run, 'airliftPlan', { input: a.setup.input, plain: a.plan, cards: playable, guard: guardOn });
   if (!found.best)
     return none(
       `No Airlift beats the plain plan by its own measure (next income if its conceded borders fall, plus ${STAGING_DISCOUNT} × ` +
         `a staged capture's bonus next turn, then next income, ` +
-        `fewer concessions, more captures): ${found.considered} tried${found.invalid ? `, ${found.invalid} dropped as orders the submit would refuse` : ''}.`,
+        `fewer concessions, more captures): ${found.considered} tried${found.invalid ? `, ${found.invalid} dropped as orders the submit would refuse` : ''}.` +
+        (found.partial ? ` ${partialLine(found)}` : ''),
     );
   const best = found.best;
   const moves = best.plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) }));
@@ -2611,6 +2645,7 @@ async function airliftPlanView(a: {
       cardsLeft: cardsLeftAfter({ held: held.length, free: free.length, spent: lifts.length }),
       keepCards: a.keepCards,
       considered: best.considered,
+      ...(found.partial ? { partial: partialLine(found) } : {}),
       ...(checked ? { commander: { safe: !checked.risk, ...(checked.risk ? { needs: checked.risk.needs } : {}) } } : {}),
       note: AIRLIFT_PLAN_NOTE,
     },
@@ -2634,11 +2669,13 @@ async function bombPlanView(a: Parameters<typeof airliftPlanView>[0]): Promise<R
   const free = held.filter((c) => !used.has(c.id));
   const none = (note: string) => ({ bombPlan: null, bombPlanNote: note });
   if (!free.length) return none('The plain plan already plays or discards your Bomb card: no Bomb plan.');
-  const found = planBomb({ input: a.setup.input, plain: a.plan, cards: free.length });
+  if (a.run.left() <= 0) return none(outOfTime('Bomb'));
+  const found = await runCardSearch(a.run, 'bombPlan', { input: a.setup.input, plain: a.plan, cards: free.length });
   if (!found.best)
     return none(
       `No Bomb beats the plain plan by its own measure (next income if its conceded borders fall, then next income, fewer ` +
-        `concessions, more captures): ${found.considered} target${found.considered === 1 ? '' : 's'} tried.`,
+        `concessions, more captures): ${found.considered} target${found.considered === 1 ? '' : 's'} tried.` +
+        (found.partial ? ` ${partialLine(found)}` : ''),
     );
   const best = found.best;
   const checked = await commanderCheck(a.ctx, {
@@ -2690,6 +2727,7 @@ async function bombPlanView(a: Parameters<typeof airliftPlanView>[0]): Promise<R
       cardsSpent: 1,
       cardsLeft: cardsLeftAfter({ held: held.length, free: free.length, spent: 1 }),
       considered: found.considered,
+      ...(found.partial ? { partial: partialLine(found) } : {}),
       ...(checked ? { commander: { safe: !checked.risk, ...(checked.risk ? { needs: checked.risk.needs } : {}) } } : {}),
       note: BOMB_PLAN_NOTE,
     },
@@ -2722,24 +2760,26 @@ async function blockadePlanView(a: Parameters<typeof airliftPlanView>[0]): Promi
   const freeWalls = walls.filter((c) => !used.has(c.id));
   const freeBlockades = blockades.filter((c) => !used.has(c.id));
   if (!freeWalls.length && !freeBlockades.length) return none('The plain plan already plays or discards your wall cards: no wall plan.');
-  const tries: { kind: 'EmergencyBlockade' | 'Blockade'; card: string; found: ReturnType<typeof planWall>; held: number; free: number }[] = [];
+  const tries: { kind: 'EmergencyBlockade' | 'Blockade'; card: string; found: PlanJobResult<'wallPlan'> | PlanJobResult<'blockadePlan'>; held: number; free: number }[] = [];
   const notes: string[] = [];
   if (freeWalls.length) {
     const m = multiplierOf('EmergencyBlockadeCard');
-    if (m > 0) tries.push({ kind: 'EmergencyBlockade', card: freeWalls[0]!.id, held: walls.length, free: freeWalls.length, found: planWall({ input: a.setup.input, plain: a.plan, cards: freeWalls.length, multiplier: m }) });
-    else notes.push("the game's settings give no Emergency Blockade multiplier");
+    if (!(m > 0)) notes.push("the game's settings give no Emergency Blockade multiplier");
+    else if (a.run.left() <= 0) notes.push(outOfTime('Emergency Blockade'));
+    else tries.push({ kind: 'EmergencyBlockade', card: freeWalls[0]!.id, held: walls.length, free: freeWalls.length, found: await runCardSearch(a.run, 'wallPlan', { input: a.setup.input, plain: a.plan, cards: freeWalls.length, multiplier: m }) });
   }
   if (freeBlockades.length) {
     const m = multiplierOf('BlockadeCard');
-    if (m > 0) tries.push({ kind: 'Blockade', card: freeBlockades[0]!.id, held: blockades.length, free: freeBlockades.length, found: planBlockade({ input: a.setup.input, plain: a.plan, cards: freeBlockades.length, multiplier: m }) });
-    else notes.push("the game's settings give no Blockade multiplier");
+    if (!(m > 0)) notes.push("the game's settings give no Blockade multiplier");
+    else if (a.run.left() <= 0) notes.push(outOfTime('Blockade'));
+    else tries.push({ kind: 'Blockade', card: freeBlockades[0]!.id, held: blockades.length, free: freeBlockades.length, found: await runCardSearch(a.run, 'blockadePlan', { input: a.setup.input, plain: a.plan, cards: freeBlockades.length, multiplier: m }) });
   }
   const winner = tries
     .filter((t) => t.found.best)
     .sort((x, y) => compareScores(x.found.best!.score, y.found.best!.score))[0];
   if (!winner)
     return none(
-      `No wall beats the plain plan (with the bonus a wall denies counted): ${tries.map((t) => `${t.found.considered} ${t.kind === 'Blockade' ? 'Blockade' : 'Emergency Blockade'} target(s) tried`).join(', ') || 'none tried'}${notes.length ? `; ${notes.join('; ')}` : ''}.`,
+      `No wall beats the plain plan (with the bonus a wall denies counted): ${tries.map((t) => `${t.found.considered} ${t.kind === 'Blockade' ? 'Blockade' : 'Emergency Blockade'} target(s) tried${t.found.partial ? ` (${partialLine(t.found)})` : ''}`).join(', ') || 'none tried'}${notes.length ? `; ${notes.join('; ')}` : ''}.`,
     );
   const found = winner.found;
   const best = found.best!;
@@ -2799,6 +2839,7 @@ async function blockadePlanView(a: Parameters<typeof airliftPlanView>[0]): Promi
       cardsSpent: 1,
       cardsLeft: cardsLeftAfter({ held: winner.held, free: winner.free, spent: 1 }),
       considered: found.considered,
+      ...(found.partial ? { partial: partialLine(found) } : {}),
       ...(checked ? { commander: { safe: !checked.risk, ...(checked.risk ? { needs: checked.risk.needs } : {}) } } : {}),
       note: WALL_PLAN_NOTE,
     },
@@ -4038,8 +4079,12 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // plan (whose orders never change): candidates scored by the plain plan's own measure (airlift-plan.ts).
       // #1048: each card plan below is several more planner runs: a checkpoint before each, none at all when not wanted.
       const cardPlans = pre.cardPlans !== false;
+      // #1048: one budget for the three, from here; each search runs in the plan worker and stops at it.
+      const cardDeadline = Date.now() + cardPlanBudget.ms;
+      const cardRun: CardRun = { signal: pre.signal, deadline: cardDeadline, left: () => cardDeadline - Date.now() };
       if (cardPlans) await planCheckpoint(pre.signal);
       const airlift = !cardPlans ? undefined : await airliftPlanView({
+        run: cardRun,
         ctx,
         game,
         me,
@@ -4064,6 +4109,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // Owner request 2026-11-24 (B): with a Bomb card in hand, the best plan that plays it, ALONGSIDE the plain plan.
       if (cardPlans) await planCheckpoint(pre.signal);
       const bomb = !cardPlans ? undefined : await bombPlanView({
+        run: cardRun,
         ctx, game, me, map, seen, turn, info, hand, setup, plan, orders, myCards, cards, playedDelay, gift,
         delayOrder: advice.view.orderDelay?.order,
         keepCards: 0,
@@ -4073,6 +4119,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       });
       if (cardPlans) await planCheckpoint(pre.signal);
       const wallPlan = !cardPlans ? undefined : await blockadePlanView({
+        run: cardRun,
         ctx, game, me, map, seen, turn, info, hand, setup, plan, orders, myCards, cards, playedDelay, gift,
         delayOrder: advice.view.orderDelay?.order,
         keepCards: 0,
