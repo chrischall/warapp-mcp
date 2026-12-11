@@ -335,11 +335,14 @@ export function planAirlift(a: AirliftPlanInput): { best?: AirliftPlan; consider
   };
   const candidates = [...airliftCandidates(a.input, a.plain, guardOn).slice(0, MAX_AIRLIFT_CANDIDATES), ...stagingCandidates(a.input, a.plain, guardOn)];
   const search = searchCandidates(candidates, (c) => run([c]), a.stop);
-  const how = { candidates: candidates.length, ...(search.partial ? { partial: true as const } : {}) };
   const rank = (x: (typeof tried)[number], y: (typeof tried)[number]) => compareScores(x.score, y.score);
   tried.sort(rank);
   // With two cards or more: the best two singles together, when their sources and destinations are distinct.
-  if (a.cards >= 2 && tried.length >= 2 && !search.partial && !a.stop?.()) {
+  const pairs = a.cards >= 2 && tried.length >= 2;
+  // #1056: a stop asked here skips the pairing, so the search is cut short too.
+  const partial = search.partial || (pairs && a.stop?.() === true);
+  const how = { candidates: candidates.length, ...(partial ? { partial: true as const } : {}) };
+  if (pairs && !partial) {
     const [x, y] = [tried[0]!.airlifts[0]!, tried.find((t) => {
       const o = t.airlifts[0]!;
       const first = tried[0]!.airlifts[0]!;

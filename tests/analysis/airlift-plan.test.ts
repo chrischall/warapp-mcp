@@ -204,6 +204,20 @@ describe('the Airlift candidates: ranking and exclusions', () => {
     const two = planAirlift({ input: stageInputTwo, plain: planTurn(stageInputTwo), cards: 2 });
     expect(two.considered).toBeGreaterThan(planAirlift({ input: stageInputTwo, plain: planTurn(stageInputTwo), cards: 1 }).considered);
   });
+
+  // #1056: a stop that comes only after the last single skips the pairing, so the search is cut short: it says so.
+  it('says it is partial when a stop after the singles skips the pairing', () => {
+    const plain = planTurn(stageInputTwo);
+    const whole = planAirlift({ input: stageInputTwo, plain, cards: 2 });
+    expect(whole.partial).toBeUndefined();
+    const singles = whole.candidates!;
+    let asked = 0;
+    // searchCandidates asks before each single after the first; the next ask is the pairing's.
+    const r = planAirlift({ input: stageInputTwo, plain, cards: 2, stop: () => ++asked >= singles });
+    expect(r.considered).toBe(singles);
+    expect(r.considered).toBeLessThan(whole.considered);
+    expect(r.partial).toBe(true);
+  });
 });
 
 // Two conceded bonus borders, two deep stacks: the reinforce candidates rank the larger stack first.
