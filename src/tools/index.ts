@@ -81,9 +81,10 @@ import { createWarappBridge, type WarappBridge } from '../transport-bridge.js';
 import { readTimezone, withLocalTimes } from '../local-time.js';
 import { withArgumentReport } from './argument-report.js';
 import { withMinifiedJson } from './minify.js';
+import { withCallTiming } from '../call-timing.js';
 import { registerWarappConfirmTool, withExpectTool } from './confirm.js';
 
-type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' | 'mapCache'> & {
+export type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' | 'mapCache'> & {
   /**
    * The process's browser bridge to war.app (the fetchproxy leg). index.ts
    * builds one and passes it to every connection; absent, a fresh one is built
@@ -101,6 +102,8 @@ type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' | 'mapCa
   signIn?: SignInToolDeps['signIn'];
   /** The mcp-host blob store (default: from `MCP_BLOB_BASE_URL`; `null`: none). With one, warapp_upload_slots and warapp_import_state are registered. */
   blobStore?: BlobStore | null;
+  /** #1048: log each call's start, end, duration and worst event-loop lag (src/call-timing.ts); index.ts sets it hosted. */
+  callTiming?: Parameters<typeof withCallTiming>[1];
 };
 
 /** Every tool this server serves. index.ts and the tests share this list. */
@@ -108,9 +111,13 @@ export function registerAllTools(server: McpServer, deps: ToolDeps = {}): void {
   // WARAPP_TIMEZONE: every tool's timestamps gain a local-time sibling, added at the output layer (src/local-time.ts).
   // #842: every tool reports the arguments it does not take (warapp_check_plan refuses them).
   // Every tool's JSON text is minified, outermost so nothing re-indents it (src/tools/minify.ts).
-  withMinifiedJson(server, () =>
-    withLocalTimes(server, readTimezone(deps.env ?? process.env), () => withArgumentReport(server, () => withExpectTool(server, () => registerEveryTool(server, deps)))),
-  );
+  const register = () =>
+    withMinifiedJson(server, () =>
+      withLocalTimes(server, readTimezone(deps.env ?? process.env), () => withArgumentReport(server, () => withExpectTool(server, () => registerEveryTool(server, deps)))),
+    );
+  // #1048: the timing wraps everything, so it measures the whole call.
+  if (deps.callTiming) withCallTiming(server, deps.callTiming, register);
+  else register();
 }
 
 function registerEveryTool(server: McpServer, deps: ToolDeps): void {

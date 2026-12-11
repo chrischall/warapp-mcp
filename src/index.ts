@@ -18,6 +18,7 @@
 // warapp_import_state instead of serving; it is dispatched before the env file is read, so it never
 // loads a credential.
 import { loadDotenvSafely, runMcp } from '@chrischall/mcp-utils';
+import { callLogEnabled, startLagMonitor } from './call-timing.js';
 import { envFilePath } from './config.js';
 import { runExportCli } from './state-cli.js';
 import { registerAllTools } from './tools/index.js';
@@ -36,10 +37,16 @@ const bridge = createWarappBridge();
 // lazy transport forgets it, and the first bridged call retries and reports it.
 bridge.ready().catch(() => undefined);
 
+// #1048: hosted (or WARAPP_CALL_LOG=on), each call's timing and any blocked event loop go to stderr (src/call-timing.ts).
+const logLine = (line: string) => {
+  process.stderr.write(`${line}\n`);
+};
+const callTiming = callLogEnabled() ? { log: logLine, now: () => performance.now(), monitor: startLagMonitor(logLine) } : undefined;
+
 await runMcp({
   name: SERVER_NAME,
   version: VERSION,
-  tools: [(server) => registerAllTools(server, { bridge })],
+  tools: [(server) => registerAllTools(server, { bridge, ...(callTiming ? { callTiming } : {}) })],
   // The play loop (src/tools/instructions.ts), sent to the client at initialize.
   instructions: SERVER_INSTRUCTIONS,
   shutdown: { onSignal: () => bridge.transport().close() },

@@ -1133,6 +1133,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   that mode once to stderr when it is first used. `tests/plan-worker-equivalence.test.ts`
   (needs a build) checks the worker's plans byte for byte against this thread's on 240 golden inputs. The turn queue's
   briefs plan with `cardPlans: false` (no card plans) and its per-game signal (`PlanPrefetch.signal`).
+- **Call timing (#1048, `src/call-timing.ts`).** Hosted (or with `WARAPP_CALL_LOG=on`; `off` turns it off) every tool call
+  logs `[warapp] call <tool> start`, then its end with the outcome, duration and worst event-loop lag while it ran, and a
+  sampler (every `LAG_INTERVAL_MS`) logs `event loop blocked N ms` at `BLOCKED_MS` or more; tool names only, never
+  arguments. They go to stderr, which mcp-host's runner keeps per instance (it logs no call of its own), to tell a loop
+  blocked by synchronous planning from a call waiting on war.app. `withCallTiming` wraps every other output wrapper.
 - **Result size (owner, 2026-12-04, from a usage audit).** `withMinifiedJson` (`src/tools/minify.ts`), the outermost
   output-layer wrapper in `registerAllTools`, minifies every tool's JSON text (mcp-utils' pretty `textResult`, confirm
   previews and refusals, the healthcheck, every view rung; text that is not JSON untouched); the confirm gate hashes the
