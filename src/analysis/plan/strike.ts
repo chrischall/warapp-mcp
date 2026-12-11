@@ -47,6 +47,24 @@ export function stackFacing(pc: PlanCtx, s: Pick<StrikeStack, 'player' | 'facing
 
 export type Strikes = ReturnType<typeof strikesPhase>;
 
+/** The graded sizings' cap on combinations (#1048: 1024 made the search 60-90% of a late foggy plan). */
+export const GRADED_SIZINGS_LIMIT = 256;
+/** Full-or-skip keeps the cap it always had (review of #1061): a finish-off on 9 or 10 targets may still leave one out. */
+export const FULL_OR_SKIP_LIMIT = 1024;
+
+/**
+ * How many sizings each of `targets` pressured targets gets in the finish-off search, its reachable deploy share
+ * `deployP` + 2 at most: shares evenly spaced down to 0 plus not attacking it (2 = full or skip, 1 = full only).
+ * Graded levels (3 or more) while their combinations stay within {@link GRADED_SIZINGS_LIMIT}; full-or-skip within
+ * {@link FULL_OR_SKIP_LIMIT}; else full only. Pure.
+ */
+export function sizingLevels(deployP: number, targets: number): number {
+  let levels = deployP + 2;
+  while (levels > 2 && levels ** targets > GRADED_SIZINGS_LIMIT) levels--;
+  if (levels === 2 && 2 ** targets > FULL_OR_SKIP_LIMIT) levels = 1;
+  return levels;
+}
+
 /**
  * The strikes that run before triage, in the order planPass ran them: rule 1e's finishing off is
  * defined, the commander strikes (rule 1s) are made, then finishing off and pressure (rule 1e),
@@ -374,9 +392,7 @@ export function finishOffHelper(pc: PlanCtx, ps: PlanState, book: DeployBook, th
       };
       // Every sizing, each target sized for 0..its full deploy share (or not attacked): exact
       // while there are few; otherwise evenly spaced shares, always including the full one.
-      const LIMIT = 256;
-      let levels = deployP + 2;
-      while (levels > 1 && levels ** tried.length > LIMIT) levels--;
+      const levels = sizingLevels(deployP, tried.length);
       /** Each target's sizings: its reachable deploy (#179) evenly spaced down to 0, or not attacked. */
       const sharesOf = tried.map((t) => {
         // B2 T1: a territory a truce covers is never attacked, so it is never sized either.
