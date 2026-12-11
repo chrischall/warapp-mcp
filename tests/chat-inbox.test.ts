@@ -313,11 +313,11 @@ describe('warapp_chat_inbox', () => {
     expect(textOf(res)).toMatch(/games cannot be listed/);
   });
 
-  it('is read-only by its annotations (mark_seen stays on this machine, #311); registered hosted too', async () => {
+  it('is idempotent and not destructive by its annotations (#876: mark_read writes my read marks, so not read-only); registered hosted too', async () => {
     h = await liveHarness({ feed: FEED, pages: SIGNED_IN_ANN, env: { MCP_HOST_METER_FILE: '/tmp/meter' } });
     const tools = await h.harness.client.listTools();
     const t = tools.tools.find((x) => x.name === 'warapp_chat_inbox');
-    expect(t?.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true, openWorldHint: true });
+    expect(t?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
   });
 });
 

@@ -190,7 +190,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   new. GameFeed chat in a shape no reader knows goes out as `raw` with every string through `untrustedBody`. `warapp_plan_turn` reports `chat.unread` from the GameFeed chat of its own
   game read (no extra request), so every count is under `unknown` (its `note` says so). Third-party names in
   results (sender, recipient, game) go through `untrustedText`.
-  `warapp_chat_inbox` (#256, read-only, hosted too; a tool of its own, since it takes no game and pages a list)
+  `warapp_chat_inbox` (#256, hosted too; not read-only since #876's `mark_read`, below; a tool of its own, since it takes no game and pages a list)
   reads exactly `game_ids` when given (#260), else every game `GetMyGames` lists but a finished one (`chatGameIds`:
   lobbies, picking, playing; `gamesFrom`, with `listed`/`complete` and a warning when the list may be partial), in
   ascending id order, one at a time and at most `MAX_INBOX_GAMES` (10) per call (`next` = the last id read,
@@ -202,6 +202,21 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   thrown; a read that missed part of the chat (`incompleteRead`: a failed older-message read, `olderUnread` — a game
   group's history above all, since GameRefresh leaves out a group message war.app counts as seen — or a web read that
   fell back to GameFeed with the account known) is in `failed` too, never `quiet` or `filtered`, and is not marked seen; two or more games failed only because the web chat could not be read are said once in `summary.webChatUnread` (`games`, `ids`, `text`) and their rows carry `WEB_CHAT_UNREAD_ROW` (`foldWebChatUnread`). #957: `readChatWithReason` says why a web read fell back (`WebChatUnread`): `unavailable` (the request failed, AuthFailed 3, client out of date, the bundle) and `decode` (war.app answered, the reply did not read: `WEB_CHAT_UNDECODED`) stay in `failed`; `refused` (any other server error, with its `code`), `no-result` and `no-chat` are war.app's own answer about the game (`webChatNotGiven`), so GameFeed's copy is read as the chat, quietly — the game is quiet or listed as usual, named in `gamefeedOnly` (+ `gamefeedOnlyNote`), never partial, but kept in sight: `summary.gamefeedOnly` says a private or game-group message there may be missing (`gamefeedOnlyLine`; `warapp_get_chat` reads the same way, so there is no other path to try). Which of these the one game of #957 hit is UNVERIFIED live. A message with an absent text (an image only, a guess at #957's cause) reads as empty text instead of making the whole web chat unreadable. Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
+  **#876 (owner decisions 2026-12-10).** `mark_read: true` (off by default) marks war.app's read marks in the same
+  call for exactly the messages the answer returned: `returnedLines` keeps, per conversation (public, team, a private
+  counterpart, a group), the shown lines up to the first new line the answer left out (`limit`, `only`), so the mark
+  (`chatViewMarks`, RegisterChatView as warapp_mark_chat_read sends it) never passes an unread message it did not show
+  (`heldBack` counts them; such a game reads `partly-marked`, `accepted`). The account is read fresh first (refused when
+  unreadable) and checked again before sending (`requireApprovedAccount`); per game `markedRead` is `read` (`confirmed`,
+  from one GetMyGames read-back), `unconfirmed`, `refused` / `not-sent` (`not_applied`) or `unknown` (never resent); a
+  refusal never fails the inbox. Not confirm-gated (it changes only my own read marks), so the tool is annotated not
+  read-only, idempotent, not destructive. `short_if_unchanged: true` answers `{ unchanged: true, read, quietCount,
+  summary }` only when nothing is new by the cursor nor war.app's list flags, every game was read (no `next`, no
+  failure, no GameFeed-only or filtered game, the list whole); never with `game_ids` (the flags are not read then).
+  `warapp_get_notifications`' `short_if_unchanged` has its own test, never the chat cursor: the page's ids, unread
+  flags and total equal what this connection last answered for the same `start` and `unread_only` (`lastPages`, in
+  memory per context: a restart answers in full); a new notification or one marked unread elsewhere gives the full
+  answer, and the end-of-game passes run either way.
   **Read marks on war.app (#311, VERIFIED live 2026-11-16 on nine games, direct transport) are `warapp_mark_chat_read`, NOT confirm-gated** (`src/tools/chat-read-mark.ts`, `defineUngatedWrite`; owner
   decision 2026-12-03, #791 item 10: it changes only my own read marks and reaches no other player, and the play loop
   calls it every tick, so one call plans and sends, with no preview; one game, every channel or one): it sends `RegisterChatView` (44; `writeRegisterChatViewParams`, golden-pinned): per

@@ -662,6 +662,13 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     for (const tool of ungated) expect(list, tool).toMatch(new RegExp(`\`${tool}\`[\\s\\S]{0,200}not confirm-gated`));
   });
 
+  it("#876: the chat inbox's opt-in mark_read is the one read tool that writes war.app's read marks, not confirm-gated", () => {
+    const src = readFileSync(new URL('chat-inbox.ts', toolsDir), 'utf8');
+    expect(src).toMatch(/mark_read: z/);
+    expect(src).not.toMatch(/defineGatedWrite|defineUngatedWrite/);
+    expect(claudeMd()).toMatch(/`warapp_chat_inbox`'s `mark_read: true` \(off by default\) also writes war\.app's read marks,\s+not confirm-gated/);
+  });
+
   it('CLAUDE.md and the skill give the count and name every write', () => {
     for (const [name, text] of [
       ['CLAUDE.md', claudeMd()],

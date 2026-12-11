@@ -96,12 +96,11 @@ describe('mark_seen stays on this machine: the chat reads never write to war.app
     expect(p).not.toHaveProperty('readOnWarapp');
   });
 
-  it('both chat reads are read-only by their annotations', async () => {
+  it('warapp_get_chat is read-only by its annotations; the inbox is not, since #876 mark_read writes read marks', async () => {
     h = await liveHarness({ feed: [feedGame()] });
     const tools = (await h.harness.client.listTools()).tools;
-    for (const name of ['warapp_get_chat', 'warapp_chat_inbox']) {
-      expect(tools.find((x) => x.name === name)?.annotations, name).toMatchObject({ readOnlyHint: true });
-    }
+    expect(tools.find((x) => x.name === 'warapp_get_chat')?.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tools.find((x) => x.name === 'warapp_chat_inbox')?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
   });
 });
 

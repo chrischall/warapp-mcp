@@ -69,8 +69,7 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   (refused when unreadable, checked again before sending) and reporting `outcome` / `status` as before; each takes
   several games or ids in one call (`MAX_MARK_GAMES` 20, `MAX_DISMISS_IDS` 30). `warapp_delete_notification` and every
   other write stay confirm-gated, and `tests/packaging.test.ts` pins that list of two. `mark_seen: true` on `warapp_get_chat` and
-  `warapp_chat_inbox` writes only this machine's chat cursor: both stay read-only, and war.app's own read mark is
-  `warapp_mark_chat_read` (#311). Chat (owner decisions of 2026-11-14,
+  `warapp_chat_inbox` writes only this machine's chat cursor, and war.app's own read mark is `warapp_mark_chat_read` (#311). #876 (owner decision 2026-12-10): `warapp_chat_inbox`'s `mark_read: true` (off by default) also writes war.app's read marks, not confirm-gated, for exactly the messages its answer returned (never past a new one it left out: `heldBack`), so that tool is annotated not read-only; `warapp_get_chat` stays read-only. Chat (owner decisions of 2026-11-14,
   `docs/PLAN-TEAMS.md` §5): D1 every send confirm-gated; D2 automated chat is off unless `WARAPP_CHAT_AUTOMATION=on`
   (#415, 2026-11-20, superseding 2026-11-15's plain OFF: chat is read, labelled and advised on always; only an
   agent's own reply is gated, below); D3 the honesty line is the plan's
