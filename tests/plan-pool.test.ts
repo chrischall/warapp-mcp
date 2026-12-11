@@ -1,12 +1,27 @@
 // #1048: the plan pool runs planner jobs in a worker thread, one at a time, and a stop terminates the worker at once —
 // what a timer on the main thread could not do while a synchronous plan held it. A stub worker (the same message
 // protocol as src/plan-worker.ts) stands in for the planner: echo, spin forever, throw, exit.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withCallSignal } from '@chrischall/mcp-utils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { inProcessPlanPool, planHeapMb, PLAN_MAX_HEAP_MB, planWorkerFile, PlanWorkStopped, workerPlanPool, type PlanPool } from '../src/plan-pool.js';
+import { fileURLToPath } from 'node:url';
+import {
+  HOSTED_PLAN_MAX_HEAP_MB,
+  inProcessPlanPool,
+  planHeapMb,
+  PLAN_MAX_HEAP_MB,
+  planPool,
+  planPoolLine,
+  planPoolMode,
+  planPoolModeFor,
+  planWorkerFile,
+  PlanWorkStopped,
+  resetPlanPool,
+  workerPlanPool,
+  type PlanPool,
+} from '../src/plan-pool.js';
 import { runPlanJob } from '../src/plan-jobs.js';
 
 const STUB = `
@@ -112,4 +127,49 @@ describe('the in-process pool and the job table', () => {
     expect(planHeapMb({ WARAPP_PLAN_MAX_HEAP_MB: '8' })).toBe(PLAN_MAX_HEAP_MB);
     expect(planWorkerFile('file:///nowhere/at/all.js')).toBeUndefined();
   });
+
+  it('hosted, the default heap is smaller: the whole child must fit the registration', () => {
+    const hosted = { MCP_HOST_METER_FILE: '/tmp/meter' };
+    expect(planHeapMb(hosted)).toBe(HOSTED_PLAN_MAX_HEAP_MB);
+    expect(planHeapMb({ ...hosted, WARAPP_PLAN_MAX_HEAP_MB: '400' })).toBe(400);
+  });
+
+  it('finds the worker beside the bundle (dist/bundle.js beside dist/plan-worker.js)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'plan-worker-file-'));
+    writeFileSync(join(dir, 'plan-worker.js'), '');
+    expect(planWorkerFile(`file://${dir}/bundle.js`)).toBe(join(dir, 'plan-worker.js'));
+  });
+
+  it('the build puts the worker beside the bundle (needs a build)', () => {
+    const bundle = fileURLToPath(new URL('../dist/bundle.js', import.meta.url));
+    if (!existsSync(bundle)) return;
+    expect(planWorkerFile(`file://${bundle}`)).toBe(fileURLToPath(new URL('../dist/plan-worker.js', import.meta.url)));
+  });
 });
+
+describe('where plans run, said', () => {
+  afterEach(() => resetPlanPool());
+
+  it('the mode: a worker with its heap, or the main thread and why', () => {
+    expect(planPoolModeFor({}, '/x/plan-worker.js')).toEqual({ mode: 'worker', heapMb: PLAN_MAX_HEAP_MB });
+    expect(planPoolModeFor({}, undefined)).toEqual({ mode: 'main-thread', reason: 'no-worker-file' });
+    expect(planPoolModeFor({ WARAPP_PLAN_WORKER: 'off' }, '/x/plan-worker.js')).toEqual({ mode: 'main-thread', reason: 'off' });
+    expect(planPoolLine({ mode: 'worker', heapMb: 256 })).toBe('[warapp] plans run in a worker thread (heap limit 256 MB)');
+    expect(planPoolLine({ mode: 'main-thread', reason: 'no-worker-file' })).toMatch(/main thread \(the worker file plan-worker\.js was not found\): other calls wait/);
+  });
+
+  it('logs the mode once, hosted only (or with WARAPP_CALL_LOG=on)', () => {
+    const lines: string[] = [];
+    planPool({}, (l) => lines.push(l));
+    expect(lines).toEqual([]);
+    resetPlanPool();
+    const hosted = { MCP_HOST_METER_FILE: '/tmp/meter' };
+    planPool(hosted, (l) => lines.push(l));
+    planPool(hosted, (l) => lines.push(l));
+    expect(lines).toHaveLength(1);
+    // Run from src/ there is no worker file beside the module: the main thread, said plainly.
+    expect(lines[0]).toMatch(/main thread/);
+    expect(planPoolMode()).toEqual({ mode: 'main-thread', reason: 'no-worker-file' });
+  });
+});
+

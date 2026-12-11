@@ -1126,7 +1126,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   headroom. The worker file is found beside the module (`dist/plan-worker.js`); without it (tests from `src/`) or with
   `WARAPP_PLAN_WORKER=off` the jobs run on this thread after a turn of the event loop, the input and result
   structured-cloned as a worker's would be, so the whole suite runs across the same boundary. Heap
-  `WARAPP_PLAN_MAX_HEAP_MB` (default 512); running out fails that plan alone. `tests/plan-worker-equivalence.test.ts`
+  `WARAPP_PLAN_MAX_HEAP_MB` (default 512, hosted `HOSTED_PLAN_MAX_HEAP_MB` 256: the child's whole memory, main thread and
+  worker, must fit the registration's, or the host stops the child); running out fails that plan alone. Where plans run
+  is never silent (#1052 review): `warapp_session_status` carries `planner` (`{mode: 'worker', heapMb}` or
+  `{mode: 'main-thread', reason: 'off' | 'no-worker-file'}`), and hosted (or with `WARAPP_CALL_LOG=on`) the pool logs
+  that mode once to stderr when it is first used. `tests/plan-worker-equivalence.test.ts`
   (needs a build) checks the worker's plans byte for byte against this thread's on 240 golden inputs. The turn queue's
   briefs plan with `cardPlans: false` (no card plans) and its per-game signal (`PlanPrefetch.signal`).
 - **Result size (owner, 2026-12-04, from a usage audit).** `withMinifiedJson` (`src/tools/minify.ts`), the outermost

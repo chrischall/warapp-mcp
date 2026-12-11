@@ -152,9 +152,11 @@ env:
     required: false
     help: >-
       The heap limit, in MB, of the worker thread turn plans run in
-      (warapp_plan_turn, warapp_check_plan, warapp_turn_queue; default 512).
-      Past it that plan fails with "the plan ran out of memory" and the
-      server goes on. Raise it only if that happens and the machine has room.
+      (warapp_plan_turn, warapp_check_plan, warapp_turn_queue; default 256
+      hosted, 512 locally). Past it that plan fails with "the plan ran out of
+      memory" and the server goes on. Raising it needs the registration's
+      memory raised too: the main thread and the worker share it, and past it
+      the whole server is stopped, not just the plan.
   - name: WARAPP_PLAN_WORKER
     required: false
     help: >-

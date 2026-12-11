@@ -9,20 +9,31 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { currentCallSignal } from '@chrischall/mcp-utils';
+import { isHosted } from './hosted.js';
 import { PlanStopped as PlanWorkStopped } from './plan-checkpoint.js';
 import { runPlanJob, type PlanJobInput, type PlanJobKind, type PlanJobResult } from './plan-jobs.js';
 
 /** Thrown when a job is stopped (its signal or the call's was aborted) before it finished: the checkpoints' own error. */
 export { PlanStopped as PlanWorkStopped } from './plan-checkpoint.js';
 
-/** The worker's old-generation heap limit (MB) by default; `WARAPP_PLAN_MAX_HEAP_MB` sets it (32 or more). */
+/** The worker's old-generation heap limit (MB) by default, locally; `WARAPP_PLAN_MAX_HEAP_MB` sets it (32 or more). */
 export const PLAN_MAX_HEAP_MB = 512;
+
+/**
+ * Hosted, the default is smaller: the whole child (the main thread's client bundle, caches and state, plus the worker's
+ * heap, young generation and code) must stay inside the registration's memory (768 MiB for war.app, 2026-12-11), and
+ * past it the host kills the child, not just the plan. 256, as the calibration harness's worker.
+ */
+export const HOSTED_PLAN_MAX_HEAP_MB = 256;
 
 export function planHeapMb(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.WARAPP_PLAN_MAX_HEAP_MB?.trim() ?? '';
   const mb = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
-  return mb >= 32 ? mb : PLAN_MAX_HEAP_MB;
+  return mb >= 32 ? mb : isHosted(env) ? HOSTED_PLAN_MAX_HEAP_MB : PLAN_MAX_HEAP_MB;
 }
+
+/** Where plans run, for warapp_session_status and the one log line: a worker or this thread, and why. */
+export type PlanPoolMode = { mode: 'worker'; heapMb: number } | { mode: 'main-thread'; reason: 'off' | 'no-worker-file' };
 
 /** The worker's file beside this module, as tsc emits it (dist/) and as the bundle (dist/bundle.js) finds it. */
 export function planWorkerFile(base: string = import.meta.url): string | undefined {
@@ -180,17 +191,41 @@ export function inProcessPlanPool(): PlanPool {
 }
 
 let shared: PlanPool | undefined;
+let sharedMode: PlanPoolMode | undefined;
 
-/** The process's plan pool: the worker when its file is there and WARAPP_PLAN_WORKER is not `off`, else this thread. */
-export function planPool(env: NodeJS.ProcessEnv = process.env): PlanPool {
+/** The mode the process's pool would take: the worker when its file is there and WARAPP_PLAN_WORKER is not `off`. */
+export function planPoolModeFor(env: NodeJS.ProcessEnv, file: string | undefined = planWorkerFile()): PlanPoolMode {
+  if (env.WARAPP_PLAN_WORKER?.trim().toLowerCase() === 'off') return { mode: 'main-thread', reason: 'off' };
+  return file ? { mode: 'worker', heapMb: planHeapMb(env) } : { mode: 'main-thread', reason: 'no-worker-file' };
+}
+
+/** The one stderr line saying where plans run (hosted, a missing worker file must not pass unseen). */
+export function planPoolLine(m: PlanPoolMode): string {
+  return m.mode === 'worker'
+    ? `[warapp] plans run in a worker thread (heap limit ${m.heapMb} MB)`
+    : `[warapp] plans run on the main thread (${m.reason === 'off' ? 'WARAPP_PLAN_WORKER=off' : 'the worker file plan-worker.js was not found'}): other calls wait while a plan runs`;
+}
+
+/**
+ * The process's plan pool, made on first use. Hosted, or with WARAPP_CALL_LOG=on, its mode is logged once to stderr.
+ */
+export function planPool(env: NodeJS.ProcessEnv = process.env, log: (line: string) => void = (l) => process.stderr.write(`${l}\n`)): PlanPool {
   if (shared) return shared;
-  const file = env.WARAPP_PLAN_WORKER?.trim().toLowerCase() === 'off' ? undefined : planWorkerFile();
-  shared = file ? workerPlanPool(file, { maxHeapMb: planHeapMb(env) }) : inProcessPlanPool();
+  const file = planWorkerFile();
+  sharedMode = planPoolModeFor(env, file);
+  shared = sharedMode.mode === 'worker' && file ? workerPlanPool(file, { maxHeapMb: sharedMode.heapMb }) : inProcessPlanPool();
+  if (isHosted(env) || env.WARAPP_CALL_LOG?.trim().toLowerCase() === 'on') log(planPoolLine(sharedMode));
   return shared;
+}
+
+/** Where plans run in this process: the pool's mode once made, else the mode it would take (no worker is started). */
+export function planPoolMode(env: NodeJS.ProcessEnv = process.env): PlanPoolMode {
+  return sharedMode ?? planPoolModeFor(env);
 }
 
 /** Test seam: forget the process's pool (closing it). */
 export function resetPlanPool(pool?: PlanPool): void {
   shared?.close();
   shared = pool;
+  sharedMode = undefined;
 }

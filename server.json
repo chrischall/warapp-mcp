@@ -98,7 +98,7 @@
         },
         {
           "name": "WARAPP_PLAN_MAX_HEAP_MB",
-          "description": "The heap limit, in MB, of the worker thread turn plans run in (warapp_plan_turn, warapp_check_plan, warapp_turn_queue). Default 512; past it that plan fails with \"the plan ran out of memory\" and the server goes on.",
+          "description": "The heap limit, in MB, of the worker thread turn plans run in (warapp_plan_turn, warapp_check_plan, warapp_turn_queue). Default 256 hosted, 512 locally; past it that plan fails with \"the plan ran out of memory\" and the server goes on. Hosted, raise the registration's memory with it: the main thread and the worker share it.",
           "isRequired": false,
           "format": "number"
         },
