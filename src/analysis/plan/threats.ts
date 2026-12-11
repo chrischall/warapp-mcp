@@ -19,7 +19,6 @@ import {
   FFA_BIG_SEATS,
   FFA_PRIOR_LEAD_RATIO,
   LOW_COVERAGE,
-  MIN_ENEMY_DEPLOY,
   openingArmies,
   ownerShown,
   visibleState,
@@ -257,7 +256,7 @@ export function threatSources(pc: PlanCtx, ps: PlanState, input: PlanInput) {
   /**
    * What `player` may deploy on any of `on` (#128, #293): its whole estimate, except under Local
    * Deployment, where a bonus it could hold pays only into that bonus's territories: its free income
-   * (base, never below {@link MIN_ENEMY_DEPLOY}, plus a Reinforcement card) plus the pools that contain
+   * (the game's base, plus a Reinforcement card) plus the pools that contain
    * one of `on`, never above the estimate ({@link enemyDeployReaching}). A tracked total or a prior above
    * that never lands on one border. `figure` replaces the estimate (an untrusted opponent's, #275).
    */
@@ -1451,8 +1450,8 @@ export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src:
         const seen = e.observed !== null ? ` Its deploy was observed +${e.observed}/turn since last turn, below that.` : '';
         warnings.push(
           (opening !== null
-            ? `Enemy deploy estimate for player ${p}: ~${income} (opening board: every visible player territory holds ${opening}, so no one has deployed yet and every opponent gets its base income, at least ${MIN_ENEMY_DEPLOY})${withCard}; enemy income is unknown, so they could deploy more.`
-            : `Enemy deploy estimate for player ${p}: ~${income} (${visible}, at least max(${MIN_ENEMY_DEPLOY}, base); its largest stack next to me (${e.largestStack}) is what can move, not a limit on what it deploys)${withCard}; enemy income beyond its visible bonuses is unknown, so they could deploy more.`) + seen,
+            ? `Enemy deploy estimate for player ${p}: ~${income} (opening board: every visible player territory holds ${opening}, so no one has deployed yet and every opponent gets its base income)${withCard}; enemy income is unknown, so they could deploy more.`
+            : `Enemy deploy estimate for player ${p}: ~${income} (${visible}, at least its base income; its largest stack next to me (${e.largestStack}) is what can move, not a limit on what it deploys)${withCard}; enemy income beyond its visible bonuses is unknown, so they could deploy more.`) + seen,
         );
       }
     }

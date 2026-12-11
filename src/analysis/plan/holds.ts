@@ -15,7 +15,6 @@ import {
   CITE_OPEN,
   CITE_SEP,
   CONCEDE_FACTOR,
-  MIN_ENEMY_DEPLOY,
   nearMissMargin,
 
   type TwoStepHoldAt,
@@ -49,7 +48,7 @@ export function priorOnlyHold(pc: PlanCtx, b: Border, t: Threatened): number | n
     if (pc.mineSet.has(n) || o?.kind === 'neutral' || (o?.kind === 'player' && o.playerId === b.player)) continue;
     return null;
   }
-  const floor = Math.max(MIN_ENEMY_DEPLOY, e.base);
+  const floor = e.base;
   const evidence = Math.max(e.opening ? floor : Math.max(floor, e.base + e.bonusIncome), e.observed ?? 0) + (e.card?.armies ?? 0);
   if (evidence >= b.deploy) return null;
   const take = pc.toTake(t.have + t.units);
