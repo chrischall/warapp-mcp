@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { writeGameNote } from '../src/game-note-store.js';
+import { inProcessPlanPool, PlanWorkStopped, resetPlanPool, type PlanPool } from '../src/plan-pool.js';
 import { compactPlan, fitBrief, MAX_BRIEF_CHARS, QUEUE_LIST_MAX, QUEUE_NOTE, queueOrder, turnQueueTiming } from '../src/tools/turn-queue.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
@@ -21,6 +22,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   turnQueueTiming.secondMs = 1000;
   turnQueueTiming.minReadMs = 10_000;
+  resetPlanPool();
   await h?.harness.close();
   h = undefined;
 });
@@ -516,5 +518,65 @@ describe('warapp_turn_queue (#816)', () => {
     const q = await queue({ game_ids: [SOON] });
     expect(q.games.find((g) => g.id === SOON)?.status).toBe('planned');
     expect(lists).toBe(1);
+  });
+});
+
+describe('#1048: a long queue stops when it is given up on', () => {
+  it('a timed-out game stops its plan at once: the plan pool sees the game abandoned', async () => {
+    turnQueueTiming.secondMs = 60;
+    let abandoned = 0;
+    const real = inProcessPlanPool();
+    // A plan that never ends on its own (a huge map): it settles only when the queue gives up on the game.
+    const stuck: PlanPool = {
+      run: ((kind: string, input: unknown, o: { signal?: AbortSignal } = {}) =>
+        kind !== 'planTurn'
+          ? (real.run as (k: string, i: unknown, o?: object) => Promise<unknown>)(kind, input, o)
+          : new Promise((_, reject) =>
+              o.signal?.addEventListener('abort', () => {
+                abandoned++;
+                reject(new PlanWorkStopped());
+              }),
+            )) as PlanPool['run'],
+      queued: 0,
+      close() {},
+    };
+    resetPlanPool(stuck);
+    h = await harness(tmp());
+    const q = await queue({ game_ids: [SOON], per_game_timeout_seconds: 5 });
+    expect(q.games[0]).toMatchObject({ id: SOON, status: 'timeout' });
+    expect(abandoned).toBe(1);
+  });
+
+  it('a call the client cancels briefs no further game', async () => {
+    // The stub answers every game with the same body, so a game's own plan reads other ids too: count requests
+    // instead, against a queue of the first game alone.
+    const run = async (cancel: boolean) => {
+      let reads = 0;
+      let held = false;
+      h = await harness(tmp(), {
+        beforeFeed: async (url) => {
+          reads++;
+          if (url.includes(`GameID=${SOON}`) && !held) {
+            held = true;
+            await new Promise((r) => setTimeout(r, 400));
+          }
+        },
+      });
+      const call = new AbortController();
+      const answer = h.harness.client.callTool({ name: 'warapp_turn_queue', arguments: cancel ? {} : { game_ids: [SOON] } }, { signal: call.signal });
+      if (cancel) {
+        setTimeout(() => call.abort(), 100);
+        await expect(answer).rejects.toThrow();
+        // The game being planned when the call was cancelled finishes; give the next one time to start, if it would.
+        await new Promise((r) => setTimeout(r, 1_000));
+      } else await answer;
+      const n = reads + h.exchanges.length;
+      await h.harness.close();
+      h = undefined;
+      return n;
+    };
+    const firstOnly = await run(false);
+    // The cancel also stops the first game's own plan at its next checkpoint, so it may read less than that.
+    expect(await run(true)).toBeLessThanOrEqual(firstOnly);
   });
 });

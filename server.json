@@ -95,6 +95,18 @@
           "description": "The heap limit, in MB, of the worker thread the calibration harness (warapp_calibration with harness: true) runs in. Default 256; past it the run fails with \"the harness ran out of memory\" and the server goes on.",
           "isRequired": false,
           "format": "number"
+        },
+        {
+          "name": "WARAPP_PLAN_MAX_HEAP_MB",
+          "description": "The heap limit, in MB, of the worker thread turn plans run in (warapp_plan_turn, warapp_check_plan, warapp_turn_queue). Default 512; past it that plan fails with \"the plan ran out of memory\" and the server goes on.",
+          "isRequired": false,
+          "format": "number"
+        },
+        {
+          "name": "WARAPP_PLAN_WORKER",
+          "description": "off runs turn plans on the server's main thread, as before: other calls then wait while a plan runs. Default: a worker thread.",
+          "isRequired": false,
+          "format": "string"
         }
       ]
     }

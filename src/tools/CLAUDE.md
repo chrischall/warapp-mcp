@@ -1114,6 +1114,21 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   ends with the shared fields GUID, owner (in-game id), so the owner is the LAST field and the
   kind comes from the registered class name. Fogged territories report no units.
   `BoardState.specialUnits` keys owners by GameFeed id like territory owners.
+- **Plans run in a worker thread (#1048, `src/plan-pool.ts`, `src/plan-worker.ts`, `src/plan-jobs.ts`).** Planning is
+  synchronous; on the main thread a long plan held every other call (hosted 2026-12-11, a healthcheck past 120 s) and no
+  timer — the turn queue's per-game timeout, a client cancel — could stop it. `planPool()` runs the jobs of
+  `PLAN_JOBS` (`planTurn`, `stressPlan`, `headroomTable`: pure functions of structured-cloneable data) in one worker,
+  one job at a time in the order asked; a stop (the job's signal, or the call's own, `currentCallSignal`) terminates the
+  worker at once and the next job gets a fresh one. In it: warapp_plan_turn's main plan and headroom (so the turn
+  queue's), warapp_check_plan's stress test and headroom. Still on the main thread, between `planCheckpoint`s:
+  the Airlift, Bomb and Blockade plans, `bordersBelowPlan` (its `bonusDelay` reads `planCloseness`, a WeakMap keyed by
+  the plan object, lost across a clone), the commander check (`so.estimateOf` is a function) and the submit preview's
+  headroom. The worker file is found beside the module (`dist/plan-worker.js`); without it (tests from `src/`) or with
+  `WARAPP_PLAN_WORKER=off` the jobs run on this thread after a turn of the event loop, the input and result
+  structured-cloned as a worker's would be, so the whole suite runs across the same boundary. Heap
+  `WARAPP_PLAN_MAX_HEAP_MB` (default 512); running out fails that plan alone. `tests/plan-worker-equivalence.test.ts`
+  (needs a build) checks the worker's plans byte for byte against this thread's on 240 golden inputs. The turn queue's
+  briefs plan with `cardPlans: false` (no card plans) and its per-game signal (`PlanPrefetch.signal`).
 - **Result size (owner, 2026-12-04, from a usage audit).** `withMinifiedJson` (`src/tools/minify.ts`), the outermost
   output-layer wrapper in `registerAllTools`, minifies every tool's JSON text (mcp-utils' pretty `textResult`, confirm
   previews and refusals, the healthcheck, every view rung; text that is not JSON untouched); the confirm gate hashes the

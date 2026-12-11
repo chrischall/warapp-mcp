@@ -3,6 +3,7 @@
 // opponent could make with its estimated deploy, and the replies that cost something are
 // reported, worst first (src/analysis/stress.ts, on the turn resolver src/analysis/turn-sim.ts).
 // Read-only on war.app, and it writes nothing but its verdict to the decision log (#437): not the board cache.
+import { planPool } from '../plan-pool.js';
 import type { EnvSource } from '@chrischall/mcp-utils';
 import { bonusDelayWarning } from '../analysis/bonus-delay.js';
 import { armyCapPoolsUncertainty, boardIncome, gameBaseIncome, incomeRules } from '../analysis/player.js';
@@ -12,7 +13,7 @@ import type { View } from '@chrischall/mcp-utils';
 import { McpToolError } from '@chrischall/mcp-utils';
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { stressPlan, type StressDodge, type StressExposure, type StressJoint, type StressReply } from '../analysis/stress.js';
+import type { stressPlan, StressDodge, StressExposure, StressInput, StressJoint, StressReply } from '../analysis/stress.js';
 import { neutralizeSeats, seatTerritories, staticSeats } from '../analysis/static-seats.js';
 import { limitLine, type SimEvent, type SimLimit, type SimOrder } from '../analysis/turn-sim.js';
 import { profileFormatOf } from '../analysis/opponent-profile.js';
@@ -33,7 +34,7 @@ import { resolveIntel } from '../analysis/intel.js';
 import { allyAttackLine, attacksOnAllies, modAllianceWarnings } from './mod-alliances.js';
 import { avoidPlayersArg, avoidTerritoriesArg, checkLandLast, landLastArg, gameIdArg, graphOf, knownIncomeArg, namer, playerNamer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
-import { HEADROOM_COMPACT, headroomView, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
+import { HEADROOM_COMPACT, headroomView, readTripwires, safeHeadroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { FROZEN_TAB_LINE, loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
 import { playerArg, resolveMe } from './live.js';
 import { bonusCosts, bonusCostWarnings, bonusRisks, bonusRiskWarnings } from './bonus-cost.js';
@@ -722,7 +723,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           estimateOf: (p) => so.estimates.find((e) => e.playerId === p)?.estimate,
         });
 
-        const report = stressPlan({
+        // #1048: in the plan pool's worker thread (8 replies, each a simulated turn, plus look-ahead): other calls are answered meanwhile.
+        const report = await planPool().run('stressPlan', {
           graph,
           board,
           me: me.id,
@@ -745,7 +747,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           // #997: my attacks on a player a Diplomacy card with me covers are skipped by the game, so they never read as
           // landing. One way only: that player's replies are still tried (the decoder is confirmed live once, #163).
           ...(effect.diplomacy.length ? { blockedAttacks: effect.diplomacy.map((d) => ({ player: me.id, against: d.player })) } : {}),
-        });
+        } satisfies StressInput);
         // #274: my commander, by the check warapp_submit_turn refuses on (commander-check.ts): the same
         // opponents, each reply at the larger of its estimate and my income (enemy_deploy only raises it,
         // and so does an untrusted opponent's figure, #275),
@@ -1015,7 +1017,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // The orders' own total (#842: before any Local Deployment cut).
         const deployed = given;
         // #275 (a): the smallest single deploy that takes each border of mine after these orders.
-        const headroom = safeHeadroom({
+        const headroom = await safeHeadroomOffThread({
           graph,
           board,
           me: me.id,

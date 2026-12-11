@@ -2,6 +2,7 @@
 // user's confirmation — submit one. The plan's `orders` array is the exact
 // input shape of warapp_submit_turn.
 import { planCheckpoint } from '../plan-checkpoint.js';
+import { planPool } from '../plan-pool.js';
 import { createHash } from 'node:crypto';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, type WriteDefinition } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
@@ -244,7 +245,7 @@ import { recordIncomeLow } from '../decision-log.js';
 import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
 import { scoutAtFirstContact } from './scout.js';
 import { cardState, cardsNextLine, cardsSeen, handEmptyByRule } from '../card-state.js';
-import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
+import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, safeHeadroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { historyAskedRecently } from './game-facts.js';
@@ -3575,8 +3576,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       const { settings, outlookInput, truces, effect, sanction, estimates } = setup;
       let { outlook } = setup;
       // #1048: let the loop run (other calls, the caller's timeout) before and after the planner, and stop if given up.
-      await planCheckpoint(pre.signal);
-      const plan = planTurn(setup.input);
+      // #1048: the plan runs in the plan pool's worker thread, so other calls are answered meanwhile, and a stop (the
+      // turn queue gave up on the game, or the client cancelled) ends it at once.
+      const plan = await planPool().run('planTurn', setup.input, pre.signal ? { signal: pre.signal } : {});
       await planCheckpoint(pre.signal);
       // Owner decision 2026-12-05: a land_last pair must be one of the plan's moves.
       checkLandLast(land_last, plan.moves, "the plan's moves");
@@ -3963,7 +3965,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // #606: ranked options and alternative plans, each stress-tested (opt-in; never changes the plan above).
       const strategyView = strategy ? planStrategyView(setup, plan, me) : undefined;
       // #275 (a): the smallest single deploy that takes each border of mine after the plan's orders.
-      const headroom = safeHeadroom({
+      const headroom = await safeHeadroomOffThread({
         graph,
         board,
         // #270: a static seat's territories are neutrals, as the plan reads them.
