@@ -352,9 +352,13 @@ describe('directBootBlock', () => {
   });
 });
 
+// #1011: these boot tests read the wait from lastTurnTime: their seats carry no turn start, so no clock reads
+// (tests/boot-clock-writes-1011.test.ts covers the clock).
+const BOOT_SEATS: SyntheticSeat[] = SEATS.map((x) => ({ ...x, turnStartedAt: null }));
+
 describe('warapp_boot_player (#632)', () => {
   it('previews the boot with what the seat becomes, then sends the golden parameters and reads the boot back', async () => {
-    const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot });
+    const s = server({ details: [{ seats: BOOT_SEATS }], method: Method.BootPlayer, read: readBoot });
     const boot = feedGame([me, stalled, cat], { settings: { BootedPlayersTurnIntoAIs: true } });
     const after = feedGame([me, { ...bob, state: 'Booted' }, cat]);
     h = await liveHarness({
@@ -379,7 +383,7 @@ describe('warapp_boot_player (#632)', () => {
   });
 
   it('keeps the preview identical across the clock, so a confirm 90 s after it still boots', async () => {
-    const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot });
+    const s = server({ details: [{ seats: BOOT_SEATS }], method: Method.BootPlayer, read: readBoot });
     const boot = feedGame([me, stalled, cat]);
     h = await liveHarness({ pages: SIGNED_IN, feed: [boot, boot, boot, feedGame([me, { ...bob, state: 'Booted' }, cat])], warapp: s.warapp });
     const t0 = Date.parse('2026-01-05T00:00:00Z');
@@ -398,11 +402,11 @@ describe('warapp_boot_player (#632)', () => {
   });
 
   it('reads error 445 (booted and turned into an AI) back as a boot, and words error 38', async () => {
-    let s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot, reply: { error: { code: 445, message: 'ai' } } });
+    let s = server({ details: [{ seats: BOOT_SEATS }], method: Method.BootPlayer, read: readBoot, reply: { error: { code: 445, message: 'ai' } } });
     h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame([me, stalled, cat]), feedGame([me, stalled, cat]), feedGame([me, { ...bob, humanTurnedIntoAI: 'True' }, cat])], warapp: s.warapp });
     expect(payload(await confirmed('warapp_boot_player', { game_id: GAME, player: BOB.feed }))).toMatchObject({ status: 'booted', outcome: 'confirmed' });
     await h.harness.close();
-    s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot, reply: { error: { code: 38, message: 'early' } } });
+    s = server({ details: [{ seats: BOOT_SEATS }], method: Method.BootPlayer, read: readBoot, reply: { error: { code: 38, message: 'early' } } });
     h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame([me, stalled, cat])], warapp: s.warapp });
     const res = await confirmed('warapp_boot_player', { game_id: GAME, player: 'Bob' });
     expect(res.isError).toBe(true);
@@ -410,7 +414,7 @@ describe('warapp_boot_player (#632)', () => {
   });
 
   it('is unconfirmed when GameFeed does not show the boot', async () => {
-    const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot });
+    const s = server({ details: [{ seats: BOOT_SEATS }], method: Method.BootPlayer, read: readBoot });
     h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame([me, stalled, cat])], warapp: s.warapp });
     const p = payload(await confirmed('warapp_boot_player', { game_id: GAME, player: 'Bob' }));
     expect(p).toMatchObject({ status: 'unconfirmed', outcome: 'unconfirmed' });
@@ -418,7 +422,7 @@ describe('warapp_boot_player (#632)', () => {
   });
 
   it('says when what the seat becomes was not read, names an unnamed game null, and reads a seat GameFeed drops as unconfirmed', async () => {
-    const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot });
+    const s = server({ details: [{ seats: BOOT_SEATS }], method: Method.BootPlayer, read: readBoot });
     const boot = feedGame([me, stalled, cat], { settings: { BootedPlayersTurnIntoAIs: null } }) as Record<string, unknown>;
     delete boot.name;
     h = await liveHarness({ pages: SIGNED_IN, feed: [boot, boot, feedGame([me, cat])], warapp: s.warapp });
@@ -432,7 +436,7 @@ describe('warapp_boot_player (#632)', () => {
   });
 
   it('a boot war.app did not answer is unknown, never resent', async () => {
-    const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot, reply: { status: 502, body: 'bad gateway', url: 'https://war.app/Services' } as unknown as Partial<ReplyFrame> });
+    const s = server({ details: [{ seats: BOOT_SEATS }], method: Method.BootPlayer, read: readBoot, reply: { status: 502, body: 'bad gateway', url: 'https://war.app/Services' } as unknown as Partial<ReplyFrame> });
     h = await liveHarness({ pages: SIGNED_IN, feed: [feedGame([me, stalled, cat])], warapp: s.warapp });
     expect(payload(await confirmed('warapp_boot_player', { game_id: GAME, player: 'Bob' }))).toMatchObject({ status: 'unknown', outcome: 'unknown', inGameId: BOB.inGame });
     expect(s.sent).toHaveLength(1);
@@ -445,7 +449,7 @@ describe('warapp_boot_player (#632)', () => {
       [feedGame([me, stalled, eve]), 'Eve', /in-game id could not be read/],
       [feedGame([me, stalled, cat], { lastTurnTime: 'not a time' }), 'Bob', /lastTurnTime/],
     ] as const) {
-      const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot });
+      const s = server({ details: [{ seats: BOOT_SEATS }], method: Method.BootPlayer, read: readBoot });
       h = await liveHarness({ pages: SIGNED_IN, feed: [feed], warapp: s.warapp });
       const res = await h.call('warapp_boot_player', { game_id: GAME, player });
       expect(res.isError, textOf(res)).toBe(true);
@@ -466,7 +470,7 @@ describe('warapp_boot_player (#632)', () => {
       [feedGame([me, stalled, cat], { settings: { DirectBoot: 0 } }), 'Bob', /direct booting is off/],
       [feedGame([me, stalled, cat], { state: 'DistributingTerritories' }), 'Bob', /not being played/],
     ] as const) {
-      const s = server({ details: [{ seats: SEATS }], method: Method.BootPlayer, read: readBoot });
+      const s = server({ details: [{ seats: BOOT_SEATS }], method: Method.BootPlayer, read: readBoot });
       h = await liveHarness({ pages: SIGNED_IN, feed: [feed], warapp: s.warapp });
       const res = await h.call('warapp_boot_player', { game_id: GAME, player });
       expect(res.isError, textOf(res)).toBe(true);

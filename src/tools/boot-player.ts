@@ -20,9 +20,11 @@ import { requireApprovedAccount, writeAccount, type LiveContext } from './live-c
 import { resolvePlayer } from './resolve.js';
 import { noBrowserNote } from './session.js';
 import { defineGatedWrite, refuse, sendAndVerify, worded } from './write-kit.js';
+import { readDetailsSeats } from './surrender-pending.js';
 
 /** A boot time this long or longer is the game having none (GameFeed may send the TimeSpan maximum). */
-export const NO_BOOT_MINUTES = 10 * 365 * 24 * 60;
+export { NO_BOOT_MINUTES } from './leaver-clocks.js';
+import { leaverClocks, NO_BOOT_MINUTES } from './leaver-clocks.js';
 
 /** The client's message for 445: the player was booted and turned into an AI — a boot, read back as one. */
 const BOOTED_INTO_AI = 445;
@@ -64,10 +66,11 @@ export function registerBootPlayerTool(server: McpServer, ctx: LiveContext): voi
       description:
         'Boot a player who has run past the game\'s direct-boot time in a war.app (Warzone) game, as the signed-in account ' +
         "(the client's Boot button): they are kicked out of the game at once and their seat becomes an AI or neutral land " +
-        '(the game\'s BootedPlayersTurnIntoAIs). Refused until the boot time has passed — GameFeed\'s DirectBoot minutes against ' +
-        'how long the turn has run (lastTurnTime, read as the turn\'s start, unverified) — and for a player who has committed, ' +
-        'an AI, a player out of the game, yourself, finished games and games you are not playing. Banked boot time and ' +
-        'vacations can still hold a boot off, and GameFeed does not carry them, so war.app may refuse (nothing changes). ' +
+        '(the game\'s BootedPlayersTurnIntoAIs). Refused until the boot time has passed — the player\'s own turn start plus ' +
+        'the DirectBoot minutes and its banked time, read from the game details as the client\'s Clock dialog (`basis: clock`, ' +
+        'unverified live), else GameFeed\'s lastTurnTime with the bank not counted (`basis: lastTurnTime`, `clockUnread`) — and ' +
+        'for a player who has committed, an AI, a player out of the game, yourself, finished games and games you are not playing. ' +
+        'Vacations can still hold a boot off and are not read, so war.app may refuse (nothing changes). ' +
         'warapp_get_game says when a player can be booted (`leavers`, `canBootNow`). The outcome is read back from GameFeed ' +
         '(`booted`; `unconfirmed`, `unknown`). The encoding is read from the client bundle, UNVERIFIED live.' +
         `${noBrowserNote(ctx.hosted)} ${CONFIRM_INJECTION_RULE}`,
@@ -94,7 +97,10 @@ export function registerBootPlayerTool(server: McpServer, ctx: LiveContext): voi
         if (inGameId === undefined) refuse(`${who}'s in-game id could not be read, so nothing was sent.`, 'Check warapp_get_game.');
         const now = Date.now();
         const rules = game.endRules ?? {};
-        const entry = leavers(game, now).players.find((l) => l.playerId === target.id);
+        // #1011: Bob's own clock (turn start + boot + bank) from the game details, as warapp_get_game's leavers; else lastTurnTime.
+        const clocks = await leaverClocks(game, (g) => readDetailsSeats(ctx, g.id));
+        const entry = leavers(game, now, clocks.clockOf ? { clockOf: clocks.clockOf } : {}).players.find((l) => l.playerId === target.id);
+        const clock = entry?.clock;
         const block = directBootBlock(rules.directBootMinutes, entry?.directBootInMinutes);
         if (block) refuse(`${who} cannot be booted from game ${gameId} yet: ${block}. Nothing was sent.`, 'warapp_get_game shows each player\'s time to a boot (`leavers`).');
         const becomes = rules.bootedTurnIntoAI === undefined ? null : rules.bootedTurnIntoAI ? 'AI' : 'neutral';
@@ -116,13 +122,20 @@ export function registerBootPlayerTool(server: McpServer, ctx: LiveContext): voi
               player: { player: target.id, inGameId, name: untrustedText(target.name) },
               // Absolute times only: the preview is hashed into the confirmation, and minutes counted from the
               // clock (the wait so far) would change it within a minute, refusing the confirm as DRAFT_CHANGED.
-              turnStartedAt: isoAfter(start, 0),
+              // #1011: from the player's own clock when the details read (`basis: clock`, the bank counted), else lastTurnTime.
+              basis: clock ? 'clock' : 'lastTurnTime',
+              turnStartedAt: clock ? clock.turnStartedAt : isoAfter(start, 0),
               directBootMinutes: rules.directBootMinutes ?? null,
-              directBootAt: isoAfter(start, rules.directBootMinutes),
+              ...(clock ? { bankMinutes: clock.bankMinutes } : {}),
+              directBootAt: clock?.directBootAt ?? isoAfter(start, rules.directBootMinutes),
+              ...(clocks.unread ? { clockUnread: clocks.unread } : {}),
               becomes,
-              unverified:
-                'BootPlayer is read from the client bundle and not yet verified live. The wait is read from lastTurnTime (unverified as the ' +
-                "turn's start); banked boot time and vacations are not counted, so war.app may still refuse. The outcome is read back from GameFeed.",
+              unverified: clock
+                ? "BootPlayer is read from the client bundle and not yet verified live. The boot is the player's own turn start plus the " +
+                  "direct-boot time and its banked time, read from the game details as the client's Clock dialog (UNVERIFIED live); " +
+                  'vacations are not counted, so war.app may still refuse. The outcome is read back from GameFeed.'
+                : 'BootPlayer is read from the client bundle and not yet verified live. The wait is read from lastTurnTime (unverified as the ' +
+                  "turn's start); banked boot time and vacations are not counted, so war.app may still refuse. The outcome is read back from GameFeed.",
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
           },

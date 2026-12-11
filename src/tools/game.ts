@@ -5,7 +5,6 @@ import type { WarappClient } from '../client.js';
 import { leavers, type Game, type GameSettings } from '../normalize.js';
 import type { SeatClock } from '../boot-clock.js';
 import type { DetailsSeat } from '../surrender-pending.js';
-import { inGameOf } from '../live.js';
 import { callScoped } from './game-refresh.js';
 import { isStaticSeat } from '../analysis/static-seats.js';
 import { recordFinalResult } from '../outlook-log.js';
@@ -19,6 +18,7 @@ import { lossReport } from './how-lost.js';
 import { END_STATS_NOTE, endOfGame, finishedAccount, type EndOfGameResult } from './end-of-game.js';
 import { foldFinished, type FinishedFold } from './profile-hook.js';
 import { NO_BOOT_MINUTES } from './boot-player.js';
+import { leaverClocks } from './leaver-clocks.js';
 import { readDecisionLog } from '../decision-log.js';
 import { compactTurnOrder, MAX_TURN_ORDER_IDS, turnOrderFor } from './turn-order.js';
 
@@ -151,34 +151,6 @@ function compact(game: Game, me?: number, clockOf?: (playerId: number) => SeatCl
  * (`endOfGame`, #312, src/tools/end-of-game.ts): the account is the board cache's, else `identity` (the
  * signed-in account).
  */
-/**
- * #983: each player's boot clock from the game details (one GameRefresh), read only when the game is played and some
- * human has not committed in a game that boots. `unread` says why it was not used, when it was wanted.
- */
-async function leaverClocks(
-  game: Game,
-  seats: ((game: Game) => Promise<readonly DetailsSeat[] | undefined>) | undefined,
-): Promise<{ clockOf?: (playerId: number) => SeatClock | undefined; unread?: string }> {
-  if (!seats || game.state !== 'Playing') return {};
-  const rules = game.endRules ?? {};
-  const boots = [rules.autoBootMinutes, rules.directBootMinutes].some((m) => m !== undefined && m > 0 && m < NO_BOOT_MINUTES);
-  const waiting = game.players.some((p) => (p.state ?? 'Playing') === 'Playing' && !p.isAI && !p.humanTurnedIntoAI && !p.hasCommittedOrders);
-  if (!boots || !waiting) return {};
-  const read = await seats(game).catch(() => undefined);
-  if (!read) return { unread: CLOCK_UNREAD };
-  const byInGame = new Map(read.filter((s) => s.clock).map((s) => [s.id, s.clock!]));
-  return {
-    clockOf: (playerId) => {
-      const p = game.players.find((x) => x.id === playerId);
-      const id = p ? inGameOf(p) : undefined;
-      return id === undefined ? undefined : byInGame.get(id);
-    },
-  };
-}
-
-const CLOCK_UNREAD =
-  "The game details (each player's turn clock and bank) could not be read, so the boots below are worked out from " +
-  "lastTurnTime with banked time not counted (UNVERIFIED): they may be far too soon.";
 
 export function registerGameTool(
   server: McpServer,
