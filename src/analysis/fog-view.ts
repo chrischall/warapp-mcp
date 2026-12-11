@@ -3,7 +3,9 @@
 // board of its own for that turn, so the calibration harness can replay the tracker on games it never planned
 // (`record-only`). An approximation, named as such wherever it is counted: the fog rule is the wiki's by GameFeed's
 // fog setting (UNVERIFIED live), and the vision a card gives (Reconnaissance, Spy, Surveillance) or a mod adds is not
-// modelled. A teammate's land counts as mine for vision (team vision, unverified). Pure.
+// modelled. A teammate's land counts as mine for vision: team vision, VERIFIED live 2026-12-11 (#722) on two team games
+// (25 and 3,200 territories, 7 turns, 0 differences against the boards seen). A vision card a teammate plays reveals to
+// the whole team (a teammate's Surveillance showed its bonus on my board), and that is not modelled either. Pure.
 import type { BoardState, TerritoryState } from '../board.js';
 import { neighborsOf, type MapGraph } from './graph.js';
 

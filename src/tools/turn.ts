@@ -281,8 +281,8 @@ const MAX_ENEMY_DEPLOY = 10_000;
 const TEAM_SHARED_NOTE =
   'One owner per bonus: a bonus pays only the player holding all of it, so the plan never works toward one with a ' +
   "teammate's territory in it. `nearer` is whoever holds the most members ('even' when tied), read from the board at " +
-  "the start of the turn; `others` counts the members neither of us holds, a teammate's territory in the fog among them " +
-  '(team vision unverified). Advisory: ' +
+  "the start of the turn; `others` counts the members neither of us holds (a teammate's territory is never in the fog: " +
+  'team vision is verified). Advisory: ' +
   'agree in team chat which of you takes each.';
 
 /** PLAN-TEAMS C3.5: what `team.support` means. */
