@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
+import { resetPlanPool } from '../src/plan-pool.js';
 import { writeSurvival } from '../src/trend.js';
+import { failingPool } from './failing-plan-pool.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticCard, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -58,6 +60,7 @@ let h: Harness | undefined;
 afterEach(async () => {
   await h?.harness.close();
   h = undefined;
+  resetPlanPool();
 });
 
 function server(board: SyntheticTerritory[], opts: { ffa?: boolean; hand?: SyntheticCard[] } = {}) {
@@ -501,3 +504,48 @@ describe('an untrusted opponent in the commander check (#275 review)', () => {
     expect(c.commander).toMatchObject({ replies: 0, replyDeploy: 7 });
   });
 });
+
+describe('#1066 review: a commander check the plan worker could not run is said, never read as safe', () => {
+  const UNCHECKED = /Your commander was not checked: the plan worker failed \(The plan ran out of memory/;
+
+  it('warapp_submit_turn previews with the warning instead of failing the call (nothing sent)', async () => {
+    resetPlanPool(failingPool(['commanderCheck']).pool);
+    const s = server(BOARD());
+    h = await liveHarness({ feed: [feedGame(CMD)], pages: ME_PAGE, warapp: s.warapp });
+    const res = await h.call('warapp_submit_turn', { game_id: GAME, orders: AWAY });
+    expect(res.isError).toBeFalsy();
+    const p = payload<{ confirmToken: string; preview: { warnings: string[] } }>(res);
+    expect(p.confirmToken).toEqual(expect.any(String));
+    expect(p.preview.warnings.join('\n')).toMatch(UNCHECKED);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('warapp_plan_turn keeps its plan and warns first; no commander block is claimed', async () => {
+    resetPlanPool(failingPool(['commanderCheck']).pool);
+    h = await liveHarness({ feed: [feedGame(CMD)], pages: ME_PAGE, warapp: server(BOARD()).warapp });
+    const res = await h.call('warapp_plan_turn', { structured: false, game_id: GAME });
+    expect(res.isError).toBeFalsy();
+    const p = payload<PlanPayload>(res);
+    expect(p.commander).toBeUndefined();
+    expect(p.orders.length).toBeGreaterThan(0);
+    expect(p.warnings.join('\n')).toMatch(UNCHECKED);
+  });
+
+  it('warapp_check_plan answers with the warning', async () => {
+    resetPlanPool(failingPool(['commanderCheck']).pool);
+    h = await liveHarness({ feed: [feedGame(CMD)], pages: ME_PAGE, warapp: server(BOARD()).warapp });
+    const res = await h.call('warapp_check_plan', { game_id: GAME, orders: HOME });
+    expect(res.isError).toBeFalsy();
+    const c = payload<{ commander?: unknown; warnings: string[] }>(res);
+    expect(c.commander).toBeUndefined();
+    expect(c.warnings.join('\n')).toMatch(UNCHECKED);
+  });
+
+  it('with no commander on the board, a failed check says nothing', async () => {
+    resetPlanPool(failingPool(['commanderCheck']).pool);
+    h = await liveHarness({ feed: [feedGame(CMD)], pages: ME_PAGE, warapp: server(BOARD(false)).warapp });
+    const c = payload<{ warnings: string[] }>(await h.call('warapp_check_plan', { game_id: GAME, orders: HOME }));
+    expect(c.warnings.join('\n')).not.toMatch(/commander was not checked/);
+  });
+});
+

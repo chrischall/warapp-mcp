@@ -4,6 +4,8 @@
 // reported, worst first (src/analysis/stress.ts, on the turn resolver src/analysis/turn-sim.ts).
 // Read-only on war.app, and it writes nothing but its verdict to the decision log (#437): not the board cache.
 import { planPool } from '../plan-pool.js';
+import { myCommanderTerritory } from '../analysis/commander-safety.js';
+import { commanderCheckOffThread, commanderUncheckedLine, isCommanderUnchecked } from './off-thread.js';
 import type { EnvSource } from '@chrischall/mcp-utils';
 import { bonusDelayWarning } from '../analysis/bonus-delay.js';
 import { armyCapPoolsUncertainty, boardIncome, gameBaseIncome, incomeRules } from '../analysis/player.js';
@@ -93,7 +95,7 @@ export function diplomacyCheckWarning(
 }
 import { CARD_SANCTIONS, sanctionsPlayed } from './sanctions-played.js';
 import type { CommanderAirlift, CommanderSafety } from '../analysis/commander-safety.js';
-import { COMMANDER_SIZING, commanderCheckOn, defaultFoggedCount, foggedAttackersArg, foggedCommanderOn, foggedCommanderText, myLargestStack } from './commander-check.js';
+import { COMMANDER_SIZING, commanderOpponents, defaultFoggedCount, foggedAttackersArg, foggedCommanderOn, foggedCommanderText, myLargestStack } from './commander-check.js';
 import { DEFAULT_FOGGED_ATTACKERS, foggedStack } from '../analysis/commander-fog.js';
 import { captureCheck, checkPlanLog } from './decision-capture.js';
 import type { CardPlayKind } from '../protocol/methods.js';
@@ -752,11 +754,13 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // opponents, each reply at the larger of its estimate and my income (enemy_deploy only raises it,
         // and so does an untrusted opponent's figure, #275),
         // both move orders whatever first_mover says, my Airlifts simulated.
-        const checked = commanderCheckOn({
+        // #1065: in the plan pool's worker, as the stress test above.
+        // #1066 review: a worker failure is a warning below (only with my commander on the board), never read as safe.
+        const checkedRaw = await commanderCheckOffThread({
           graph,
           me: me.id,
           settings,
-          so,
+          so: commanderOpponents(so),
           income,
           deploys,
           moves,
@@ -768,6 +772,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           airlifts,
           cardTargets,
         });
+        const commanderUnchecked =
+          isCommanderUnchecked(checkedRaw) && myCommanderTerritory(board, me.id) !== undefined ? commanderUncheckedLine(checkedRaw) : undefined;
+        const checked = isCommanderUnchecked(checkedRaw) ? undefined : checkedRaw;
         const guard = checked?.safety;
         // #791 item 9: the bonuses these orders stage for next turn, on the board they leave unanswered (report only).
         // #808 item 10: only when asked for (`staging: true`), since it costs ~1 KB a call.
@@ -1123,6 +1130,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         const warnings = [
           // #842: a deploy warapp_submit_turn refuses is the first thing said.
           ...(ldLine ? [ldLine] : []),
+          ...(commanderUnchecked ? [commanderUnchecked] : []),
           // The owner, 2026-11-17: while an older build stands in for a client this server cannot read, say so first.
           ...[standInLine(standInOf(ctx))].filter((w): w is string => w !== undefined),
           ...intel.warnings,

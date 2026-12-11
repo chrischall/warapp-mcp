@@ -249,6 +249,19 @@ export function headroomView(
 /** The rows `headroomWarnings` spells out; the rest are counted (warapp_check_plan's `headroom` lists them all). */
 export const HEADROOM_WARNING_ROWS = 5;
 
+/** A row {@link headroomWarnings} may name: a held bonus's border that falls to a deploy below my income. */
+function headroomWarned(r: HeadroomRow, myIncome: number): r is HeadroomRow & { deploy: number } {
+  return r.bonuses.length > 0 && r.deploy !== null && r.deploy < myIncome;
+}
+
+/**
+ * #1065: whether {@link headroomWarnings} will ask for `partners.rowsWithout()` on these rows (a row it may name whose
+ * smallest deploy is a partner's), so a caller can make that second table in the plan pool first, and only then.
+ */
+export function partnerRowsNeeded(rows: readonly HeadroomRow[], myIncome: number, ids: ReadonlySet<number>): boolean {
+  return ids.size > 0 && rows.some((r) => headroomWarned(r, myIncome) && ids.has(r.opponent));
+}
+
 /**
  * #275 (c): one warning naming the borders of held bonuses that fall to a single deploy below my own income, by id:
  * the worst {@link HEADROOM_WARNING_ROWS} (the smallest deploy first, then the most bonus income at stake, then id)
@@ -262,7 +275,7 @@ export function headroomWarnings(
   partners?: HeadroomPartners,
 ): { warnings: string[]; omittedPartners: number } {
   const stake = (r: HeadroomRow) => r.bonuses.reduce((s, b) => s + b.value, 0);
-  const warned = (r: HeadroomRow): r is HeadroomRow & { deploy: number } => r.bonuses.length > 0 && r.deploy !== null && r.deploy < myIncome;
+  const warned = (r: HeadroomRow): r is HeadroomRow & { deploy: number } => headroomWarned(r, myIncome);
   let candidates = rows.filter(warned);
   let omittedPartners = 0;
   // A row whose smallest deploy is a partner's is filtered before the cap: the same border is judged again with every

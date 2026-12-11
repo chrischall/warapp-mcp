@@ -1117,20 +1117,35 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **Plans run in a worker thread (#1048, `src/plan-pool.ts`, `src/plan-worker.ts`, `src/plan-jobs.ts`).** Planning is
   synchronous; on the main thread a long plan held every other call (hosted 2026-12-11, a healthcheck past 120 s) and no
   timer — the turn queue's per-game timeout, a client cancel — could stop it. `planPool()` runs the jobs of
-  `PLAN_JOBS` (`planTurn`, `stressPlan`, `headroomTable`, and the card plans `airliftPlan`, `bombPlan`, `wallPlan`,
-  `blockadePlan`: pure functions of structured-cloneable data) in one worker,
+  `PLAN_JOBS` (`planTurn`, `stressPlan`, `headroomTable`, the card plans `airliftPlan`, `bombPlan`, `wallPlan`,
+  `blockadePlan`, and since #1065 `belowPlan`, `commanderCheck`, `submitChecks`, `strategy`, `priceTruce`: pure functions
+  of structured-cloneable data) in one worker,
   one job at a time in the order asked; a stop (the job's signal, or the call's own, `currentCallSignal`) terminates the
   worker at once and the next job gets a fresh one. In it: warapp_plan_turn's main plan and headroom (so the turn
-  queue's), its card plans, warapp_check_plan's stress test and headroom. **The card plans share one time budget**
+  queue's), its card plans, its `strategy: true` options and alternatives (`strategyOptions`, a plan and a stress test per
+  alternative goal), warapp_check_plan's stress test and headroom, and (#1065) every commander check (`commanderCheckOn`;
+  `so` is the plain `CommanderOpponents`, `commanderOpponents(so)`, its `deployEstimates` a map in place of the
+  `estimateOf` function), the #275 pattern 3 comparison whole (`belowPlanOn`, `src/analysis/below-plan.ts`: the default
+  plan, its border guess, the holds and #505's bonus delay in one job, because `bonusDelay` reads `planCloseness`, a
+  WeakMap keyed by the plan object that a clone loses; `bordersBelowPlan` does the reads — setup, salt, history gap — on
+  the main thread, rethrows a stop and reads any other failure as no comparison), the submit preview's headroom table and
+  its run of my orders alone (`submitChecks`; the second table with partners neutral only when `partnerRowsNeeded` says
+  the warning reads it, `safeHeadroomOffThread`), and the plans of warapp_team_brief, a chat send's commitments and
+  warapp_advise_diplomacy (its no-deal plan, and each `priceTruce`). **The card plans share one time budget**
   (`cardPlanBudget`, 20 s from the first one asked; each candidate is a whole plan, and a full hand on a 1,300-territory
   foggy board ran ~80 s): each search gets its deadline (`deadline`, epoch ms, so a wait in the pool counts; `stopAfter` in
   `src/plan-jobs.ts`; the Blockade, one stress test and no plan per candidate, takes none), stops between
   candidates once it is spent (never before the first: `searchCandidates`, `src/analysis/airlift-plan.ts`) and returns
   the best so far with `partial`; the plan's answer then carries `partial` (a line: n of m candidates tried), and a card
   plan not reached says the budget ran out before it (`outOfTime`). The plain plan and its orders never depend on it.
-  Still on the main thread, between `planCheckpoint`s: `bordersBelowPlan` (its `bonusDelay` reads `planCloseness`, a WeakMap keyed by
-  the plan object, lost across a clone), the commander check (`so.estimateOf` is a function) and the submit preview's
-  headroom. The worker file is found beside the module (`dist/plan-worker.js`); without it (tests from `src/`) or with
+  Still on the main thread (#1065: measured small, or interleaved with reads): the estimate phase (`livePlanSetup`,
+  `stressOpponents`, opponent tracking, the outlook), the fogged-attackers commander report (`foggedCommanderOn`: one
+  simulation, its `stackAt` a function), plan_turn's border guess, check_plan's staging report and thin-strike lines. **A failed job is said, never read as safe (#1066 review, `src/tools/off-thread.ts`):** the worker can fail where the
+  main thread could not (out of its heap, an exit), so `runOffThread` returns `{ ok: false, reason }` (a stop still throws):
+  the submit preview leaves the headroom out with "Headroom not checked" and runs my orders alone on this thread as before;
+  `strategy: true` is left out with a warning; a commander check is `{ unchecked }` (`commanderCheckOffThread`): a warning
+  in plan_turn, check_plan (only with my commander on the board), the submit preview and build_orders, the border guess
+  dropped and a card plan not offered — never safe, and never a submit refusal it did not work out. The worker file is found beside the module (`dist/plan-worker.js`); without it (tests from `src/`) or with
   `WARAPP_PLAN_WORKER=off` the jobs run on this thread after a turn of the event loop, the input and result
   structured-cloned as a worker's would be, so the whole suite runs across the same boundary. Heap
   `WARAPP_PLAN_MAX_HEAP_MB` (default 512, hosted `HOSTED_PLAN_MAX_HEAP_MB` 256: the child's whole memory, main thread and

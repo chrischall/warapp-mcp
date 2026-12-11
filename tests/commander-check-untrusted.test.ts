@@ -6,8 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../src/board.js';
 import { buildGraph } from '../src/analysis/graph.js';
 import type { GameMap } from '../src/normalize.js';
-import { commanderCheckOn } from '../src/tools/commander-check.js';
-import type { stressOpponents } from '../src/tools/stress-opponents.js';
+import { commanderCheckOn, type CommanderOpponents } from '../src/tools/commander-check.js';
 import { board, mine } from './analysis/helpers.js';
 
 const ME = 10;
@@ -29,10 +28,10 @@ const withCommander = (t: TerritoryState): TerritoryState => ({ ...t, specialUni
 const so = {
   board: board([withCommander(mine(1, 30)), mine(2, 1, FOE)]),
   opponents: [{ id: FOE, deploy: 5, base: 5 }],
-  estimateOf: () => 5,
+  deployEstimates: new Map([[FOE, 5]]),
   teams: new Map<number, number>(),
   leader: false,
-} as unknown as ReturnType<typeof stressOpponents>;
+} satisfies CommanderOpponents;
 const check = (untrusted?: ReadonlyMap<number, number>) =>
   commanderCheckOn({
     graph: buildGraph(MAP),

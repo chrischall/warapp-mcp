@@ -41,8 +41,11 @@ export interface CommanderCheckInput {
   graph: MapGraph;
   me: number;
   settings: PlannerSettings;
-  /** `stressOpponents`' answer: its board (static seats neutral), opponents, estimates, teams and lead. */
-  so: ReturnType<typeof stressOpponents>;
+  /**
+   * `stressOpponents`' answer as plain data (`commanderOpponents`): its board (static seats neutral), opponents, each
+   * opponent's own estimate, teams and lead. Plain, so the check runs in the plan pool's worker (#1065).
+   */
+  so: CommanderOpponents;
   income: number;
   deploys: { territoryId: number; armies: number }[];
   moves: SimOrder[];
@@ -71,6 +74,27 @@ export interface CommanderCheck {
   cards?: string[];
 }
 
+/** The part of `stressOpponents`' answer the commander check reads, as structured-cloneable data (#1065). */
+export interface CommanderOpponents {
+  board: ReturnType<typeof stressOpponents>['board'];
+  opponents: ReturnType<typeof stressOpponents>['opponents'];
+  teams: ReadonlyMap<number, number>;
+  leader: boolean;
+  /** Each opponent's own estimate (`stressOpponents`' `estimateOf`), by id: never an enemy_deploy override. */
+  deployEstimates: ReadonlyMap<number, number>;
+}
+
+/** {@link CommanderOpponents} from `stressOpponents`' answer: `estimateOf` read once per opponent (the only ids the check asks). */
+export function commanderOpponents(so: ReturnType<typeof stressOpponents>): CommanderOpponents {
+  return {
+    board: so.board,
+    opponents: so.opponents,
+    teams: so.teams,
+    leader: so.leader,
+    deployEstimates: new Map(so.opponents.map((o) => [o.id, so.estimateOf(o.id)])),
+  };
+}
+
 /** How every reply is sized, in words (the check_plan block and the plan's warning say it). */
 export const COMMANDER_SIZING =
   "each reply sized at the larger of the opponent's estimate and your income (an untrusted opponent's at least at the figure its tripwire gave it, #275), both move orders tried";
@@ -83,8 +107,9 @@ export const COMMANDER_SIZING =
  */
 export function commanderCheckOn(a: CommanderCheckInput): CommanderCheck | undefined {
   const { so } = a;
+  const estimateOf = (id: number) => so.deployEstimates.get(id) ?? 0;
   // The opponent's own estimate, never an enemy_deploy override (that is `floor`).
-  const sizeOf = (id: number) => Math.max(so.estimateOf(id), a.income, a.floor ?? 0, a.untrusted?.get(id) ?? 0);
+  const sizeOf = (id: number) => Math.max(estimateOf(id), a.income, a.floor ?? 0, a.untrusted?.get(id) ?? 0);
   const sized = so.opponents.map((o) => ({ ...o, deploy: sizeOf(o.id) }));
   const safety = commanderSafety({
     graph: a.graph,
@@ -143,7 +168,7 @@ export function commanderCheckOn(a: CommanderCheckInput): CommanderCheck | undef
   const text = safety.lostUnanswered
     ? `These orders lose ${where} with nobody answering (an attack it goes along on fails).`
     : `These orders leave ${where} takeable: ${reply} (${safety.killers} of the replies tried, each sized at the larger of the opponent's estimate${
-        opponent ? ` ${so.estimateOf(opponent.id)}` : ''
+        opponent ? ` ${estimateOf(opponent.id)}` : ''
       }${untrustedOf !== undefined ? `, its untrusted figure ${untrustedOf} (#275)` : ''} and your income ${a.income}${a.floor !== undefined ? ` and enemy_deploy ${a.floor}` : ''}). ${
         safety.needs !== null
           ? `It needs ${safety.needs} armies there (${safety.armies} after your orders) to survive every one.`

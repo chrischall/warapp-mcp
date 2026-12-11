@@ -22,7 +22,7 @@ import {
   type MessageAudience,
   type OrderMove,
 } from '../analysis/commitments.js';
-import { planTurn } from '../analysis/index.js';
+import { planPool } from '../plan-pool.js';
 import { sanctionsSettings } from '../analysis/cards-in-effect.js';
 import { MAX_NOTICE_TURNS, MAX_PARTIES, PACT_RESTS, type AgreementTerms } from '../analysis/relations.js';
 import { cardClock } from '../strategy/card-clock.js';
@@ -353,7 +353,8 @@ export async function checkMessageCommitments(
     moves = submitted.sent ? submitted.sent.map((m) => ({ ...m })) : submitted.moves.map((m) => ({ from: m.from, to: m.to }));
     source = 'submitted';
   } else {
-    moves = planTurn(setup.input).moves.map((m) => ({ from: m.from, to: m.to, ...(m.kind === 'transfer' ? { transferOnly: true } : {}) }));
+    // #1065: in the plan pool's worker, as warapp_plan_turn's plan.
+    moves = (await planPool().run('planTurn', setup.input)).moves.map((m) => ({ from: m.from, to: m.to, ...(m.kind === 'transfer' ? { transferOnly: true } : {}) }));
     source = 'plan';
   }
   const ledger = await readLedger(ctx.dataDir, game.id, me.id);

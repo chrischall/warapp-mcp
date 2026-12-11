@@ -1,8 +1,10 @@
 // Turn tools: plan a turn from the live board (read-only), and — gated on the
 // user's confirmation — submit one. The plan's `orders` array is the exact
 // input shape of warapp_submit_turn.
-import { planCheckpoint } from '../plan-checkpoint.js';
+import { planCheckpoint, PlanStopped } from '../plan-checkpoint.js';
+import type { GuessInput } from '../analysis/guess.js';
 import { planPool } from '../plan-pool.js';
+import { commanderCheckOffThread, commanderUncheckedLine, headroomUncheckedLine, isCommanderUnchecked, runOffThread, strategyUncheckedLine, type CommanderUnchecked } from './off-thread.js';
 import { createHash } from 'node:crypto';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource, type WriteDefinition } from '@chrischall/mcp-utils';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
@@ -43,7 +45,7 @@ import {
   overrideUncertainties,
   neighborsOf,
   PAYBACK_TURNS,
-  planTurn,
+  type planTurn,
   planEnemyEstimates,
   repulsedAttacks,
   borderGuess,
@@ -68,8 +70,8 @@ import { parseGameId } from '../client.js';
 import { COMMANDER_STRENGTH, type CombatSettings, luckFraction, straightKills } from '../analysis/combat.js';
 import { guardOffExposure } from '../analysis/guard-off.js';
 import { plannerSettings } from '../analysis/planner-settings.js';
-import { bonusDelay, bonusDelayWarning, type BonusDelay } from '../analysis/bonus-delay.js';
-import { BELOW_PLAN_MIN_SHORT, holdsBelowPlan, type HoldOrders, type HoldShortfall } from '../analysis/hold-diff.js';
+import { bonusDelayWarning, type BonusDelay } from '../analysis/bonus-delay.js';
+import { BELOW_PLAN_MIN_SHORT, type HoldOrders, type HoldShortfall } from '../analysis/hold-diff.js';
 import { guardCase } from '../analysis/profile.js';
 import { boardStateFromLive, inGameId, inGameOf, playersByInGameId, type LiveTerritory } from '../live.js';
 import { armiesForGold, cityAdvice, cityPurchaseCost, commerceDeploy, commerceRules, goldForArmies, type CommerceDeploy } from '../commerce.js';
@@ -107,9 +109,8 @@ export const MAX_OVERRIDE_REASON = 500;
 import { compareScores, STAGING_DISCOUNT } from '../analysis/airlift-plan.js';
 import type { PlanJobInput, PlanJobResult } from '../plan-jobs.js';
 import type { EnemyDeployEstimate, KnownIncome, TurnPlan } from '../analysis/plan/shared.js';
-import { alternativePlans, STRATEGY_NOTE, stressSummary, turnOptions } from '../analysis/options.js';
+import { STRATEGY_NOTE } from '../analysis/options.js';
 import { FACT_PARTS, FACTS_AVAILABLE, type FactPart, MORE_ON_REQUEST, OWN_PLAN_STEPS, pickFacts, type Situation, situation } from '../analysis/situation.js';
-import { stressPlan } from '../analysis/stress.js';
 import { baitAttackWarning, staticInGameOwners } from './bait.js';
 import { breaksInOrders } from '../mod-alliances.js';
 import { allyAttackLine, attacksOnAllies, MOD_ALLIANCES_NOTE, modAllianceWarnings, modPacts, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
@@ -224,7 +225,7 @@ import { stressOpponents, type StressOpponentsInput } from './stress-opponents.j
 import { estimateGameContext, readReinforcementPlays } from './estimate-context.js';
 import { myCommanderTerritory } from '../analysis/commander-safety.js';
 import {
-  commanderCheckOn,
+  commanderOpponents,
   defaultFoggedCount,
   foggedAttackersArg,
   foggedCommanderOn,
@@ -244,7 +245,7 @@ import { recordIncomeLow } from '../decision-log.js';
 import { fogBoards, readFogHistory, wallMultipliers } from '../fog-history.js';
 import { scoutAtFirstContact } from './scout.js';
 import { cardState, cardsNextLine, cardsSeen, handEmptyByRule } from '../card-state.js';
-import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, safeHeadroom, safeHeadroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
+import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, partnerRowsNeeded, safeHeadroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
 import { historyAskedRecently } from './game-facts.js';
@@ -2592,7 +2593,9 @@ async function airliftPlanView(a: {
     killedBy: false,
     airlifts: best.airlifts.map(({ from, to, armies }) => ({ from, to, armies })),
   });
-  if (checked?.risk && a.plainCommanderSafe)
+  if (isCommanderUnchecked(checked) && a.plainCommanderSafe)
+    return none(`The best Airlift plan's commander check could not run (${checked.unchecked}), so none is offered.`);
+  if (!isCommanderUnchecked(checked) && checked?.risk && a.plainCommanderSafe)
     return none('The best Airlift plan would leave your commander takeable (warapp_submit_turn would refuse it), so none is offered.');
   const lifts = best.airlifts.map((l, i) => ({ ...l, card: free[i]!.id }));
   // #558: the advised Order Delay is discarded only when the plain card choice had to shed it.
@@ -2646,7 +2649,11 @@ async function airliftPlanView(a: {
       keepCards: a.keepCards,
       considered: best.considered,
       ...(found.partial ? { partial: partialLine(found) } : {}),
-      ...(checked ? { commander: { safe: !checked.risk, ...(checked.risk ? { needs: checked.risk.needs } : {}) } } : {}),
+      ...(isCommanderUnchecked(checked)
+        ? { commander: { safe: null, unchecked: checked.unchecked } }
+        : checked
+          ? { commander: { safe: !checked.risk, ...(checked.risk ? { needs: checked.risk.needs } : {}) } }
+          : {}),
       note: AIRLIFT_PLAN_NOTE,
     },
   };
@@ -2694,7 +2701,9 @@ async function bombPlanView(a: Parameters<typeof airliftPlanView>[0]): Promise<R
     ...(a.enemyDeploy !== undefined ? { floor: a.enemyDeploy } : {}),
     killedBy: false,
   });
-  if (checked?.risk && a.plainCommanderSafe)
+  if (isCommanderUnchecked(checked) && a.plainCommanderSafe)
+    return none(`The best Bomb plan's commander check could not run (${checked.unchecked}), so none is offered.`);
+  if (!isCommanderUnchecked(checked) && checked?.risk && a.plainCommanderSafe)
     return none('The best Bomb plan would leave your commander takeable (warapp_submit_turn would refuse it), so none is offered.');
   const card = free[0]!.id;
   // #558: the advised Order Delay is discarded only when the plain card choice had to shed it.
@@ -2728,7 +2737,11 @@ async function bombPlanView(a: Parameters<typeof airliftPlanView>[0]): Promise<R
       cardsLeft: cardsLeftAfter({ held: held.length, free: free.length, spent: 1 }),
       considered: found.considered,
       ...(found.partial ? { partial: partialLine(found) } : {}),
-      ...(checked ? { commander: { safe: !checked.risk, ...(checked.risk ? { needs: checked.risk.needs } : {}) } } : {}),
+      ...(isCommanderUnchecked(checked)
+        ? { commander: { safe: null, unchecked: checked.unchecked } }
+        : checked
+          ? { commander: { safe: !checked.risk, ...(checked.risk ? { needs: checked.risk.needs } : {}) } }
+          : {}),
       note: BOMB_PLAN_NOTE,
     },
   };
@@ -2799,7 +2812,9 @@ async function blockadePlanView(a: Parameters<typeof airliftPlanView>[0]): Promi
     ...(a.enemyDeploy !== undefined ? { floor: a.enemyDeploy } : {}),
     killedBy: false,
   });
-  if (checked?.risk && a.plainCommanderSafe)
+  if (isCommanderUnchecked(checked) && a.plainCommanderSafe)
+    return none(`The best wall plan's commander check could not run (${checked.unchecked}), so none is offered.`);
+  if (!isCommanderUnchecked(checked) && checked?.risk && a.plainCommanderSafe)
     return none('The best wall plan would leave your commander takeable (warapp_submit_turn would refuse it), so none is offered.');
   const card = winner.card;
   // A Blockade adds only its card play to the plain orders (they stand unchanged); an Emergency Blockade's plan has its
@@ -2840,7 +2855,11 @@ async function blockadePlanView(a: Parameters<typeof airliftPlanView>[0]): Promi
       cardsLeft: cardsLeftAfter({ held: winner.held, free: winner.free, spent: 1 }),
       considered: found.considered,
       ...(found.partial ? { partial: partialLine(found) } : {}),
-      ...(checked ? { commander: { safe: !checked.risk, ...(checked.risk ? { needs: checked.risk.needs } : {}) } } : {}),
+      ...(isCommanderUnchecked(checked)
+        ? { commander: { safe: null, unchecked: checked.unchecked } }
+        : checked
+          ? { commander: { safe: !checked.risk, ...(checked.risk ? { needs: checked.risk.needs } : {}) } }
+          : {}),
       note: WALL_PLAN_NOTE,
     },
   };
@@ -2892,7 +2911,7 @@ export async function commanderCheck(
     /** Where `WARAPP_PLAYER_PROFILE` is read for the pace and calibration, as the plan reads it; default the process environment. */
     env?: EnvSource;
   } & Omit<CommanderCheckInput, 'graph' | 'me' | 'settings' | 'so' | 'income' | 'untrusted'>,
-): Promise<CommanderCheck | undefined> {
+): Promise<CommanderCheck | CommanderUnchecked | undefined> {
   if (myCommanderTerritory(a.seen, a.me.id) === undefined) return undefined;
   const graph = graphOf(a.map);
   const settings = plannerSettings(a.game.settings);
@@ -2950,11 +2969,13 @@ export async function commanderCheck(
       })
     ).tripwires;
   const untrusted = new Map(tripwires.map((w) => [w.player, untrustedDeploy(w, a.income)]));
-  return commanderCheckOn({
+  // #1065: in the plan pool's worker (one stress test per opponent, and the `killedBy` search on top); #1066 review: a
+  // worker failure is `{ unchecked }`, which every caller says and never reads as safe.
+  return commanderCheckOffThread({
     graph,
     me: a.me.id,
     settings,
-    so,
+    so: commanderOpponents(so),
     income: a.income,
     ...(untrusted.size ? { untrusted } : {}),
     deploys: a.deploys,
@@ -3085,48 +3106,26 @@ function planFactsView(setup: Awaited<ReturnType<typeof livePlanSetup>>, me: Pla
   );
 }
 
-/** #606: warapp_plan_turn's ranked options and alternative plans, each stress-tested (opt-in; never changes the plan). */
-function planStrategyView(setup: Awaited<ReturnType<typeof livePlanSetup>>, plan: TurnPlan, me: Player) {
-  const { graph, board, settings, estimates } = setup;
+/**
+ * #606: warapp_plan_turn's ranked options and alternative plans, each stress-tested (opt-in; never changes the plan).
+ * #1065: in the plan pool's worker (one whole plan per alternative goal, each stress-tested).
+ */
+async function planStrategyView(setup: Awaited<ReturnType<typeof livePlanSetup>>, plan: TurnPlan, me: Player) {
   const friends = setupFriends(setup, me);
-  const deployOf = (p: number) => estimates.find((e) => e.playerId === p)?.estimate ?? 0;
-  const stressOpp = estimates.map((e) => ({ id: e.playerId, deploy: e.estimate }));
-  const stress = (p: TurnPlan) => {
-    if (!stressOpp.length) return undefined;
-    try {
-      return stressSummary(
-        stressPlan({
-          graph,
-          board,
-          me: me.id,
-          deploys: p.deploys,
-          moves: p.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies })),
-          opponents: stressOpp,
-          settings,
-          ...(setup.teams ? { teams: setup.teams } : {}),
-          lookAhead: false,
-          maxReplies: 1,
-        }),
-      );
-    } catch {
-      return undefined;
-    }
-  };
-  return {
-    options: turnOptions({
-      graph,
-      board,
-      me: me.id,
-      deployOf,
-      rates: { offensiveKillRate: settings.offensiveKillRate, defensiveKillRate: settings.defensiveKillRate },
-      guard: settings.oneArmyStandsGuard !== false,
-      ...(friends ? { friends } : {}),
-    }),
-    alternatives: alternativePlans(setup.input, plan, stress),
-    available: FACTS_AVAILABLE,
-    steps: OWN_PLAN_STEPS,
-    note: STRATEGY_NOTE,
-  };
+  const run = await runOffThread('strategy', {
+    input: setup.input,
+    plan,
+    graph: setup.graph,
+    board: setup.board,
+    me: me.id,
+    settings: setup.settings,
+    estimates: setup.estimates.map((e) => ({ playerId: e.playerId, estimate: e.estimate })),
+    ...(setup.teams ? { teams: setup.teams } : {}),
+    ...(friends ? { friends } : {}),
+  });
+  if (!run.ok) return { ok: false as const, reason: run.reason };
+  const { options, alternatives } = run.value;
+  return { ok: true as const, view: { options, alternatives, available: FACTS_AVAILABLE, steps: OWN_PLAN_STEPS, note: STRATEGY_NOTE } };
 }
 
 /**
@@ -3140,20 +3139,24 @@ function planBorderGuess(
   seed: number,
   enemyDeploy?: number,
 ) {
-  return borderGuess({
+  return borderGuess({ ...borderGuessInput(setup, me, seed, enemyDeploy), plan });
+}
+
+/** The border guess's input on `livePlanSetup`'s inputs, all but the plan (#1065: the comparison's job draws it beside its plan). */
+function borderGuessInput(setup: Awaited<ReturnType<typeof livePlanSetup>>, me: Player, seed: number, enemyDeploy?: number): Omit<GuessInput, 'plan'> {
+  return {
     graph: setup.graph,
     // #270: a static seat's territories are neutrals here, as in the plan the guess splits.
     board: neutralizeSeats(setup.board, staticSeats(setup.gameContext.players, setup.gameContext.endRules, me.id)),
     me: me.id,
     settings: setup.settings,
-    plan,
     estimates: setup.estimates,
     ...(enemyDeploy !== undefined ? { enemyDeploy } : {}),
     ...(setup.gameContext.players ? { players: setup.gameContext.players } : {}),
     // #275 (b): no guess against an opponent whose estimate is untrusted.
     ...(setup.trip.tripwires.length ? { untrusted: setup.trip.tripwires.map((w) => w.player) } : {}),
     seed,
-  });
+  };
 }
 
 /** What the comparison with the default plan (#275 pattern 3) says the plan was. */
@@ -3178,18 +3181,6 @@ export interface BelowPlan {
    * plan does, by dropping a capture it makes toward it (advice only); absent when none.
    */
   bonusDelay?: BonusDelay;
-}
-
-/** The same deploys, merged per territory (order and splitting ignored). */
-function sameDeploys(a: HoldOrders['deploys'], b: HoldOrders['deploys']): boolean {
-  const total = (ds: HoldOrders['deploys']) => {
-    const m = new Map<number, number>();
-    for (const d of ds) if (d.armies) m.set(d.territoryId, (m.get(d.territoryId) ?? 0) + d.armies);
-    return m;
-  };
-  const x = total(a);
-  const y = total(b);
-  return x.size === y.size && [...x].every(([t, n]) => y.get(t) === n);
 }
 
 /**
@@ -3223,27 +3214,22 @@ export async function bordersBelowPlan(
   try {
     const { given, cacheOnly, ...rest } = a;
     const setup = await livePlanSetup(ctx, { ...rest, award: 'read' });
-    const plan = planTurn(setup.input);
     const salt = await peekGuessSalt(ctx.dataDir);
-    const guessed = salt === undefined ? undefined : planBorderGuess(setup, plan, a.me, guessSeed(a.game.id, a.turn, salt));
-    const guess = guessed?.kind === 'guess' && sameDeploys(given.deploys, guessed.deploys) ? guessed : undefined;
-    const rows = holdsBelowPlan({
-      graph: setup.graph,
-      board: setup.board,
-      // #270: a static seat's territories are neutrals, as in the plan compared.
-      staticSeats: staticSeats(setup.gameContext.players, setup.gameContext.endRules, a.me.id),
-      me: a.me.id,
-      settings: setup.settings,
-      ...(setup.teams ? { teams: setup.teams } : {}),
-      plan: {
-        deploys: guess ? guess.deploys : plan.deploys,
-        // #274: the plan's commander walk takes it along, as the given orders do.
-        moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
+    // #1065: the default plan, its border guess, the comparison and #505's bonus delay in one plan pool job (a worker
+    // thread): two whole plans and more on a big board, which held every other call on this thread.
+    const found = await planPool().run('belowPlan', {
+      input: setup.input,
+      ...(salt === undefined ? {} : { guess: borderGuessInput(setup, a.me, guessSeed(a.game.id, a.turn, salt)) }),
+      holds: {
+        graph: setup.graph,
+        board: setup.board,
+        // #270: a static seat's territories are neutrals, as in the plan compared.
+        staticSeats: staticSeats(setup.gameContext.players, setup.gameContext.endRules, a.me.id),
+        me: a.me.id,
+        settings: setup.settings,
+        ...(setup.teams ? { teams: setup.teams } : {}),
       },
-      conceded: plan.conceded,
       given,
-      // #306: a border only 1 or 2 short is the plan's surplus, not a real difference.
-      minShort: BELOW_PLAN_MIN_SHORT,
     });
     const turn = a.turn;
     const held = new Set(a.history.boards.map((b) => b.turn));
@@ -3253,16 +3239,15 @@ export async function bordersBelowPlan(
             .filter((k) => !held.has(k))
             .sort((x, y) => x - y)
         : [];
-    // #505: the same default plan, compared for every bonus either order set finishes or advances, weighed by income to
-    // the turn + 4 (one more plan per order set, only when a capture toward the nearest bonus is dropped).
-    let delay: BonusDelay | undefined;
-    try {
-      delay = bonusDelay({ input: setup.input, plan, given });
-    } catch {
-      delay = undefined;
-    }
-    return { rows, against: guess ? 'guess' : 'plan', ...(historyGap.length ? { historyGap } : {}), ...(delay ? { bonusDelay: delay } : {}) };
-  } catch {
+    return {
+      rows: found.rows,
+      against: found.against,
+      ...(historyGap.length ? { historyGap } : {}),
+      ...(found.bonusDelay ? { bonusDelay: found.bonusDelay } : {}),
+    };
+  } catch (e) {
+    // A stop (the call cancelled) ends the call; anything else means no comparison.
+    if (e instanceof PlanStopped) throw e;
     return undefined;
   }
 }
@@ -3875,7 +3860,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // The very check warapp_submit_turn runs on these orders (commanderCheck: its opponents, teams,
       // free-for-all lead and Order Priority, each reply at the larger of its estimate and my income), so
       // the block never calls safe what the submit would refuse; enemy_deploy only raises the replies.
-      const checked = await commanderCheck(ctx, {
+      const checkedRaw = await commanderCheck(ctx, {
         ...(opts.env ? { env: opts.env } : {}),
         game,
         me,
@@ -3892,6 +3877,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         ...(enemy_deploy !== undefined ? { floor: enemy_deploy } : {}),
         killedBy: true,
       });
+      // #1066 review: a check the plan worker could not run is said first and never read as safe.
+      if (isCommanderUnchecked(checkedRaw)) warnings.unshift(commanderUncheckedLine(checkedRaw));
+      const checked = isCommanderUnchecked(checkedRaw) ? undefined : checkedRaw;
       const guard = checked?.safety;
       const replyDeploy = checked?.replyDeploy ?? 0;
       // Part 5: the plan's orders against the fog's attackers its hold was sized for (report only).
@@ -3962,7 +3950,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             moves: plan.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies, ...(m.commander ? { withCommander: true } : {}) })),
             orderPriority: plays.some((c) => c.type === CARD_ORDER_PRIORITY),
           });
-          submit = plain?.text
+          submit = isCommanderUnchecked(plain)
+            ? `Whether warapp_submit_turn, which sizes the replies without enemy_deploy, would refuse these orders is unknown: its check could not run (${plain.unchecked}).`
+            : plain?.text
             ? 'warapp_submit_turn refuses these orders unless accept_commander_risk is true (it finds the risk without enemy_deploy too).'
             : `This is under enemy_deploy ${enemy_deploy}: warapp_submit_turn, which sizes the replies without it, would not refuse these orders.`;
         }
@@ -3993,7 +3983,12 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           orderPriority: plays.some((c) => c.type === CARD_ORDER_PRIORITY),
           ...(enemy_deploy !== undefined ? { floor: enemy_deploy } : {}),
         });
-        if (!guessKeepsCommander(checked, drawn)) {
+        if (isCommanderUnchecked(drawn)) {
+          const message = `The border guess was dropped: its draw's commander check could not run (${drawn.unchecked}).`;
+          warnings.push(message);
+          guess = undefined;
+          guessSkip = { reason: 'commander', message };
+        } else if (!guessKeepsCommander(checked, drawn)) {
           const message = `The border guess was dropped: its draw leaves your commander on territory ${drawn!.safety.territory} takeable (${drawn!.safety.killers} of the replies tried), where the plan's own split does not, and warapp_submit_turn would refuse it.`;
           warnings.push(message);
           guess = undefined;
@@ -4003,7 +3998,10 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // #606: the raw game state behind the plan, only the parts asked for (report only).
       const factsView = facts ? planFactsView(setup, me, facts) : undefined;
       // #606: ranked options and alternative plans, each stress-tested (opt-in; never changes the plan above).
-      const strategyView = strategy ? planStrategyView(setup, plan, me) : undefined;
+      const strategyRun = strategy ? await planStrategyView(setup, plan, me) : undefined;
+      // #1066 review: a worker failure leaves the view out, with a warning; the plan stands.
+      if (strategyRun && !strategyRun.ok) warnings.push(strategyUncheckedLine(strategyRun.reason));
+      const strategyView = strategyRun?.ok ? strategyRun.view : undefined;
       // #275 (a): the smallest single deploy that takes each border of mine after the plan's orders.
       const headroom = await safeHeadroomOffThread({
         graph,
@@ -5514,7 +5512,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         }
         // #274: in a Commanders game, orders that leave my commander takeable by one deploy are refused
         // unless accepted on purpose; each reply sized at the larger of the opponent's estimate and my income.
-        const commanderChecked =
+        const commanderCheckedRaw =
           game.settings?.commanders === true
             ? await commanderCheck(ctx, {
                 ...(opts.env ? { env: opts.env } : {}),
@@ -5551,6 +5549,10 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
                 }),
               })
             : undefined;
+        // #1066 review: a check the plan worker could not run is a warning (the submit cannot refuse what it did not
+        // work out), never read as safe.
+        if (isCommanderUnchecked(commanderCheckedRaw)) warnings.unshift(commanderUncheckedLine(commanderCheckedRaw));
+        const commanderChecked = isCommanderUnchecked(commanderCheckedRaw) ? undefined : commanderCheckedRaw;
         const commanderRisk = commanderChecked?.risk && commanderChecked.text ? { risk: commanderChecked.risk, text: commanderChecked.text } : undefined;
         if (commanderRisk && accept_commander_risk !== true) {
           const anyway = 'To submit these orders anyway (ask the owner first), resend with accept_commander_risk: true.';
@@ -5632,7 +5634,13 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           // #618: the Airlifts land before the moves, as the stress test carries them out.
           ...(submitAirlifts.length ? { airlifts: submitAirlifts } : {}),
         };
-        const headroomRows = safeHeadroom(headroomInput);
+        // #1065: the headroom table and my orders run alone, in the plan pool's worker (a turn simulated per border and
+        // per place in the zigzag on a big board held every other call here).
+        // #1066 review: should the worker fail, the headroom is left out with a warning and my orders run alone here, as
+        // before #1065 (one simulation; its own error is the preview's, as ever).
+        const offThread = await runOffThread('submitChecks', headroomInput);
+        if (!offThread.ok) warnings.push(headroomUncheckedLine(offThread.reason));
+        const { rows: headroomRows, mineOnly } = offThread.ok ? offThread.value : { rows: [], mineOnly: simulateMyOrders(headroomInput) };
         // The warning leaves out a row whose only threat is a partner (truce or pact, a Diplomacy card, a Diplomacy 2 ally).
         // A partner whose notice ends by next turn keeps its rows: it may attack from then (#880 review).
         const agreementsWithMe = ledger ? ledgerTruces(ledger) : undefined;
@@ -5642,13 +5650,13 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           modRead,
           noticeEndingPartners(agreementsWithMe, turnNumber, game.players),
         );
-        const headroom = headroomWarnings(headroomRows, modelled, !teamsKnown, {
-          ids: partnerIds,
-          rowsWithout: () => safeHeadroom({ ...headroomInput, staticSeats: new Map([...headroomInput.staticSeats, ...[...partnerIds].map((id) => [id, 'partner'] as const)]) }),
-        });
+        // The table with every partner's land neutral, made (in the worker) only when the warning will read it.
+        const rowsWithout = partnerRowsNeeded(headroomRows, modelled, partnerIds)
+          ? await safeHeadroomOffThread({ ...headroomInput, staticSeats: new Map([...headroomInput.staticSeats, ...[...partnerIds].map((id) => [id, 'partner'] as const)]) })
+          : [];
+        const headroom = headroomWarnings(headroomRows, modelled, !teamsKnown, { ids: partnerIds, rowsWithout: () => rowsWithout });
         warnings.push(...headroom.warnings);
-        // #952: a bonus worth 0 or less these orders complete, my orders alone on the board (report only).
-        const mineOnly = simulateMyOrders(headroomInput);
+        // #952: a bonus worth 0 or less these orders complete, my orders alone on the board (report only; `mineOnly` above).
         warnings.push(
           ...bonusCostWarnings(
             bonusCosts({ graph: headroomInput.graph, board, me: me.id, after: mineOnly.territories, log: mineOnly.log, orderNumber: (i) => moveOrderNo[i] ?? i + 1 }),

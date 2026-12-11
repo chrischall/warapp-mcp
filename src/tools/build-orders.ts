@@ -22,6 +22,7 @@ import { ledgerTruces, readLedger } from '../relations-store.js';
 import { teamCardLimit } from '../team-cards.js';
 import { teammatesOf } from '../teams.js';
 import { allyAttackLine, attacksOnAllies, readModAlliances } from './mod-alliances.js';
+import { commanderUncheckedLine, isCommanderUnchecked } from './off-thread.js';
 import {
   boardHistory,
   breaksText,
@@ -260,7 +261,9 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
           moves: built.moves.map((m) => ({ from: m.from, to: m.to, armies: m.armies })),
           orderPriority: plays.some((c) => c.type === CARD_ORDER_PRIORITY),
         });
-        if (checked?.risk && checked.text) refusals.push({ code: 'commander-risk', text: checked.text, override: 'accept_commander_risk' });
+        // #1066 review: a check the plan worker could not run is said, never read as safe.
+        if (isCommanderUnchecked(checked)) warnings.push(commanderUncheckedLine(checked));
+        else if (checked?.risk && checked.text) refusals.push({ code: 'commander-risk', text: checked.text, override: 'accept_commander_risk' });
       }
       const myInGameId = inGameOf(me);
       if (myInGameId !== undefined) {

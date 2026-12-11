@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { PRIVATE_MESSAGING_OFF, PUBLIC_TRUCE_ONLY } from '../src/private-messaging.js';
+import { inProcessPlanPool, resetPlanPool, type PlanPool } from '../src/plan-pool.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -15,6 +16,7 @@ let h: Harness | undefined;
 afterEach(async () => {
   await h?.harness.close();
   h = undefined;
+  resetPlanPool();
 });
 
 const GAME = 12345678;
@@ -166,6 +168,27 @@ describe('warapp_advise_diplomacy', () => {
     await h.harness.close();
     h = await liveHarness({ feed: [game('2')], warapp: live(boardAt()) });
     expect(payload<Advice>(await advise()).messaging).toEqual({ privateMessaging: true, description: null });
+  });
+
+  it('#1065: plans the no-deal plan and each price in the plan pool, not on the main thread', async () => {
+    const inner = inProcessPlanPool();
+    const kinds: string[] = [];
+    const pool: PlanPool = {
+      run: (kind, input, opts) => {
+        kinds.push(kind);
+        return inner.run(kind, input, opts);
+      },
+      get queued() {
+        return inner.queued;
+      },
+      close: () => inner.close(),
+    };
+    resetPlanPool(pool);
+    h = await liveHarness({ feed: [game('2')], warapp: live(boardAt()) });
+    const p = payload<Advice>(await advise());
+    expect(p.neighbours[0]!.price).toBeDefined();
+    expect(kinds).toContain('planTurn');
+    expect(kinds).toContain('priceTruce');
   });
 
   it('prices an offer and runs the three checks', async () => {
