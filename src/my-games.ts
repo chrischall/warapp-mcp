@@ -162,7 +162,15 @@ export interface MyGame {
   unreadChat?: UnreadChatView | null;
   /** Pace: a game being played or picked with my seat playing — its boot clock ({@link bootView}; #504: real-time too). */
   boot?: BootView;
+  /**
+   * #990: my seat's state when it has left a game not yet finished (surrendered, booted, eliminated, ended by vote):
+   * nothing waits on me there and a stored plan is from before I left. Absent while I play, am invited, or the game is over.
+   */
+  out?: string;
 }
+
+/** #990: my seat's states that are not "out": still playing, or invited to a lobby. */
+const SEAT_IN = new Set([PLAYER_PLAYING, 1]);
 
 /** The GetMyGames reply arrived in a shape this server does not understand. */
 export class MyGamesFormatError extends McpToolError {
@@ -393,17 +401,20 @@ export function summarizeMyGames(games: readonly RawMyGame[], myInGameId: number
       })),
       unreadChat: unreadChatView(g.unreadChat),
       ...(boot ? { boot } : {}),
+      ...(me !== undefined && g.stateCode !== GAME_FINISHED && !SEAT_IN.has(me.stateCode) ? { out: playerStateName(me.stateCode) } : {}),
     };
   });
   // Waiting on me first — #504: an opening turn close to a boot before the rest, soonest first — then unread
   // private chat, then the rest (war.app's order within each).
-  const privateUnread = (g: MyGame) => !g.waitingOnYou && g.unreadChat?.private === true;
+  // #990: a game my seat has left goes after every other, whatever its chat.
+  const privateUnread = (g: MyGame) => !g.waitingOnYou && !g.out && g.unreadChat?.private === true;
   const openingSoon = (g: MyGame) => g.waitingOnYou && g.boot?.openingSoon === true;
   return [
     ...out.filter(openingSoon).sort((a, b) => (a.boot?.leftMinutes ?? 0) - (b.boot?.leftMinutes ?? 0)),
     ...out.filter((g) => g.waitingOnYou && !openingSoon(g)),
     ...out.filter(privateUnread),
-    ...out.filter((g) => !g.waitingOnYou && !privateUnread(g)),
+    ...out.filter((g) => !g.waitingOnYou && !privateUnread(g) && !g.out),
+    ...out.filter((g) => !g.waitingOnYou && g.out),
   ];
 }
 
