@@ -22,7 +22,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   that differs is kept; under it the displaced file goes to the backup. The salt is written first (by `link`, never
   over one made meanwhile), then each file atomically, 0600 in 0700 folders, under its store's path lock
   (`profiles/.store` for the two profile stores). The upload is deleted after an import and when it is no bundle;
-  an account or salt refusal keeps it for a retry. `warapp_backfill_history` (not confirm-gated: this server's
+  an account or salt refusal keeps it for a retry. **The way back (#813, owner decision 2026-12-10):** `warapp_export_state` (hosted, with the blob store only; read-only, not confirm-gated: this server's own state, nothing reaches a player) builds the same bundle for the signed-in account (read fresh, refused when unreadable: `collectExport`'s `account`), `stores` and `game_ids` narrowing it (`collectExport`'s filters; the salt always kept so it still imports), refuses one over `MAX_BUNDLE_BYTES` (narrow it and export in parts) and hands it back through mcp-utils `deliverFile` as a signed link for `EXPORT_LINK_TTL_MS` (1 h), key prefix `exports`; the result names counts and sizes per store, never the salt or a file's contents (`linkNote` says to give the link only to the user). `warapp_backfill_history` (not confirm-gated: this server's
   state only, never war.app) runs `sweepFinished` with `limit` (default 10, max 25) and an optional `window` (at
   most `MAX_FINISHED_RECORDS`), so each game's history is still read once; it then fills the winners' income curves
   of map-record entries kept before #419 from the kept histories (`winnerCurves`, no request). It lists every game
@@ -75,7 +75,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   **Every seat's order (#693, `src/analysis/turn-order.ts` pure, `src/tools/turn-order.ts`).** From the client
   bundle's ServerGame: a Cycle / NoLuckCycle game keeps one `CyclicMoveOrder`, taken forward on even turn counts and
   reversed on odd ones by the seats still playing, re-sorted for its own turn by Order Priority / Order Delay plays;
-  Random draws every turn. A resolved turn kept in the decision log (`seen`, #570; the live board's last turn too) is
+  Random draws every turn. The seats in the order (#971, `ordersMoves` in `src/analysis/static-seats.ts`, shared by
+  `turnOrderFor` and warapp_move_order): every opponent playing, plus a surrendered or booted seat an AI now plays
+  (`humanTurnedIntoAI`, or the game's `surrenderedTurnIntoAI` / `bootedTurnIntoAI`); a static seat (#270), an eliminated
+  one or a game ended by vote orders nothing. A resolved turn kept in the decision log (`seen`, #570; the live board's last turn too) is
   a fact: the GameTurn's own `MoveOrder` when war.app sends it (`readSeenTurn` keeps it as `moveOrder`; null on every
   live read so far but in two No-luck Cycle games, 2026-12-01), else `factOfTurn`'s inference: moves run one per player
   per round and the order REVERSES after every round (A B C, C B A, …), so a player's j-th visible move run before my
@@ -168,7 +171,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (#363: an own team message), so the web read also asks `RetrieveChat` (45) and, unless private messaging is off,
   `RetrievePrivateMessageHistory` (46) per other human seat (at most `MAX_PRIVATE_HISTORY`, 8)** — the client's "show
   older messages", markers the oldest id received or `999900000000000000` (`OLDEST_CHAT_MARKER`) — merged by id; a
-  failed one is named in `olderUnread`. A private message to me carries `toMe: true`; inbox entries count them (#387).
+  failed one is named in `olderUnread`; #875 A1 (owner decision 2026-12-10): the private and group history reads go
+  `CHAT_HISTORY_BATCH` (4) at a time, answers merged in the asked order. A private message to me carries `toMe: true`; inbox entries count them (#387).
   **Game groups (#697):** GameRefresh leaves out a group's seen messages too (live 2026-12-01), so the read also asks
   `RetrieveGameGroupMessageHistory` (47) per group I am in (at most `MAX_GROUP_HISTORY`, 8): the groups the lines name,
   else the chat reply's groups list, else one details GameRefresh (chat off). Not asked with private messaging off or
@@ -190,7 +194,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   new. GameFeed chat in a shape no reader knows goes out as `raw` with every string through `untrustedBody`. `warapp_plan_turn` reports `chat.unread` from the GameFeed chat of its own
   game read (no extra request), so every count is under `unknown` (its `note` says so). Third-party names in
   results (sender, recipient, game) go through `untrustedText`.
-  `warapp_chat_inbox` (#256, read-only, hosted too; a tool of its own, since it takes no game and pages a list)
+  `warapp_chat_inbox` (#256, hosted too; not read-only since #876's `mark_read`, below; a tool of its own, since it takes no game and pages a list)
   reads exactly `game_ids` when given (#260), else every game `GetMyGames` lists but a finished one (`chatGameIds`:
   lobbies, picking, playing; `gamesFrom`, with `listed`/`complete` and a warning when the list may be partial), in
   ascending id order, one at a time and at most `MAX_INBOX_GAMES` (10) per call (`next` = the last id read,
@@ -199,9 +203,27 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `flaggedUnreadNotRead` + `flaggedUnreadIds` (≤ `MAX_FLAGGED_NOT_READ_IDS`, 10) } and a `summary.text` line, so its
   totals never read as "0 new"; a page that read every game keeps the plain totals), each exactly as `warapp_get_chat` reads it; a game with new messages shows only
   those (`limit` newest, `markedUnshown`), the others are `quiet`, and a failed read is in `failed`, never
-  thrown; a read that missed part of the chat (`incompleteRead`: a failed older-message read, `olderUnread` — a game
+  thrown; #875 A2 (owner decision 2026-12-10): from the list, a game whose flags read and are all clear is not read at
+  all (no GameFeed, no GameRefresh) and counts `quiet` (`notReadClear` + `NOT_READ_CLEAR_NOTE`) — the
+  `FINISHED_CLEAR_WINDOW` finished games aside (#322) — so a message read in the app before this server saw it is no
+  longer new in the inbox (warapp_get_chat still reads it), and `short_if_unchanged` answers with no read; a read that missed part of the chat (`incompleteRead`: a failed older-message read, `olderUnread` — a game
   group's history above all, since GameRefresh leaves out a group message war.app counts as seen — or a web read that
   fell back to GameFeed with the account known) is in `failed` too, never `quiet` or `filtered`, and is not marked seen; two or more games failed only because the web chat could not be read are said once in `summary.webChatUnread` (`games`, `ids`, `text`) and their rows carry `WEB_CHAT_UNREAD_ROW` (`foldWebChatUnread`). #957: `readChatWithReason` says why a web read fell back (`WebChatUnread`): `unavailable` (the request failed, AuthFailed 3, client out of date, the bundle) and `decode` (war.app answered, the reply did not read: `WEB_CHAT_UNDECODED`) stay in `failed`; `refused` (any other server error, with its `code`), `no-result` and `no-chat` are war.app's own answer about the game (`webChatNotGiven`), so GameFeed's copy is read as the chat, quietly — the game is quiet or listed as usual, named in `gamefeedOnly` (+ `gamefeedOnlyNote`), never partial, but kept in sight: `summary.gamefeedOnly` says a private or game-group message there may be missing (`gamefeedOnlyLine`; `warapp_get_chat` reads the same way, so there is no other path to try). Which of these the one game of #957 hit is UNVERIFIED live. A message with an absent text (an image only, a guess at #957's cause) reads as empty text instead of making the whole web chat unreadable. Only `mark_seen: true` writes the cursor (every channel, `markChatSeen`, shared with `warapp_get_chat`).
+  **#876 (owner decisions 2026-12-10).** `mark_read: true` (off by default) marks war.app's read marks in the same
+  call for exactly the messages the answer returned: `returnedLines` keeps, per conversation (public, team, a private
+  counterpart, a group), the shown lines up to the first new line the answer left out (`limit`, `only`), so the mark
+  (`chatViewMarks`, RegisterChatView as warapp_mark_chat_read sends it) never passes an unread message it did not show
+  (`heldBack` counts them; such a game reads `partly-marked`, `accepted`). The account is read fresh first (refused when
+  unreadable) and checked again before sending (`requireApprovedAccount`); per game `markedRead` is `read` (`confirmed`,
+  from one GetMyGames read-back), `unconfirmed`, `refused` / `not-sent` (`not_applied`) or `unknown` (never resent); a
+  refusal never fails the inbox. Not confirm-gated (it changes only my own read marks), so the tool is annotated not
+  read-only, idempotent, not destructive. `short_if_unchanged: true` answers `{ unchanged: true, read, quietCount,
+  summary }` only when nothing is new by the cursor nor war.app's list flags, every game was read (no `next`, no
+  failure, no GameFeed-only or filtered game, the list whole); never with `game_ids` (the flags are not read then).
+  `warapp_get_notifications`' `short_if_unchanged` has its own test, never the chat cursor: the page's ids, unread
+  flags and total equal what this connection last answered for the same `start` and `unread_only` (`lastPages`, in
+  memory per context: a restart answers in full); a new notification or one marked unread elsewhere gives the full
+  answer, and the end-of-game passes run either way.
   **Read marks on war.app (#311, VERIFIED live 2026-11-16 on nine games, direct transport) are `warapp_mark_chat_read`, NOT confirm-gated** (`src/tools/chat-read-mark.ts`, `defineUngatedWrite`; owner
   decision 2026-12-03, #791 item 10: it changes only my own read marks and reaches no other player, and the play loop
   calls it every tick, so one call plans and sends, with no preview; one game, every channel or one): it sends `RegisterChatView` (44; `writeRegisterChatViewParams`, golden-pinned): per
@@ -347,6 +369,25 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   chat. `warapp_my_games`' compact view lists it last and counts `outGames`; its triage view leaves it out (`outLeftOut`)
   unless `include_out`, where the row's stored plan carries `stale: true` and its `surrenderLine` is dropped (nothing acts
   on it now). Brief is unchanged.
+- **Message ids, reactions as advice, and chat that arrives mid-turn (#996, #991).** `shown()` gives every message its
+  `id` (GameMessage field 4, what `warapp_react_to_message` takes), null with `idMissing`: `gamefeed` (a line from
+  GameFeed, `ChatLine.fromFeed`, which carries no ids) or `not-in-reply`. The intent `acknowledgement` (a whole message of
+  at most 6 words opening "ok", "sounds good", "agreed", "got it", …, no question; only when nothing but small talk was
+  read, so a short "yes" to my proposal stays an acceptance) and the stance `react` (`chat-advice.ts`): an acknowledgement,
+  banter, gg or greeting from a teammate or an active or in-notice truce partner is answered with `reaction: 'thumbs-up'`;
+  anyone else's bare acknowledgement is `ignore`. `readChatMessage` adds `react` — the exact `warapp_react_to_message`
+  arguments (`game_id`, `message_id`, `reaction`; `automated: true` only with `WARAPP_CHAT_AUTOMATION` on), still
+  confirm-gated — when the message carries an id, else a reason. Emoji go out through `warapp_send_chat` byte for byte
+  (pinned with skin-tone, flag and ZWJ sequences). **#991:** `warapp_send_chat`'s result carries `newSince` (`newSinceSend`):
+  other players' messages on the conversation it went to (the channel; a private message's both directions; the group;
+  public adds private messages to me) that the chat cursor has not marked seen, from the reply the read-back already
+  decoded (no request), the newest `MAX_NEW_SINCE` (5) with ids, `fromId` (GameFeed id, from the seats kept in the state),
+  text through `untrustedBody`, and a warning line. `warapp_submit_turn`'s preview carries `unreadChat`
+  (`submitUnreadChat`: the counts of GameFeed's chat the cursor has not marked seen, and `fromPartner`, the newest of them
+  from a truce partner, cut at `PRIVATE_QUOTE_CHARS`) — advice only, never a refusal; the same preview comes through
+  check_plan's `prepare_submit`. `warapp_mark_chat_read`'s local half reports `markedUnseen` (the count it moved past
+  that the cursor had not marked seen) and `markedUnseenMessages` (the newest `MAX_PASSED_LISTED` (5), ids only: the
+  result stays text-free). Disclosure: a link token's id (`<a t=77>`) is never read as a figure of mine.
 - **Mega games: scale and pace (2026-11-23, game 45736172's 97 seats).** Above `LARGE_GAME_OPPONENTS` (16) opponents
   still playing (`src/analysis/scale.ts`, `opponentScope`) only the opponents near me — holding land within `NEAR_STEPS`
   (2) of mine, or (under fog) any in view — get their own rows: the outlook's rows, comparison and evidence (the rest
@@ -710,7 +751,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   at most `MAX_SURRENDER_READS` games, brief reads none), `warapp_wait_for_turn` (status `surrender_pending`
   unless `ignore_surrenders`; after one failed details read — a frozen tab stalls each until the bridge times
   out, and the rpc layer has no per-call timeout — it stops asking for the rest of that wait and says why once in
-  `surrenderUnread`, with `FROZEN_TAB_HINT`) and `warapp_plan_turn` (`surrenderPending`, the first warning when
+  `surrenderUnread`, with `FROZEN_TAB_HINT`; #875 item 2, owner decision 2026-12-10: a socket (re)connect makes ONE
+  GetMyGames read (`round`), and only the watched games whose `listFingerprint` — state, last turn, every seat's state
+  and commit — changed since the last list read, or that the list no longer carries, are re-read from GameFeed; no earlier
+  list (`game_ids` given) or a failed read re-reads every game; a round's re-read reuses the game's last surrenders, so a
+  surrender offered in a reconnect gap shows at the next push, wait or warapp_my_games) and `warapp_plan_turn` (`surrenderPending`, the first warning when
   owed). Each read costs one GameRefresh; nothing is kept between calls (a surrender can come any moment). **The details
   read is one helper, `requestGameDetails` (`src/tools/game-refresh.ts`; the surrender reads, `fetchModData`, the chat's
   group reads):** inside a call scope (`inCallScope` / `callScoped`, opened only by warapp_plan_turn and warapp_check_plan)
@@ -898,7 +943,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and a second call found it already closed with nothing sent). A game the list already shows closed is answered at once,
   not refused (the play loop met 182 such refusals): `status: 'already-closed'`, outcome `confirmed`, `sent: false`, no
   preview or token — `settled()` in `src/tools/write-kit.ts`, which a gated write's `plan` throws only when the request
-  would change nothing; every send keeps the gate.
+  would change nothing; every send keeps the gate. #877: `game_ids` (≤ `MAX_CLOSE_GAMES`, 20) closes several games under one confirmation: each is planned as one
+  game is (one games-list read shared), a game it would refuse is `skipped` with its reason, one already closed is
+  `alreadyClosed`, the rest are sent one by one (a war.app refusal marks that game `refused` and goes on; a request with
+  no answer marks it `unknown` and the rest `not-sent`) and read back from one list read, an outcome per game in `games`;
+  nothing left to send answers `nothing-to-close` at once, no token. `game_id` alone answers exactly as before.
 - **Templates and creating games (#635, `src/templates.ts`, `src/tools/templates.ts`; all read from the client bundle,
   UNVERIFIED live; docs/WEB-PROTOCOL.md "Templates and creating games").** `warapp_list_templates` (read-only) reads
   `GetTemplates` (134, type 2: my saved templates) or `GetTemplatesByID` (135) → `GameTemplateInfo` by type name and
@@ -1220,7 +1269,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   says so). Plus this turn's captures, since a mod's `Server_AdvanceTurn_End` runs after every order (`capturesBasis`):
   `turn-orders` — the resolved turn's moves with results (`readSeenTurn`), the last successful attack on a territory
   deciding its owner (so one another player retook is not mine), used when my moves there carry results or I made none;
-  else `cached-orders` — the attack targets of the orders this server cached for that turn, `capturedThisTurn:
+  with `capturesRead` (#860 live check, ids only: `myMoves`, `withResult`, `attacksWon`, `capturedIds`, at most 20 each) so a capture missing from `mine` can be traced; else `cached-orders` — the attack targets of the orders this server cached for that turn, `capturedThisTurn:
   'attempted'`; else `none`. Never an invented capture. Custom units (`customUnitsOn`, ≤
   `MAX_CUSTOM_UNITS`): on or next to my land first (`nearMe`; the map's `connectedTo`, else on my land only,
   `unitsNearBasis`), each group by `health` where it reads, then board order. **A CustomSpecialUnit's first optional int
@@ -1234,6 +1283,17 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   and a test in `tests/known-mods.test.ts`. Its settings and public data then show by themselves. Write code only when the
   mod changes a rule the planner models and the owner asks for it (as Diplomacy 2's alliances); even then read the
   mod's tables through the shared reader, never a second request.
+- **Cards in effect, listed and enforced (#997).** `activeCardsView` (`src/tools/card-effects.ts`) lists every card the
+  board's ActiveCards carry, sure or not: `card`, `playedBy`, a Diplomacy card's `players` or a Sanctions `target` (GameFeed
+  ids, `null` for one the game does not seat), `fromTurn` (`untilTurn` − the game's Duration for the card, `cardDuration`)
+  and `untilTurn`, `onMe`, and `relied` (`cardsInEffect` is sure of it). warapp_get_game carries it as `activeCards` (with
+  `unsure` and the note, from `readCardState`'s one read), warapp_plan_turn's lean and full views as `activeCards` (rows /
+  the whole view), its `structured` answer and so the turn queue as one line (`activeCardsLine`). A Diplomacy card with me
+  the decoder is sure of cancels my attacks on that player in the simulator: warapp_check_plan passes
+  `blockedAttacks` (me → each partner) to `stressPlan`, so such an attack runs as doing nothing (`limitedBy: 'diplomacy'`,
+  in `shortOrders`) with a warning naming it; warapp_submit_turn's `attacks` mark it `blockedByCard: "Diplomacy, until
+  turn N"` (never `sure`, left out of the hopeless warning) with a warning. One way only: the partner's replies are still
+  tried, since the decoder is confirmed live once. A card the decoder is not sure of changes nothing.
 - **Cards (`src/cards.ts`).** The hand is read from the live board (`LatestGameInfo` standing →
   my in-game id → GUID → card instance, by bundle type name); the card **type is `Gb`, the LAST
   integer field** (the base reader sets it last) and a Reinforcement card's armies are `tc`, the

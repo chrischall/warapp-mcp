@@ -17,7 +17,7 @@
 import type { ClassifiedMessage, Intent } from './chat-intent.js';
 import type { GameFormat, GameStanding } from './profile.js';
 
-export const CHAT_STANCES = ['ignore', 'vague', 'share', 'propose', 'accept', 'decline', 'price', 'report'] as const;
+export const CHAT_STANCES = ['ignore', 'vague', 'share', 'propose', 'accept', 'decline', 'price', 'report', 'react'] as const;
 export type ChatStance = (typeof CHAT_STANCES)[number];
 
 /** The sender of the message, as the advice needs it. */
@@ -64,7 +64,12 @@ export interface ChatAdvice {
   priceWith?: 'warapp_advise_diplomacy';
   /** The strategy notes the advice rests on (ids in src/strategy/notes.ts). */
   noteIds: string[];
+  /** #996: with stance `react`, the reaction that answers it (warapp_react_to_message's `reaction`). */
+  reaction?: 'thumbs-up';
 }
+
+/** #996: the small talk a reaction answers from a teammate or a truce partner. */
+const REACTABLE = new Set<Intent>(['acknowledgement', 'banter', 'gg', 'greeting']);
 
 /** My income within this share of the strongest opponent's counts as close to the leader. */
 const CLOSE_RATIO = 0.85;
@@ -237,6 +242,19 @@ function advise(c: ClassifiedMessage, g: ChatAdviceGame, intents: Set<Intent>, s
     return advice('ignore', [`${who} declines: nothing is agreed; keep that border held as before.`], [NOTES.trustLittle]);
   }
   if (intents.has('income-check') || intents.has('position-check')) return checkAdvice(c, g);
+  // #996: a short acknowledgement or small talk from a teammate or a truce partner is answered with a reaction.
+  const partner = sender.teammate === true || sender.truce === 'active' || sender.truce === 'in-notice';
+  if (partner && intents.size > 0 && [...intents].every((i) => REACTABLE.has(i))) {
+    return advice(
+      'react',
+      [
+        `${sender.teammate ? 'A teammate' : 'A truce partner'} (${who}) acknowledges or chats: a thumbs-up reaction answers it without a new message (warapp_react_to_message, confirm-gated).`,
+      ],
+      [],
+      { reaction: 'thumbs-up' },
+    );
+  }
+  if (intents.has('acknowledgement') && intents.size === 1) return advice('ignore', ['An acknowledgement: nothing to answer.'], []);
   if (intents.has('gg')) {
     return c.addressedToMe
       ? advice('vague', ['A gg: a short courteous reply is enough.'], [], { draft: DRAFTS.gg })

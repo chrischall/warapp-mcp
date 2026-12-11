@@ -151,9 +151,14 @@ export interface SimInput {
   teams?: ReadonlyMap<number, number>;
   /** Players who play an Order Priority card: they move first this turn, in their drawn order. */
   orderPriority?: readonly number[];
+  /**
+   * #997: attacks the game cancels — a Diplomacy card in effect: `player`'s attack on a territory `against` holds when
+   * it runs is skipped (`limitedBy: 'diplomacy'`). One way only; the caller lists each direction it is sure of.
+   */
+  blockedAttacks?: readonly { player: number; against: number }[];
 }
 
-type SimSkipReason = 'source-lost' | 'no-armies' | 'not-adjacent' | 'attack-only' | 'transfer-only';
+type SimSkipReason = 'source-lost' | 'no-armies' | 'not-adjacent' | 'attack-only' | 'transfer-only' | 'diplomacy';
 
 /**
  * 9d: what cut an order short — it sent fewer armies than asked, or none (a percentage order only when it sent none).
@@ -171,6 +176,7 @@ export type SimLimit =
   | 'not-adjacent'
   | 'attack-only'
   | 'transfer-only'
+  | 'diplomacy'
   | 'fewer-armies'
   | 'guard'
   | 'emptied'
@@ -272,6 +278,7 @@ export function limitLine(e: SimEvent): string | undefined {
     'not-adjacent': `territory ${e.to} does not border territory ${e.from}.`,
     'attack-only': `it is attack-only and territory ${e.to} was friendly when it ran.`,
     'transfer-only': `it is transfer-only and territory ${e.to} was not friendly when it ran.`,
+    diplomacy: `a Diplomacy card in effect stops player ${e.player} attacking player ${e.targetOwner ?? '?'}.`,
     'fewer-armies': `territory ${e.from} never held that many (its armies, deploys and arrivals, less the guard).`,
     guard: `one army stays on territory ${e.from} as its guard.`,
     emptied: `earlier orders had already moved armies out of territory ${e.from}.`,
@@ -384,6 +391,9 @@ export function simulateTurn(input: SimInput): SimResult {
     }
   };
 
+  const blockedSet = new Set((input.blockedAttacks ?? []).map((b) => `${b.player}>${b.against}`));
+  const blocked = (p: number, q: number): boolean => blockedSet.has(`${p}>${q}`);
+
   /** Carry out one order; `true` when armies (or a commander) actually moved. */
   const execute = (player: number, index: number, o: SimOrder): boolean => {
     const base = { player, index, from: o.from, to: o.to, ordered: o.armies };
@@ -404,6 +414,11 @@ export function simulateTurn(input: SimInput): SimResult {
     const isTransfer = o.attackTeammates ? dst.owner === player : friendly(dst.owner, player);
     if (isTransfer && o.mode === 'attack-only') return skip('attack-only');
     if (!isTransfer && o.mode === 'transfer-only') return skip('transfer-only');
+    // #997: a Diplomacy card in effect cancels the attack; the armies stay.
+    if (!isTransfer && typeof dst.owner === 'number' && blocked(player, dst.owner)) {
+      log.push({ ...base, sent: 0, kind: 'none', result: 'skipped', reason: 'diplomacy', limitedBy: 'diplomacy', targetOwner: dst.owner });
+      return false;
+    }
     // A commander goes along only when asked, has not moved, and is not headed for a teammate's land.
     const takesCommander =
       o.withCommander === true && src.commander === player && !src.commanderMoved && !(isTransfer && dst.owner !== player);

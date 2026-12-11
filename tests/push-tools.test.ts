@@ -269,6 +269,25 @@ describe('warapp_wait_for_turn', () => {
     expect(socket.handshakes()).toBe(2);
   }, 5000);
 
+  it('#875 item 2: on a reconnect one game-list read decides; an unchanged row reads no GameFeed, a changed one does', async () => {
+    const rows = [mine(GAME, 3, 2, true)];
+    const { h, socket } = await setup([COMMITTED(), READY()], ME_PAGE, rows);
+    const pending = call('warapp_wait_for_turn', { timeout_seconds: 30 });
+    const lists = () => h.exchanges.filter((e) => e.request.method === Method.GetMyGames).length;
+    // The list that chose the games, the start check, then the first connect's round: the list is unchanged, so no re-read.
+    await until(() => subscribes(socket).length === 1 && lists() === 2, 'subscribe + the first round');
+    await flush();
+    expect(h.calls).toHaveLength(1);
+    // The turn rolls over in the gap: the list shows the new turn and my seat uncommitted, so the game is re-read.
+    rows[0] = { ...rows[0]!, lastTurn: 2, players: [{ id: ANN_IN_GAME, name: 'Ann', state: 2, committed: false }] };
+    socket.push('0::');
+    const p = payload(await pending);
+    expect(p.status).toBe('your_turn');
+    expect(p.reconnects).toBe(1);
+    expect(lists()).toBe(3);
+    expect(h.calls).toHaveLength(2);
+  }, 5000);
+
   it('keeps waiting when an update is not my turn, then times out', async () => {
     const { h, socket } = await setup([COMMITTED()]);
     // The wait's timeout is a fake timer: it fires only when the test advances it, never under load.
@@ -384,8 +403,9 @@ describe('warapp_wait_for_turn', () => {
     expect(progress[0]).toMatchObject({ progress: 0, total: 600 });
     expect(progress[0]!.message).toMatch(/Waiting for your turn in 1 game/);
     socket.push(`3:::${gameUpdatedHex(GAME)}`);
-    await until(() => progress.length === 2, 'update progress');
-    expect(progress[1]!.message).toMatch(/not your turn there yet/);
+    // #875 item 2: the first connect's round reads the list first, so its re-read may land as its own progress line.
+    await until(() => progress.length >= 2, 'update progress');
+    expect(progress.at(-1)!.message).toMatch(/not your turn there yet/);
     ac.abort();
     await expect(pending).rejects.toThrow();
   });

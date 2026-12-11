@@ -46,7 +46,8 @@ const WRITES = [
 ];
 const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_link_session', 'warapp_record_agreement', 'warapp_record_intel', 'warapp_set_game_note'];
 /** Writes to war.app that change only the account's own state (marking notifications and chat read, #311). */
-const ACCOUNT_WRITES = ['warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_leave_ladder', 'warapp_mark_chat_read', 'warapp_vote_quickmatch_template', 'warapp_watch_forum_thread', 'warapp_set_favorite_tournament'];
+/** #876: warapp_chat_inbox's `mark_read` writes war.app's read marks (the account's own unread state). */
+const ACCOUNT_WRITES = ['warapp_chat_inbox', 'warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_leave_ladder', 'warapp_mark_chat_read', 'warapp_vote_quickmatch_template', 'warapp_watch_forum_thread', 'warapp_set_favorite_tournament'];
 /** Writes to war.app that destroy only the account's own data (deleting notifications, #311). */
 const ACCOUNT_DELETES = ['warapp_delete_mail', 'warapp_delete_notification'];
 /** A write other players see that destroys nothing and is safe to repeat: a reaction on a chat message (#634). */

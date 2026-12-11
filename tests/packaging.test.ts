@@ -662,6 +662,13 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     for (const tool of ungated) expect(list, tool).toMatch(new RegExp(`\`${tool}\`[\\s\\S]{0,200}not confirm-gated`));
   });
 
+  it("#876: the chat inbox's opt-in mark_read is the one read tool that writes war.app's read marks, not confirm-gated", () => {
+    const src = readFileSync(new URL('chat-inbox.ts', toolsDir), 'utf8');
+    expect(src).toMatch(/mark_read: z/);
+    expect(src).not.toMatch(/defineGatedWrite|defineUngatedWrite/);
+    expect(claudeMd()).toMatch(/`warapp_chat_inbox`'s `mark_read: true` \(off by default\) also writes war\.app's read marks,\s+not confirm-gated/);
+  });
+
   it('CLAUDE.md and the skill give the count and name every write', () => {
     for (const [name, text] of [
       ['CLAUDE.md', claudeMd()],
@@ -742,9 +749,10 @@ describe('card plays verified live (#296)', () => {
     // #435: Gift played live 2026-11-23 to a teammate; the territory changed hands and the card left the hand.
     expect(row('Gift')).toMatch(/verified live 2026-11-23/);
     expect(row('Gift')).not.toMatch(/UNVERIFIED/);
-    for (const card of ['Spy, Surveillance', 'Sanctions']) {
-      expect(row(card), card).toMatch(/UNVERIFIED live/);
-    }
+    expect(row('Spy, Surveillance')).toMatch(/UNVERIFIED live/);
+    // #997: the play session reported a Sanctions play verified live 2026-12-10.
+    expect(row('Sanctions')).toMatch(/verified live/);
+    expect(row('Sanctions')).not.toMatch(/UNVERIFIED/);
     const layout = protocol.slice(protocol.indexOf('PlayCard*'), protocol.indexOf('Discard         byte 09'));
     expect(layout).toMatch(/12 Airlift[^;]*;\s*UNVERIFIED live:/);
     expect(layout.slice(layout.indexOf('UNVERIFIED live:'))).not.toContain('Airlift');
@@ -763,7 +771,7 @@ describe('card plays verified live (#296)', () => {
     expect(v9).toMatch(/Airlift[^|]*verified live 2026-11-16/);
     expect(claude).toMatch(/Diplomacy[^.]*verified live 2026-11-18/);
     expect(v9).toMatch(/Diplomacy[^|]*verified live 2026-11-18/);
-    expect(v9).toMatch(/Sanctions[^|]*not yet checked/);
+    expect(v9).toMatch(/Sanctions[^|]*verified live 2026-12-10/);
   });
 });
 

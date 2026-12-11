@@ -146,6 +146,7 @@ export function compactPlan(s: Rec, includeOrders: boolean): Rec {
     conceded: Array.isArray(s.conceded) ? s.conceded.length : 0,
     ...(isRecord(s.commander) ? { commander: s.commander } : {}),
     ...(typeof s.cardsNext === 'string' ? { cardsNext: s.cardsNext } : {}),
+    ...(typeof s.activeCards === 'string' ? { activeCards: s.activeCards } : {}),
     warnings: s.warnings,
     orders: includeOrders ? orders : orders.length,
   };

@@ -72,6 +72,24 @@ import { observedLowWarning } from '../analysis/opponents.js';
 import { statedShiftWarning } from '../analysis/plan/estimates.js';
 import { thinAttacks, thinCheckLines } from '../analysis/plan/thin-strikes.js';
 import { sanctionPercentage } from '../analysis/cards-in-effect.js';
+
+/** #997: my orders the baseline skipped for a Diplomacy card in effect, in one line (order numbers as given). */
+export function diplomacyCheckWarning(
+  log: readonly SimEvent[],
+  me: number,
+  diplomacy: readonly { player: number; untilTurn: number }[],
+  orderNumber: (index: number) => number,
+): string | undefined {
+  const blocked = log.filter((e) => e.player === me && e.limitedBy === 'diplomacy');
+  if (!blocked.length) return undefined;
+  const until = (p: unknown) => diplomacy.find((d) => d.player === p)?.untilTurn;
+  const parts = blocked.map((e) => `order ${orderNumber(e.index)} (territory ${e.from} → ${e.to}, player ${String(e.targetOwner)}: Diplomacy, until turn ${until(e.targetOwner) ?? '?'})`);
+  return (
+    `A Diplomacy card in effect cancels ${blocked.length === 1 ? 'this attack' : 'these attacks'}: ${parts.join('; ')}. The game skips ` +
+    `${blocked.length === 1 ? 'it' : 'them'} and the armies stay, so the test ran ${blocked.length === 1 ? 'it' : 'them'} as doing nothing (#997). ` +
+    "The card is read by a decoder confirmed live once (#163): check the game's card panel."
+  );
+}
 import { CARD_SANCTIONS, sanctionsPlayed } from './sanctions-played.js';
 import type { CommanderAirlift, CommanderSafety } from '../analysis/commander-safety.js';
 import { COMMANDER_SIZING, commanderCheckOn, defaultFoggedCount, foggedAttackersArg, foggedCommanderOn, foggedCommanderText, myLargestStack } from './commander-check.js';
@@ -724,6 +742,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           leader,
           ...(binding.length ? { truces: binding.map((r) => ({ player: r.player, covered: r.coveredMine })) } : {}),
           ...(pacts.length ? { pacts } : {}),
+          // #997: my attacks on a player a Diplomacy card with me covers are skipped by the game, so they never read as
+          // landing. One way only: that player's replies are still tried (the decoder is confirmed live once, #163).
+          ...(effect.diplomacy.length ? { blockedAttacks: effect.diplomacy.map((d) => ({ player: me.id, against: d.player })) } : {}),
         });
         // #274: my commander, by the check warapp_submit_turn refuses on (commander-check.ts): the same
         // opponents, each reply at the larger of its estimate and my income (enemy_deploy only raises it,
@@ -1170,6 +1191,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           // #505: orders that delay the nearest bonus say by how many turns (advice only).
           ...[bonusDelayWarning(belowPlan?.bonusDelay)].filter((w): w is string => w !== undefined),
           ...effect.unsure,
+          // #997: each of my attacks a Diplomacy card cancels, by id.
+          ...[diplomacyCheckWarning(report.baseline.log, me.id, effect.diplomacy, (i) => moveOrderNo[i] ?? i + 1)].filter((w): w is string => w !== undefined),
           ...[claimedCardWarning(claimedUses)].filter((w): w is string => w !== undefined),
           ...unsimulatedCards,
           // #952: a bonus worth 0 or less these orders complete (report only; the game's values, overrides applied).

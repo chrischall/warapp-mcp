@@ -136,6 +136,8 @@ export interface StressInput {
   firstMover?: 'me' | 'opponent';
   /** I play an Order Priority card this turn (my first order runs before everything). */
   orderPriority?: boolean;
+  /** #997: attacks a Diplomacy card in effect cancels (turn-sim's `blockedAttacks`), in the baseline and every reply. */
+  blockedAttacks?: readonly { player: number; against: number }[];
   /** Most replies listed (default {@link DEFAULT_MAX_REPLIES}); `harmful` counts them all. */
   maxReplies?: number;
   /** Also look one turn ahead (`exposedNextTurn`); default `true`. */
@@ -402,6 +404,7 @@ export function stressPlan(input: StressInput): StressReport {
       ...(input.settings ? { settings: input.settings } : {}),
       ...(teams ? { teams } : {}),
       ...(input.orderPriority ? { orderPriority: [me] } : {}),
+      ...(input.blockedAttacks?.length ? { blockedAttacks: input.blockedAttacks } : {}),
     });
 
   const baseline = simulate([], [me]);

@@ -136,6 +136,38 @@ describe('warapp_get_notifications', () => {
     expect(second.next).toBeUndefined();
   });
 
+  // #876 (owner decision 2026-12-10): notifications judge "unchanged" by their own test, never the chat cursor: the
+  // page's ids and unread flags against this connection's previous answer for the same arguments.
+  it('short_if_unchanged: a few fields only when the page is the one this connection last answered', async () => {
+    const s = notificationServer([{ id: '9001', unread: true }, { id: '9002', unread: false }]);
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const first = payload(await h.call('warapp_get_notifications', { short_if_unchanged: true }));
+    expect(first.unchanged).toBeUndefined();
+    expect(first.notifications).toHaveLength(2);
+    const second = payload(await h.call('warapp_get_notifications', { short_if_unchanged: true }));
+    expect(second).toMatchObject({ unchanged: true, unread: 1, total: 2 });
+    expect(second).toHaveProperty('mail');
+    expect(second).not.toHaveProperty('notifications');
+    // A new notification on top: the full answer again.
+    s.state.unshift({ id: '9003', unread: true });
+    const third = payload(await h.call('warapp_get_notifications', { short_if_unchanged: true }));
+    expect(third.unchanged).toBeUndefined();
+    expect((third.notifications as Array<{ id: string }>).map((n) => n.id)).toEqual(['9003', '9001', '9002']);
+    // One marked unread elsewhere: the full answer again.
+    s.state.find((n) => n.id === '9002')!.unread = true;
+    const fourth = payload(await h.call('warapp_get_notifications', { short_if_unchanged: true }));
+    expect(fourth.unchanged).toBeUndefined();
+    expect(fourth.unread).toBe(3);
+  });
+
+  it('short_if_unchanged compares calls with the same arguments only', async () => {
+    const s = notificationServer([{ id: '9001', unread: true }, { id: '9002', unread: false }]);
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    await h.call('warapp_get_notifications', { short_if_unchanged: true });
+    const other = payload(await h.call('warapp_get_notifications', { short_if_unchanged: true, unread_only: true }));
+    expect(other.unchanged).toBeUndefined();
+  });
+
   const ended = (id: string, game: number) => ({ id, title: 'Game "g" has ended. You can now view its history', data: link(game) });
   const keepProfile = (dir: string, game = GAME) => {
     mkdirSync(profileGamesDir(dir), { recursive: true });

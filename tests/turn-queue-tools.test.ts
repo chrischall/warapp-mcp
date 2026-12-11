@@ -144,6 +144,11 @@ describe('compactPlan (#816)', () => {
   it('carries the one-line turns to each next card when the plan has one', () => {
     expect(compactPlan({ ...structured, cardsNext: 'Capturing turns to the next card …' }, false).cardsNext).toBe('Capturing turns to the next card …');
     expect(compactPlan(structured, false)).not.toHaveProperty('cardsNext');
+    // #997: the cards in effect, one line from warapp_plan_turn's structured answer.
+    expect(compactPlan({ ...structured, activeCards: 'Diplomacy 7176543229↔me until turn 5 (relied)' }, false).activeCards).toBe(
+      'Diplomacy 7176543229↔me until turn 5 (relied)',
+    );
+    expect(compactPlan(structured, false)).not.toHaveProperty('activeCards');
   });
 
   it('keeps figures and ids, only the borders that need a decision, and counts what it leaves out', () => {

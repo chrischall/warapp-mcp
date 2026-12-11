@@ -82,6 +82,8 @@ export const CHAT_CHANNELS: readonly ChatChannel[] = ['public', 'team', 'private
 export interface ChatLine {
   /** The message id (web source). */
   id?: string;
+  /** #996: read from GameFeed's chat, which carries no message ids. */
+  fromFeed?: true;
   /** The sender's in-game id; `null` for a system line or when the source named no id. */
   sender: number | null;
   /** GameFeed only: a sender given as a name rather than an id. */
@@ -462,7 +464,7 @@ export function feedChatLines(raw: unknown): ChatLine[] | undefined {
     if (typeof text !== 'string') return undefined;
     const from = pick(item, SENDER_KEYS);
     const id = asInt(from);
-    const line: ChatLine = { sender: id ?? null, text, turn: asInt(pick(item, TURN_KEYS)) ?? null, channel: 'unknown' };
+    const line: ChatLine = { sender: id ?? null, text, turn: asInt(pick(item, TURN_KEYS)) ?? null, channel: 'unknown', fromFeed: true };
     if (id === undefined && typeof from === 'string' && from !== '') line.senderName = from;
     const time = pick(item, TIME_KEYS);
     if (typeof time === 'string' || typeof time === 'number') {

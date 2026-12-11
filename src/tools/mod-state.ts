@@ -196,7 +196,7 @@ async function capturesThisTurn(
   me: number,
   turn: number,
   heldBefore: ReadonlySet<number>,
-): Promise<{ basis: CapturesBasis; captured: Map<number, true | 'attempted'> }> {
+): Promise<{ basis: CapturesBasis; captured: Map<number, true | 'attempted'>; read?: CapturesRead }> {
   const captured = new Map<number, true | 'attempted'>();
   const seen = readSeenTurn(info, game.players);
   const moves = seen?.orders.filter((o) => o.kind === 'move') ?? [];
@@ -205,12 +205,34 @@ async function capturesThisTurn(
     const owner = new Map<number, number | null>();
     for (const o of moves) if (o.result?.attack && o.result.success && o.to !== undefined) owner.set(o.to, o.player);
     for (const [t, p] of owner) if (p === me && !heldBefore.has(t)) captured.set(t, true);
-    return { basis: 'turn-orders', captured };
+    const won = [...new Set(mine.filter((o) => o.result?.attack && o.result.success && o.to !== undefined).map((o) => o.to!))];
+    const read: CapturesRead = {
+      myMoves: mine.length,
+      withResult: mine.filter((o) => o.result).length,
+      attacksWon: won.sort((x, y) => x - y).slice(0, MAX_CAPTURE_IDS),
+      capturedIds: [...captured.keys()].sort((x, y) => x - y).slice(0, MAX_CAPTURE_IDS),
+    };
+    return { basis: 'turn-orders', captured, read };
   }
   const orders = ctx.dataDir ? (await readCachedOrders(ctx.dataDir, game.id, me)).get(turn) : undefined;
   if (!orders) return { basis: 'none', captured };
   for (const m of orders.sent ?? orders.moves) if (!('transferOnly' in m && m.transferOnly) && !heldBefore.has(m.to)) captured.set(m.to, 'attempted');
   return { basis: 'cached-orders', captured };
+}
+
+/** The most territory ids `capturesRead` lists in each list. */
+const MAX_CAPTURE_IDS = 20;
+
+/**
+ * #860 live check (a capture of mine missing from `mine`): what the resolved turn's orders gave — my moves, how many
+ * carried a result, the territories my won attacks entered, and the captures kept (won, the last attack there mine, not
+ * held at the start). Ids only.
+ */
+interface CapturesRead {
+  myMoves: number;
+  withResult: number;
+  attacksWon: number[];
+  capturedIds: number[];
 }
 
 /** My territories at the start of the resolved turn, their armies and every special unit then, and where that came from. */
@@ -401,6 +423,7 @@ export async function readModActivity(
             ...(summary.mineOmitted ? { mineOmitted: summary.mineOmitted } : {}),
             mineBasis: before.basis,
             capturesBasis: captures.basis,
+            ...('read' in captures && captures.read ? { capturesRead: captures.read } : {}),
           }
         : { events: null, eventsNote: 'The board carries no resolved turn (none played yet, or not sent).' }),
       customUnits: units ? units.units : null,
