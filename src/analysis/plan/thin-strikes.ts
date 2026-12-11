@@ -219,3 +219,65 @@ export function thinShortWarning(name: string, s: ThinSizing, need: number | nul
   const taken = need === null ? 'no attack takes it then' : `${need} take it then`;
   return `Attack on ${name}: ${thinLine(s)}: ${taken}, and it sends ${sent} (#970).`;
 }
+
+// #999 (gameplay session 2026-12-10): on a big map, with a third of a 1v1 opponent's frontier in view, the warning above
+// fired on nearly every attack — 1–3-army grabs of 0–1-army territories included — and turn agents learned to skip it.
+// A strike that sends little loses little if the fog holds more than it shows, so the warning scales with the stakes:
+// one sending at most `thinSmallBound(income)` armies (a known amount: never a percentage order) gets no line of its own;
+// those still short are counted in one summary line, and those sending enough say nothing. The rest warn as before.
+
+/** A strike sending at most this many armies is small whatever my income (#999). */
+export const THIN_SMALL_ARMIES = 3;
+/** …or at most this share of my income, rounded down (#999: a tenth is not yet material). */
+export const THIN_SMALL_INCOME_SHARE = 0.1;
+/** …but never more than this many armies: a big income's tenth is no small strike (#999 review: 124 on 1,247). */
+export const THIN_SMALL_MAX = 20;
+/** The summary names at most this many small strikes; the rest are counted. */
+export const THIN_SMALL_LISTED = 8;
+
+/** The most a strike may send and still be small (#999). */
+export const thinSmallBound = (income: number): number =>
+  Math.max(THIN_SMALL_ARMIES, Math.min(THIN_SMALL_MAX, Math.floor(THIN_SMALL_INCOME_SHARE * Math.max(0, income))));
+
+/** Whether a strike sending `sent` (a known amount) is small on an income of `income` (#999). */
+export const isSmallThinStrike = (sent: number, income: number, percent = false): boolean => !percent && sent <= thinSmallBound(income);
+
+/** One small strike short of its thin size, for {@link thinSmallSummary}. */
+export interface SmallThinStrike {
+  territory: number;
+  player: number;
+  sent: number;
+}
+
+/**
+ * The one line for the small strikes short of their thin size (#999); `undefined` with none. `name` names a territory
+ * ("Name (#id)").
+ */
+export function thinSmallSummary(small: readonly SmallThinStrike[], income: number, name: (t: number) => string): string | undefined {
+  if (!small.length) return undefined;
+  const sorted = [...small].sort((a, b) => a.territory - b.territory);
+  const total = sorted.reduce((n, s) => n + s.sent, 0);
+  const players = [...new Set(sorted.map((s) => s.player))].sort((a, b) => a - b);
+  const listed = sorted.slice(0, THIN_SMALL_LISTED).map((s) => `${name(s.territory)} ${s.sent}`);
+  const more = sorted.length > THIN_SMALL_LISTED ? `, and ${sorted.length - THIN_SMALL_LISTED} more` : '';
+  const n = sorted.length;
+  return (
+    `${n} small strike${n === 1 ? '' : 's'} on a thin read (player${players.length === 1 ? '' : 's'} ${players.join(', ')}), ` +
+    `${total} arm${total === 1 ? 'y' : 'ies'} at risk in all: ${listed.join(', ')}${more}. Each sends at most ${thinSmallBound(income)} ` +
+    `(${THIN_SMALL_ARMIES} armies or a tenth of my income, at most ${THIN_SMALL_MAX}) and is short of what the fog may hide, but loses little if it fails (#970, #999).`
+  );
+}
+
+/**
+ * warapp_check_plan's #970 lines for its {@link ThinAttack}s (#999): a line each for the strikes that are not small, then
+ * one summary line for the small ones short of their thin size; a small one sending enough says nothing.
+ */
+export function thinCheckLines(hits: readonly ThinAttack[], income: number, name: (t: number) => string): string[] {
+  const small = hits.filter((a) => isSmallThinStrike(a.sent, income, a.percent));
+  const summary = thinSmallSummary(
+    small.filter((a) => a.need === null || a.sent < a.need),
+    income,
+    name,
+  );
+  return [...hits.filter((a) => !small.includes(a)).map((a) => thinAttackWarning(a, name)), ...(summary ? [summary] : [])];
+}
