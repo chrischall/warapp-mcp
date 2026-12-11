@@ -341,6 +341,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   outcome comes from the reply, the message's reactions after it (`readSetReactionReply`): `confirmed` / `unconfirmed`
   / `accepted` (unreadable) / `unknown` (never resent); the result is name-free (counts per kind and `mine`). Sending
   an image (`UploadSharedImage` 129) is not built: the upload slots are hosted-only and scoped to state bundles.
+- **Games my seat has left (#990, `summarizeMyGames` in `src/my-games.ts`).** A game not finished where my seat's
+  GameInfoPlayer state is neither Playing nor Invited carries `out` (the state's name: `SurrenderAccepted`, `Booted`,
+  `Eliminated`, `EndedByVote`), from the list already read (no request), and goes after every other game whatever its
+  chat. `warapp_my_games`' compact view lists it last and counts `outGames`; its triage view leaves it out (`outLeftOut`)
+  unless `include_out`, where the row's stored plan carries `stale: true` and its `surrenderLine` is dropped (nothing acts
+  on it now). Brief is unchanged.
 - **Mega games: scale and pace (2026-11-23, game 45736172's 97 seats).** Above `LARGE_GAME_OPPONENTS` (16) opponents
   still playing (`src/analysis/scale.ts`, `opponentScope`) only the opponents near me — holding land within `NEAR_STEPS`
   (2) of mine, or (under fog) any in view — get their own rows: the outlook's rows, comparison and evidence (the rest
