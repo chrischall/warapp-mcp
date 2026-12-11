@@ -183,8 +183,10 @@ export function tripwireWarnings(
   });
 }
 
-/** The headroom table on these orders, never throwing (an empty table when the board cannot be carried out). */
-/** #1048: {@link safeHeadroom} in the plan pool (a worker thread), so a large table never holds other calls. A stop throws. */
+/**
+ * #1048: {@link safeHeadroom} in the plan pool (a worker thread), so a large table never holds other calls. An empty
+ * table when the board cannot be carried out; a stop (the signal, or the call cancelled) throws `PlanStopped`.
+ */
 export async function safeHeadroomOffThread(input: HeadroomInput, signal?: AbortSignal): Promise<HeadroomRow[]> {
   try {
     return await planPool().run('headroomTable', input, signal ? { signal } : {});
@@ -194,6 +196,7 @@ export async function safeHeadroomOffThread(input: HeadroomInput, signal?: Abort
   }
 }
 
+/** The headroom table on these orders, never throwing (an empty table when the board cannot be carried out). */
 export function safeHeadroom(input: HeadroomInput): HeadroomRow[] {
   try {
     return headroomTable(input);

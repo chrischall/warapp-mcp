@@ -522,14 +522,14 @@ describe('warapp_turn_queue (#816)', () => {
 });
 
 describe('#1048: a long queue stops when it is given up on', () => {
-  it('a timed-out game stops its plan at once: the plan pool sees the game abandoned', async () => {
+  it.each(['planTurn', 'headroomTable'])('a timed-out game stops its %s job at once: the plan pool sees the game abandoned', async (slow) => {
     turnQueueTiming.secondMs = 60;
     let abandoned = 0;
     const real = inProcessPlanPool();
-    // A plan that never ends on its own (a huge map): it settles only when the queue gives up on the game.
+    // A job that never ends on its own (a huge map): it settles only when the queue gives up on the game.
     const stuck: PlanPool = {
       run: ((kind: string, input: unknown, o: { signal?: AbortSignal } = {}) =>
-        kind !== 'planTurn'
+        kind !== slow
           ? (real.run as (k: string, i: unknown, o?: object) => Promise<unknown>)(kind, input, o)
           : new Promise((_, reject) =>
               o.signal?.addEventListener('abort', () => {

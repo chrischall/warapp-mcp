@@ -3575,7 +3575,6 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       const { graph, seen, award, board, mover, rules, hand, myHand, myCards, teamClaimed, handUnknown, handEmpty, inGame, cards, income, trend, tracks } = setup;
       const { settings, outlookInput, truces, effect, sanction, estimates } = setup;
       let { outlook } = setup;
-      // #1048: let the loop run (other calls, the caller's timeout) before and after the planner, and stop if given up.
       // #1048: the plan runs in the plan pool's worker thread, so other calls are answered meanwhile, and a stop (the
       // turn queue gave up on the game, or the client cancelled) ends it at once.
       const plan = await planPool().run('planTurn', setup.input, pre.signal ? { signal: pre.signal } : {});
@@ -3978,7 +3977,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         ...(setup.teams ? { teams: setup.teams } : {}),
         ...(mover.firstMover !== undefined && mover.verified ? { firstMover: mover.firstMover } : {}),
         ...(advised ? { orderPriority: true } : {}),
-      });
+      }, pre.signal);
       // #698: the low end of next income — the conceded borders and those the headroom says fall to less than
       // their opponent's own estimate gone (report only; kept in the decision log to be scored against the outcome).
       const incomeLow = nextIncomeLow({
