@@ -132,6 +132,8 @@ export interface BoardCtx {
   cardArmies: number;
   /** The income change (#70, #85) from holding `after` instead of what I held at the start. */
   incomeGain: (after: ReadonlySet<number>) => number;
+  /** {@link incomeGain} of my land at the start with `added` brought in and `removed` taken away: no set built. */
+  incomeGainWith: (added: Iterable<number>, removed?: Iterable<number>) => number;
   nextIncomeWith: (gain: number) => number;
   incomeAfter: (after: ReadonlySet<number>) => number;
   armiesOf: (id: number) => number;

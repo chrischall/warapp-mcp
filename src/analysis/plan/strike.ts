@@ -211,6 +211,8 @@ export function finishOffHelper(pc: PlanCtx, ps: PlanState, book: DeployBook, th
       reachOn.get(t)! < deployP ? `the ~${reachOn.get(t)!} of its deploy that can reach it (Local Deployment)` : `its full ${deployText}`;
     const start = checkpoint(ts);
     if (ts.some((t) => captureCost(defenceAt(t), s) === null)) return false;
+    /** My territories beside any of `ts`, in `mine`'s order: the only ones an attempt's leftover targets can face. */
+    const besideTs = mine.filter((x) => neighborsOf(g, x).some((n) => ts.includes(n)));
     /**
      * Reserve the holds for an attempt that leaves `stay` unattacked. Holds against other
      * players (and against `stay`) worth paying for (rule 1a's CONCEDE_FACTOR test) come
@@ -369,8 +371,9 @@ export function finishOffHelper(pc: PlanCtx, ps: PlanState, book: DeployBook, th
         const freed = [...attackers].every((x) => !neighborsOf(g, x).some((n) => left.includes(n)));
         // What stays unattacked: a border that attacks nothing but faces it must still have its
         // hold funded, or the captures cost a border worth holding.
+        // (`left` is part of `ts`, so only `besideTs` can face it: every sizing asked all of my land before.)
         const unfunded = ours.length
-          ? mine.some((x) => {
+          ? besideTs.some((x) => {
               if (attackers.has(x) || !neighborsOf(g, x).some((n) => left.includes(n))) return false;
               const h = holdCostAt(x, (n) => captured.has(n));
               return h !== null && h.cost > (funded.get(x) ?? 0);

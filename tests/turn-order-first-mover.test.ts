@@ -6,6 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetDefaultPlans } from '../src/analysis/below-plan.js';
 import { planTurn } from '../src/analysis/planner.js';
 import { stressPlan } from '../src/analysis/stress.js';
 import { firstMoverUnknownWhy } from '../src/tools/turn.js';
@@ -14,6 +15,7 @@ import type { PlanCtx } from '../src/analysis/plan/state.js';
 import { recordSeenTurn } from '../src/decision-log.js';
 import { readFirstMover } from '../src/move-order.js';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
+import { resetPlanMemo } from '../src/plan-jobs.js';
 import { Method } from '../src/protocol/methods.js';
 import type { SeenOrder } from '../src/turn-orders.js';
 import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
@@ -34,6 +36,9 @@ let h: Harness | undefined;
 afterEach(async () => {
   await h?.harness.close();
   h = undefined;
+  // The spies count calls: a plan or stress test kept from an earlier test (src/plan-memo.ts) would make none.
+  resetPlanMemo();
+  resetDefaultPlans();
 });
 
 const GAME = 12345678;

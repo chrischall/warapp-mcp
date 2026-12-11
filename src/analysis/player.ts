@@ -48,7 +48,14 @@ interface BonusMembers {
   /** Its territories, member bonuses flattened ({@link bonusTerritories}). */
   territories: readonly number[];
 }
-const inIdOrder = new WeakMap<MapGraph, { from: readonly Bonus[]; count: number; sorted: readonly BonusMembers[] }>();
+interface BonusOrder {
+  from: readonly Bonus[];
+  count: number;
+  sorted: readonly BonusMembers[];
+  /** By territory, the places in `sorted` of the bonuses it is a member of (ascending). */
+  byMember: ReadonlyMap<number, readonly number[]>;
+}
+const inIdOrder = new WeakMap<MapGraph, BonusOrder>();
 
 /**
  * A graph's bonuses in id order, each with its territories, remembered per graph: the pick
@@ -56,16 +63,26 @@ const inIdOrder = new WeakMap<MapGraph, { from: readonly Bonus[]; count: number;
  * and looking each one's territories up every time was a quarter of it. Built again when the
  * map's bonus list is replaced or changes length.
  */
-function bonusesInIdOrder(g: MapGraph): readonly BonusMembers[] {
+function bonusOrder(g: MapGraph): BonusOrder {
   const from = g.map.bonuses;
   const hit = inIdOrder.get(g);
-  if (hit && hit.from === from && hit.count === from.length) return hit.sorted;
+  if (hit && hit.from === from && hit.count === from.length) return hit;
   const sorted = [...from]
     .sort((x, y) => x.id - y.id)
     .map((bonus) => ({ bonus, territories: bonusTerritories(g, bonus.id) }));
-  inIdOrder.set(g, { from, count: from.length, sorted });
-  return sorted;
+  const byMember = new Map<number, number[]>();
+  sorted.forEach(({ territories: ts }, i) => {
+    for (const t of ts) {
+      const list = byMember.get(t);
+      if (!list) byMember.set(t, [i]);
+      else if (list[list.length - 1] !== i) list.push(i);
+    }
+  });
+  const made = { from, count: from.length, sorted, byMember };
+  inIdOrder.set(g, made);
+  return made;
 }
+const bonusesInIdOrder = (g: MapGraph): readonly BonusMembers[] => bonusOrder(g).sorted;
 
 /**
  * THE income rule (#85): every income figure — warapp_plan_turn's income, warapp_submit_turn's
@@ -91,6 +108,89 @@ export function boardIncome(g: MapGraph, held: ReadonlySet<number>, rules: Incom
   }
   const total = Math.max(0, territoryIncome(territories, rules.base, rules.per) + bonuses.reduce((s, b) => s + b.value, 0));
   return { base: rules.base, perTerritory, bonuses, total };
+}
+
+/** The income of one set of territories, kept so the income of a set a few territories away is cheap to read. */
+export interface IncomeFrom {
+  /** {@link boardIncome}'s `total` for the base. */
+  readonly total: number;
+  /**
+   * {@link boardIncome}'s `total` for the base with the territories of `added` it lacks brought in and those of
+   * `removed` it holds taken away (a territory in both: taken away when the base holds it, brought in when not).
+   */
+  with(added: Iterable<number>, removed?: Iterable<number>): number;
+}
+
+const NO_PLACES: readonly number[] = Object.freeze([]) as readonly number[];
+
+/**
+ * THE income rule ({@link boardIncome}) for `base` and for sets near it: `with` answers exactly `boardIncome`'s
+ * total for the changed set, reading only the bonuses the changed territories are in. The planner asks for the
+ * income of "my land and this turn's captures, with one more territory" tens of thousands of times a plan; building
+ * that set and asking every bonus on the map each time was a tenth of a plan on a large map. `base` and the map's
+ * bonus values must not change while it is in use (the values are read when it is made). The sum is `boardIncome`'s
+ * own: when every value is a whole number the held bonuses' values add up the same in any order, so the change is
+ * applied to the base's sum; otherwise the bonuses held are added again in id order, as `boardIncome` adds them.
+ */
+export function incomeFrom(g: MapGraph, base: ReadonlySet<number>, rules: IncomeRules): IncomeFrom {
+  const { sorted, byMember } = bonusOrder(g);
+  const values = sorted.map(({ bonus }) => bonus.value);
+  const held = sorted.map(({ territories: ts }) => ts.length > 0 && ts.every((t) => base.has(t)));
+  let count = 0;
+  for (const t of base) if (g.territoryById.has(t)) count++;
+  let sum = 0;
+  let size = 0;
+  let whole = true;
+  values.forEach((v, i) => {
+    if (held[i]) sum += v;
+    if (Number.isSafeInteger(v)) size += Math.abs(v);
+    else whole = false;
+  });
+  // Every partial sum of whole values this small is exact, whatever the order.
+  whole &&= size <= Number.MAX_SAFE_INTEGER;
+  const totalOf = (territories: number, bonuses: number) =>
+    Math.max(0, territoryIncome(territories, rules.base, rules.per) + bonuses);
+  return {
+    total: totalOf(count, sum),
+    with(added, removed) {
+      let n = count;
+      const out = new Set<number>();
+      if (removed)
+        for (const t of removed)
+          if (base.has(t) && !out.has(t)) {
+            out.add(t);
+            if (g.territoryById.has(t)) n--;
+          }
+      const brought = new Set<number>();
+      for (const t of added)
+        if (!base.has(t) && !brought.has(t)) {
+          brought.add(t);
+          if (g.territoryById.has(t)) n++;
+        }
+      /** The places in `sorted` of the bonuses held in the changed set but not in the base, or the reverse. */
+      const flipped = new Set<number>();
+      for (const t of out) for (const i of byMember.get(t) ?? NO_PLACES) if (held[i]) flipped.add(i);
+      if (brought.size) {
+        const holds = (m: number) => brought.has(m) || (base.has(m) && !out.has(m));
+        const tried = new Set<number>();
+        for (const t of brought)
+          for (const i of byMember.get(t) ?? NO_PLACES) {
+            if (tried.has(i)) continue;
+            tried.add(i);
+            if (sorted[i]!.territories.every(holds)) flipped.add(i);
+          }
+      }
+      if (!flipped.size) return totalOf(n, sum);
+      let bonuses = 0;
+      if (whole) {
+        bonuses = sum;
+        for (const i of flipped) bonuses += held[i] ? -values[i]! : values[i]!;
+      } else {
+        for (let i = 0; i < values.length; i++) if (held[i] !== flipped.has(i)) bonuses += values[i]!;
+      }
+      return totalOf(n, bonuses);
+    },
+  };
 }
 
 /**

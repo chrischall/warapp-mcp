@@ -162,6 +162,39 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   transfers, staging, top-ups — guarded: my commander's, a held bonus's member, or (#291) a territory whose loss opens
   held bonuses, so the gate behind a conceded border keeps a hold; #257's step into that conceded border cuts the reach
   through it and is not blocked): change it there, and `exposedNextTurn` and the planner move together.
+- **My orders are resolved once; each reply runs again only what it can meet (`prepareTurn` / `withOthers` /
+  `turnAfter`, `src/analysis/turn-sim.ts`).** The stress test, the headroom table and the look-ahead each resolve the
+  same turn hundreds of times with one opponent's orders added. `simulateTurn` now makes a territory's cell only when
+  an order, deploy or card reaches it (the result still lists every territory), and `prepareTurn` resolves one player's
+  orders alone, keeping per order whether it moved armies (its slot in the zigzag) and the groups of orders linked by a
+  shared territory (union-find over each order's from and to). `withOthers` then resolves the turn with other players'
+  deploys and orders by running only the groups those touch; every other order of mine just takes its slot as it did
+  alone, so the interleaving is the whole turn's. It answers a `TurnPatch`: `at(id)`, `touched` (every other territory
+  ended as with my orders alone), the log of what ran again, and the assumptions those rested on. Exact, not an
+  estimate: `tests/analysis/turn-replay.test.ts` compares it with `simulateTurn` on the golden boards under every
+  option, and `setTurnReplay(false)` forces the whole turn. Resolved whole instead (`whole: true`): a commander
+  anywhere on the board (its death turns a player's land neutral: the one effect that reaches past an order's own two
+  territories) or any card play of mine. `turnAfter` is the next turn on a patch's board (the look-ahead's second
+  step), reading only where its orders reach. `stressPlan`'s `judge` reads a reply's cost from `touched` (losses,
+  broken bonuses, army deltas against the baseline), with each territory's held bonuses, each player's stacks and the
+  largest stack beside each of my territories indexed once. On the benchmark's 1,295-territory board: stress test
+  ~200 ms → ~8 ms, headroom table ~600 ms → ~30 ms. `tests/analysis/checks-golden.test.ts` pins both reports by hash
+  (`CHECKS_GOLDEN_UPDATE=1` only on a change meant to move them).
+- **The planner looks things up instead of scanning the map (answers unchanged: golden 0 of 6253).** One plan asked
+  every bonus on the map the same questions tens of thousands of times. Now: `bonusesContaining` / `bonusesWithAny` /
+  `bonusesTouching` (`src/analysis/bonuses.ts`, per graph) give the bonuses a territory, or any of a set, is in —
+  `protectedValue`, the #593 hubs, the breach price and rule 1c's garrison read only those; `cutVertices`
+  (`src/analysis/graph.ts`, Tarjan's articulation points) says once per holdings which of my territories split my land,
+  so #235's cut-off walk runs only for those; `incomeFrom` (`src/analysis/player.ts`) keeps the income rule's sum for
+  my land at the start and answers a set a few territories away from the bonuses those are in (`gainWith`,
+  `keptIncome` / `keptIncomeNow`: `PlanCtx.incomeGainWith`), adding whole values to the kept sum and any others again
+  in id order, as `boardIncome` does; the finish-off's sizing search asks only my land beside its targets. Each is
+  checked against the scan it replaces in `tests/analysis/graph-indexes.test.ts`. The opponents' deploy estimates
+  are made once per `planTurn` call for the same board, tracks and settings (`planEstimates`, a `callMemo` of
+  `src/analysis/plan/call-memo.ts`: kept by the identity of what they are read from, dropped when the call returns;
+  every pass shares the answer, so nothing may change it — the whole suite passes with it frozen). On the benchmark's
+  1,295-territory board a plan takes 0.55–1.86 s → 0.29–0.88 s; what is left is the finish-off's exhaustive sizing
+  (about a third) and the planner's 6–18 passes.
 - **Airlifts are first-class (owner request 2026-11-24).** `turn-sim.ts` takes `airlifts` (phase 43: after every
   deploy, before every move; what lands is marked moved), `stressPlan` and the look-ahead pass them through, and
   `warapp_check_plan` tries every reply on the board the Airlifts leave (no longer "ignored"). `warapp_submit_turn`

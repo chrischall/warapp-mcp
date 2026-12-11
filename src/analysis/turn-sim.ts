@@ -313,7 +313,53 @@ function* zigzag(players: readonly number[]): Generator<number> {
   }
 }
 
+/**
+ * One player's orders that are only counted, not run again: the orders outside `cone` cannot meet anything the other
+ * players do this turn, so each takes its slot (or none) as it did when that player's orders ran alone (`moved`).
+ */
+interface Replay {
+  player: number;
+  /** The orders that are run, ascending; `runs` is the same set. */
+  cone: readonly number[];
+  runs: (index: number) => boolean;
+  moved: readonly boolean[];
+  /** That player's deploys, summed per territory: they are not in the input's `deploys`. */
+  deployed: ReadonlyMap<number, number>;
+  /** Territories added to the board for this run (looked up before the board's). */
+  extra?: ReadonlyMap<number, SimTerritory>;
+}
+
+/** A board to start from, read one territory at a time. */
+interface StartBoard {
+  get(id: number): SimTerritory | undefined;
+  keys(): Iterable<number>;
+}
+
+interface Resolved {
+  /** Every territory an order, a deploy or a card play reached; the rest ended as they started. */
+  cells: Map<number, Cell>;
+  log: SimEvent[];
+  exact: boolean;
+  assumptions: string[];
+  eliminated: number[];
+}
+
+const plain = (c: SimTerritory): SimTerritory => ({ owner: c.owner, armies: c.armies, ...(c.commander !== undefined ? { commander: c.commander } : {}) });
+
 export function simulateTurn(input: SimInput): SimResult {
+  const start = input.start ?? simTerritories(input.board);
+  const r = resolve(input, start);
+  const territories = new Map<number, SimTerritory>();
+  for (const [id, t] of start) territories.set(id, plain(r.cells.get(id) ?? t));
+  return { territories, log: r.log, exact: r.exact, assumptions: r.assumptions, eliminated: r.eliminated };
+}
+
+/**
+ * The turn itself, on `start` (the input's own `start` and `board` are not read). `record`, when given, is filled per
+ * order of the first player listed with whether it moved armies; `replay` runs only part of one player's orders (see
+ * {@link Replay}).
+ */
+function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?: Replay): Resolved {
   const s = input.settings ?? {};
   const off = s.offensiveKillRate ?? DEFAULT_OFFENSIVE_KILL_RATE;
   const def = s.defensiveKillRate ?? DEFAULT_DEFENSIVE_KILL_RATE;
@@ -324,24 +370,33 @@ export function simulateTurn(input: SimInput): SimResult {
     owner === player ||
     (typeof owner === 'number' && teams !== undefined && teams.get(owner) !== undefined && teams.get(owner) === teams.get(player));
 
+  const extra = replay?.extra;
+  const startOf = (id: number): SimTerritory | undefined => extra?.get(id) ?? start.get(id);
+  // A territory's cell is made when something first reaches it: most of a large board is never touched.
   const cells = new Map<number, Cell>();
-  const ownerAtStart = new Map<number, SimOwner>();
-  for (const [id, t] of input.start ?? simTerritories(input.board)) {
-    cells.set(id, { ...t, moved: 0, out: 0, lost: 0, attacked: 0 });
-    ownerAtStart.set(id, t.owner);
-  }
+  const cellOf = (id: number): Cell | undefined => {
+    let c = cells.get(id);
+    if (c === undefined) {
+      const t = startOf(id);
+      if (t === undefined) return undefined;
+      c = { ...t, moved: 0, out: 0, lost: 0, attacked: 0 };
+      if (replay) c.armies += replay.deployed.get(id) ?? 0;
+      cells.set(id, c);
+    }
+    return c;
+  };
   const assumptions = new Set<string>();
   const eliminated: number[] = [];
   const log: SimEvent[] = [];
 
   for (const d of input.deploys) {
-    const c = cells.get(d.territoryId);
+    const c = cellOf(d.territoryId);
     if (c && c.owner === d.player && d.armies > 0) c.armies += d.armies;
   }
 
   // Phase 30: the Bombs. The target keeps round-half-down(armies / 2), i.e. half rounded down.
   for (const b of input.bombs ?? []) {
-    const c = cells.get(b.target);
+    const c = cellOf(b.target);
     if (!c || c.owner === 'unknown' || c.owner === b.player) continue;
     c.armies = Math.floor(c.armies / 2);
     c.moved = Math.min(c.moved, c.armies);
@@ -357,14 +412,14 @@ export function simulateTurn(input: SimInput): SimResult {
   };
   // Phase 37: the Emergency Blockades.
   for (const w of input.abandons ?? []) {
-    const c = cells.get(w.target);
+    const c = cellOf(w.target);
     if (c && c.owner !== 'unknown') wall(c, w.multiplier);
   }
 
   // Phase 43: the Airlifts, after every deploy. What lands cannot move again this turn.
   for (const a of input.airlifts ?? []) {
-    const src = cells.get(a.from);
-    const dst = cells.get(a.to);
+    const src = cellOf(a.from);
+    const dst = cellOf(a.to);
     if (!src || !dst || a.from === a.to || src.owner !== a.player || !friendly(dst.owner, a.player)) continue;
     const sent = Math.max(0, Math.min(Math.floor(a.armies), src.armies));
     src.armies -= sent;
@@ -382,6 +437,7 @@ export function simulateTurn(input: SimInput): SimResult {
   const eliminate = (player: number): void => {
     if (eliminated.includes(player)) return;
     eliminated.push(player);
+    for (const id of start.keys()) cellOf(id);
     for (const c of cells.values()) {
       if (c.owner === player) {
         c.owner = 'neutral';
@@ -404,10 +460,10 @@ export function simulateTurn(input: SimInput): SimResult {
       log.push({ ...base, sent: 0, kind: 'none', result: 'skipped', reason, ...(limit ? { limitedBy: limit } : {}) });
       return false;
     };
-    const src = cells.get(o.from);
-    const dst = cells.get(o.to);
+    const src = cellOf(o.from);
+    const dst = cellOf(o.to);
     if (!src || src.owner !== player) {
-      if (src && ownerAtStart.get(o.from) === player) assumptions.add(ASSUME_SOURCE_LOST);
+      if (src && startOf(o.from)?.owner === player) assumptions.add(ASSUME_SOURCE_LOST);
       return skip('source-lost');
     }
     if (!dst || !neighborsOf(input.graph, o.from).includes(o.to)) return skip('not-adjacent');
@@ -532,33 +588,252 @@ export function simulateTurn(input: SimInput): SimResult {
   const players = [...drawn.filter((p) => priority.has(p)), ...drawn.filter((p) => !priority.has(p))];
 
   /** Run that player's next order that moves armies (orders that move none take no slot). */
+  const recorded = record ? input.orders[0]?.player : undefined;
   const takeSlot = (player: number): void => {
     const q = queues.get(player);
     if (!q || eliminated.includes(player)) return;
     while (q.next < q.orders.length) {
       const index = q.next++;
-      if (execute(player, index, q.orders[index]!)) return;
+      const moved = replay && player === replay.player && !replay.runs(index) ? replay.moved[index] === true : execute(player, index, q.orders[index]!);
+      if (record && player === recorded) record[index] = moved;
+      if (moved) return;
       if (eliminated.includes(player)) return;
     }
   };
   const pending = (): boolean => players.some((p) => !eliminated.includes(p) && queues.get(p)!.next < queues.get(p)!.orders.length);
+  const replayed = replay ? queues.get(replay.player) : undefined;
+  const othersLeft = (): boolean => players.some((p) => p !== replay?.player && queues.get(p)!.next < queues.get(p)!.orders.length);
 
   if (players.length) {
     for (const p of zigzag(players)) {
       if (!pending()) break;
+      if (replay && replayed && !othersLeft()) {
+        // Only the replayed player's orders are left, so nothing interleaves any more: those that are run go in turn.
+        for (const index of replay.cone) if (index >= replayed.next) execute(replay.player, index, replayed.orders[index]!);
+        replayed.next = replayed.orders.length;
+        break;
+      }
       takeSlot(p);
     }
   }
 
   // Phase 60: the Blockades, after every move, only while their player still holds the territory.
   for (const w of input.blockades ?? []) {
-    const c = cells.get(w.target);
+    const c = cellOf(w.target);
     if (c && c.owner === w.player) wall(c, w.multiplier);
   }
 
+  return { cells, log, exact, assumptions: [...assumptions], eliminated };
+}
+
+/**
+ * One player's turn resolved with nobody else moving ({@link prepareTurn}), kept so that the same turn with other
+ * players' orders added ({@link withOthers}) is resolved by running again only the orders theirs can meet.
+ */
+export interface PreparedTurn {
+  readonly player: number;
+  /** The turn with that player's orders alone: `simulateTurn` on them. */
+  readonly result: SimResult;
+  /** @internal */
+  readonly input: SimInput;
+  /** @internal */
+  readonly start: ReadonlyMap<number, SimTerritory>;
+  /** @internal Present when the turn can be replayed in part (no commander on the board, no card play). */
+  readonly replay?: {
+    moved: readonly boolean[];
+    deployed: ReadonlyMap<number, number>;
+    /** Territory → the group of that player's orders it is linked to, by any chain of orders sharing a territory. */
+    groupOf: ReadonlyMap<number, number>;
+    /** Each order's group, and each group's orders ascending. */
+    groupOfOrder: readonly number[];
+    orders: readonly (readonly number[])[];
+  };
+}
+
+/** The same turn with other players' orders added: what {@link withOthers} answers. */
+export interface TurnPatch {
+  /** A territory at the end of the turn. */
+  at(id: number): SimTerritory | undefined;
+  /** The territories that may have ended otherwise than with the player's orders alone; every other one ended as there. */
+  touched: readonly number[];
+  /**
+   * The other players' orders, and those of the prepared player's that were run again, in the order the turn reached
+   * them. Its other orders went as they did alone (the prepared `result.log`); when `whole`, they are all here.
+   */
+  log: SimEvent[];
+  /** The unstated rules those orders rested on (the prepared result's hold for the rest). */
+  assumptions: string[];
+  eliminated: number[];
+  /** The turn was resolved whole (a commander on the board, or a card play): nothing was replayed. */
+  whole: boolean;
+  /** @internal Every territory, when the turn was resolved whole. */
+  territories?: Map<number, SimTerritory>;
+}
+
+let replayOn = true;
+/** Test seam: `false` makes every prepared turn resolve whole, as `simulateTurn` would. */
+export function setTurnReplay(on: boolean): void {
+  replayOn = on;
+}
+
+export function prepareTurn(a: Omit<SimInput, 'orders' | 'moveOrder'> & { player: number; orders: readonly SimOrder[] }): PreparedTurn {
+  const { player, orders, ...rest } = a;
+  const start = a.start ?? simTerritories(a.board);
+  const input: SimInput = { ...rest, start, orders: [{ player, orders }], moveOrder: [player] };
+  const moved: boolean[] = orders.map(() => false);
+  const r = resolve(input, start, moved);
   const territories = new Map<number, SimTerritory>();
-  for (const [id, c] of cells) {
-    territories.set(id, { owner: c.owner, armies: c.armies, ...(c.commander !== undefined ? { commander: c.commander } : {}) });
+  for (const [id, t] of start) territories.set(id, plain(r.cells.get(id) ?? t));
+  const result: SimResult = { territories, log: r.log, exact: r.exact, assumptions: r.assumptions, eliminated: r.eliminated };
+  const cards = (a.bombs?.length ?? 0) + (a.abandons?.length ?? 0) + (a.blockades?.length ?? 0) + (a.airlifts?.length ?? 0);
+  if (!replayOn || cards > 0 || [...start.values()].some((t) => t.commander !== undefined)) return { player, result, input, start };
+
+  // The groups of orders that can affect one another: orders that share a territory, through any chain of them.
+  const parent = new Map<number, number>();
+  const find = (x: number): number => {
+    let root = x;
+    while (parent.get(root) !== root) root = parent.get(root)!;
+    while (parent.get(x) !== root) {
+      const next = parent.get(x)!;
+      parent.set(x, root);
+      x = next;
+    }
+    return root;
+  };
+  for (const o of orders) {
+    for (const t of [o.from, o.to]) if (!parent.has(t)) parent.set(t, t);
+    parent.set(find(o.from), find(o.to));
   }
-  return { territories, log, exact, assumptions: [...assumptions], eliminated };
+  const ids = new Map<number, number>();
+  const groupOf = new Map<number, number>();
+  const groups: number[][] = [];
+  for (const t of parent.keys()) {
+    const root = find(t);
+    let g = ids.get(root);
+    if (g === undefined) {
+      g = groups.length;
+      ids.set(root, g);
+      groups.push([]);
+    }
+    groupOf.set(t, g);
+  }
+  const groupOfOrder = orders.map((o) => groupOf.get(o.from)!);
+  for (const [i, g] of groupOfOrder.entries()) groups[g]!.push(i);
+  const deployed = new Map<number, number>();
+  for (const d of a.deploys) {
+    if (start.get(d.territoryId)?.owner === d.player && d.armies > 0) deployed.set(d.territoryId, (deployed.get(d.territoryId) ?? 0) + d.armies);
+  }
+  return { player, result, input, start, replay: { moved, deployed, groupOf, groupOfOrder, orders: groups } };
+}
+
+/**
+ * The prepared turn with other players' deploys and orders added, exactly as `simulateTurn` resolves all of it
+ * (`moveOrder` names every player). `graph` and `start` add territories to the board for this run (the headroom
+ * table's filler orders run between two territories off the map); `start`'s must hold no commander.
+ */
+export function withOthers(
+  p: PreparedTurn,
+  others: {
+    deploys: readonly SimDeploy[];
+    orders: readonly { player: number; orders: readonly SimOrder[] }[];
+    moveOrder: readonly number[];
+    graph?: MapGraph;
+    start?: ReadonlyMap<number, SimTerritory>;
+  },
+): TurnPatch {
+  const mine = p.input.orders[0]!;
+  const orders = [mine, ...others.orders];
+  const rp = p.replay;
+  if (!rp || others.orders.some((o) => o.player === p.player)) {
+    const full = simulateTurn({
+      ...p.input,
+      ...(others.graph ? { graph: others.graph } : {}),
+      ...(others.start ? { start: new Map([...p.start, ...others.start]) } : {}),
+      deploys: [...p.input.deploys, ...others.deploys],
+      orders,
+      moveOrder: others.moveOrder,
+    });
+    return {
+      at: (id) => full.territories.get(id),
+      touched: [...full.territories.keys()],
+      log: full.log,
+      assumptions: full.assumptions,
+      eliminated: full.eliminated,
+      whole: true,
+      territories: full.territories,
+    };
+  }
+  // What the other players' orders and deploys reach, and with it every order of mine linked to that.
+  const groups = new Set<number>();
+  const seed = (t: number): void => {
+    const g = rp.groupOf.get(t);
+    if (g !== undefined) groups.add(g);
+  };
+  for (const d of others.deploys) seed(d.territoryId);
+  for (const side of others.orders) {
+    for (const o of side.orders) {
+      seed(o.from);
+      seed(o.to);
+    }
+  }
+  const cone = groups.size === 1 ? rp.orders[[...groups][0]!]! : [...groups].flatMap((g) => rp.orders[g]!).sort((x, y) => x - y);
+  const r = resolve(
+    { ...p.input, ...(others.graph ? { graph: others.graph } : {}), deploys: others.deploys, orders, moveOrder: others.moveOrder },
+    p.start,
+    undefined,
+    { player: p.player, cone, runs: (i) => groups.has(rp.groupOfOrder[i]!), moved: rp.moved, deployed: rp.deployed, ...(others.start ? { extra: others.start } : {}) },
+  );
+  const after = new Map<number, SimTerritory>();
+  for (const [id, c] of r.cells) after.set(id, plain(c));
+  return {
+    at: (id) => after.get(id) ?? p.result.territories.get(id) ?? others.start?.get(id),
+    touched: [...after.keys()],
+    log: r.log,
+    assumptions: r.assumptions,
+    eliminated: r.eliminated,
+    whole: false,
+  };
+}
+
+/**
+ * The next turn on the board a patch leaves: exactly `simulateTurn` with that board as its `start` and the prepared
+ * turn's graph, settings and teams (no card play, no Order Priority), read only where the orders reach.
+ */
+export function turnAfter(
+  p: PreparedTurn,
+  patch: TurnPatch,
+  next: { deploys: readonly SimDeploy[]; orders: readonly { player: number; orders: readonly SimOrder[] }[]; moveOrder: readonly number[] },
+): TurnPatch {
+  const input: SimInput = {
+    graph: p.input.graph,
+    board: p.input.board,
+    deploys: next.deploys,
+    orders: next.orders,
+    moveOrder: next.moveOrder,
+    ...(p.input.settings ? { settings: p.input.settings } : {}),
+    ...(p.input.teams ? { teams: p.input.teams } : {}),
+  };
+  if (patch.territories) {
+    const full = simulateTurn({ ...input, start: patch.territories });
+    return {
+      at: (id) => full.territories.get(id),
+      touched: [...full.territories.keys()],
+      log: full.log,
+      assumptions: full.assumptions,
+      eliminated: full.eliminated,
+      whole: true,
+      territories: full.territories,
+    };
+  }
+  const r = resolve(input, { get: patch.at, keys: () => p.start.keys() });
+  const after = new Map<number, SimTerritory>();
+  for (const [id, c] of r.cells) after.set(id, plain(c));
+  return {
+    at: (id) => after.get(id) ?? patch.at(id),
+    touched: [...new Set([...patch.touched, ...after.keys()])],
+    log: r.log,
+    assumptions: r.assumptions,
+    eliminated: r.eliminated,
+    whole: false,
+  };
 }

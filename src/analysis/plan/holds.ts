@@ -766,7 +766,7 @@ export function heldBonusUnits(
   hb: HoldBook,
   prev: HoldsUpTo2,
 ) {
-  const { g, paybackTurns, label, bonusName, incomeAfter, toTake } = pc;
+  const { g, mineSet, paybackTurns, label, bonusName, incomeGainWith, nextIncomeWith, toTake } = pc;
   const { warnings, rationale, locked } = ps;
   const { deploy, undeploy, pools, roomAt, stakeAt, hubWorthOf, hubsAt } = book;
   const local = pools !== null && pools.bonuses.length > 0;
@@ -781,14 +781,42 @@ export function heldBonusUnits(
    * concedes (it does not plan to hold them, so the bonuses they break do not pay for anything).
    * R3, rule 4d and the frontier report use it.
    */
-  const keptIncome = (after: ReadonlySet<number>) => incomeAfter(keptHeld(after));
+  const keptIncome = (after: ReadonlySet<number>) => {
+    // incomeAfter(keptHeld(after)), read as my land at the start with what `after` adds to it brought in and what
+    // it lacks, or the plan concedes, taken away (`incomeGainWith`): no set built, no bonus asked but theirs.
+    const dropped = droppedMembers();
+    const added: number[] = [];
+    let ofMine = 0;
+    for (const t of after) {
+      if (mineSet.has(t)) ofMine++;
+      else if (!conceded.has(t) && !dropped.has(t)) added.push(t);
+    }
+    const removed = [...conceded, ...dropped];
+    if (ofMine !== mineSet.size) for (const t of mineSet) if (!after.has(t)) removed.push(t);
+    return nextIncomeWith(incomeGainWith(added, removed));
+  };
+  /** {@link keptIncome} over my land at the start and this turn's captures as they stand, without that set built. */
+  const keptIncomeNow = () => {
+    const dropped = droppedMembers();
+    const added: number[] = [];
+    for (const t of ps.captured) if (!mineSet.has(t) && !conceded.has(t) && !dropped.has(t)) added.push(t);
+    return nextIncomeWith(incomeGainWith(added, [...conceded, ...dropped]));
+  };
+  /** The members of the units conceded or contested as of the call. */
+  const droppedMembers = () => {
+    const dropped = new Set<number>();
+    for (const u of units) if (u.conceded || u.contested) for (const m of u.members) dropped.add(m.id);
+    return dropped;
+  };
   /** #433: the territories {@link keptIncome} counts (its bonuses are next turn's Local Deployment pools). */
-  const keptHeld = (after: ReadonlySet<number>): Set<number> =>
-    new Set(
-      [...after].filter(
-        (t) => !conceded.has(t) && !units.some((u) => (u.conceded || u.contested) && u.members.some((m) => m.id === t)),
-      ),
-    );
+  const keptHeld = (after: ReadonlySet<number>): Set<number> => {
+    // The members of the units conceded or contested as of this call, gathered once (each territory asked every
+    // unit's members before).
+    const dropped = droppedMembers();
+    const out = new Set<number>();
+    for (const t of after) if (!conceded.has(t) && !dropped.has(t)) out.add(t);
+    return out;
+  };
   /** Borders a funded unit (or an individual hold) already holds. */
   const heldBorders = new Set<number>();
   /** My commander's borders whose whole hold rule 1k deployed. */
@@ -988,7 +1016,7 @@ export function heldBonusUnits(
     return true;
   };
   return {
-    keptIncome, keptHeld, heldBorders, commanderHeld, buildUnits, unitBorders, concedeUnit, leftFor, fundUnit, fundNearMiss,
+    keptIncome, keptIncomeNow, keptHeld, heldBorders, commanderHeld, buildUnits, unitBorders, concedeUnit, leftFor, fundUnit, fundNearMiss,
   };
 }
 

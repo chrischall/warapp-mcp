@@ -1,7 +1,7 @@
 // Withdrawals from conceded borders (rule 1b), the concessions this turn's captures make worth keeping
 // (rule 1c, R2) and the garrisons of bonuses completed this turn (#122) — split from holds.ts, which
 // re-exports it. Also the move-order helpers those rules share (`knownFirst`, `lateNet`, `sentOut`).
-import { bonusTerritories } from '../bonuses.js';
+import { bonusesWithAny, bonusTerritories } from '../bonuses.js';
 import { bfsDistances, neighborsOf } from '../graph.js';
 import { chargeDeploys } from '../local-deploy.js';
 import {
@@ -360,12 +360,14 @@ export function reconsiderAndGarrison(
   };
   const garrisonCompleted = () => {
     if (!guarded || !captured.size) return;
-    const after = new Set([...mine, ...captured]);
-    for (const b of [...g.map.bonuses].sort((x, y) => x.id - y.id)) {
+    const held = (x: number) => mineSet.has(x) || captured.has(x);
+    // A bonus held in full now and not at the start has a member captured this turn: only those bonuses are read
+    // (`bonusesWithAny`, the map's order, then by id as every bonus on the map was sorted).
+    for (const b of bonusesWithAny(g, captured).sort((x, y) => x.id - y.id)) {
       // #422: a payback completion is expected to fall next turn: no garrison is thrown after it.
       if (b.value <= 0 || garrisonJudged.has(b.id) || paybackLive(ps, ps.paybackBonuses, b.id)) continue;
       const ts = bonusTerritories(g, b.id);
-      if (!ts.length || !ts.every((x) => after.has(x)) || ts.every((x) => mineSet.has(x))) continue;
+      if (!ts.length || !ts.every(held) || ts.every((x) => mineSet.has(x))) continue;
       garrisonJudged.add(b.id);
       const todo: { id: number; d: number; threat: number }[] = [];
       let have = 0;

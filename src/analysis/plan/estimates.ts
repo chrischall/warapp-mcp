@@ -4,6 +4,7 @@
 // territories are worth (#70, #85, #125), where I stand on armies (#167, #201, rule 0p.3) — and the
 // rationale and warnings that state them. Pure: it reads the input and writes only
 // `state.warnings` / `state.rationale`.
+import { callMemo } from './call-memo.js';
 import { siegeOf, type Siege } from './siege.js';
 import { pileOf } from './stockpile.js';
 import type { BoardState } from '../../board.js';
@@ -26,7 +27,7 @@ import { neighborsOf, type MapGraph } from '../graph.js';
 import type { MyOrders, OpponentTrack } from '../opponents.js';
 import { incomeTrend } from '../income-trend.js';
 import { OUTLOOK_TURNS } from '../outlook.js';
-import { boardIncome, DEFAULT_BASE_INCOME, type ArmyCapIncome } from '../player.js';
+import { boardIncome, DEFAULT_BASE_INCOME, incomeFrom, type ArmyCapIncome } from '../player.js';
 import {
   AHEAD_PRESSURE_FACTOR,
   captureCost,
@@ -368,6 +369,12 @@ export function applySanctions(
 }
 
 /** The opponents' estimates, the game profile and the goal it picks (rule 0p). */
+/**
+ * The opponents' deploy estimates of one {@link planTurn} call (`planEstimates.during`), kept by the identity of what
+ * they are read from: a plan on a large board makes 6–18 passes over one input, each of which worked them out again.
+ */
+export const planEstimates = callMemo<ReturnType<typeof planEnemyEstimates>>();
+
 function opponentsCtx(input: PlanInput): OpponentsCtx {
   const { graph: g, board, me } = input;
   const s = input.settings ?? {};
@@ -385,21 +392,30 @@ function opponentsCtx(input: PlanInput): OpponentsCtx {
   const notAlly = (p: number) => p !== me && !allies.has(p);
   /** The turn being planned, when known (the opening board is the first turn's only, #128). */
   const turnNow = input.turn ?? ctx.turn ?? null;
-  const { estimates: allEstimates, prior: incomePrior, priorSkipped: incomePriorSkipped } = planEnemyEstimates({
-    graph: g,
-    board,
-    me,
-    income: earnedIncome - Math.max(0, Math.floor(input.cardArmies ?? 0)),
-    settings: s,
-    ...(input.previousBoard ? { previousBoard: input.previousBoard } : {}),
-    ...(input.previousOrders ? { previousOrders: input.previousOrders } : {}),
-    ...(input.tracks ? { tracks: input.tracks } : {}),
-    game: ctx,
-    turn: turnNow,
-    ...(input.sanctions?.length ? { sanctions: input.sanctions } : {}),
-    // #368: a what-if enemyDeploy sizes every opponent itself, so a known income is left out under it.
-    ...(input.knownIncome?.length && opts.enemyDeploy === undefined ? { known: input.knownIncome } : {}),
-  });
+  const estimateIncome = earnedIncome - Math.max(0, Math.floor(input.cardArmies ?? 0));
+  const sanctions = input.sanctions?.length ? input.sanctions : undefined;
+  // #368: a what-if enemyDeploy sizes every opponent itself, so a known income is left out under it.
+  const known = input.knownIncome?.length && opts.enemyDeploy === undefined ? input.knownIncome : undefined;
+  // One planTurn call plans the same board in many passes: the estimates, a pure reading of these, are made once
+  // per call for the same ones (`planEstimates`; nothing below changes them).
+  const { estimates: allEstimates, prior: incomePrior, priorSkipped: incomePriorSkipped } = planEstimates.of(
+    [g, board, me, estimateIncome, input.settings, input.previousBoard, input.previousOrders, input.tracks, input.game, turnNow, sanctions, known],
+    () =>
+      planEnemyEstimates({
+        graph: g,
+        board,
+        me,
+        income: estimateIncome,
+        settings: s,
+        ...(input.previousBoard ? { previousBoard: input.previousBoard } : {}),
+        ...(input.previousOrders ? { previousOrders: input.previousOrders } : {}),
+        ...(input.tracks ? { tracks: input.tracks } : {}),
+        game: ctx,
+        turn: turnNow,
+        ...(sanctions ? { sanctions } : {}),
+        ...(known ? { known } : {}),
+      }),
+  );
   const estimateList = allEstimates.filter((e) => notAlly(e.playerId));
   /** An opponent's income: its deploy estimate less the Reinforcement card the clock adds (#164). */
   const incomeOf = (e: EnemyDeployEstimate) => e.estimate - (e.card?.armies ?? 0);
@@ -640,6 +656,14 @@ function boardCtx(input: PlanInput, o: OpponentsCtx): BoardCtx {
    * Next income, R3, rule 4c's scoring and its guard all read it.
    */
   const incomeGain = (after: ReadonlySet<number>): number => boardIncome(g, after, incomeRulesNow).total - boardIncomeNow;
+  /**
+   * {@link incomeGain} of my land at the start with the territories of `added` brought in and those of `removed`
+   * taken away, read off the bonuses those are in (`incomeFrom`): the same figure, without the set built or every
+   * bonus on the map asked.
+   */
+  const incomeAtStart = incomeFrom(g, mineSet, incomeRulesNow);
+  const incomeGainWith = (added: Iterable<number>, removed?: Iterable<number>): number =>
+    incomeAtStart.with(added, removed) - boardIncomeNow;
   /** Next income after a change of `gain`: this turn's, less its card armies, moved by `gain`. */
   const nextIncomeWith = (gain: number) => Math.max(0, income + Math.max(0, Math.floor(input.committed ?? 0)) - cardArmies + gain);
   const incomeAfter = (after: ReadonlySet<number>) => nextIncomeWith(incomeGain(after));
@@ -738,6 +762,7 @@ function boardCtx(input: PlanInput, o: OpponentsCtx): BoardCtx {
     boardIncomeNow,
     cardArmies,
     incomeGain,
+    incomeGainWith,
     nextIncomeWith,
     incomeAfter,
     armiesOf,
