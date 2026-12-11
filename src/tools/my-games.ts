@@ -23,6 +23,7 @@ import { picksReader, type LiveContext } from './live-context.js';
 import { holdsSeat, playerStateName } from '../player-states.js';
 import { sweepFinished } from './end-of-game.js';
 import { accountUnknown } from './write-kit.js';
+import { SURRENDER_MEMO_TTL_MS, type GameFacts } from './game-facts.js';
 import { rememberPace } from './pace.js';
 import { endVotesOf, pendingSurrenders, surrenderOwed, teamSurrenderOf, type DetailsSeat } from '../surrender-pending.js';
 import { readDetailsSeats, SURRENDER_PENDING_NOTE, surrenderMayBePending, type PendingSurrenderView } from './surrender-pending.js';
@@ -249,6 +250,12 @@ export async function myGamesSurrenders(
   ctx: Pick<LiveContext, 'rpc' | 'bundle'>,
   games: readonly RawMyGame[],
   me: number,
+  opts: {
+    /** #875 item 3: remember each game's seats for {@link SURRENDER_MEMO_TTL_MS} (absent: always read). */
+    facts?: GameFacts;
+    now?: () => number;
+    read?: (ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gameId: number) => Promise<DetailsSeat[] | undefined>;
+  } = {},
 ): Promise<{ byGame: Map<number, PendingSurrenderView[] | null>; votes: Map<number, GameVotes>; skipped: number }> {
   const byGame = new Map<number, PendingSurrenderView[] | null>();
   const votes = new Map<number, GameVotes>();
@@ -258,9 +265,20 @@ export async function myGamesSurrenders(
   });
   for (const g of games) if (!eligible.includes(g)) byGame.set(g.id, []);
   const read = eligible.slice(0, MAX_SURRENDER_READS);
+  const now = opts.now ?? Date.now;
+  const memo = opts.facts?.surrenderSeats;
+  // #875 item 3: a fresh read for this account on this turn of the list stands in; a failed read is never kept.
+  const seatsOf = async (g: RawMyGame): Promise<readonly DetailsSeat[] | undefined> => {
+    const kept = memo?.get(g.id);
+    if (kept && kept.me === me && kept.lastTurn === g.lastTurn && now() - kept.at < SURRENDER_MEMO_TTL_MS) return kept.seats;
+    const at = now();
+    const s = await (opts.read ?? readDetailsSeats)(ctx, g.id);
+    if (s && memo) memo.set(g.id, { me, lastTurn: g.lastTurn, at, seats: s });
+    return s;
+  };
   for (let i = 0; i < read.length; i += SURRENDER_READ_BATCH) {
     const batch = read.slice(i, i + SURRENDER_READ_BATCH);
-    const seats = await Promise.all(batch.map((g) => readDetailsSeats(ctx, g.id)));
+    const seats = await Promise.all(batch.map((g) => seatsOf(g)));
     batch.forEach((g, j) => {
       const s = seats[j];
       const names = new Map(g.players.map((p) => [p.id, p.name]));
@@ -359,6 +377,8 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           'and then `openingSoon`: those games come first, soonest first, and `openingBootSoon` counts them; a real-time ' +
           'game (`realTime`) is `soon` only at a quarter or less. `bootSoon` counts the games close to a boot, and brief adds ' +
           '" — boot in …" (" — opening turn, boot in …") to them. ' +
+          'Pending surrenders and votes come from each game\'s details, kept up to 60 s between calls (a push for the ' +
+          'game or any write of yours reads them again); warapp_accept_surrender always reads fresh. ' +
           'Finished games are left out unless ' +
           '`include_finished` (`finishedLeftOut` counts them). `listed` is how many games war.app returned and ' +
           '`complete` false (with a `warning`) means the list may be partial. Use the id with the other warapp tools. ' +
@@ -420,7 +440,7 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
       const finishedLeftOut = raw.length - kept.length;
       // #317: the surrenders pending in each game (the game details; null: not read or unreadable, never "none";
       // #327: [] without a read where none can wait on me).
-      const { byGame, votes, skipped } = await myGamesSurrenders(ctx, kept, me);
+      const { byGame, votes, skipped } = await myGamesSurrenders(ctx, kept, me, ctx.gameFacts ? { facts: ctx.gameFacts } : {});
       // #630/#631: an open team-surrender vote and the votes to end ride on the same details read.
       const withSurrenders = summary.map((g) => ({ ...g, surrenderPending: byGame.get(g.id) ?? null, ...(votes.get(g.id) ?? {}) }));
       // A game waiting on my acceptance waits on me too: it goes first with the turns waiting on me.

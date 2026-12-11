@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { dropSurrenderMemos } from '../src/tools/game-facts.js';
 import { Reader, Writer } from '../src/protocol/codec.js';
 import { Method, MyGamesFilterType, writeGetMyGamesParams } from '../src/protocol/methods.js';
 import { listMyGames, MY_GAMES_WINDOWS } from '../src/tools/my-games.js';
@@ -408,6 +409,25 @@ describe('warapp_my_games: pending surrenders (#317)', () => {
     });
     return refreshed;
   }
+
+  it('#875 item 3: a second call within 60 s reads no details again; a confirm-gated write of ours drops the memo', async () => {
+    const refreshed = await surrenderHarness();
+    await h!.call('warapp_my_games');
+    expect(refreshed).toHaveLength(2);
+    const again = payload(await h!.call('warapp_my_games'));
+    expect(refreshed).toHaveLength(2);
+    expect((again.games as Array<Record<string, unknown>>)[0]!.surrenderPending).toEqual([
+      { inGameId: 765432, player: null, owedByMe: true, name: untrustedText('Bob') },
+    ]);
+    dropSurrenderMemos();
+    await h!.call('warapp_my_games');
+    expect(refreshed).toHaveLength(4);
+    // Any confirm-gated write call, even one refused, drops it too.
+    await h!.call('warapp_leave_game', { game_id: 2001 });
+    const before = refreshed.filter((r) => r.nonChat).length;
+    await h!.call('warapp_my_games');
+    expect(refreshed.filter((r) => r.nonChat).length).toBe(before + 2);
+  });
 
   it('reports each game being played: one owed first and counted, a quiet one empty, and a lobby or a game I am out of empty too, unread (#327)', async () => {
     const refreshed = await surrenderHarness();
