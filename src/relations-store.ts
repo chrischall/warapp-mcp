@@ -37,8 +37,10 @@ import {
   AGREEMENT_STATUSES,
   EXCEPTION_DIRECTIONS,
   MAX_CAPS,
+  MAX_AMENDMENTS,
   MAX_REVERSALS,
   type BreakReversal,
+  type TermsAmendment,
   MAX_KNOWN_TO,
   MAX_EXCEPTION_NOTE,
   MAX_EXCEPTIONS,
@@ -176,6 +178,12 @@ function agreementLike(v: unknown, idPattern: RegExp): Agreement | undefined {
   // #998: breaks of mine reversed (absent in files before it).
   const reversals = Array.isArray(v.reversals) ? v.reversals.map(reversalOf).filter((r): r is BreakReversal => r !== undefined).slice(-MAX_REVERSALS) : [];
   if (reversals.length) a.reversals = reversals;
+  // #998 item 2: dated amendments of the terms (absent in files before them). An unreadable one is dropped: the turns
+  // before it then read the terms after it.
+  const amendments = Array.isArray(v.amendments)
+    ? v.amendments.map(amendmentOf).filter((m): m is TermsAmendment => m !== undefined).slice(-MAX_AMENDMENTS)
+    : [];
+  if (amendments.length) a.amendments = amendments;
   const exceptions = Array.isArray(v.exceptions) ? v.exceptions.map(exceptionOf).filter((e): e is AgreementException => e !== undefined).slice(-MAX_EXCEPTIONS) : [];
   if (exceptions.length) a.exceptions = exceptions;
   const caps = Array.isArray(v.caps) ? v.caps.map(capOf).filter((c): c is AgreementCap => c !== undefined).slice(-MAX_CAPS) : [];
@@ -187,6 +195,16 @@ function agreementLike(v: unknown, idPattern: RegExp): Agreement | undefined {
     if (known?.length) a.knownTo = [...new Set(known)].sort((x, y) => x - y).slice(0, MAX_KNOWN_TO);
   }
   return a;
+}
+
+/** #998 item 2: a terms amendment read back, or `undefined` when it is unusable. */
+function amendmentOf(v: unknown): TermsAmendment | undefined {
+  if (!isRecord(v) || !isInt(v.turn)) return undefined;
+  const previous = termsOf(v.previous);
+  if (!previous) return undefined;
+  const m: TermsAmendment = { turn: v.turn, previous };
+  if (typeof v.note === 'string' && v.note.length) m.note = v.note.slice(0, MAX_EXCEPTION_NOTE);
+  return m;
 }
 
 /** #998: a break reversal read back, or `undefined` when it is unusable. */
