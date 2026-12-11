@@ -3,7 +3,8 @@
 // see a reaction, so it is confirm-gated like a chat send, and an automated one (the owner did not ask for it) is
 // behind WARAPP_CHAT_AUTOMATION as warapp_send_chat's is. The message is found in the web chat read (GameFeed's
 // messages carry no id); the effect is read from the reply, the message's reactions after it. The encoding and the
-// reply are read from the client bundle: UNVERIFIED live.
+// reply are read from the client bundle; adding a reaction to a game chat message is VERIFIED live (2026-12-11:
+// sent, and the reply read back with it), removing one is not.
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -20,7 +21,9 @@ import { requireApprovedAccount, writeAccount, type LiveContext } from './live-c
 import { accountUnknown, defineGatedWrite, mySeat, refuse, requireMe, sendAndVerify } from './write-kit.js';
 
 /** What every result and preview says about the method. */
-const UNVERIFIED = 'SetReaction is read from the client bundle and UNVERIFIED live: its parameters and its reply.';
+const UNVERIFIED = 'Removing a reaction with SetReaction is read from the client bundle and UNVERIFIED live (adding one is verified).';
+/** Adding was verified live (2026-12-11); only a removal carries the note. */
+const unverifiedOf = (add: boolean) => (add ? {} : { unverified: UNVERIFIED });
 
 interface ReactState {
   gameId: number;
@@ -61,8 +64,8 @@ export function registerReactTool(server: McpServer, ctx: LiveContext, opts: { e
         'a reaction you already have, removing one you do not, and a message not in the chat read. `outcome` is ' +
         "`confirmed` when war.app's reply shows your reaction as asked, `unconfirmed` when it does not, `accepted` when " +
         'the reply cannot be read, `unknown` when war.app did not answer (never resent). Pass `automated: true` for a ' +
-        'reaction the owner did not ask for: refused unless WARAPP_CHAT_AUTOMATION is on. UNVERIFIED live (read from ' +
-        `the client bundle). ${CONFIRM_INJECTION_RULE}`,
+        'reaction the owner did not ask for: refused unless WARAPP_CHAT_AUTOMATION is on. Adding a reaction is VERIFIED live; removing one is UNVERIFIED live ' +
+        `(read from the client bundle). ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'React to a war.app chat message',
         readOnly: false,
@@ -142,7 +145,7 @@ export function registerReactTool(server: McpServer, ctx: LiveContext, opts: { e
               game: { id: game.id, name: game.name === undefined ? null : untrustedText(game.name), state: game.state },
               ...(line.reactionsUnread ? { reactionsUnread: 'The message\'s current reactions could not be read.' } : {}),
               ...(auto ? { automated: true, automatedNote: 'An automated reaction (WARAPP_CHAT_AUTOMATION is on): the owner did not ask for it.' } : {}),
-              unverified: UNVERIFIED,
+              ...unverifiedOf(add),
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
           },
@@ -178,24 +181,24 @@ export function registerReactTool(server: McpServer, ctx: LiveContext, opts: { e
             status: 'unknown' as const,
             outcome: 'unknown' as const,
             warning: `war.app did not answer (${failure}), so the reaction may or may not be set; it was not resent. Check warapp_get_chat.`,
-            unverified: UNVERIFIED,
+            ...unverifiedOf(add),
           }),
           readBack: async () => {
             const reactions = reply ? readSetReactionReply(await ctx.bundle(), reply.body) : undefined;
             if (!reactions) throw new Error('the reply could not be read');
             return reactions;
           },
-          unreadable: () => ({ ...base, status: done, outcome: 'accepted' as const, unverified: UNVERIFIED }),
+          unreadable: () => ({ ...base, status: done, outcome: 'accepted' as const, ...unverifiedOf(add) }),
           classify: (reactions) =>
             hasMine(reactions, meInGame, reaction) === add
-              ? { ...base, status: done, outcome: 'confirmed' as const, ...tally(reactions, meInGame), unverified: UNVERIFIED }
+              ? { ...base, status: done, outcome: 'confirmed' as const, ...tally(reactions, meInGame), ...unverifiedOf(add) }
               : {
                   ...base,
                   status: 'unconfirmed' as const,
                   outcome: 'unconfirmed' as const,
                   ...tally(reactions, meInGame),
                   warning: "war.app accepted the request, but its reply does not show your reaction as asked. Check warapp_get_chat before trying again.",
-                  unverified: UNVERIFIED,
+                  ...unverifiedOf(add),
                 },
         });
       },

@@ -537,7 +537,8 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
           quietCount: quiet.length,
           summary: { newMessages: 0, newPrivateToMe: 0, gamesWithNew: 0 },
           gamesFrom: list ? 'my_games' : 'game_ids',
-          unchangedNote: UNCHANGED_NOTE,
+          ...(notReadClear.length ? { notReadClear: notReadClear.length } : {}),
+          unchangedNote: unchangedNote(notReadClear.length),
         }));
       }
       return respond(undefined, ['compact'], () => ({
@@ -597,10 +598,23 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
   );
 }
 
-/** #876: the short answer's one line. */
-const UNCHANGED_NOTE =
-  "Nothing new: no message this machine has not marked seen, and war.app flags no game's chat unread; every game was " +
-  'read. Call without short_if_unchanged to see the quiet games.';
+/**
+ * #876: the short answer's one line. #875 A2: a game war.app shows read is not read at all, so its messages are not
+ * judged by this machine's cursor: the line says so (play session, 2026-12-11: "nothing unseen here" read wrong beside
+ * warapp_get_chat's local-unseen count).
+ */
+export function unchangedNote(notReadClear: number): string {
+  const skipped =
+    notReadClear > 0
+      ? ` ${notReadClear} game${notReadClear === 1 ? '' : 's'} war.app shows read ${notReadClear === 1 ? 'was' : 'were'} not read here, so ` +
+        "a message read in the app may still count as unseen on this machine's cursor (warapp_get_chat reads a game whole)."
+      : '';
+  return (
+    "Nothing new: war.app flags no game's chat unread, and no game read here has a message this machine has not marked seen." +
+    skipped +
+    ' Call without short_if_unchanged to see the quiet games.'
+  );
+}
 
 /** #876: a game whose returned messages `mark_read` marks on war.app. */
 interface PendingMark {

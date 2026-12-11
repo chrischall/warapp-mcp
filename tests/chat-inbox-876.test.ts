@@ -133,7 +133,11 @@ describe('warapp_chat_inbox short_if_unchanged (#876)', () => {
     const fake = warapp({ chat: [{ id: 1, date: at(1), from: ANN.inGame, text: 'gl hf', turn: 1 }], unread: {} });
     h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN_ANN, warapp: fake.handler });
     const p = payload(await h.call('warapp_chat_inbox', { short_if_unchanged: true }));
-    expect(p).toMatchObject({ unchanged: true, read: 1, quietCount: 1 });
+    expect(p).toMatchObject({ unchanged: true, read: 1, quietCount: 1, notReadClear: 1 });
+    // The game war.app shows read was not read here: the note must not claim nothing is unseen on this machine.
+    expect(String(p.unchangedNote)).not.toMatch(/no message this machine has not marked seen/);
+    expect(String(p.unchangedNote)).toMatch(/1 game war\.app shows read was not read here/);
+    expect(String(p.unchangedNote)).toMatch(/warapp_get_chat/);
     expect(p).not.toHaveProperty('games');
     expect(p).not.toHaveProperty('quiet');
     // #875 A2: the list shows the game read, so neither GameFeed nor the web chat is asked.
