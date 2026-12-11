@@ -143,7 +143,11 @@ export function skippedCompletions(
         : remaining.some((t) => truce.noTarget(t))
           ? 'truce-or-avoid'
           : !plan
-            ? 'uneconomic'
+            ? // #992: no plan because an opponent's member is no bonus target (the economy test passed) is not "uneconomic".
+              remaining.some((t) => tgt.uneconomicMember.has(t) && !tgt.economicMember.has(t)) ||
+              !remaining.some((t) => state.get(t)?.owner.kind === 'player')
+              ? 'uneconomic'
+              : 'enemy-member'
             : !plan.completable
               ? 'enemy-member'
               : ahead !== undefined
