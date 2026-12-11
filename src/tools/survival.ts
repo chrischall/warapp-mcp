@@ -4,6 +4,7 @@
 // warapp_check_plan and warapp_submit_turn only read.
 import { PlanStopped } from '../plan-checkpoint.js';
 import { planPool } from '../plan-pool.js';
+import { failureReason } from './off-thread.js';
 import { headroomTable, type HeadroomInput, type HeadroomRow } from '../analysis/headroom.js';
 import type { EnemyDeployEstimate } from '../analysis/plan/shared.js';
 import { symmetricStart, trackGame, type TurnBoard } from '../analysis/opponents.js';
@@ -185,14 +186,16 @@ export function tripwireWarnings(
 
 /**
  * #1048: {@link safeHeadroom} in the plan pool (a worker thread), so a large table never holds other calls. An empty
- * table when the board cannot be carried out; a stop (the signal, or the call cancelled) throws `PlanStopped`.
+ * table when the board cannot be carried out (the job's own answer); a stop (the signal, or the call cancelled) throws
+ * `PlanStopped`. #1066 follow-up: a worker failure (out of memory, an exit) is an empty table with `unchecked`, its
+ * reason, which every caller says — never an empty table read as "nothing falls".
  */
-export async function safeHeadroomOffThread(input: HeadroomInput, signal?: AbortSignal): Promise<HeadroomRow[]> {
+export async function headroomOffThread(input: HeadroomInput, signal?: AbortSignal): Promise<{ rows: HeadroomRow[]; unchecked?: string }> {
   try {
-    return await planPool().run('headroomTable', input, signal ? { signal } : {});
+    return { rows: await planPool().run('headroomTable', input, signal ? { signal } : {}) };
   } catch (e) {
     if (e instanceof PlanStopped) throw e;
-    return [];
+    return { rows: [], unchecked: failureReason(e) };
   }
 }
 

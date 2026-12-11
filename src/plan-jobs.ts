@@ -40,7 +40,15 @@ type WallArgs = Parameters<typeof planWall>[0];
 export const PLAN_JOBS = {
   planTurn: (input: PlanInput): TurnPlan => planTurn(input),
   stressPlan: (input: StressInput): ReturnType<typeof stressPlan> => stressPlan(input),
-  headroomTable: (input: HeadroomInput): HeadroomRow[] => headroomTable(input),
+  // #1066 follow-up: a board the table cannot be carried out on is an empty table here, in the job, so a rejection from
+  // the pool is always the worker's own failure (out of memory, an exit), which the callers say.
+  headroomTable: (input: HeadroomInput): HeadroomRow[] => {
+    try {
+      return headroomTable(input);
+    } catch {
+      return [];
+    }
+  },
   // #1065: the #275 pattern 3 comparison whole (the default plan, its border guess, the holds and #505's bonus delay,
   // which reads the plan's own WeakMap entry: so all in one thread).
   belowPlan: (j: BelowPlanJob): BelowPlanOutcome => belowPlanOn(j),

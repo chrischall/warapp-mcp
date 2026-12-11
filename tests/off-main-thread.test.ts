@@ -100,5 +100,16 @@ describe('#1066 review: a failed worker job degrades the answer, never fails the
     expect(p.orders.length).toBeGreaterThan(0);
     expect(p.warnings.join('\n')).toMatch(/The strategy view \(strategy: true\) was left out: the plan worker failed/);
   });
-});
 
+  it('#1066 follow-up: check_plan and plan_turn say when their headroom table could not be made', async () => {
+    const f = failingPool(['headroomTable']);
+    resetPlanPool(f.pool);
+    const s = await start();
+    h = s.h;
+    const c = payload<{ warnings: string[] }>(await h.call('warapp_check_plan', { game_id: GAME, orders: GOOD }));
+    expect(c.warnings.join('\n')).toMatch(/^Headroom not checked: the plan worker failed \(The plan ran out of memory/m);
+    const p = payload<{ warnings: string[] }>(await h.call('warapp_plan_turn', { game_id: GAME, structured: false, view: 'full' }));
+    expect(p.warnings.join('\n')).toMatch(/^Headroom not checked: the plan worker failed/m);
+    expect(f.failed.filter((k) => k === 'headroomTable').length).toBeGreaterThanOrEqual(2);
+  });
+});
