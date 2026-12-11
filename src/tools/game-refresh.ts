@@ -81,6 +81,26 @@ export async function requestGameDetails(ctx: Pick<LiveContext, 'rpc'>, gameId: 
  * The game's chat: one GameRefresh asked for the chat only (no details). `lobby` as the client sends it for a game still
  * filling its seats. Never memoized: every chat read asks. Throws on a failed request.
  */
-export function requestGameChat(ctx: Pick<LiveContext, 'rpc'>, gameId: number, opts: { lobby?: boolean } = {}): Promise<ReplyEnvelope> {
-  return ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) => writeGameRefreshParams(w, { gameId, chat: true, nonChat: false, lobby: opts.lobby ?? false }));
+export function requestGameChat(
+  ctx: Pick<LiveContext, 'rpc'>,
+  gameId: number,
+  opts: { lobby?: boolean; reactionsSince?: string; groupViews?: ReadonlyMap<number, string> } = {},
+): Promise<ReplyEnvelope> {
+  const { reactionsSince, groupViews } = opts;
+  return ctx.rpc.call('GameRefresh', Method.GameRefresh, (w) =>
+    writeGameRefreshParams(w, {
+      gameId,
+      chat: true,
+      nonChat: false,
+      lobby: opts.lobby ?? false,
+      ...(reactionsSince === undefined ? {} : { reactionsSince }),
+      ...(groupViews === undefined ? {} : { groupViews }),
+    }),
+  );
 }
+
+/**
+ * #1041: the reactions version a client that has received none sends (the client always sends its last one; a fresh
+ * client's is 0), so war.app sends the reactions dict from the start. Read from the client bundle, UNVERIFIED live.
+ */
+export const REACTIONS_FROM_START = '0';

@@ -31,7 +31,7 @@ function feedGame(): Record<string, unknown> {
 const publicLine: SyntheticMessage = { id: 1, date: at(1), from: ANN.inGame, text: 'gl hf', turn: 1, reactions: [{ by: BOB.inGame, name: 'Bob', type: 2 }] };
 const groupLine: SyntheticMessage = { id: 5, date: at(5), from: ANN.inGame, group: GROUP, text: 'group plan', turn: 1 };
 
-/** GameRefresh: the dict only when the details are asked too (nonChat); the group history has 4 bytes after its list. */
+/** GameRefresh: the dict only with the details (nonChat) or the group's view; the group history has 4 bytes after its list. */
 function warapp() {
   const refreshes: Array<{ chat: boolean; nonChat: boolean }> = [];
   const handler = (req: DecodedRequest): Partial<ReplyFrame> => {
@@ -40,10 +40,15 @@ function warapp() {
       r.int32();
       const asked = { chat: r.bool(), nonChat: r.bool() };
       refreshes.push(asked);
+      r.string();
+      r.string();
+      r.bool();
+      r.bool();
+      const views = r.bool() ? r.dict((rr) => rr.int32(), (rr) => rr.string()) : null;
       return {
         body: (w) =>
           writeGameDetailsAndChat(w, [publicLine], null, {}, {
-            ...(asked.nonChat ? { reactions: new Map([[5, [{ by: ANN.inGame, name: 'Ann', type: 0 }]]]) } : {}),
+            ...(asked.nonChat || views?.get(GROUP) === '5' ? { reactions: new Map([[5, [{ by: ANN.inGame, name: 'Ann', type: 0 }]]]) } : {}),
             groups: [{ id: GROUP, gameId: GAME, creator: ANN.inGame, name: 'G', members: [ANN.inGame, BOB.inGame] }],
           }),
       };
@@ -75,6 +80,18 @@ describe('warapp_get_chat debug_reactions (#1041)', () => {
         read: 'GameRefresh',
         chat: true,
         details: true,
+        messages: 1,
+        field7: [{ id: '1', kinds: ['heart'] }],
+        dict: [{ id: '5', kinds: ['thumbs-up'] }],
+        trailingBytes: 0,
+      },
+      { read: 'GameRefresh', chat: true, details: false, reactionsSince: '0', messages: 1, field7: [{ id: '1', kinds: ['heart'] }], dict: 'absent', trailingBytes: 0 },
+      {
+        read: 'GameRefresh',
+        chat: true,
+        details: false,
+        reactionsSince: '0',
+        groupViews: [GROUP],
         messages: 1,
         field7: [{ id: '1', kinds: ['heart'] }],
         dict: [{ id: '5', kinds: ['thumbs-up'] }],
