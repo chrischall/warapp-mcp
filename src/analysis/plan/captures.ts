@@ -88,13 +88,13 @@ export interface NotCompleted {
 /** R3: a completion must leave a frontier I can hold; No-Split (#124): a stack that must hold. */
 export function captureRules(pc: PlanCtx, ps: PlanState, book: DeployBook, threats: Threats, hd: Holds) {
   const {
-    g, s, foe, goal, guarded, reserve, deployOf, territories: state, label, bonusName, mine, mineSet, armiesOf,
-    unitsAt, defenceAt, bonusTs, completedBy, guard, toTake, noSplit, myCommanders, rates,
+    g, s, foe, goal, guarded, reserve, deployOf, territories: state, label, bonusName, mineSet, armiesOf,
+    unitsAt, defenceAt, bonusTs, completedOver, guard, toTake, noSplit, myCommanders, rates,
   } = pc;
   const { warnings, rationale, deployed, avail, captured, survivorsAt, incoming } = ps;
   const { guardAt, valueOf } = book;
   const { holdArmies, nextTurnAt, exposure, borderAt } = threats;
-  const { conceded, keptIncome } = hd;
+  const { conceded, keptIncomeNow } = hd;
   // ---- R3: a completion must leave a frontier I can hold ----
   /**
    * "Not completed" warning and rationale, by bonus: kept outside `warnings`/`rationale`
@@ -123,10 +123,10 @@ export function captureRules(pc: PlanCtx, ps: PlanState, book: DeployBook, threa
       .filter((b) => b.value > 0 && bonusTs.get(b.id)!.every(holdsNow))
       .sort((a, b) => a.id - b.id);
     if (!completes.length) return true;
-    const after = new Set([...mine, ...captured]);
-    // The next income is read only by a completion the plain test does not let through.
+    // The next income (over my land and the captures so far: `keptIncomeNow`) is read only by a completion the
+    // plain test does not let through.
     let nextIncomeMemo: number | undefined;
-    const nextIncomeOf = () => (nextIncomeMemo ??= keptIncome(after));
+    const nextIncomeOf = () => (nextIncomeMemo ??= keptIncomeNow());
     const spare = Math.max(0, ps.budget - reserve);
     const stays = (m: number) => {
       if (mineSet.has(m)) return avail.get(m)! + guardAt(m) + (incoming.get(m) ?? 0);
@@ -152,7 +152,8 @@ export function captureRules(pc: PlanCtx, ps: PlanState, book: DeployBook, threa
     // completions that each fit it may not fit it together.
     const ids = new Set(completes.map((b) => b.id));
     const earlier = new Map<number, number>();
-    for (const e of completedBy(after)
+    // (The bonuses complete over my land and the captures, read off the captures alone: no set of both built.)
+    for (const e of completedOver(holdsNow, captured)
       .filter((id) => !ids.has(id) && g.bonusById.get(id)!.value > 0 && !bonusTs.get(id)!.every((x) => mineSet.has(x)))
       .flatMap(exposedOf))
       earlier.set(e.id, Math.max(earlier.get(e.id) ?? 0, e.added));

@@ -94,3 +94,60 @@ export function distance(g: MapGraph, from: number, to: number): number | null {
   const p = shortestPath(g, from, to);
   return p ? p.length - 1 : null;
 }
+
+/**
+ * The territories of `held` whose loss splits the rest of `held` beside them: those with neighbours in `held`
+ * that, once the territory is taken out, no longer reach one another through `held` (the articulation points of
+ * the land `held` makes). One walk over the land (Tarjan's low links, kept on a stack of our own so a long chain
+ * of territories is no deeper than a loop), where asking each territory in turn walks the whole land every time.
+ * Relies on the neighbour lists being symmetric and free of self-links, as {@link buildGraph} makes them.
+ */
+export function cutVertices(g: MapGraph, held: ReadonlySet<number>): Set<number> {
+  const out = new Set<number>();
+  /** When each territory was first reached, and the earliest such time its subtree links back to. */
+  const found = new Map<number, number>();
+  const low = new Map<number, number>();
+  let clock = 0;
+  interface Frame {
+    v: number;
+    parent: number | undefined;
+    ns: readonly number[];
+    i: number;
+    children: number;
+  }
+  for (const root of held) {
+    if (found.has(root)) continue;
+    found.set(root, clock);
+    low.set(root, clock++);
+    const stack: Frame[] = [{ v: root, parent: undefined, ns: neighborsOf(g, root), i: 0, children: 0 }];
+    while (stack.length) {
+      const f = stack[stack.length - 1]!;
+      if (f.i < f.ns.length) {
+        const n = f.ns[f.i++]!;
+        if (n === f.parent || n === f.v || !held.has(n)) continue;
+        const seen = found.get(n);
+        if (seen !== undefined) {
+          if (seen < low.get(f.v)!) low.set(f.v, seen);
+          continue;
+        }
+        found.set(n, clock);
+        low.set(n, clock++);
+        f.children++;
+        stack.push({ v: n, parent: f.v, ns: neighborsOf(g, n), i: 0, children: 0 });
+        continue;
+      }
+      stack.pop();
+      const up = stack[stack.length - 1];
+      if (!up) {
+        // The root: a cut only when the walk had to start again from it for a second part.
+        if (f.children >= 2) out.add(f.v);
+        continue;
+      }
+      const reach = low.get(f.v)!;
+      if (reach < low.get(up.v)!) low.set(up.v, reach);
+      // Nothing under `f.v` links back above `up.v`: without `up.v` that subtree is cut off (the root is judged above).
+      if (up.parent !== undefined && reach >= found.get(up.v)!) out.add(up.v);
+    }
+  }
+  return out;
+}

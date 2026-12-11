@@ -12,7 +12,7 @@
 // bonuses I hold in full with a member among them, leaving out every bonus `t` itself is in (losing
 // `t` breaks those already). The planner adds per-territory income itself.
 
-import { bonusTerritories } from './bonuses.js';
+import { bonusesTouching, bonusTerritories } from './bonuses.js';
 import type { MapGraph } from './graph.js';
 import { neighborsOf } from './graph.js';
 
@@ -70,7 +70,8 @@ export function breachBehind(
   if (!ids.length) return none;
   const inside = new Set(ids);
   const bonuses: Breach['bonuses'] = [];
-  for (const b of [...graph.bonusById.values()].sort((a, c) => a.id - c.id)) {
+  // Only a bonus with a member among them can count: those alone are read, in id order (`bonusesTouching`).
+  for (const b of bonusesTouching(graph, inside)) {
     if (b.value <= 0) continue;
     const ts = bonusTerritories(graph, b.id);
     if (!ts.length || ts.includes(t) || !ts.every((x) => holdings.has(x)) || !ts.some((x) => inside.has(x))) continue;

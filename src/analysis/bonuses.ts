@@ -1,6 +1,7 @@
 // Per-bonus geometry: flattened membership, borders, entry points, and an
 // "easiest bonus" ranking. Pure and deterministic.
 
+import type { Bonus } from '../normalize.js';
 import { neighborsOf, type MapGraph } from './graph.js';
 
 export interface BonusAnalysis {
@@ -63,6 +64,82 @@ export function bonusTerritories(g: MapGraph, bonusId: number): readonly number[
   const ts = Object.freeze([...out].sort(byNum));
   cache.set(bonusId, ts);
   return ts;
+}
+
+interface Containing {
+  from: readonly Bonus[];
+  count: number;
+  by: Map<number, Bonus[]>;
+  /** Each bonus object's (first) place in the map's list. */
+  place: Map<Bonus, number>;
+  /** Every id `bonusById` holds is in the map's list, so `by` finds every bonus `bonusById` has. */
+  listed: boolean;
+}
+const containing = new WeakMap<MapGraph, Containing>();
+const NO_BONUSES: readonly Bonus[] = Object.freeze([]);
+
+function containingOf(g: MapGraph): Containing {
+  const from = g.map.bonuses;
+  const hit = containing.get(g);
+  if (hit && hit.from === from && hit.count === from.length) return hit;
+  const by = new Map<number, Bonus[]>();
+  const place = new Map<Bonus, number>();
+  const ids = new Set<number>();
+  for (const [i, b] of from.entries()) {
+    ids.add(b.id);
+    if (!place.has(b)) place.set(b, i);
+    for (const t of bonusTerritories(g, b.id)) {
+      const list = by.get(t);
+      if (list) list.push(b);
+      else by.set(t, [b]);
+    }
+  }
+  const made = { from, count: from.length, by, place, listed: [...g.bonusById.keys()].every((id) => ids.has(id)) };
+  containing.set(g, made);
+  return made;
+}
+
+/**
+ * The bonuses whose territories ({@link bonusTerritories}, member bonuses flattened) include `territoryId`, in the
+ * order the map lists them: exactly `g.map.bonuses.filter((b) => bonusTerritories(g, b.id).includes(territoryId))`.
+ * Remembered per graph (built again when the map's bonus list is replaced or changes length): a territory is in a
+ * handful of bonuses, and the planner asked every bonus on the map (hundreds on a large one) whether it holds this
+ * territory, for every border it values. The bonus objects are the map's own, so a value is read as it is now.
+ */
+export function bonusesContaining(g: MapGraph, territoryId: number): readonly Bonus[] {
+  return containingOf(g).by.get(territoryId) ?? NO_BONUSES;
+}
+
+/**
+ * The map's bonuses that have a territory among `territories`, in the map's order (each object once): what keeping
+ * the bonuses of `g.map.bonuses` with a member among them gives, without reading them all.
+ */
+export function bonusesWithAny(g: MapGraph, territories: Iterable<number>): Bonus[] {
+  const { by, place } = containingOf(g);
+  const found = new Set<Bonus>();
+  for (const t of territories) for (const b of by.get(t) ?? NO_BONUSES) found.add(b);
+  return [...found].sort((a, b) => place.get(a)! - place.get(b)!);
+}
+
+/**
+ * The bonuses `g.bonusById` holds that have a territory among `territories`, ascending by id: exactly what reading
+ * every bonus on the map in id order and keeping those with a member among them gives, without reading them all.
+ * The objects are `bonusById`'s (a plan input read back from a file holds copies in the map's list), and a graph
+ * whose `bonusById` has an id the map's list lacks is read the long way.
+ */
+export function bonusesTouching(g: MapGraph, territories: Iterable<number>): Bonus[] {
+  const index = containingOf(g);
+  const among = territories instanceof Set ? (territories as ReadonlySet<number>) : new Set(territories);
+  if (!index.listed)
+    return [...g.bonusById.values()].sort((a, b) => a.id - b.id).filter((b) => bonusTerritories(g, b.id).some((t) => among.has(t)));
+  const ids = new Set<number>();
+  for (const t of among) for (const b of index.by.get(t) ?? NO_BONUSES) ids.add(b.id);
+  const out: Bonus[] = [];
+  for (const id of [...ids].sort(byNum)) {
+    const b = g.bonusById.get(id);
+    if (b) out.push(b);
+  }
+  return out;
 }
 
 export function analyzeBonus(g: MapGraph, bonusId: number): BonusAnalysis | undefined {

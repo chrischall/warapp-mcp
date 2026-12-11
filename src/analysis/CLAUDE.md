@@ -180,6 +180,18 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   largest stack beside each of my territories indexed once. On the benchmark's 1,295-territory board: stress test
   ~200 ms → ~8 ms, headroom table ~600 ms → ~30 ms. `tests/analysis/checks-golden.test.ts` pins both reports by hash
   (`CHECKS_GOLDEN_UPDATE=1` only on a change meant to move them).
+- **The planner looks things up instead of scanning the map (answers unchanged: golden 0 of 6253).** One plan asked
+  every bonus on the map the same questions tens of thousands of times. Now: `bonusesContaining` / `bonusesWithAny` /
+  `bonusesTouching` (`src/analysis/bonuses.ts`, per graph) give the bonuses a territory, or any of a set, is in —
+  `protectedValue`, the #593 hubs, the breach price and rule 1c's garrison read only those; `cutVertices`
+  (`src/analysis/graph.ts`, Tarjan's articulation points) says once per holdings which of my territories split my land,
+  so #235's cut-off walk runs only for those; `incomeFrom` (`src/analysis/player.ts`) keeps the income rule's sum for
+  my land at the start and answers a set a few territories away from the bonuses those are in (`gainWith`,
+  `keptIncome` / `keptIncomeNow`: `PlanCtx.incomeGainWith`), adding whole values to the kept sum and any others again
+  in id order, as `boardIncome` does; the finish-off's sizing search asks only my land beside its targets. Each is
+  checked against the scan it replaces in `tests/analysis/graph-indexes.test.ts`. On the benchmark's
+  1,295-territory board a plan takes 0.55–1.86 s → 0.32–0.97 s; what is left is the finish-off's exhaustive sizing
+  (about a third) and the planner's 6–18 passes.
 - **Airlifts are first-class (owner request 2026-11-24).** `turn-sim.ts` takes `airlifts` (phase 43: after every
   deploy, before every move; what lands is marked moved), `stressPlan` and the look-ahead pass them through, and
   `warapp_check_plan` tries every reply on the board the Airlifts leave (no longer "ignored"). `warapp_submit_turn`

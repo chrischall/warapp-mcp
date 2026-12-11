@@ -3,9 +3,9 @@
 // pools and the room they leave, the income change of a capture (#70), and the protected value of
 // a territory of mine (R2, #122, #128) judged against `ps.holdings`. Run once, right after the
 // estimates: it sets the starting `avail`, pays the sentinels, and states both in the rationale.
-import { bonusTerritories } from '../bonuses.js';
+import { bonusesContaining, bonusTerritories } from '../bonuses.js';
 import { breachBehind, type Breach } from '../breach.js';
-import { neighborsOf } from '../graph.js';
+import { cutVertices, neighborsOf } from '../graph.js';
 import { chargeDeploys, deployPools } from '../local-deploy.js';
 import { guardOwed } from './commander.js';
 import { territoryIncome } from '../player.js';
@@ -50,7 +50,7 @@ export type DeployBook = ReturnType<typeof deployBook>;
  */
 export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardState, guardYield?: ReadonlySet<number>) {
   const {
-    g, territories: state, s, mine, mineSet, myCommanders, foe, guard, noSplit, armiesOf, incomeGain, label, income,
+    g, territories: state, s, mine, mineSet, myCommanders, foe, guard, noSplit, armiesOf, incomeGainWith, label, income,
     reserve, econCostAt, paybackTurns, baseIncome, unitsAt, deployOf, untrustedAt,
   } = ctx;
   const { warnings, rationale, deployed, avail, coverKeep, captured, moves } = ps;
@@ -118,10 +118,10 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
   // ---- income change (#70): the one computation nextIncome, R3 and the negative-bonus rules use ----
   const heldNow = () => new Set([...mine, ...captured]);
   /** The income change of also capturing `ts`, on top of this turn's captures so far. */
-  const gainWith = (ts: readonly number[]): number => {
-    const now = heldNow();
-    return incomeGain(new Set([...now, ...ts])) - incomeGain(now);
-  };
+  const gainWith = (ts: readonly number[]): number =>
+    // incomeGain(held now, with `ts`) − incomeGain(held now), each read off my land at the start (`incomeGainWith`):
+    // the two sets were built, and every bonus on the map asked twice, for every candidate.
+    incomeGainWith([...captured, ...ts]) - incomeGainWith(captured);
   /** Under No-Split, the order `x` already issues (its only one); otherwise always `undefined`. */
   const orderOf = (x: number): PlannedMove | undefined => (noSplit ? moves.find((m) => m.from === x) : undefined);
   const describeOrder = (m: PlannedMove) =>
@@ -310,6 +310,13 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
    */
   const cutOff = (t: number): Cut | null => {
     if (cutCache.has(t)) return cutCache.get(t)!;
+    // A territory of mine that is no cut vertex of my holdings leaves its neighbours of mine in one part: nothing
+    // is cut off, and the walk below (the whole of my land, for every border valued) is not needed.
+    if (cutsFor !== ps.holdings) [cutsFor, cuts] = [ps.holdings, cutVertices(g, ps.holdings)];
+    if (ps.holdings.has(t) && !cuts.has(t)) {
+      cutCache.set(t, null);
+      return null;
+    }
     const has = (x: number) => x !== t && ps.holdings.has(x);
     const parts: number[][] = [];
     const seen = new Set<number>();
@@ -351,6 +358,9 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
     return cut;
   };
   const cutCache = new Map<number, Cut | null>();
+  /** The cut vertices of `ps.holdings`, found again when the holdings are replaced (rule 1c). */
+  let cutsFor: ReadonlySet<number> | undefined;
+  let cuts: ReadonlySet<number> = new Set();
   /** #275: my `x` faces a visible enemy or the fog (a territory whose owner the board does not show). */
   const front = (x: number) =>
     neighborsOf(g, x).some((n) => {
@@ -428,10 +438,11 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
     const out: Hub[] = [];
     if (ps.holdings.has(t)) {
       const near = new Set(neighborsOf(g, t));
-      for (const b of [...g.map.bonuses].sort((x, y) => x.id - y.id)) {
+      // Only the bonuses `t` is in (`bonusesContaining`), in id order as every bonus on the map was read.
+      for (const b of [...bonusesContaining(g, t)].sort((x, y) => x.id - y.id)) {
         if (b.value <= 0) continue;
         const ts = bonusTerritories(g, b.id);
-        if (ts.length < HUB_MIN_MEMBERS || !ts.includes(t) || !ts.every((x) => ps.holdings.has(x))) continue;
+        if (ts.length < HUB_MIN_MEMBERS || !ts.every((x) => ps.holdings.has(x))) continue;
         const others = ts.filter((x) => x !== t);
         const borders = others.filter((x) => near.has(x)).length;
         if (borders < HUB_DEGREE * others.length) continue;
@@ -452,9 +463,10 @@ export function deployBook(ctx: PlanCtx, ps: PlanState, previousBoard?: BoardSta
     // #291: plus OPENS_WEIGHT × what its loss opens to the enemy (a gate cuts nothing off yet shields it all).
     let v = (cutOff(t)?.income ?? 0) + (breachAt(t)?.worth ?? 0) + (opensAt(t)?.worth ?? 0);
     const mineWithout = (x: number) => x !== t && ps.holdings.has(x);
-    for (const b of g.map.bonuses) {
+    // The bonuses `t` is in, in the map's order (`bonusesContaining`: asking every bonus on the map whether it
+    // holds `t`, for every border valued, was a twentieth of a plan on a large map).
+    for (const b of bonusesContaining(g, t)) {
       const ts = bonusTerritories(g, b.id);
-      if (!ts.includes(t)) continue;
       // #128: a negative bonus I hold in full that contains T is lifted when T falls.
       if (b.value < 0) {
         if (ts.every((x) => ps.holdings.has(x))) v += b.value;

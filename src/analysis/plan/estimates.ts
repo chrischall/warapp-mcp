@@ -26,7 +26,7 @@ import { neighborsOf, type MapGraph } from '../graph.js';
 import type { MyOrders, OpponentTrack } from '../opponents.js';
 import { incomeTrend } from '../income-trend.js';
 import { OUTLOOK_TURNS } from '../outlook.js';
-import { boardIncome, DEFAULT_BASE_INCOME, type ArmyCapIncome } from '../player.js';
+import { boardIncome, DEFAULT_BASE_INCOME, incomeFrom, type ArmyCapIncome } from '../player.js';
 import {
   AHEAD_PRESSURE_FACTOR,
   captureCost,
@@ -640,6 +640,14 @@ function boardCtx(input: PlanInput, o: OpponentsCtx): BoardCtx {
    * Next income, R3, rule 4c's scoring and its guard all read it.
    */
   const incomeGain = (after: ReadonlySet<number>): number => boardIncome(g, after, incomeRulesNow).total - boardIncomeNow;
+  /**
+   * {@link incomeGain} of my land at the start with the territories of `added` brought in and those of `removed`
+   * taken away, read off the bonuses those are in (`incomeFrom`): the same figure, without the set built or every
+   * bonus on the map asked.
+   */
+  const incomeAtStart = incomeFrom(g, mineSet, incomeRulesNow);
+  const incomeGainWith = (added: Iterable<number>, removed?: Iterable<number>): number =>
+    incomeAtStart.with(added, removed) - boardIncomeNow;
   /** Next income after a change of `gain`: this turn's, less its card armies, moved by `gain`. */
   const nextIncomeWith = (gain: number) => Math.max(0, income + Math.max(0, Math.floor(input.committed ?? 0)) - cardArmies + gain);
   const incomeAfter = (after: ReadonlySet<number>) => nextIncomeWith(incomeGain(after));
@@ -738,6 +746,7 @@ function boardCtx(input: PlanInput, o: OpponentsCtx): BoardCtx {
     boardIncomeNow,
     cardArmies,
     incomeGain,
+    incomeGainWith,
     nextIncomeWith,
     incomeAfter,
     armiesOf,
