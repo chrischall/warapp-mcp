@@ -73,6 +73,7 @@ import { AUTOMATED_CHAT_OFF, chatAutomationMode } from '../chat-automation.js';
 import type { ChatReading } from '../analysis/chat-read.js';
 import { noTeamError, resolveTeams, type ResolvedTeams } from './team-source.js';
 import { requestGameChat, requestGameDetails } from './game-refresh.js';
+import { reactionsDebug } from './chat-reactions-debug.js';
 
 const DEFAULT_LIMIT = 50;
 /** The default view's context: the messages just before the first new one, so a reply reads in its thread. */
@@ -969,9 +970,17 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
               '`unknown` is marked. The mark is kept on this machine only: warapp_mark_chat_read marks the chat ' +
               'read on war.app.',
           ),
+        debug_reactions: z
+          .boolean()
+          .optional()
+          .describe(
+            'Diagnostics (#1041): ask each read that may carry reactions once more — GameRefresh chat only, GameRefresh ' +
+              "with the details, each of my groups' history — and report `reactionsDebug`: per read the messages' own " +
+              'reactions, the reactions dict and the bytes left after it (ids and kinds only). Default false.',
+          ),
       }),
     },
-    async ({ game_id, limit, all, since_turn, channel, group_id, mark_seen }) => {
+    async ({ game_id, limit, all, since_turn, channel, group_id, mark_seen, debug_reactions }) => {
       if (group_id !== undefined && channel !== undefined && channel !== 'all' && channel !== 'group') {
         throw new Error(`group_id picks one game group: leave channel out (or use "group"), not "${channel}".`);
       }
@@ -1012,6 +1021,7 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
               : [group_id !== undefined || channel === undefined || channel === 'all' || channel === 'group' ? 'unknown' : channel],
           )
         : undefined;
+      const debug = debug_reactions ? await reactionsDebug(ctx, game, me?.inGameId, read.lines, group_id) : undefined;
       // Unread messages the mark covered that the view kept out of `messages`.
       const markedUnshown = marked ? picked.filter(([, isNew], k) => isNew && !shownAt.has(k)).length : 0;
       return respond(undefined, ['compact'], () => ({
@@ -1032,6 +1042,7 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
         ...(markedUnshown ? { markedUnshown } : {}),
         sourceNote: CHAT_SOURCE_NOTES[read.source],
         ...(messages.some((m) => 'intent' in m) ? { adviceNote: CHAT_ADVICE_POINTER } : {}),
+        ...(debug ? { reactionsDebug: debug } : {}),
       }));
     },
   );

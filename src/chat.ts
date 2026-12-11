@@ -528,3 +528,73 @@ export function fillFromFeed(web: readonly ChatLine[], feed: readonly ChatLine[]
   }
   return { lines, added: extra.length };
 }
+
+/** #1041: one message's reactions as the debug view shows them: its id and the kinds (an unknown kind by its code). */
+export interface ReactionsProbeEntry {
+  id: string;
+  kinds: string[];
+  /** The list was in a shape this server does not read. */
+  unreadable?: true;
+}
+
+/** #1041: what one reply carried for reactions — the messages' own field 7, the details' dict, the bytes left after. */
+export interface ReactionsProbe {
+  messages: number;
+  field7: ReactionsProbeEntry[];
+  /** GameRefresh only: `absent`, `unreadable`, else each entry of the dict. */
+  dict?: 'absent' | 'unreadable' | ReactionsProbeEntry[];
+  trailingBytes: number;
+}
+
+const kindsOf = (list: readonly ChatReaction[]): string[] => list.map((r) => (r.type === 'unknown' ? `unknown:${r.code}` : r.type));
+
+function field7Of(lines: readonly ChatLine[]): ReactionsProbeEntry[] {
+  return lines.flatMap((l) =>
+    l.reactionsUnread ? [{ id: l.id ?? '?', kinds: [], unreadable: true as const }] : l.reactions?.length ? [{ id: l.id ?? '?', kinds: kindsOf(l.reactions) }] : [],
+  );
+}
+
+function dictOf(dict: unknown): ReactionsProbe['dict'] {
+  if (dict == null) return 'absent';
+  if (!Array.isArray(dict)) return 'unreadable';
+  const out: ReactionsProbeEntry[] = [];
+  for (const pair of dict) {
+    if (!Array.isArray(pair) || pair.length !== 2) return 'unreadable';
+    const [key, list] = pair;
+    if (!(typeof key === 'string' || isInt(key)) || !(list === null || Array.isArray(list))) return 'unreadable';
+    const reactions = list === null ? [] : reactionsOf(list);
+    out.push(reactions ? { id: String(key), kinds: kindsOf(reactions) } : { id: String(key), kinds: [], unreadable: true });
+  }
+  return out;
+}
+
+/**
+ * #1041: a GameRefresh reply's reactions (the body at the result-present flag), before the dict is applied: each
+ * message's own field 7, the dict, and the bytes after the result. A failure names why. Never throws.
+ */
+export function probeRefreshReactions(bundle: ClassReader, body: Reader): ReactionsProbe | { failure: RefreshChatFailure } {
+  try {
+    if (!body.bool()) return { failure: 'no-result' };
+    const ret = bundle.readClass(GAME_DETAILS_AND_CHAT, body);
+    if (!isObj(ret) || ret.$type !== GAME_DETAILS_AND_CHAT) return { failure: 'decode' };
+    const rf = fields(ret);
+    const lines = rf[0] === null ? [] : webLines(rf[0]);
+    if (!lines) return { failure: 'decode' };
+    return { messages: lines.length, field7: field7Of(lines), dict: dictOf(rf[GDC_REACTIONS]), trailingBytes: body.remaining };
+  } catch {
+    return { failure: 'decode' };
+  }
+}
+
+/** #1041: a history reply's reactions (RetrieveChat's shape): field 7 per message and the bytes after the list. Never throws. */
+export function probeHistoryReactions(bundle: ClassReader, body: Reader): ReactionsProbe | { failure: 'no-result' | 'decode' } {
+  try {
+    if (!body.bool()) return { failure: 'no-result' };
+    const list = body.list((r) => (r.bool() ? bundle.readClass(GAME_MESSAGE, r) : null));
+    const lines = list === null ? [] : webLines(list);
+    if (!lines) return { failure: 'decode' };
+    return { messages: lines.length, field7: field7Of(lines), trailingBytes: body.remaining };
+  } catch {
+    return { failure: 'decode' };
+  }
+}
