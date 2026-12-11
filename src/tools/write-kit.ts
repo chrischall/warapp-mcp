@@ -60,6 +60,7 @@
 //   warapp_link_session   linked → confirmed
 import { dropSurrenderMemos } from './game-facts.js';
 import {
+  currentCallSignal,
   defineWrite,
   McpToolError,
   registerWrite,
@@ -75,6 +76,35 @@ import { HOST_SIGN_IN_ADVICE } from '../direct/transport.js';
 import { failureText, type LiveContext } from './live-context.js';
 import { resolvePlayer } from './resolve.js';
 import { runWriteCall } from './write-call.js';
+
+/**
+ * #1062: refuse a write whose call was cancelled (mcp-host's cancel aborts `currentCallSignal`), before anything is
+ * sent. A call queued behind a blocked main thread runs once the loop frees (hosted 0.41.0, 2026-12-11: a cancelled
+ * warapp_react_to_message did), and a client that cancelled it never sees its answer. Checked before every write's
+ * `execute` and again by {@link sendAndVerify} right before its request; a request already sent is never affected.
+ */
+export function refuseIfCancelled(): void {
+  if (currentCallSignal()?.aborted) {
+    // kind 'unknown' as #272's "not sent" refusal: mcp-utils has no not-applied kind, and the text says nothing changed.
+    throw new McpToolError('The call was cancelled before anything was sent, so nothing changed.', {
+      kind: 'unknown',
+      // The gate has already spent the confirmToken (single use), so a repeat needs a fresh preview.
+      hint: 'Nothing reached war.app. If the action is still wanted, preview it again (call the tool without confirmToken): this approval is used up.',
+    });
+  }
+}
+
+/** A write definition whose `execute` first refuses a cancelled call (#1062). */
+function cancellable<D extends { execute: (...a: never[]) => unknown }>(def: D): D {
+  const execute = def.execute as (...a: unknown[]) => unknown;
+  return {
+    ...def,
+    execute: (...a: unknown[]) => {
+      refuseIfCancelled();
+      return execute(...a);
+    },
+  };
+}
 
 /** Refuse a write (or a read) before anything is sent. */
 export function refuse(message: string, hint: string): never {
@@ -191,6 +221,7 @@ export interface SendAndVerify<A, U, N, C> {
  */
 export async function sendAndVerify<A, U, N, C>(spec: SendAndVerify<A, U, N, C>): Promise<U | N | C> {
   let ignored: WarappServerError | undefined;
+  refuseIfCancelled();
   try {
     await spec.send();
   } catch (e) {
@@ -243,7 +274,7 @@ export function defineGatedWrite<Schema extends z.ZodObject, State, Result>(
       defineWrite<Schema, State, Result>({
         render,
         batchable: false,
-        ...def,
+        ...cancellable(def),
         _meta: config._meta,
       }),
     ),
@@ -315,7 +346,7 @@ export function defineUngatedWrite<Schema extends z.ZodObject, State, Result>(
     registerWrite(
       server,
       defineWrite<Schema, State, Result>({
-        ...def,
+        ...cancellable(def),
         _meta: config._meta,
         gate: false,
         batchable: false,

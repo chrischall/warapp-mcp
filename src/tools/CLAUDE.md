@@ -1153,6 +1153,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   such line was never blocked on this process's main thread (live
   2026-12-11: a plan_turn showed its start alone for 10 minutes and a healthcheck left no line, which could not be told
   apart). A write confirmed through warapp_confirm is logged under warapp_confirm.
+- **A cancelled write sends nothing (#1062, `refuseIfCancelled` in `src/tools/write-kit.ts`).** A call queued behind a
+  blocked main thread runs once the loop frees (hosted 0.41.0, 2026-12-11: a cancelled warapp_react_to_message did), so
+  every write registered by `defineGatedWrite` / `defineUngatedWrite` checks the call's own signal (`currentCallSignal`,
+  which mcp-host's cancel aborts) before `execute` (a warapp_confirm replay checks warapp_confirm's), and
+  `sendAndVerify` again right before its request: aborted, it refuses "cancelled before anything was sent, so nothing
+  changed". A request already sent is untouched (no answer stays `unknown`, never resent).
 - **Result size (owner, 2026-12-04, from a usage audit).** `withMinifiedJson` (`src/tools/minify.ts`), the outermost
   output-layer wrapper in `registerAllTools`, minifies every tool's JSON text (mcp-utils' pretty `textResult`, confirm
   previews and refusals, the healthcheck, every view rung; text that is not JSON untouched); the confirm gate hashes the
