@@ -70,7 +70,7 @@ import { stressOpponents, type StressOpponentsInput } from './stress-opponents.j
 import { readReinforcementPlays } from './estimate-context.js';
 import { observedLowWarning } from '../analysis/opponents.js';
 import { statedShiftWarning } from '../analysis/plan/estimates.js';
-import { thinAttacks, thinAttackWarning } from '../analysis/plan/thin-strikes.js';
+import { thinAttacks, thinCheckLines } from '../analysis/plan/thin-strikes.js';
 import { sanctionPercentage } from '../analysis/cards-in-effect.js';
 import { CARD_SANCTIONS, sanctionsPlayed } from './sanctions-played.js';
 import type { CommanderAirlift, CommanderSafety } from '../analysis/commander-safety.js';
@@ -1113,7 +1113,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
               `These orders attack ${t.territories.join(', ')}, which your truce with player ${t.player} (agreement ${t.agreement}) covers: ` +
               'that breaks it, and warapp_submit_turn refuses it unless break_agreement is true (or partner_approved, when the partner agreed).',
           ),
-          ...thinHits.map((a) => thinAttackWarning(a, (t) => `${name(t).name} (#${t})`)),
+          // #999: a small strike (a known amount of at most 3 armies or a tenth of my income) gets no line of its own.
+          ...thinCheckLines(thinHits, income, (t) => `${name(t).name} (#${t})`),
           ...(avoidedHits.length
             ? [`These orders attack ${avoidedHits.map((t) => name(t)).join(', ')}, which you asked to avoid (avoid_territories / avoid_players).`]
             : []),

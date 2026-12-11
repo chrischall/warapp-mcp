@@ -9,7 +9,19 @@ import type { ObservedTurn, OpponentTrack } from '../../src/analysis/opponents.j
 import { SURRENDER_EVIDENCE_COVERAGE } from '../../src/analysis/outlook.js';
 import { planTurn, type PlanInput, type PlannerSettings, type TurnPlan } from '../../src/analysis/planner.js';
 import type { EnemyDeployEstimate } from '../../src/analysis/plan/shared.js';
-import { THIN_READ_COVERAGE, thinAttacks, thinAttackWarning, thinLine, thinReadOf, thinSizing } from '../../src/analysis/plan/thin-strikes.js';
+import {
+  isSmallThinStrike,
+  THIN_READ_COVERAGE,
+  THIN_SMALL_LISTED,
+  thinAttacks,
+  thinAttackWarning,
+  thinCheckLines,
+  thinLine,
+  thinReadOf,
+  thinSizing,
+  thinSmallBound,
+  thinSmallSummary,
+} from '../../src/analysis/plan/thin-strikes.js';
 import type { GameMap } from '../../src/normalize.js';
 import { board } from './helpers.js';
 
@@ -212,7 +224,7 @@ describe('#970 in the planner: warn only, the orders unchanged', () => {
     income: 20,
   };
   const orders = (p: TurnPlan) => JSON.stringify([p.deploys, p.moves, p.expected]);
-  const thinWarnings = (p: TurnPlan) => p.warnings.filter((l) => l.includes('(#970)'));
+  const thinWarnings = (p: TurnPlan) => p.warnings.filter((l) => /\(#970[,)]/.test(l));
 
   it('a strike short of what the fog may hide is kept as legacy plans it, with one warning', () => {
     const legacy = planTurn(input(sc, 0.3, LEGACY));
@@ -229,7 +241,7 @@ describe('#970 in the planner: warn only, the orders unchanged', () => {
       ),
     ]);
     expect(thinWarnings(legacy)).toEqual([]);
-    expect(p.warnings.filter((l) => !l.includes('(#970)'))).toEqual(legacy.warnings);
+    expect(p.warnings.filter((l) => !/\(#970[,)]/.test(l))).toEqual(legacy.warnings);
   });
 
   it('nothing for a well-read opponent (60%) or an unmeasured coverage', () => {
@@ -249,14 +261,18 @@ describe('#970 in the planner: warn only, the orders unchanged', () => {
     if (attacked(p, 5)) expect(thinWarnings(p)).toEqual([]);
   });
 
-  it('a plain-sized completion is kept and warned of', () => {
+  it('#999: a small plain-sized completion is kept and counted in the summary line, not warned of alone', () => {
     // Goal complete-bonus: my +3 bonus B1 lacks only player 20's T5 (1 army), beside the fog (T7).
     const cb: Scenario = { edges: '1-5 5-7 1-2', cells: { 1: 'M3', 2: 'M2', 5: 'E1', 7: 'u' }, bonuses: [[1, 3, [1, 2, 5]]], income: 5 };
     const legacy = planTurn(input(cb, 0.3, { goal: 'complete-bonus', ...LEGACY }));
     const p = planTurn(input(cb, 0.3, { goal: 'complete-bonus' }));
     expect(attacked(legacy, 5)).toBeDefined();
     expect(orders(p)).toBe(orders(legacy));
-    expect(thinWarnings(p)).toEqual([expect.stringMatching(/^Attack on T5 \(#5\): thin read on player 20 \(30% of its frontier\): this strike assumes 1 defender, /)]);
+    const sent = attacked(p, 5)!.armies;
+    expect(sent).toBeLessThanOrEqual(3);
+    expect(thinWarnings(p)).toEqual([
+      `1 small strike on a thin read (player 20), ${sent} arm${sent === 1 ? 'y' : 'ies'} at risk in all: T5 (#5) ${sent}. Each sends at most 3 (3 armies or a tenth of my income) and is short of what the fog may hide, but loses little if it fails (#970, #999).`,
+    ]);
   });
 
   it('a sure strike (1v1) keeps its size and is warned of', () => {
@@ -279,5 +295,55 @@ describe('#970 in the planner: warn only, the orders unchanged', () => {
     expect(thinWarnings(p)).toEqual([
       `Attack on T5 (#5): thin read on player 20 (30% of its frontier): this strike assumes 5 defenders, 1 moved in from its stacks beside it and its ~20 deploy (the high end of its ~6–20 range), 26 in all: 43 take it then, and it sends ${attacked(p, 5)!.armies} (#970).`,
     ]);
+  });
+});
+
+describe('#999: the warning scales with the stakes', () => {
+  it('a strike is small at up to 3 armies or a tenth of my income, never a percentage order', () => {
+    expect(thinSmallBound(0)).toBe(3);
+    expect(thinSmallBound(39)).toBe(3);
+    expect(thinSmallBound(50)).toBe(5);
+    expect(isSmallThinStrike(3, 10)).toBe(true);
+    expect(isSmallThinStrike(4, 10)).toBe(false);
+    expect(isSmallThinStrike(5, 50)).toBe(true);
+    expect(isSmallThinStrike(1, 10, true)).toBe(false);
+  });
+
+  it('the summary counts them, totals the armies and lists at most THIN_SMALL_LISTED', () => {
+    const name = (t: number) => `T${t} (#${t})`;
+    expect(thinSmallSummary([], 10, name)).toBeUndefined();
+    const many = Array.from({ length: THIN_SMALL_LISTED + 2 }, (_, i) => ({ territory: 100 - i, player: i % 2 ? F : E, sent: 2 }));
+    const line = thinSmallSummary(many, 10, name)!;
+    expect(line).toMatch(/^10 small strikes on a thin read \(players 20, 30\), 20 armies at risk in all: T91 \(#91\) 2, T92 \(#92\) 2, /);
+    expect(line).toContain('T98 (#98) 2, and 2 more. Each sends at most 3');
+  });
+
+  // A 1-army grab of an empty territory beside the fog, and a large strike, on the same thin-read opponent.
+  const sc: Scenario = {
+    edges: '1-5 5-7 1-2 2-6 6-8',
+    cells: { 1: 'M3', 2: 'M60', 5: 'E0', 6: 'E24', 7: 'u', 8: 'u' },
+    income: 10,
+  };
+  const inp = input(sc, 0.3);
+  const base = { graph: inp.graph, board: inp.board, mine: new Set([1, 2]), estimates: [est({})], settings: STD, friend: (p: number) => p === ME };
+
+  it('check_plan: a 1-army grab of an empty territory is small, a large strike is not', () => {
+    const hits = thinAttacks({ ...base, moves: [{ from: 1, to: 5, armies: 1 }, { from: 2, to: 6, armies: 59 }] });
+    expect(hits.map((a) => [a.territory, a.sent, isSmallThinStrike(a.sent, sc.income, a.percent)])).toEqual([
+      [5, 1, true],
+      [6, 59, false],
+    ]);
+  });
+
+  it('check_plan: the large strike keeps its line, the small grab is one summary line; a small one sending enough says nothing', () => {
+    const name = (t: number) => `T${t} (#${t})`;
+    const hits = thinAttacks({ ...base, moves: [{ from: 1, to: 5, armies: 1 }, { from: 2, to: 6, armies: 59 }] });
+    const lines = thinCheckLines(hits, sc.income, name);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^Attack on T6 \(#6\): thin read on player 20 .* these orders send 59 \(#970\)\.$/);
+    expect(lines[1]).toMatch(/^1 small strike on a thin read \(player 20\), 1 army at risk in all: T5 \(#5\) 1\. /);
+    // A small strike that sends enough says nothing.
+    const enough = hits.map((a) => (a.territory === 5 ? { ...a, need: 1 } : a));
+    expect(thinCheckLines(enough, sc.income, name)).toHaveLength(1);
   });
 });
