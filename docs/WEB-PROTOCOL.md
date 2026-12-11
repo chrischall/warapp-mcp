@@ -857,7 +857,8 @@ either side of the text.
   (decimal text) → that message's reactions**, then the game groups. The client shows a message's reactions from that
   dict when it holds the message's id, else from the message's own field; this server applies the dict to the
   messages the history reads return too (live 2026-12-11: a seen group message's reaction, set and seen in the app, read as none; the dict is the likely carrier, UNVERIFIED). Whether a chat-only GameRefresh carries the
-  dict is not known; `src/chat.ts` applies it whenever it is there. A reaction list or dict in another shape leaves
+  dict is not known; `src/chat.ts` applies it whenever it is there. `warapp_get_chat`'s `debug_reactions` (#1041) asks
+  each candidate read once and reports what each carried, to settle it. A reaction list or dict in another shape leaves
   that message's reactions out (`reactionsUnread`), never the chat.
 - **`SetReaction` (287)**, `POST /Services?m=SetReaction&js=1`. After the auth block: the target
   (`EnumSerialization_ReactionTarget`, one byte: the game chat sends 0, a chat room 1, a forum post 2), the target id

@@ -366,6 +366,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   outcome comes from the reply, the message's reactions after it (`readSetReactionReply`): `confirmed` / `unconfirmed`
   / `accepted` (unreadable) / `unknown` (never resent); the result is name-free (counts per kind and `mine`). Sending
   an image (`UploadSharedImage` 129) is not built: the upload slots are hosted-only and scoped to state bundles.
+  **`debug_reactions` (#1041, `src/tools/chat-reactions-debug.ts`, read-only):** live 2026-12-11 a group message's
+  reaction, set and seen in the app, read as none, so where war.app sends it is not known. With it, warapp_get_chat asks
+  GameRefresh (chat only, then with the details) and each of my groups' history (≤ `MAX_GROUP_HISTORY`) once more and
+  reports `reactionsDebug.reads`: per reply the messages' own field 7 (`field7`), the reactions dict (`dict`: `absent`,
+  `unreadable` or its entries; GameRefresh only) and `trailingBytes` after the part read (`probeRefreshReactions`,
+  `probeHistoryReactions` in `src/chat.ts`), message ids and kinds only; a failed read is `error`, never thrown.
 - **Games my seat has left (#990, `summarizeMyGames` in `src/my-games.ts`).** A game not finished where my seat's
   GameInfoPlayer state is neither Playing nor Invited carries `out` (the state's name: `SurrenderAccepted`, `Booted`,
   `Eliminated`, `EndedByVote`), from the list already read (no request), and goes after every other game whatever its
