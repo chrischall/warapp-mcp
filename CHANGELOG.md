@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.41.0](https://github.com/chrischall/warapp-mcp/compare/v0.40.0...v0.41.0) (2026-12-11)
+
+
+### Features
+
+* **hosted:** log each tool call's duration and any blocked event loop, to find where hosted calls hang ([#1049](https://github.com/chrischall/warapp-mcp/issues/1049)) ([80a8209](https://github.com/chrischall/warapp-mcp/commit/80a8209a47a2b394baa7429b145e41dc0355f2a0))
+* **planner:** plan in a worker thread, so a long plan never holds other calls and a timeout or cancel stops it ([#1052](https://github.com/chrischall/warapp-mcp/issues/1052)) ([2425832](https://github.com/chrischall/warapp-mcp/commit/242583208ea3938025d55d136843b7fb5495fa9a))
+
+
+### Bug Fixes
+
+* **chat:** send the reactions version the client sends on the chat read, so reactions on group messages can come back ([#1046](https://github.com/chrischall/warapp-mcp/issues/1046)) ([44bfe75](https://github.com/chrischall/warapp-mcp/commit/44bfe75a830304592691a4b1bccde0215d06a218))
+* **turn-queue:** let a long turn queue yield and stop, so other calls are answered while it plans ([#1050](https://github.com/chrischall/warapp-mcp/issues/1050)) ([7ab032d](https://github.com/chrischall/warapp-mcp/commit/7ab032deced418e0bed7bd8e0e5e668a86902728))
+
 ## [0.40.0](https://github.com/chrischall/warapp-mcp/compare/v0.39.1...v0.40.0) (2026-12-11)
 
 
