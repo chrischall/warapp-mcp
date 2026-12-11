@@ -374,7 +374,7 @@ export function finishOffHelper(pc: PlanCtx, ps: PlanState, book: DeployBook, th
       };
       // Every sizing, each target sized for 0..its full deploy share (or not attacked): exact
       // while there are few; otherwise evenly spaced shares, always including the full one.
-      const LIMIT = 1024;
+      const LIMIT = 256;
       let levels = deployP + 2;
       while (levels > 1 && levels ** tried.length > LIMIT) levels--;
       /** Each target's sizings: its reachable deploy (#179) evenly spaced down to 0, or not attacked. */
