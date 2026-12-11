@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.40.0](https://github.com/chrischall/warapp-mcp/compare/v0.39.1...v0.40.0) (2026-12-11)
+
+
+### Features
+
+* **chat:** add a debug_reactions option to warapp_get_chat that shows where war.app sends a message's reactions ([#1044](https://github.com/chrischall/warapp-mcp/issues/1044)) ([484615e](https://github.com/chrischall/warapp-mcp/commit/484615e47fca77b222df3210e3d7f91962dcc2ac))
+
+
+### Bug Fixes
+
+* **chat:** stop warning that reactions are unverified, now that adding and removing one is verified live ([#1042](https://github.com/chrischall/warapp-mcp/issues/1042)) ([1bb62f3](https://github.com/chrischall/warapp-mcp/commit/1bb62f30c5b4ef8bf1af63c0d3e508807a7f2ccd))
+
 ## [0.39.1](https://github.com/chrischall/warapp-mcp/compare/v0.39.0...v0.39.1) (2026-12-11)
 
 
