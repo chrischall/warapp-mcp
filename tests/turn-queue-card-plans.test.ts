@@ -53,17 +53,19 @@ const ANN = { feed: '3312345644', inGame: 123456 };
 const BOB = { feed: '7176543229', inGame: 765432 };
 const ME_PAGE = { 'https://war.app/InviteToken': `<p>Your invite token is ${ANN.feed}</p>` };
 const AIR = '55555555666666667777777788888888';
+const BOMB = '55555555666666667777777799999999';
+const BOMB_TYPE = 13;
 const piece = { NumPieces: 4, InitialPieces: 0, MinimumPiecesPerTurn: 0, Weight: 1.0 };
 const SETTINGS = { ...(lobbyFixture().settings as Record<string, unknown>), AirliftCard: piece, MaxCardsHold: 5 };
 
-function game(): Record<string, unknown> {
+function game(settings: Record<string, unknown> = SETTINGS): Record<string, unknown> {
   const f = lobbyFixture();
   const who = [
     { id: ANN.feed, name: 'Ann' },
     { id: BOB.feed, name: 'Bob' },
   ];
   const players = (f.players as Array<Record<string, string>>).slice(0, 2).map((p, i) => ({ ...p, ...who[i]! }));
-  return { ...f, state: 'Playing', numberOfTurns: '2', players, settings: SETTINGS };
+  return { ...f, state: 'Playing', numberOfTurns: '2', players, settings };
 }
 
 const BOARD: SyntheticTerritory[] = [
@@ -90,14 +92,14 @@ const LIST: SyntheticGame[] = [
   },
 ];
 
-async function start(): Promise<Harness> {
+async function start(o: { bomb?: boolean } = {}): Promise<Harness> {
   return liveHarness({
-    feed: [game()],
+    feed: [game(o.bomb ? { ...SETTINGS, BombCard: piece } : SETTINGS)],
     pages: ME_PAGE,
     warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
       if (req.method === Method.GetMyGames) return { body: (w: Writer) => writeMyGamesReturn(w, LIST) };
       if (req.method === Method.GetLatestGameInfo)
-        return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame, BOB.inGame], { [ANN.inGame]: [{ id: AIR, type: 6 }] }) };
+        return { body: (w) => writeLatestGameInfo(w, BOARD, [ANN.inGame, BOB.inGame], { [ANN.inGame]: [{ id: AIR, type: 6 }, ...(o.bomb ? [{ id: BOMB, type: BOMB_TYPE }] : [])] }) };
       throw new Error(`unexpected method ${req.method}`);
     },
   });
@@ -132,6 +134,29 @@ describe('#1048: the card plans run in the plan worker, under one time budget', 
     expect(job?.deadline).toBeGreaterThan(before);
     expect(job?.deadline).toBeLessThanOrEqual(Date.now() + cardPlanBudget.ms);
     expect(airlift.calls).toBe(1);
+  });
+
+  // #1065: a search stops before a candidate that would not fit, with time left on the clock; the Bomb's first candidate,
+  // always tried, would then run over it.
+  it('an Airlift search cut short spends the budget: no Bomb plan is started after it', async () => {
+    const kindsWith = async (partial: boolean) => {
+      const rec = recordingPool();
+      const run: PlanPool['run'] = async (kind, input, opts) => {
+        const r = await rec.pool.run(kind, input, opts);
+        return kind === 'airliftPlan' && partial ? { ...(r as object), partial: true } as typeof r : r;
+      };
+      resetPlanPool({ run, queued: 0, close: () => rec.pool.close() });
+      h = await start({ bomb: true });
+      const p = payload<Record<string, unknown>>(await h.call('warapp_plan_turn', { game_id: GAME, view: 'full' }));
+      await h.harness.close();
+      h = undefined;
+      return { kinds: rec.jobs.map((j) => j.kind), p };
+    };
+    expect((await kindsWith(false)).kinds).toContain('bombPlan');
+    const cut = await kindsWith(true);
+    expect(cut.kinds).toContain('airliftPlan');
+    expect(cut.kinds).not.toContain('bombPlan');
+    expect(String(cut.p.bombPlanNote)).toMatch(/ran out before it was tried/);
   });
 
   it('tries no card plan once the budget is spent, and says so', async () => {

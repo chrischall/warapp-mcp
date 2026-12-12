@@ -23,13 +23,22 @@ import { contentKey, lruMemo, type LruMemo, type MemoStats } from './plan-memo.j
 export type CardJob<T> = Omit<T, 'stop'> & { deadline?: number };
 
 /**
- * A stop for a search that must end by `deadline` (none without one). Wall-clock by design: a card plan is advice
- * beside the plain plan, and the deadline only bounds how long it may hold the worker; a search it cuts says so
- * (`partial`).
+ * A stop for a search that must end by `deadline` (none without one), asked between candidates: true once the deadline
+ * has passed, or when the longest stretch so far (from here to the first ask, or between two asks: one candidate) would
+ * end past it (#1065: hosted, a candidate started just in time ran 11 s over a 20 s budget). One per search, since it
+ * remembers. Wall-clock by design: a card plan is advice beside the plain plan, and the deadline only bounds how long
+ * it may hold the worker; a search it cuts says so (`partial`).
  */
 export function stopAfter(deadline: number | undefined, now: () => number = Date.now): (() => boolean) | undefined {
   if (deadline === undefined) return undefined;
-  return () => now() >= deadline;
+  let last = now();
+  let longest = 0;
+  return () => {
+    const t = now();
+    longest = Math.max(longest, t - last);
+    last = t;
+    return t >= deadline || t + longest > deadline;
+  };
 }
 
 const withStop = <T extends { deadline?: number }>({ deadline, ...rest }: T) => {

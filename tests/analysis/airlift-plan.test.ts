@@ -1,6 +1,7 @@
 // The Airlift plan beside the plain plan (owner request 2026-11-24, part 3): an Airlift that saves a bonus the
 // plain plan concedes, scored by the plain plan's own measure, the plain plan unchanged. Synthetic maps only.
 import { searchCandidates } from '../../src/analysis/airlift-plan.js';
+import { stopAfter } from '../../src/plan-jobs.js';
 import { describe, expect, it } from 'vitest';
 import {
   airliftCandidates,
@@ -62,6 +63,23 @@ describe('the Airlift plan', () => {
     expect(searchCandidates([1, 2], () => {}, () => true)).toEqual({ tried: 1, partial: true });
     expect(searchCandidates([1], () => {}, () => true)).toEqual({ tried: 1, partial: false });
     expect(searchCandidates([1, 2], () => {})).toEqual({ tried: 2, partial: false });
+  });
+
+  // #1065: hosted, the last Airlift candidate (a whole plan, ~10 s) ran 11 s past the 20 s budget.
+  it('does not start a candidate its longest one so far says would end past the deadline', () => {
+    let t = 0;
+    const deadline = 20;
+    const run = (costs: readonly number[]) => {
+      t = 0;
+      const r = searchCandidates(costs, (ms) => (t += ms), stopAfter(deadline, () => t));
+      return { ...r, ended: t };
+    };
+    expect(run([9, 9, 9])).toEqual({ tried: 2, partial: true, ended: 18 });
+    // The longest counts, not the last: a short one after a long one says little of the next.
+    expect(run([12, 1, 9])).toEqual({ tried: 1, partial: true, ended: 12 });
+    // Ending on the deadline itself is in time; the first is always tried, whatever it costs.
+    expect(run([10, 10])).toEqual({ tried: 2, partial: false, ended: 20 });
+    expect(run([30, 1])).toEqual({ tried: 1, partial: true, ended: 30 });
   });
 
   it('reports its candidates, and a stop after the first keeps that one as the best so far', () => {
