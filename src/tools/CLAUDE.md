@@ -1149,8 +1149,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   plan not reached says the budget ran out before it (`outOfTime`). The plain plan and its orders never depend on it.
   **The finished-game pass too** (#1065: `calibrationSamples` and `decisionTruth`, trackers per turn, which held the thread
   4.9 s hosted during a warapp_my_games sweep): through `runOnceOffThread` (`src/tools/off-thread.ts`), since a game is
-  processed once for good — the call's cancel does not stop the job (`outlivesCall`), and when the worker fails the work is
-  done on this thread. Its history read, capture and habits stay here (tens of ms; the habits cost about what copying their
+  processed once for good — a started pass runs to its end outside the call's cancel, a cancelled call starts none (`cancelled`; the
+  sweep leaves the game pending), and when the worker fails the work is done on this thread. Its history read, capture and habits stay here (tens of ms; the habits cost about what copying their
   boards would).
   Still on the main thread (#1065: measured small, or interleaved with reads): the estimate phase (`livePlanSetup`,
   `stressOpponents`, opponent tracking, the outlook), the fogged-attackers commander report (`foggedCommanderOn`: one

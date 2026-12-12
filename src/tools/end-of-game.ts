@@ -17,7 +17,7 @@
 // too (`attempted`), so no trigger reads that game's history twice (P2: never retried in a loop).
 // Off with `WARAPP_PLAYER_PROFILE=off`; nothing without a data directory.
 // Profiles inform only (P1): no planner decision reads any of this. Never throws.
-import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
+import { currentCallSignal, readEnvVar, withCallSignal, type EnvSource } from '@chrischall/mcp-utils';
 import type { BoardState } from '../board.js';
 import { endGameStats } from '../analysis/end-game-stats.js';
 import { attacksBetween, historyAttacksOf, historyOrdersOf } from '../analysis/history-orders.js';
@@ -99,6 +99,8 @@ export type EndOfGameStatus =
   | 'not-a-player'
   /** Which account is mine could not be told. */
   | 'account-unknown'
+  /** The tool call was cancelled before the pass began: nothing read or kept, a later call processes the game. */
+  | 'cancelled'
   /** The salt is malformed (never regenerated), so no record can be keyed. */
   | 'unavailable'
   /** The record could not be written. */
@@ -282,9 +284,16 @@ export async function needsEndOfGame(dataDir: string | undefined, env: EnvSource
   }
 }
 
+/** The tool call running now was cancelled. */
+const callCancelled = (): boolean => currentCallSignal()?.aborted === true;
+
 /**
  * The end-of-game pass for `gameId` as `me` (the GameFeed id). `seen` is the read that showed it
  * finished (absent from the sweep, whose own read serves). Never throws.
+ *
+ * A game's one history read is spent for good (P2), so the pass is whole or not at all (#1074 review): a call
+ * already cancelled starts none (`cancelled`, unless the history is in hand), and one started runs to its end
+ * outside the call's cancel, its requests and plan pool jobs included.
  */
 export async function endOfGame(
   deps: EndOfGameDeps,
@@ -292,6 +301,17 @@ export async function endOfGame(
   me: number | undefined,
   seen: Game | undefined,
   opts: EndOfGameOptions = {},
+): Promise<EndOfGameResult> {
+  if (!opts.history && callCancelled()) return { status: 'cancelled' };
+  return withCallSignal(new AbortController().signal, () => passOf(deps, gameId, me, seen, opts));
+}
+
+async function passOf(
+  deps: EndOfGameDeps,
+  gameId: number,
+  me: number | undefined,
+  seen: Game | undefined,
+  opts: EndOfGameOptions,
 ): Promise<EndOfGameResult> {
   const { dataDir, env } = deps;
   if (!profileEnabled(env)) {
@@ -866,6 +886,8 @@ export async function sweepFinished(
   const processed: SweepResult['processed'] = [];
   const protectIds = only ? [...new Set([...window, ...scope])] : window;
   for (const t of todo.slice(0, limit)) {
+    // A cancelled call starts no further game: it stays pending, its history read unspent.
+    if (callCancelled()) break;
     const r = await endOfGame(deps, t.id, me, undefined, { fold: true, keep, protectIds, ...(t.reread ? { reread: true } : {}) });
     processed.push({
       gameId: t.id,
@@ -876,10 +898,10 @@ export async function sweepFinished(
       ...(r.keptPrevious ? { keptPrevious: true as const } : {}),
     });
   }
-  const out: SweepResult = { processed, pending: Math.max(0, todo.length - limit) };
+  const out: SweepResult = { processed, pending: todo.length - processed.length };
   if (report) {
     const thisCall = new Map(processed.map((p) => [p.gameId, p]));
-    const waiting = new Set(todo.slice(limit).map((t) => t.id));
+    const waiting = new Set(todo.slice(processed.length).map((t) => t.id));
     const games: GameReport[] = [];
     for (const id of scope) {
       const now = thisCall.has(id) ? await gameStanding(deps, me, id) : before.get(id)!;

@@ -13,7 +13,7 @@ import { readLessons } from '../src/lessons-store.js';
 import type { PlanJobKind } from '../src/plan-jobs.js';
 import { inProcessPlanPool, resetPlanPool, type PlanPool } from '../src/plan-pool.js';
 import { playerSaltForWrite } from '../src/player-record-store.js';
-import { endOfGame } from '../src/tools/end-of-game.js';
+import { endOfGame, sweepFinished } from '../src/tools/end-of-game.js';
 import { writeBoardCache, writeOrdersCache } from '../src/trend.js';
 import { failingPool } from './failing-plan-pool.js';
 import { CREDS, stubFetch } from './helpers.js';
@@ -66,8 +66,8 @@ const entry = (turn: number, board: BoardState): DecisionEntry =>
     },
   }) as unknown as DecisionEntry;
 
-/** One pass over a game this server cached and logged two turns of: what it answered and what it kept. */
-async function pass() {
+/** A data directory of a game this server cached and logged two turns of. */
+async function played() {
   const dir = mkdtempSync(join(tmpdir(), 'warapp-mcp-eog-thread-'));
   await playerSaltForWrite(dir);
   await writeBoardCache(dir, GAME, ME, 1, ONE);
@@ -75,13 +75,24 @@ async function pass() {
   // Orders I sent: without any the game is a no-show, kept out of the lessons.
   await writeOrdersCache(dir, GAME, ME, 1, { deploys: [{ territoryId: 1, armies: 5 }], moves: [{ from: 1, to: 2, armies: 6 }] });
   await updateDecisionLog(dir, GAME, ME, (l) => ({ ...l, turns: { '1': entry(1, ONE), '2': entry(2, TWO) } }), { mode: 'on' });
-  const { fetchImpl } = stubFetch(finished);
-  const client = new WarappClient({ env: CREDS, fetchImpl, sleep: async () => undefined });
-  const result = await endOfGame({ client, dataDir: dir, env: {} }, GAME, ME, undefined);
+  return dir;
+}
+
+/** What a pass kept in `dir`. */
+async function keptIn(dir: string) {
   const log = await readDecisionLog(dir, GAME, ME);
   // Each data directory has its own salt, so the game's key differs.
   const lessons = JSON.parse(JSON.stringify(await readLessons(dir)).replace(/"[0-9a-f]{16,}"/g, '"key"')) as unknown;
-  return { result, lessons, truth: Object.values(log!.turns).map((e) => ({ truth: e.truth, accuracy: e.accuracy })), summary: log!.accuracySummary };
+  return { lessons, truth: Object.values(log!.turns).map((e) => ({ truth: e.truth, accuracy: e.accuracy })), summary: log!.accuracySummary };
+}
+
+/** One pass over it: what it answered and what it kept. */
+async function pass() {
+  const dir = await played();
+  const { fetchImpl } = stubFetch(finished);
+  const client = new WarappClient({ env: CREDS, fetchImpl, sleep: async () => undefined });
+  const result = await endOfGame({ client, dataDir: dir, env: {} }, GAME, ME, undefined);
+  return { result, ...(await keptIn(dir)) };
 }
 
 function recordingPool(): { pool: PlanPool; kinds: string[] } {
@@ -91,8 +102,12 @@ function recordingPool(): { pool: PlanPool; kinds: string[] } {
     kinds,
     pool: {
       run: (kind, input, opts) => {
-        kinds.push(kind);
-        return inner.run(kind, input, opts);
+        // Recorded once done: a job that failed (an input that cannot cross, say) is worked out on this thread, unseen.
+        const r = inner.run(kind, input, opts);
+        return r.then((v) => {
+          kinds.push(kind);
+          return v;
+        });
       },
       get queued() {
         return inner.queued;
@@ -121,10 +136,60 @@ describe('#1065: the finished-game pass off the main thread', () => {
     expect(f.failed).toEqual([...JOBS]);
   });
 
-  it('loses nothing when the call is cancelled: the game is processed once for good', async () => {
+  /** GameFeed as fetch answers it: a request whose signal is aborted fails. Each game id asked for is kept. */
+  function feed(onRequest: () => void = () => undefined) {
+    const asked: number[] = [];
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const id = Number(new URL(String(url)).searchParams.get('GameID'));
+      asked.push(id);
+      onRequest();
+      await new Promise((r) => setTimeout(r, 1));
+      init?.signal?.throwIfAborted();
+      return new Response(JSON.stringify({ ...finished, id: String(id) }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    return { asked, client: new WarappClient({ env: CREDS, fetchImpl, sleep: async () => undefined }) };
+  }
+  const GAMES = [GAME, GAME + 1];
+
+  it('a cancel during one game: that game is kept whole, the next is left for a later call with nothing spent', async () => {
     const whole = await pass();
+    for (const when of ['the request', 'a job'] as const) {
+      const call = new AbortController();
+      const inner = inProcessPlanPool();
+      const pool: PlanPool = {
+        run: (kind, input, opts) => {
+          if (when === 'a job') call.abort();
+          return inner.run(kind, input, opts);
+        },
+        queued: 0,
+        close: () => inner.close(),
+      };
+      resetPlanPool(pool);
+      const f = feed(() => {
+        if (when === 'the request') call.abort();
+      });
+      const dir = await played();
+      const deps = { client: f.client, dataDir: dir, env: {} };
+      const r = await withCallSignal(call.signal, () => sweepFinished(deps, ME, GAMES));
+      expect(r).toMatchObject({ processed: [{ gameId: GAME, status: 'captured' }], pending: 1 });
+      expect(new Set(f.asked)).toEqual(new Set([GAME]));
+      const { result: _r, ...kept } = whole;
+      expect(await keptIn(dir)).toEqual(kept);
+      // The next call processes the game left.
+      expect(await sweepFinished(deps, ME, GAMES)).toMatchObject({ processed: [{ gameId: GAME + 1, status: 'captured' }], pending: 0 });
+    }
+  });
+
+  it('a call cancelled before a game starts spends nothing on it; a read in hand is still processed', async () => {
     const call = new AbortController();
     call.abort();
-    expect(await withCallSignal(call.signal, () => pass())).toEqual(whole);
+    const f = feed();
+    const dir = await played();
+    const deps = { client: f.client, dataDir: dir, env: {} };
+    expect(await withCallSignal(call.signal, () => endOfGame(deps, GAME, ME, undefined))).toEqual({ status: 'cancelled' });
+    expect(await withCallSignal(call.signal, () => sweepFinished(deps, ME, GAMES))).toMatchObject({ processed: [], pending: 2 });
+    expect(f.asked).toEqual([]);
+    const read = await f.client.getGame(GAME, { history: true, settings: true });
+    expect(await withCallSignal(call.signal, () => endOfGame(deps, GAME, ME, read, { history: read }))).toMatchObject({ status: 'captured' });
   });
 });

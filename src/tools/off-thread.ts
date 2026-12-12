@@ -30,13 +30,13 @@ export async function runOffThread<K extends PlanJobKind>(kind: K, input: PlanJo
 }
 
 /**
- * Run one plan pool job whose answer may not be lost (the finished-game pass, done once per game, #1065): the call's
- * cancel does not stop it, and when the worker fails it is worked out on this thread, as before it moved. Throws what
- * the work itself throws, and a stop (the pool closed).
+ * Run one plan pool job whose answer may not be lost (the finished-game pass, done once per game, #1065; the pass
+ * runs outside the call's cancel): when the worker fails it is worked out on this thread, as before it moved. Throws
+ * what the work itself throws, and a stop.
  */
 export async function runOnceOffThread<K extends PlanJobKind>(kind: K, input: PlanJobInput<K>): Promise<PlanJobResult<K>> {
   try {
-    return await planPool().run(kind, input, { outlivesCall: true });
+    return await planPool().run(kind, input);
   } catch (e) {
     if (e instanceof PlanStopped) throw e;
     return runPlanJob(kind, input) as PlanJobResult<K>;
