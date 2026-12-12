@@ -1145,7 +1145,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   foggy board ran ~80 s): each search gets its deadline (`deadline`, epoch ms, so a wait in the pool counts; `stopAfter` in
   `src/plan-jobs.ts`; the Blockade, one stress test and no plan per candidate, takes none), stops between
   candidates once it is spent or its longest candidate so far would end past it (#1065; never before the first: `searchCandidates`, `src/analysis/airlift-plan.ts`) and returns
-  the best so far with `partial`, which spends the budget for the card plans after it (`cardRunOf`); the plan's answer then carries `partial` (a line: n of m candidates tried), and a card
+  the best so far with `partial`, which spends the budget for the card plans after it (`cardRunOf`; the Blockade alone still runs while the clock does); the plan's answer then carries `partial` (a line: n of m candidates tried), and a card
   plan not reached says the budget ran out before it (`outOfTime`). The plain plan and its orders never depend on it.
   Still on the main thread (#1065: measured small, or interleaved with reads): the estimate phase (`livePlanSetup`,
   `stressOpponents`, opponent tracking, the outlook), the fogged-attackers commander report (`foggedCommanderOn`: one

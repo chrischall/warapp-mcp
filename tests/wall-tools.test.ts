@@ -4,6 +4,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
+import { inProcessPlanPool, resetPlanPool, type PlanPool } from '../src/plan-pool.js';
+import { cardPlanBudget } from '../src/tools/turn.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticCard, type SyntheticOrder, type SyntheticTerritory } from './protocol/live-bundle.js';
 
@@ -11,6 +13,8 @@ let h: Harness | undefined;
 afterEach(async () => {
   await h?.harness.close();
   h = undefined;
+  resetPlanPool();
+  cardPlanBudget.ms = 20_000;
 });
 
 const GAME = 12345678;
@@ -119,6 +123,32 @@ describe('warapp_plan_turn: the wall plan', () => {
     expect(without).not.toHaveProperty('blockadePlan');
     expect(withWall).toHaveProperty('blockadePlan');
     expect(withWall.orders).toEqual(without.orders);
+  });
+
+  // #1071 review: a search cut before a candidate that would not fit leaves time on the clock. The Blockade's search makes
+  // no plan per candidate, so it still runs in it; only the clock itself running out skips it.
+  it('still tries the Blockade after another card search was cut short, until the clock runs out', async () => {
+    const both: SyntheticCard[] = [...HAND, { id: 'f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1', type: 12 }];
+    const kinds: string[] = [];
+    const cutWalls = () => {
+      const inner = inProcessPlanPool();
+      const run: PlanPool['run'] = async (kind, input, opts) => {
+        kinds.push(kind);
+        const r = await inner.run(kind, input, opts);
+        return kind === 'wallPlan' ? ({ ...(r as object), partial: true } as typeof r) : r;
+      };
+      resetPlanPool({ run, queued: 0, close: () => inner.close() });
+    };
+    cutWalls();
+    await plan(both);
+    expect(kinds).toContain('wallPlan');
+    expect(kinds).toContain('blockadePlan');
+    kinds.length = 0;
+    cardPlanBudget.ms = 0;
+    cutWalls();
+    await plan(both);
+    expect(kinds).not.toContain('wallPlan');
+    expect(kinds).not.toContain('blockadePlan');
   });
 
   it('plans a Blockade alone too (owner decision 2026-11-24): its plan is the plain orders plus the card, else a note', async () => {
