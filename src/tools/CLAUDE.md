@@ -1176,14 +1176,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `src/plan-jobs.ts`).** The pure jobs (`KEPT_JOBS`: `planTurn`, `stressPlan`, `headroomTable`, `belowPlan`,
   `submitChecks`, `strategy`, `priceTruce`, `commanderCheck`; never the card plans, whose searches stop on the clock)
   are kept in the thread that runs them (the worker, so a stop that ends the worker forgets them) by a sha256 of the
-  job's name and its input's structured-clone bytes (`contentKey`, `v8.serialize` of the payload as it arrived: a
-  message's clone, which is what makes equal inputs serialize equally), the answer as bytes, least recently used out
-  past `PLAN_MEMO_MAX_BYTES` (16 MiB; one answer at most 4 MiB). Equal bytes are equal input, so a kept answer is the
-  answer; a miss only costs the work. Every answer, the first too, is read back from its bytes: what crossing to the
+  job's name and its input's values, walked in order (`contentKey`; #1065: never of `v8.serialize`'s bytes, which write a
+  whole number another way once the thread has met that field with a fraction, so equal inputs missed as a worker went
+  on), the answer as bytes, least recently used out past `PLAN_MEMO_MAX_BYTES` (16 MiB; one answer at most 4 MiB). Equal
+  keys are equal input, so a kept answer is the answer; a miss only costs the work, and anything but plain data has no key. Every answer, the first too, is read back from its bytes: what crossing to the
   caller makes of it anyway. So warapp_confirm's replay of warapp_submit_turn's plan — which still reads the game and the
   board afresh and builds every job's input again, the gate comparing that fresh preview — works no job out again when
   the reads came out the same as the preview's (`check_plan prepare_submit`, then the confirm: the benchmark's 1.5–2.6 s
-  → ~0.01 s), and a changed board changes the bytes. Beside it the default plan itself is kept by its input's content
+  → ~0.01 s), and a changed board changes the key. Beside it the default plan itself is kept by its input's content
   (`defaultPlanOf`, `src/analysis/below-plan.ts`, the last `KEPT_PLANS` (2: live objects with no byte bound, #1069 review), the plan object, since `bonusDelay` reads
   `planCloseness` off it): the `planTurn` job and every comparison with the default plan (`belowPlanOn`: the main check,
   each `alternatives` row with other orders, the submit preview) make that plan once, and #505's finish turns of the

@@ -4,12 +4,14 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetDefaultPlans } from '../src/analysis/below-plan.js';
 import { planTurn } from '../src/analysis/planner.js';
 import { stressPlan } from '../src/analysis/stress.js';
 import { openingIncome } from '../src/analysis/picks.js';
 import { readFirstMover } from '../src/move-order.js';
 import { normalizeGame, normalizeMap } from '../src/normalize.js';
+import { resetPlanMemo } from '../src/plan-jobs.js';
 import { pickListPath, readPickRecord, writePickList } from '../src/pick-list.js';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
@@ -33,6 +35,11 @@ vi.mock('../src/analysis/stress.js', async (importOriginal) => {
 });
 
 let h: Harness | undefined;
+// The spies count calls: a plan or stress test kept from an earlier test (src/plan-memo.ts) would make none.
+beforeEach(() => {
+  resetPlanMemo();
+  resetDefaultPlans();
+});
 afterEach(async () => {
   await h?.harness.close();
   h = undefined;
