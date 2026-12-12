@@ -46,11 +46,13 @@ function encode(v: unknown, out: string[], above: Set<object>): void {
   if (above.has(v)) throw new Unkeyed();
   above.add(v);
   if (Array.isArray(v)) {
-    // Holes, or keys beside the indexes, are not plain data.
+    // Holes, or keys beside the indexes, are not plain data (each index is looked for: a hole and an extra key cancel out
+    // in the count).
     if (Object.keys(v).length !== v.length) throw new Unkeyed();
     out.push('[');
-    for (const x of v) {
-      encode(x, out, above);
+    for (let i = 0; i < v.length; i++) {
+      if (!(i in v)) throw new Unkeyed();
+      encode(v[i], out, above);
       out.push(',');
     }
     out.push(']');

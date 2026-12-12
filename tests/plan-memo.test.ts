@@ -71,6 +71,11 @@ describe('contentKey', () => {
     const holes: number[] = [];
     holes[2] = 1;
     expect(contentKey(holes, 'k')).toBeUndefined();
+    // As many extra keys as holes: the counts match, the values do not.
+    const odd: unknown[] & { foo?: number } = [];
+    odd.length = 1;
+    odd.foo = 5;
+    expect(contentKey(odd, 'k')).toBeUndefined();
     const loop: Record<string, unknown> = {};
     loop.self = loop;
     expect(contentKey(loop, 'k')).toBeUndefined();
