@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.3](https://github.com/chrischall/warapp-mcp/compare/v0.42.2...v0.42.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **hosted:** check_plan compares each order set with one plan instead of making the plan again ([#1075](https://github.com/chrischall/warapp-mcp/issues/1075)) ([ad2b90c](https://github.com/chrischall/warapp-mcp/commit/ad2b90c41b3fca0e11b0b80a7d6d4c0d8e997447))
+
 ## [0.42.2](https://github.com/chrischall/warapp-mcp/compare/v0.42.1...v0.42.2) (2026-12-12)
 
 
