@@ -2506,7 +2506,7 @@ interface CardRun {
   signal: AbortSignal | undefined;
   /** When the card plans must stop (epoch ms): each search gets it as is, so a job's wait in the pool counts. */
   deadline: number;
-  /** A search was cut by the budget: it is spent, though a search stops before a candidate that would not fit (#1065). */
+  /** A search was cut by the budget: it is spent, though a search stops before a candidate that would not fit (#1065). The Blockade's cheap search reads the clock alone. */
   spent: boolean;
   /** Milliseconds left; 0 or less: the budget is spent. */
   left(): number;
@@ -2806,7 +2806,8 @@ async function blockadePlanView(a: Parameters<typeof airliftPlanView>[0]): Promi
   if (freeBlockades.length) {
     const m = multiplierOf('BlockadeCard');
     if (!(m > 0)) notes.push("the game's settings give no Blockade multiplier");
-    else if (a.run.left() <= 0) notes.push(outOfTime('Blockade'));
+    // #1071 review: no plan per candidate, so it fits in what a search cut short left: only the clock skips it.
+    else if (Date.now() >= a.run.deadline) notes.push(outOfTime('Blockade'));
     else tries.push({ kind: 'Blockade', card: freeBlockades[0]!.id, held: blockades.length, free: freeBlockades.length, found: await runCardSearch(a.run, 'blockadePlan', { input: a.setup.input, plain: a.plan, cards: freeBlockades.length, multiplier: m }) });
   }
   const winner = tries
