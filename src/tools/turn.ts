@@ -212,7 +212,7 @@ import { coordinationDue, coordinationLine } from '../analysis/coordination.js';
 import { resolveIntel } from '../analysis/intel.js';
 import { readSiegeMemory, writeSiegeMemory } from '../siege-store.js';
 import { readBonusAttempts, writeBonusAttempts } from '../bonus-attempt-store.js';
-import { rememberBonusAttempts } from '../analysis/plan/bonus-attempts.js';
+import { attemptsToPlanOn, rememberBonusAttempts } from '../analysis/plan/bonus-attempts.js';
 import { rememberSiegeTurn, type SiegeMemory } from '../analysis/plan/siege.js';
 import { countsOf, fogSightings, ownersOf } from '../analysis/plan/vacated.js';
 import { GAME_NOTE_NOTE, gameNoteField } from './game-note.js';
@@ -2166,7 +2166,10 @@ export async function livePlanSetup(
   const repulsed = turn !== null ? repulsedAttacks(graph, [...history.boards, { turn, board: seen }], me.id, settings) : [];
   // #298: the contested bonuses my plans attempted to complete in this game (read only here; only
   // warapp_plan_turn writes it): after two failed attempts the planner pushes all-in once or drops the bonus.
-  const bonusAttempts = turn !== null && ctx.dataDir ? await readBonusAttempts(ctx.dataDir, game.id, me.id) : undefined;
+  // #1065: the planner is handed only what it can act on, so this turn's own attempts, kept after warapp_plan_turn's
+  // plan, do not change the input warapp_check_plan compares with (the plan would be made again).
+  const keptAttempts = turn !== null && ctx.dataDir ? await readBonusAttempts(ctx.dataDir, game.id, me.id) : undefined;
+  const bonusAttempts = turn !== null ? attemptsToPlanOn(keptAttempts, turn, graph, board, me.id) : undefined;
   // #178: won, lost, even or stuck, from my boards over the last turns (a basis, not a verdict).
   // #201: the planner reads it too — a decided game shortens its payback horizon.
   const cardArmies = cardArmyCeiling(game.settings);
@@ -2354,6 +2357,8 @@ export async function livePlanSetup(
     graph, seen, award, board, opening, mover, settings, rules, owners, hand, myHand, myCards, teamClaimed, handUnknown, handEmpty, inGame, cards,
     boardIncome, submitIncome, income, trend, previousOrders, tracks, outlookInput, outlook, picking, opponents, gameContext, truces, input,
     effect, sanction, incomeCap, capUnknown: incomeOnBoard.capUnknown === true, estimates, trip, teams, commerce, statedShifts: shifts,
+    // #298: the attempt memory as read, for warapp_plan_turn to write back (the input's is cut to what the planner reads).
+    keptAttempts,
     // #427: the last turn's Reinforcement plays, for warapp_plan_turn to keep (only when plays show).
     seenPlays: playsShown ? lastPlays : undefined,
     // #606: the earlier boards (and my orders on them) for the strategy view's summary of past turns.
@@ -2501,8 +2506,23 @@ interface CardRun {
   signal: AbortSignal | undefined;
   /** When the card plans must stop (epoch ms): each search gets it as is, so a job's wait in the pool counts. */
   deadline: number;
+  /** A search was cut by the budget: it is spent, though a search stops before a candidate that would not fit (#1065). */
+  spent: boolean;
   /** Milliseconds left; 0 or less: the budget is spent. */
   left(): number;
+}
+
+/** A budget for the card plans, starting now. */
+export function cardRunOf(signal: AbortSignal | undefined, ms: number = cardPlanBudget.ms, now: () => number = Date.now): CardRun {
+  const deadline = now() + ms;
+  return {
+    signal,
+    deadline,
+    spent: false,
+    left() {
+      return this.spent ? 0 : deadline - now();
+    },
+  };
 }
 
 /** A card plan's search, run as a plan-worker job that stops by the card plans' deadline. */
@@ -2511,12 +2531,14 @@ async function runCardSearch<K extends 'airliftPlan' | 'bombPlan' | 'wallPlan' |
   kind: K,
   input: Omit<PlanJobInput<K>, 'deadline'>,
 ): Promise<PlanJobResult<K>> {
-  return planPool().run(kind, { ...input, deadline: run.deadline } as PlanJobInput<K>, run.signal ? { signal: run.signal } : {});
+  const found = await planPool().run(kind, { ...input, deadline: run.deadline } as PlanJobInput<K>, run.signal ? { signal: run.signal } : {});
+  if (found.partial) run.spent = true;
+  return found;
 }
 
 /** The line a card plan's answer carries when its search stopped at the budget (#1048). */
 const partialLine = (f: { considered: number; candidates?: number }) =>
-  `The time budget for the card plans (${cardPlanBudget.ms / 1000} s) ran out after ${f.considered} of ${f.candidates ?? '?'} candidates: this is the best of those tried (#1048).`;
+  `The time budget for the card plans (${cardPlanBudget.ms / 1000} s) left room for only ${f.considered} of ${f.candidates ?? '?'} candidates: this is the best of those tried (#1048).`;
 /** A card plan not tried: the card plans' time had run out before it (#1048). */
 const outOfTime = (what: string) => `No ${what} plan: the card plans' time budget (${cardPlanBudget.ms / 1000} s) ran out before it was tried (#1048).`;
 
@@ -3677,8 +3699,8 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // #298: this turn's attempts on contested bonuses and its drops join the memory (never on a what-if
       // plan; planning the turn again replaces them).
       if (ctx.dataDir && turn !== null && !whatIf) {
-        const attempts = rememberBonusAttempts(setup.input.bonusAttempts, turn, graph, setup.input.board, me.id, paidCompletions(graph, plan.expected.bonusesCompleted), plan.bonusPush);
-        if (attempts.bonuses.length || setup.input.bonusAttempts) await writeBonusAttempts(ctx.dataDir, game.id, me.id, attempts);
+        const attempts = rememberBonusAttempts(setup.keptAttempts, turn, graph, setup.input.board, me.id, paidCompletions(graph, plan.expected.bonusesCompleted), plan.bonusPush);
+        if (attempts.bonuses.length || setup.keptAttempts) await writeBonusAttempts(ctx.dataDir, game.id, me.id, attempts);
       }
       // B2: what each honoured truce freed this turn and what a break would have cost (T6), for "has it
       // been useful in play?" (not a what-if plan).
@@ -4081,8 +4103,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // #1048: each card plan below is several more planner runs: a checkpoint before each, none at all when not wanted.
       const cardPlans = pre.cardPlans !== false;
       // #1048: one budget for the three, from here; each search runs in the plan worker and stops at it.
-      const cardDeadline = Date.now() + cardPlanBudget.ms;
-      const cardRun: CardRun = { signal: pre.signal, deadline: cardDeadline, left: () => cardDeadline - Date.now() };
+      const cardRun = cardRunOf(pre.signal);
       if (cardPlans) await planCheckpoint(pre.signal);
       const airlift = !cardPlans ? undefined : await airliftPlanView({
         run: cardRun,

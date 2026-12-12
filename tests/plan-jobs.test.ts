@@ -7,8 +7,7 @@ describe('stopAfter', () => {
     let t = 1000;
     const stop = stopAfter(1050, () => t)!;
     expect(stop()).toBe(false);
-    t = 1049;
-    expect(stop()).toBe(false);
+    for (t = 1010; t < 1050; t += 10) expect(stop()).toBe(false);
     t = 1050;
     expect(stop()).toBe(true);
   });

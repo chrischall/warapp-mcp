@@ -129,6 +129,23 @@ export function bonusVerdicts(memory: BonusAttemptMemory | undefined, turn: numb
 }
 
 /**
+ * The memory as the planner reads it on `turn`: what {@link bonusVerdicts} can act on and nothing else. The attempts on
+ * `turn − 1` are judged, and this turn's own attempts and drops (an earlier plan of this turn kept them), the forgotten
+ * attempts and the drops run out are left out; `undefined` when nothing is left. So planning a turn again, or comparing
+ * orders with its plan (warapp_check_plan), hands the planner the same input as the first plan, and the plan kept by its
+ * input's content (src/plan-memo.ts) is not made twice (#1065). Never what is written back: that is
+ * {@link rememberBonusAttempts} on the memory as read.
+ */
+export function attemptsToPlanOn(memory: BonusAttemptMemory | undefined, turn: number, g: MapGraph, board: BoardState, me: number): BonusAttemptMemory | undefined {
+  if (!memory) return undefined;
+  const bonuses = rememberBonusAttempts(memory, turn, g, board, me, []).bonuses.flatMap(({ drop, ...r }) => {
+    const running = drop && drop.until >= turn ? drop : undefined;
+    return r.attempts.length || running ? [{ ...r, ...(running ? { drop: running } : {}) }] : [];
+  });
+  return bonuses.length ? { bonuses } : undefined;
+}
+
+/**
  * #298: the memory to keep after planning `turn` on `board` (the start of the turn): the attempts on
  * `turn - 1` judged; this turn's attempts (every contested bonus the plan expects to complete,
  * `completes`, the plan's `expected.bonusesCompleted`; all-in when `push` says so) in place of any an

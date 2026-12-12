@@ -1785,7 +1785,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     held; it failed when the next turn's board does not show the bonus all mine. The memory is
     `<dataDir>/bonus-attempts/<gameId>-<myId>.json` (`src/bonus-attempt-store.ts`, the siege store's pattern: ids and
     numbers only, 0600, atomic, path-locked; read in `livePlanSetup`, written by warapp_plan_turn on a plan that is not a
-    what-if). After `FAILED_ATTEMPTS` (2) failed attempts on consecutive turns the bonus is pushed all-in once (focused,
+    what-if; the planner is handed only what it reads of it, `attemptsToPlanOn`, so this turn's own attempts, kept after
+    the plan, do not change the input warapp_check_plan compares with and the kept plan is reused, #1065). After `FAILED_ATTEMPTS` (2) failed attempts on consecutive turns the bonus is pushed all-in once (focused,
     every missing member in view and beside mine, each one a player holds sized for its defenders plus its owner's deploy
     — #368's middle figure — taken at that size or not at all, as #240's sure size; the whole at most
     `ALL_IN_VALUE_TURNS` (2) × its value and my income) when that plan takes every missing member; otherwise, and after

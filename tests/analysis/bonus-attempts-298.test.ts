@@ -8,6 +8,7 @@ import { armiesToTake } from '../../src/analysis/combat.js';
 import { buildGraph } from '../../src/analysis/graph.js';
 import { planTurn, type PlanInput } from '../../src/analysis/planner.js';
 import {
+  attemptsToPlanOn,
   bonusVerdicts,
   DROP_TURNS,
   judgeAttempts,
@@ -105,6 +106,27 @@ describe('#298: the attempt memory', () => {
     expect(bonusVerdicts(dropped, 20)).toEqual([]);
     // A drop this very turn's earlier plan made is decided again.
     expect(bonusVerdicts(dropped, 17)).toEqual([]);
+  });
+
+  // #1065: what the planner is handed is the same before and after this turn's plan is remembered, and plans the same.
+  it('is cut to what the planner reads: this turn’s own attempts and drops, old ones and spent drops left out', () => {
+    const b = at(1);
+    const cases: (BonusAttemptMemory | undefined)[] = [
+      undefined,
+      TWICE,
+      { bonuses: [{ bonusId: FEN, attempts: [{ turn: 17, allIn: true }] }] },
+      { bonuses: [{ bonusId: FEN, attempts: [], drop: { from: 17, until: 19 } }] },
+      { bonuses: [{ bonusId: FEN, attempts: [{ turn: 3, allIn: false, failed: true }], drop: { from: 12, until: 14 } }] },
+    ];
+    for (const memory of cases) {
+      const before = attemptsToPlanOn(memory, 18, g, b, ME);
+      const plan = planTurn(input(b, memory));
+      expect(planTurn(input(b, before))).toEqual(plan);
+      const kept = rememberBonusAttempts(memory, 18, g, b, ME, [FEN], plan.bonusPush ?? []);
+      expect(attemptsToPlanOn(kept, 18, g, b, ME)).toEqual(before);
+    }
+    expect(attemptsToPlanOn(cases[4], 18, g, b, ME)).toBeUndefined();
+    expect(attemptsToPlanOn(cases[3], 18, g, b, ME)).toEqual(cases[3]);
   });
 
   it('remembers this turn’s expected completions of contested bonuses, and the drops', () => {
