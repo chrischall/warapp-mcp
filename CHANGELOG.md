@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.42.2](https://github.com/chrischall/warapp-mcp/compare/v0.42.1...v0.42.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **hosted:** check_plan reuses the plan plan_turn just made, and the card plans keep to their 20 s budget ([#1071](https://github.com/chrischall/warapp-mcp/issues/1071)) ([5bd1e02](https://github.com/chrischall/warapp-mcp/commit/5bd1e029d98dfff5d1bf705578af6f761f532f7a))
+* **hosted:** processing a finished game no longer blocks the server (my_games held it up to 5 s) ([#1074](https://github.com/chrischall/warapp-mcp/issues/1074)) ([d67937d](https://github.com/chrischall/warapp-mcp/commit/d67937dd8f688ff2cb4a07a217b6314c0b6b28e9))
+* **planner:** still try the Blockade plan when another card search was cut short ([#1073](https://github.com/chrischall/warapp-mcp/issues/1073)) ([9080319](https://github.com/chrischall/warapp-mcp/commit/908031990acd9c4cfa66745535c76d9357c62f54))
+
 ## [0.42.1](https://github.com/chrischall/warapp-mcp/compare/v0.42.0...v0.42.1) (2026-12-11)
 
 
