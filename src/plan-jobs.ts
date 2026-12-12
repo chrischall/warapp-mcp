@@ -6,6 +6,8 @@ import { deserialize, serialize } from 'node:v8';
 import { belowPlanOn, defaultPlanOf, type BelowPlanJob, type BelowPlanOutcome } from './analysis/below-plan.js';
 import { planBlockade, planWall } from './analysis/blockade-plan.js';
 import { planBomb } from './analysis/bomb-plan.js';
+import { decisionTruth, type TruthInput, type TruthResult } from './analysis/decision-truth.js';
+import { calibrationSamples, type CalibrationInput, type CalibrationSample } from './analysis/game-lessons.js';
 import { headroomTable, type HeadroomInput, type HeadroomRow } from './analysis/headroom.js';
 import { priceTruce } from './analysis/relations.js';
 import { strategyOptions, type StrategyJob } from './analysis/options.js';
@@ -99,6 +101,10 @@ export const PLAN_JOBS = {
   wallPlan: (a: CardJob<WallArgs>): ReturnType<typeof planWall> => planWall(withStop(a)),
   // The Blockade makes no plan per candidate (one stress test, then a scoring loop): it takes no stop.
   blockadePlan: ({ deadline: _deadline, ...a }: CardJob<Parameters<typeof planBlockade>[0]>): ReturnType<typeof planBlockade> => planBlockade(a),
+  // #1065: the finished-game pass (src/tools/end-of-game.ts): the tracker's estimates scored against the
+  // history, and the decision log's truth (an outlook over trackers per logged turn): seconds hosted on a big map.
+  calibrationSamples: (a: Omit<CalibrationInput, 'checkpoint'>): CalibrationSample[] => calibrationSamples(a),
+  decisionTruth: (a: TruthInput): TruthResult => decisionTruth(a),
 } as const;
 
 export type PlanJobKind = keyof typeof PLAN_JOBS;
@@ -107,7 +113,8 @@ export type PlanJobResult<K extends PlanJobKind> = ReturnType<(typeof PLAN_JOBS)
 
 /**
  * The jobs whose answer is kept by content (src/plan-memo.ts): each a pure function of its input alone. The card plans
- * are left out: their searches stop on the clock (`deadline`), so the same input may answer differently.
+ * are left out: their searches stop on the clock (`deadline`), so the same input may answer differently. So is the
+ * finished-game pass's work: a game is processed once.
  */
 const KEPT_JOBS: ReadonlySet<string> = new Set<PlanJobKind>([
   'planTurn',

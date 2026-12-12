@@ -5,6 +5,9 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { belowPlanOn } from '../src/analysis/below-plan.js';
+import { benchGame } from '../src/analysis/bench-board.js';
+import { decisionTruth } from '../src/analysis/decision-truth.js';
+import { calibrationSamples } from '../src/analysis/game-lessons.js';
 import { strategyOptions } from '../src/analysis/options.js';
 import { planTurn } from '../src/analysis/planner.js';
 import { plannerSettings } from '../src/analysis/planner-settings.js';
@@ -69,3 +72,26 @@ it.skipIf(!existsSync(WORKER))('the built worker gives the same comparisons, str
     pool.close();
   }
 }, 240_000);
+
+// #1065: the finished-game pass's jobs. Their answers hold Maps, so they are compared as values.
+it.skipIf(!existsSync(WORKER))('the built worker gives the same calibration and decision-log truth', async () => {
+  const pool = workerPlanPool(WORKER);
+  try {
+    const { graph, me, seats, settings, history: cached } = benchGame({ w: 14, h: 12, players: 4, turn: 12 });
+    // The same cells with the fog lifted, each numbered by the turns completed before it was played on.
+    const whole = benchGame({ w: 14, h: 12, players: 4, turn: 12, fog: false }).history.map((b) => ({ turn: b.turn - 1, board: b.board }));
+    const opponents = seats.filter((s) => s !== me);
+    const game = { players: seats.map((id) => ({ id })) };
+    const calibration = { graph, me, cached, history: whole, plannerSettings: settings, incomeSettings: {}, game, opponents };
+    const samples = calibrationSamples(calibration);
+    expect(samples.length).toBeGreaterThan(0);
+    expect(await pool.run('calibrationSamples', calibration)).toEqual(samples);
+    const logged = new Map(cached.map((b) => [b.turn, { board: b.board, outlook: 'even' as const, estimates: opponents.map((player) => ({ player, estimate: 5, coverage: 0.3, thin: false })), myIncome: null }]));
+    const truth = { graph, me, opponents, history: whole, numberOfTurns: 12, incomeSettings: {}, plannerSettings: settings, game, logged };
+    const here = decisionTruth(truth);
+    expect(here.accuracy.size).toBeGreaterThan(0);
+    expect(await pool.run('decisionTruth', truth)).toEqual(here);
+  } finally {
+    pool.close();
+  }
+}, 60_000);

@@ -1053,14 +1053,14 @@ export async function readDecisionLog(dir: string, gameId: number, playerId?: nu
 
 /**
  * Read, change and write `gameId`'s log as `playerId` under the path lock. `mutate` gets the log (a new
- * empty one when none exists) and returns the log to write, or `undefined` to write nothing. `true` when
+ * empty one when none exists) and returns the log to write (or its promise, the lock held meanwhile), or `undefined` to write nothing. `true` when
  * written. Never writes over a file that does not parse or another account's log. Never throws.
  */
 export async function updateDecisionLog(
   dir: string,
   gameId: number,
   playerId: number,
-  mutate: (log: DecisionLog) => DecisionLog | undefined,
+  mutate: (log: DecisionLog) => DecisionLog | undefined | Promise<DecisionLog | undefined>,
   opts: DecisionLogOptions = {},
 ): Promise<boolean> {
   if ((opts.mode ?? decisionLogMode()) === 'off') return false;
@@ -1072,7 +1072,7 @@ export async function updateDecisionLog(
       if (r.kind === 'log' && r.log.playerId !== playerId) return false;
       const current: DecisionLog =
         r.kind === 'log' ? r.log : { version: DECISION_LOG_VERSION, gameId, playerId, status: 'active', turns: {} };
-      const next = mutate(current);
+      const next = await mutate(current);
       if (!next) return false;
       // The header first: listing reads only the head of the file.
       const { version: _v, gameId: _g, playerId: _p, status, turns, ...rest } = next;
@@ -1952,18 +1952,18 @@ export async function recordTruth(
   dir: string,
   gameId: number,
   playerId: number,
-  make: (logged: Map<number, LoggedTurn>) => TruthResult | undefined,
+  make: (logged: Map<number, LoggedTurn>) => TruthResult | undefined | Promise<TruthResult | undefined>,
   opts: DecisionLogOptions = {},
 ): Promise<boolean> {
   return updateDecisionLog(
     dir,
     gameId,
     playerId,
-    (log) => {
+    async (log) => {
       // No turn logged (no log, or truth only): nothing to score, and a truth-only file per finished game
       // would crowd real logs out of the prune's budget. Gaps inside a log still get truth-only entries.
       if (!Object.values(log.turns).some((e) => Object.keys(e).some((k) => k !== 'truth' && k !== 'accuracy'))) return undefined;
-      const r = make(loggedTurns(log));
+      const r = await make(loggedTurns(log));
       if (!r) return undefined;
       const turns: Record<string, DecisionEntry> = {};
       for (const [k, e] of Object.entries(log.turns)) {
