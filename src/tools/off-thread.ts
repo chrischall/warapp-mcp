@@ -3,7 +3,7 @@
 // move — the check is left out with a warning naming why — instead of losing the whole answer. A stop (the job's
 // signal, or the call's own) is rethrown, never read as a failure.
 import { PlanStopped } from '../plan-checkpoint.js';
-import type { PlanJobInput, PlanJobKind, PlanJobResult } from '../plan-jobs.js';
+import { runPlanJob, type PlanJobInput, type PlanJobKind, type PlanJobResult } from '../plan-jobs.js';
 import { planPool } from '../plan-pool.js';
 import type { CommanderCheck, CommanderCheckInput } from './commander-check.js';
 
@@ -26,6 +26,20 @@ export async function runOffThread<K extends PlanJobKind>(kind: K, input: PlanJo
   } catch (e) {
     if (e instanceof PlanStopped) throw e;
     return { ok: false, reason: failureReason(e) };
+  }
+}
+
+/**
+ * Run one plan pool job whose answer may not be lost (the finished-game pass, done once per game, #1065): the call's
+ * cancel does not stop it, and when the worker fails it is worked out on this thread, as before it moved. Throws what
+ * the work itself throws, and a stop (the pool closed).
+ */
+export async function runOnceOffThread<K extends PlanJobKind>(kind: K, input: PlanJobInput<K>): Promise<PlanJobResult<K>> {
+  try {
+    return await planPool().run(kind, input, { outlivesCall: true });
+  } catch (e) {
+    if (e instanceof PlanStopped) throw e;
+    return runPlanJob(kind, input) as PlanJobResult<K>;
   }
 }
 

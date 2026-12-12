@@ -84,8 +84,15 @@ export function planWorkerFile(base: string = import.meta.url): string | undefin
   return existsSync(p) ? p : undefined;
 }
 
+export interface PlanJobOptions {
+  /** Stops the job, beside the tool call's own signal. */
+  signal?: AbortSignal;
+  /** The tool call's cancel does not stop the job: work that is done once for good (the finished-game pass, #1065). */
+  outlivesCall?: boolean;
+}
+
 export interface PlanPool {
-  run<K extends PlanJobKind>(kind: K, input: PlanJobInput<K>, opts?: { signal?: AbortSignal }): Promise<PlanJobResult<K>>;
+  run<K extends PlanJobKind>(kind: K, input: PlanJobInput<K>, opts?: PlanJobOptions): Promise<PlanJobResult<K>>;
   /** Jobs waiting for a worker. */
   readonly queued: number;
   /** Threads alive or still being torn down, until each exits (a worker pool; absent for the in-process one). */
@@ -105,9 +112,9 @@ interface Pending {
   retry?: boolean;
 }
 
-/** Both signals given: the job's own and the tool call's (undefined outside a call). */
-function signalsOf(own: AbortSignal | undefined): AbortSignal | undefined {
-  const call = currentCallSignal();
+/** Both signals given: the job's own and the tool call's (undefined outside a call, or for a job that outlives it). */
+function signalsOf({ signal: own, outlivesCall }: PlanJobOptions): AbortSignal | undefined {
+  const call = outlivesCall ? undefined : currentCallSignal();
   if (own && call) return AbortSignal.any([own, call]);
   return own ?? call;
 }
@@ -289,7 +296,7 @@ export function workerPlanPool(file: string, opts: WorkerPoolOptions = {}): Plan
 
   return {
     run(kind, input, o = {}) {
-      const signal = signalsOf(o.signal);
+      const signal = signalsOf(o);
       return new Promise((resolve, reject) => {
         if (signal?.aborted) return reject(new PlanWorkStopped());
         const job: Pending = { kind, input, signal, resolve: resolve as (v: unknown) => void, reject };
@@ -331,7 +338,7 @@ export function inProcessPlanPool(): PlanPool {
   let queued = 0;
   return {
     run(kind, input, o = {}) {
-      const signal = signalsOf(o.signal);
+      const signal = signalsOf(o);
       queued++;
       const job = chain.then(async () => {
         queued--;

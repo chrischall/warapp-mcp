@@ -1147,6 +1147,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   candidates once it is spent or its longest candidate so far would end past it (#1065; never before the first: `searchCandidates`, `src/analysis/airlift-plan.ts`) and returns
   the best so far with `partial`, which spends the budget for the card plans after it (`cardRunOf`; the Blockade alone still runs while the clock does); the plan's answer then carries `partial` (a line: n of m candidates tried), and a card
   plan not reached says the budget ran out before it (`outOfTime`). The plain plan and its orders never depend on it.
+  **The finished-game pass too** (#1065: `calibrationSamples` and `decisionTruth`, trackers per turn, which held the thread
+  4.9 s hosted during a warapp_my_games sweep): through `runOnceOffThread` (`src/tools/off-thread.ts`), since a game is
+  processed once for good — the call's cancel does not stop the job (`outlivesCall`), and when the worker fails the work is
+  done on this thread. Its history read, capture and habits stay here (tens of ms; the habits cost about what copying their
+  boards would).
   Still on the main thread (#1065: measured small, or interleaved with reads): the estimate phase (`livePlanSetup`,
   `stressOpponents`, opponent tracking, the outlook), the fogged-attackers commander report (`foggedCommanderOn`: one
   simulation, its `stackAt` a function), plan_turn's border guess, check_plan's staging report and thin-strike lines. **A failed job is said, never read as safe (#1066 review, `src/tools/off-thread.ts`):** the worker can fail where the

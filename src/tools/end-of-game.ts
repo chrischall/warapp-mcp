@@ -19,7 +19,6 @@
 // Profiles inform only (P1): no planner decision reads any of this. Never throws.
 import { readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
 import type { BoardState } from '../board.js';
-import { decisionTruth } from '../analysis/decision-truth.js';
 import { endGameStats } from '../analysis/end-game-stats.js';
 import { attacksBetween, historyAttacksOf, historyOrdersOf } from '../analysis/history-orders.js';
 import { historyIndex, type HistoryIndex } from '../analysis/history-index.js';
@@ -29,7 +28,6 @@ import { compactDecisionLog, decisionLogMode, finishDecisionLogs, recordTruth } 
 import { teammatesOf } from '../teams.js';
 import {
   aggregateCalibration,
-  calibrationSamples,
   flatTurn,
   historyHabits,
   incomeCurve,
@@ -78,6 +76,7 @@ import { settingsKey } from './decision-capture.js';
 import { mapOf } from './map.js';
 import { keptFacts, kindsOf } from './game-kind.js';
 import { cardsInPlay, EXCLUDED_FOLD_NOTE, foldFinished, observeSettings, profiledOpponents, type FinishedFold } from './profile-hook.js';
+import { runOnceOffThread } from './off-thread.js';
 import { keptTeams } from './team-source.js';
 import { plannerSettings } from '../analysis/planner-settings.js';
 
@@ -634,11 +633,13 @@ async function processHistory(dataDir: string, env: EnvSource, salt: string, me:
     });
     // Every seat as still playing: a final state would read a seat out on every earlier board.
     const asPlaying = resolved.players.map(({ state: _state, ...p }) => p);
-    const samples = calibrationSamples({
+    // Only the boards the cached turns were played on are scored: no other crosses to the worker.
+    const scored = new Set(cached.map((b) => b.turn - 1));
+    const samples = await runOnceOffThread('calibrationSamples', {
       graph: g,
       me,
       cached,
-      history: h.boards,
+      history: h.boards.filter((b) => scored.has(b.turn)),
       plannerSettings: plannerSettings(game.settings),
       incomeSettings: game.settings,
       game: trackGame(asPlaying, game.settings, game.map),
@@ -696,7 +697,7 @@ async function closeDecisionLog(dataDir: string, env: EnvSource, me: number, gam
         gameId,
         me,
         (logged) =>
-          decisionTruth({
+          runOnceOffThread('decisionTruth', {
             graph,
             me,
             opponents,
