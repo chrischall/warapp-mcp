@@ -1,6 +1,7 @@
 // The plan jobs' content memo (src/plan-memo.ts, src/plan-jobs.ts): a pure job asked again with the same input answers
 // from the kept result, whatever objects carry that input, and the default plan is made once per input however many
 // order sets are compared with it. Synthetic boards only.
+import { deserialize, serialize } from 'node:v8';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { belowPlanOn, defaultPlanStats, resetDefaultPlans, type BelowPlanJob } from '../src/analysis/below-plan.js';
 import { planTurn, type PlanInput } from '../src/analysis/planner.js';
@@ -50,8 +51,29 @@ describe('contentKey', () => {
     expect(contentKey({ x: undefined }, 'k')).not.toBe(contentKey({}, 'k'));
   });
 
-  it('is undefined for a value that cannot be cloned', () => {
+  it('is the same however V8 holds the numbers (#1065: a field once fractional writes whole numbers another way)', () => {
+    // Each read of one message may hold its whole numbers differently, once the thread has met the shape with a fraction.
+    const message = serialize({ rows: [{ p: 1, memoKeyShare: 1 }, { p: 2, memoKeyShare: 0.4 }, { p: 3, memoKeyShare: 0 }] });
+    const keys = [1, 2, 3].map(() => contentKey(deserialize(message), 'k'));
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it('tells apart values that print alike, and where one ends', () => {
+    const values = [1, '1', true, 'true', null, 'null', undefined, 'undefined', Number.NaN, 'NaN', Infinity, 1n, [], {}, new Map(), new Set(), [1, 2], [[1], 2], [1, [2]], ['1,2'], ['1', '2'], [undefined], { a: 1, b: 2 }, { a: { b: 2 } }, { 'a:1,b': 2 }, new Map([[1, 2]]), new Set([1, 2]), [[1, 2]], '\ud800', '\ud801'];
+    expect(new Set(values.map((v) => contentKey({ v }, 'k'))).size).toBe(values.length);
+    expect(contentKey('b', 'a')).not.toBe(contentKey('', 'ab'));
+  });
+
+  it('is undefined for a value that is not plain data, or that holds itself', () => {
     expect(contentKey({ f: () => 1 }, 'k')).toBeUndefined();
+    expect(contentKey({ d: new Date(0) }, 'k')).toBeUndefined();
+    expect(contentKey({ b: Buffer.from('x') }, 'k')).toBeUndefined();
+    const holes: number[] = [];
+    holes[2] = 1;
+    expect(contentKey(holes, 'k')).toBeUndefined();
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    expect(contentKey(loop, 'k')).toBeUndefined();
   });
 });
 
