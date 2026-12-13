@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.43.0](https://github.com/chrischall/warapp-mcp/compare/v0.42.3...v0.43.0) (2026-12-13)
+
+
+### Features
+
+* run a turn queue or turn plan as a background job, with status and cancel tools ([#1081](https://github.com/chrischall/warapp-mcp/issues/1081)) ([47f6af9](https://github.com/chrischall/warapp-mcp/commit/47f6af9d17eea2b8238bd149f91388df53411bea))
+
+
+### Bug Fixes
+
+* **tracker:** an opponent's deploy orders in view now count as the least it deployed that turn ([#1080](https://github.com/chrischall/warapp-mcp/issues/1080)) ([76858ab](https://github.com/chrischall/warapp-mcp/commit/76858ab3dad77559a7a1d6c6754c192974651941))
+
+
+### Refactor
+
+* **planner:** give no memo key to an array with holes, even beside extra keys ([#1077](https://github.com/chrischall/warapp-mcp/issues/1077)) ([661e1fb](https://github.com/chrischall/warapp-mcp/commit/661e1fb3bd646a5c190a9731e7bd82c34c1bd7ad))
+
 ## [0.42.3](https://github.com/chrischall/warapp-mcp/compare/v0.42.2...v0.42.3) (2026-12-12)
 
 
