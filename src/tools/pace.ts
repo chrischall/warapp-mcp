@@ -1,5 +1,5 @@
 // Pace: the boot clocks of my multi-day games, as the last game-list read in this process saw them
-// (warapp_my_games, warapp_chat_inbox and every other tool that lists my games through `fetchMyGames`), so
+// (warapp_my_games, warapp_turn_queue, warapp_chat_inbox and every other tool that lists my games through `fetchMyGames`), so
 // warapp_session_status can warn of a boot close by without a war.app request of its own.
 import { BOOT_WARN_MINUTES, bootSoon as isBootSoon, minutesText, OPENING_LAST_TURN, type MyGame } from '../my-games.js';
 import { untrustedText } from './common.js';
@@ -58,7 +58,7 @@ export interface PaceStatus {
 }
 
 export const PACE_NOTE =
-  `Read from the last game list this server read (warapp_my_games and the chat inbox read it): each game waiting on you ` +
+  `Read from the last game list this server read (warapp_my_games, the turn queue and the chat inbox read it): each game waiting on you ` +
   `whose boot time plus your banked time, less how long your turn has run, is under ${BOOT_WARN_MINUTES / 60} hours ` +
   `away now, or (#504) an opening turn (picks, or turns 1 to ${OPENING_LAST_TURN}) with a quarter of that time or less ` +
   'left; real-time games are not kept. Unverified live; call warapp_my_games for a fresh read.';

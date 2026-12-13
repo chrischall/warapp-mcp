@@ -164,7 +164,7 @@ export function registerSessionTools(server: McpServer, deps: SessionToolsDeps):
               'Never shows the session cookie. Read-only; use warapp_link_session to link or relink.') +
           ' `server` names this server and its version (warapp-mcp and the release running). `pace` lists the multi-day games waiting on you whose boot is under 6 hours away (boot time plus your banked ' +
           'time, less your turn so far), and `bootWarning` names them: from the game list this server last read ' +
-          '(warapp_my_games, the chat inbox), else it reads the list itself (one war.app request, over a working direct ' +
+          '(warapp_my_games, the turn queue, the chat inbox), else it reads the list itself (one war.app request, over a working direct ' +
           'session only — never by waiting on the browser bridge); `paceUnread` says why when it could not. `mail` is war.app\'s ' +
           'unread-mail check from its newest reply (`flagged`; null before any; unverified live): read mail with warapp_mail_inbox.',
       ),

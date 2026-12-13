@@ -419,7 +419,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `OPENING_LAST_TURN` (4), `isOpening` — also at `BOOT_SHARE_WARN` (a quarter) of boot + bank or less left, `openingSoon`,
   listed first among the games waiting on me and counted as `openingBootSoon`; a real-time game, reported since #504,
   only at a quarter and never kept for the session status, UNVERIFIED for real-time); `warapp_wait_for_turn` adds the
-  watched games' `bootSoon` from the kept clocks (no request) and puts them first in `ready`; `fetchMyGames` keeps the clocks per context (`src/tools/pace.ts`; a confirmed `warapp_submit_turn` drops its game, `forgetPaceGame`, #532) and `warapp_session_status`
+  watched games' `bootSoon` from the kept clocks (no request) and puts them first in `ready`; `fetchMyGames` keeps the clocks per context (`src/tools/pace.ts`; a derived context's under its `origin`, so the turn queue's list read refreshes them; a confirmed `warapp_submit_turn` drops its game, `forgetPaceGame`, #532) and `warapp_session_status`
   reports `pace`/`bootWarning` under 6 hours from them, reading the list itself (one request, over a working direct
   session only) when none is kept yet (owner 2026-11-23; otherwise `paceUnread` says why).
 - **Chat is game information (#415, `docs/PLAN-CHAT-STRATEGY.md`): classified, advised, never sent on its own.**
