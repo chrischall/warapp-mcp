@@ -409,7 +409,10 @@ describe('warapp_turn_queue (#816)', () => {
     expect(textOf(r)).toMatch(/did not answer within 100 s/);
   });
 
-  it('#1048: its list read refreshes the boot clocks warapp_session_status warns from', async () => {
+  it.each([
+    ['in the call', false],
+    ['as a background job (a context derived twice)', true],
+  ])('#1048: its list read refreshes the boot clocks warapp_session_status warns from, %s', async (_how, background) => {
     const all = listOf();
     const games = all.filter((g) => g.id !== SOON);
     h = await harness(tmp(), { games });
@@ -417,7 +420,11 @@ describe('warapp_turn_queue (#816)', () => {
     await h.call('warapp_my_games');
     expect(await bootSoon()).toEqual([]);
     games.push(all.find((g) => g.id === SOON)!);
-    await h.call('warapp_turn_queue', { max_games: 1 });
+    const started = payload<{ job?: { id: string } }>(await h.call('warapp_turn_queue', { max_games: 1, background }));
+    if (background) {
+      const done = payload<{ job: { state: string } }>(await h.call('warapp_job_status', { job_id: started.job!.id, wait_seconds: 30 }));
+      expect(done.job.state).toBe('done');
+    }
     expect(await bootSoon()).toEqual([SOON]);
   });
 
