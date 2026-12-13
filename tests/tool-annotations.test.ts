@@ -44,7 +44,8 @@ const WRITES = [
   'warapp_surrender',
   'warapp_uncommit_turn',
 ];
-const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_link_session', 'warapp_record_agreement', 'warapp_record_intel', 'warapp_set_game_note'];
+/** warapp_cancel_job (#1048) only stops this server's own background work. */
+const LOCAL_WRITES = ['warapp_backfill_history', 'warapp_cancel_job', 'warapp_link_session', 'warapp_record_agreement', 'warapp_record_intel', 'warapp_set_game_note'];
 /** Writes to war.app that change only the account's own state (marking notifications and chat read, #311). */
 /** #876: warapp_chat_inbox's `mark_read` writes war.app's read marks (the account's own unread state). */
 const ACCOUNT_WRITES = ['warapp_chat_inbox', 'warapp_close_finished_game', 'warapp_dismiss_notification', 'warapp_leave_ladder', 'warapp_mark_chat_read', 'warapp_vote_quickmatch_template', 'warapp_watch_forum_thread', 'warapp_set_favorite_tournament'];
@@ -94,6 +95,7 @@ describe('tool annotations', () => {
       'warapp_boot_player',
       'warapp_build_orders',
       'warapp_calibration',
+      'warapp_cancel_job',
       'warapp_chat_inbox',
       'warapp_check_plan',
       'warapp_close_finished_game',
@@ -131,6 +133,7 @@ describe('tool annotations', () => {
       'warapp_get_tournament',
       'warapp_get_tournament_chat',
       'warapp_healthcheck',
+      'warapp_job_status',
       'warapp_join_game',
       'warapp_join_ladder',
       'warapp_join_open_clan',
@@ -260,7 +263,7 @@ describe('tool annotations', () => {
 
   it('marks every game tool open-world (all reach war.app)', () => {
     // warapp_calibration reads only this server's own state (#569): never war.app.
-    const game = Object.entries(ann).filter(([n]) => n !== 'warapp_healthcheck' && n !== 'warapp_calibration');
+    const game = Object.entries(ann).filter(([n]) => !['warapp_healthcheck', 'warapp_calibration', 'warapp_job_status', 'warapp_cancel_job'].includes(n));
     expect(game.filter(([, a]) => a?.openWorldHint !== true).map(([n]) => n)).toEqual([]);
     expect(ann.warapp_calibration?.openWorldHint).toBe(false);
   });

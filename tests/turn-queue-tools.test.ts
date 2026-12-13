@@ -400,6 +400,15 @@ describe('warapp_turn_queue (#816)', () => {
     expect(textOf(r)).toMatch(/game list did not answer/);
   });
 
+  it('#1081: an explicit budget above the default is waited whole for the game list', async () => {
+    turnQueueTiming.secondMs = 5;
+    turnQueueTiming.minReadMs = 10;
+    h = await harness(tmp(), { delay: { [Method.GetMyGames]: 2_000 } });
+    const r = (await h.call('warapp_turn_queue', { time_budget_seconds: 100 })) as CallToolResult;
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/did not answer within 100 s/);
+  });
+
   it('a game the plan refuses is `failed` with the reason; the call still answers', async () => {
     h = await liveHarness({
       feed: [{ ...feedGame(), state: 'Finished' }],
