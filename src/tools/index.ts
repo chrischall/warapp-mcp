@@ -83,6 +83,7 @@ import { withArgumentReport } from './argument-report.js';
 import { withMinifiedJson } from './minify.js';
 import { withCallTiming } from '../call-timing.js';
 import { registerWarappConfirmTool, withExpectTool } from './confirm.js';
+import { backgroundJobsFor, registerJobTools } from './jobs.js';
 
 export type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' | 'mapCache'> & {
   /**
@@ -193,7 +194,10 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerBootPlayerTool(server, live);
   registerBeginTurnTool(server, live);
   registerScoutTool(server, live, deps.env ? { env: deps.env } : {});
-  registerTurnTools(server, live, deps.env ? { env: deps.env } : {});
+  // #1048: one background-job queue per process, as the push socket below.
+  const jobs = backgroundJobsFor(fetchproxy);
+  registerJobTools(server, jobs);
+  registerTurnTools(server, live, { jobs, ...(deps.env ? { env: deps.env } : {}) });
   registerCheckPlanTool(server, live, deps.env ? { env: deps.env } : {});
   registerBuildOrdersTool(server, live);
   registerOpponentsTool(server, live, deps.env ? { env: deps.env } : {});
@@ -236,7 +240,7 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   // #791 item 8: the per-game strategy note; writes only this server's own data (not confirm-gated).
   registerGameNoteTool(server, live);
   // #816: every game waiting on me in one call, each a compact brief (read-only on war.app; plans as warapp_plan_turn does).
-  registerTurnQueueTool(server, live, deps.env ? { env: deps.env } : {});
+  registerTurnQueueTool(server, live, { jobs, ...(deps.env ? { env: deps.env } : {}) });
   // B3: truce advice (read-only): prices a deal by planning with and without it; reads no chat.
   registerDiplomacyTool(server, live, deps.env ? { env: deps.env } : {});
   // #817: the cross-game diplomacy board (read-only; sends nothing).

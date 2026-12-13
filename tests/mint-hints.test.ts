@@ -27,6 +27,8 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_calibration: 'lookup',
   warapp_turn_history: 'lookup',
   warapp_turn_queue: 'whats-new',
+  warapp_job_status: 'lookup',
+  warapp_cancel_job: 'change',
   warapp_plan_turn: 'lookup',
   warapp_check_plan: 'lookup',
   warapp_build_orders: 'lookup',

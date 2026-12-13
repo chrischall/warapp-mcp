@@ -248,6 +248,9 @@ import { cardState, cardsNextLine, cardsSeen, handEmptyByRule } from '../card-st
 import { HEADROOM_COMPACT, headroomView, headroomPartnerIds, noticeEndingPartners, headroomWarnings, keepTripwires, readTripwires, partnerRowsNeeded, headroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
 import { strikeScope } from '../analysis/strike-scope.js';
 import type { Tripwire } from '../analysis/tripwire.js';
+import type { BackgroundJobs } from '../background-jobs.js';
+import { abandonableContext } from './abandonable-context.js';
+import { backgroundArg, resultOf, startJob } from './jobs.js';
 import { historyAskedRecently } from './game-facts.js';
 import {
   LEAN_MORE,
@@ -3303,13 +3306,13 @@ export function committedView(me: Player, info: unknown, players: readonly Playe
   return read ? { committed: true, orderCount: read.orders.length + read.unread.length } : { committed: true };
 }
 
-export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource } = {}): void {
+export function registerTurnTools(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource; jobs?: BackgroundJobs } = {}): void {
   registerPlanTurnTool(server, ctx, opts);
   registerSubmitTurnTool(server, ctx, opts);
 }
 
 /** `warapp_plan_turn` (read-only): the plan, its report and what it keeps (board cache, decision log, award). */
-function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource }): void {
+function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?: EnvSource; jobs?: BackgroundJobs }): void {
   server.registerTool(
     'warapp_plan_turn',
     {
@@ -3364,9 +3367,17 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
       ),
       _meta: lookupMeta(['plan my turn', 'warzone turn plan', 'what should i deploy', 'suggest my orders']),
       annotations: readAnnotations('Plan a war.app turn'),
-      inputSchema: planTurnInput(),
+      inputSchema: planTurnInput().extend({ background: backgroundArg('the plan') }),
     },
-    (args) => runPlanTurn(ctx, opts, args),
+    ({ background, ...args }) =>
+      background && opts.jobs
+        ? startJob(opts.jobs, 'plan-turn', args, async (job) => {
+            job.progress({ done: 0, total: 1, ...(Number(args.game_id) ? { game: Number(args.game_id) } : {}) });
+            const result = resultOf(await runPlanTurn(abandonableContext(ctx, job.signal), opts, args, { signal: job.signal }));
+            job.progress({ done: 1, total: 1 });
+            return result;
+          })
+        : runPlanTurn(ctx, opts, args),
   );
 }
 

@@ -553,6 +553,14 @@
       "description": "Every game waiting on your turn in one call, boot-soonest first, each a compact brief: your strategy note, the plan as data, the outlook and unread diplomacy"
     },
     {
+      "name": "warapp_job_status",
+      "description": "The background jobs started with background: true on the turn queue or a turn plan: state, progress, the briefs finished so far, then the result"
+    },
+    {
+      "name": "warapp_cancel_job",
+      "description": "Stop a queued or running background job (this server's own planning; nothing is sent to war.app)"
+    },
+    {
       "name": "warapp_wait_for_turn",
       "description": "Wait until one of your games is waiting on you, woken by war.app's push notifications"
     },

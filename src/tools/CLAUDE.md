@@ -2152,6 +2152,20 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `gameNote`), the triage rows and the turn queue's briefs. `warapp_check_plan`'s `prepare_submit` on such a game is
   `submit.refused` (`OWNER_APPROVES_REFUSAL`), no token minted; `warapp_submit_turn` and warapp_confirm replaying its
   token are never blocked (the owner says yes to submit_turn's own preview). tests/owner-approves.test.ts.
+- **Background jobs (#1048, `src/background-jobs.ts` pure, `src/tools/jobs.ts`).** `warapp_turn_queue` and
+  `warapp_plan_turn` take `background: true`: the same work (`runTurnQueue` / `runPlanTurn`) runs after the answer, which
+  carries only the job (`startJob`). One `BackgroundJobs` per process (`backgroundJobsFor`, keyed by the bridge, so a
+  client that reconnects finds its jobs), one job at a time in the order asked, at most `JOBS_QUEUED_MAX` (10) waiting; the
+  same tool with the same arguments while one waits or runs is that job (`alreadyStarted`). A job runs inside its own
+  `withCallSignal` and on `abandonableContext` (`src/tools/abandonable-context.ts`), so cancelling the call that started
+  it stops nothing, while `warapp_cancel_job` and the limit (`JOB_LIMIT_MS`, 30 min) end its plan's worker, let no
+  further war.app request start, and give it `JOB_GRACE_MS` (30 s) to settle before the next job starts. A queue in a job
+  has no time budget unless given one (its list and account reads keep the call's), and gives each plan
+  `QUEUE_JOB_GAME_TIMEOUT_S` (120 s). `warapp_job_status`: every job without results, or one with `briefs` (the finished
+  ones, while it runs) then `result`, the tool's own answer parsed (`resultOf`; its error text is the job's `error`);
+  `wait_seconds` up to `MAX_JOB_WAIT_S` (45). The last `JOBS_KEPT` (10) finished jobs stay, in memory only: a restart
+  loses them, and mcp-host stops a child after 10 idle minutes (a running job is no call), which the answers say. Neither tool
+  is confirm-gated: `warapp_cancel_job` is a local write (this server's own work; nothing reaches war.app or a player).
 - **The turn queue (#816, `src/tools/turn-queue.ts`, `warapp_turn_queue`; read-only on war.app).** One call for a play loop:
   the games `fetchMyGames` lists waiting on me (`waitingOnYou`; `game_ids` narrows it, ids not waiting are `notWaiting`),
   ordered by `queueOrder` — the least `boot.leftMinutes` first (unknown last), then opening turns, then id. Each game gets
