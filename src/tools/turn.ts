@@ -267,6 +267,8 @@ import {
 } from './plan-lean.js';
 import { BRIEF_LIST_MAX, bonusHoldsView, borderHoldsView, briefOf, eliminationFields, eliminationOf, freeCapturesView, opponentIncomesView, STRIKES_MAX, strikesView } from './plan-brief.js';
 import { sendCheck } from '../analysis/send-check.js';
+import { loggedSeenDeploys, withLastTurn, withSeenDeploys } from '../seen-deploys.js';
+import type { SeenDeploys } from '../analysis/opponents.js';
 
 const VIEWS = ['compact', 'full'] as const;
 
@@ -1683,7 +1685,9 @@ export function planLogRead(dir: string, gameId: number, me: number): PlanLogRea
  * live board), else GameFeed's `GetHistory` standing when the feed sends one (unverified for
  * games in progress). History is read only for turns the cache lacks, and not at all when the
  * last {@link TREND_TURNS} turns are cached. Each carries the deploys and moves
- * `warapp_submit_turn` sent that turn, when it sent them (#119). Empty otherwise; never throws.
+ * `warapp_submit_turn` sent that turn, when it sent them (#119), and the opponents' deploy orders the decision log
+ * kept in view of it (#1079; the turn just resolved is added from LatestGameInfo, `withLastTurn`). Empty otherwise;
+ * never throws.
  */
 /**
  * `cacheOnly` (#274): the cached boards alone, never a GameFeed request (warapp_submit_turn's commander check).
@@ -1693,6 +1697,7 @@ export async function boardHistory(ctx: LiveContext, game: Game, me: Player, tur
   if (turn === null || turn < 2) return { boards: [] };
   const byTurn = new Map<number, { source: TrendSource; board: BoardState }>();
   const logSent = new Map<number, MyOrders>();
+  let seenDeploys = new Map<number, SeenDeploys[]>();
   if (ctx.dataDir) {
     for (const b of await readBoardHistory(ctx.dataDir, game.id, me.id, turn))
       if (b.turn >= turn - CACHED_TURNS) byTurn.set(b.turn, { source: 'cache', board: b.board });
@@ -1702,6 +1707,8 @@ export async function boardHistory(ctx: LiveContext, game: Game, me: Player, tur
     const lacking = (k: number) => k >= Math.max(1, turn - CACHED_TURNS) && k < turn && !byTurn.has(k);
     const read = opts.log ?? planLogRead(ctx.dataDir, game.id, me.id);
     const log = await read.log;
+    // #1079: the opponents' deploy orders the log kept of each resolved turn, on whichever board the turn has.
+    seenDeploys = loggedSeenDeploys(log, game);
     const logged = await read.exact();
     for (const [k, board] of logged)
       if (lacking(k)) {
@@ -1758,7 +1765,7 @@ export async function boardHistory(ctx: LiveContext, game: Game, me: Player, tur
       return { turn: t, board: b.board, ...(o ? { orders: o } : {}), ...(b.source === 'history' ? { source: 'history' as const } : {}) };
     });
   const previous = byTurn.get(turn - 1);
-  return { boards, ...(previous ? { previous } : {}) };
+  return { boards: withSeenDeploys(boards, seenDeploys), ...(previous ? { previous } : {}) };
 }
 
 /**
@@ -2098,7 +2105,9 @@ export async function livePlanSetup(
     log?: Promise<DecisionLog | undefined>;
   },
 ) {
-  const { game, map, me, turn, territories, info, history } = a;
+  const { game, map, me, turn, territories, info } = a;
+  // #1079: the turn just resolved is in this reply; the decision log keeps it only once the plan is made.
+  const history: BoardHistory = { ...a.history, boards: withLastTurn(a.history.boards, info, { ...game, map }, turn) };
   const { goal, focusBonusIds = [], reserve, enemyDeploy: enemy_deploy, minWinChance: min_win_chance, firstMover: first_mover } = a.args ?? {};
   const graph = graphOf(map);
   // The board as war.app shows it: what is tracked and cached. The plan is made on the board

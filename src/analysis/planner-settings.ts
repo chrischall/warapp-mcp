@@ -67,7 +67,7 @@ export function plannerSettings(s: GameSettings | undefined): PlannerSettings {
  * are the mod API's `ReinforcementCardMode`; the numbers follow its order — both UNVERIFIED against GameFeed.
  * `undefined` for a flat card (Mode 0 / Fixed, or none) or an unknown one.
  */
-function progressiveCard(rec: Record<string, unknown>): ReinforcementClock['progressive'] {
+export function progressiveCard(rec: Record<string, unknown>): ReinforcementClock['progressive'] {
   const mode = rec.Mode === undefined ? undefined : String(rec.Mode).toLowerCase();
   const by = mode === '1' || mode === 'progressivebynumberofterritories' ? 'territories' : mode === '2' || mode === 'progressivebyturnnumber' ? 'turns' : undefined;
   const pct = Number(rec.ProgressivePercentage);

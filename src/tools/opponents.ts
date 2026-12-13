@@ -21,6 +21,7 @@ import { plannerSettings } from '../analysis/planner-settings.js';
 import { boardHistory, currentTurn, requireTurnPhase } from './turn.js';
 import { captureObservation } from './decision-capture.js';
 import { resolveTeamsFor } from './team-source.js';
+import { withLastTurn } from '../seen-deploys.js';
 
 const VIEWS = ['compact', 'full'] as const;
 
@@ -73,13 +74,13 @@ export function registerOpponentsTool(server: McpServer, ctx: LiveContext, deps:
       // The teams, once my seat is found: GameFeed's, else the game list's (asked once per game, kept).
       const { game, me, known: teamsKnown } = await resolveTeamsFor(ctx, feed, seat);
       const map = mapOf(game);
-      const { territories } = await loadLiveGame(ctx, game);
+      const { territories, info } = await loadLiveGame(ctx, game);
       const graph = graphOf(map);
       const board = boardStateFromLive(territories, me, game.players);
       const settings = plannerSettings(game.settings);
       const turn = currentTurn(game);
       const history = await boardHistory(ctx, game, me, turn);
-      const boards = turn !== null ? [...history.boards, { turn, board }] : [{ turn: 0, board }];
+      const boards = turn !== null ? [...withLastTurn(history.boards, info, game, turn), { turn, board }] : [{ turn: 0, board }];
       const tracks = trackOpponents(graph, boards, me.id, settings, trackGame(game.players, game.settings, map, game.endRules));
       if (ctx.dataDir && turn !== null) {
         await writeBoardCache(ctx.dataDir, game.id, me.id, turn, board);
@@ -113,6 +114,8 @@ export function registerOpponentsTool(server: McpServer, ctx: LiveContext, deps:
           // needed attackers out of sight is income.
           ...(x.repelled && x.repelledFloor ? { repelled: { territories: x.repelled.territories.map(name), attackers: x.repelled.attackers, besideStacks: x.repelled.supply, deployAtLeast: x.repelledFloor } } : {}),
           ...(x.fogCaptures ? { fogCaptures: x.fogCaptures } : {}),
+          // #1079: its deploy orders in view that turn: what its income paid for at least.
+          ...(x.seenDeploys ? { deployOrders: { armies: x.seenDeploys.armies, ...(x.seenDeploys.card ? { card: x.seenDeploys.card } : {}), deployAtLeast: x.ordersFloor } } : {}),
           ...(rung === 'full'
             ? {
                 counted: x.counted.map(name),

@@ -2420,7 +2420,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   verified position for card plays, the bundle's for deploys and moves, UNVERIFIED live; other kinds by class name;
   at most `MAX_SEEN_ORDERS`), kept by `captureSeenTurn` (src/tools/decision-capture.ts → `recordSeenTurn`) on the
   resolved turn's entry from warapp_plan_turn (what-ifs too: a fact) and from the tool's `read_last_turn`, only when
-  the GameTurn is the turn just before the one played. Attack results are not decoded. No planner reads it.
+  the GameTurn is the turn just before the one played. Attack results are not decoded. #1079: the opponents' deploys among them are a floor
+  on the tracker's observed deploy (src/analysis/CLAUDE.md; warapp_track_opponents' `deployOrders` per turn); nothing else of `seen` reaches the planner.
   **#756: no silent gap.** Every turn carries `planned` (a logged `decision`); one without carries `unplanned` (`reason`,
   `why`; `unplannedReason`, most specific first): `sent-without-plan` (sent through warapp_submit_turn with no plan
   logged), `played-outside` (my orders, not a received card, in the resolved turn's `seen` and none sent here),

@@ -1352,6 +1352,22 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   The line leads with its verdict in about a dozen words (#254: confirmed / kept / not confirmed, kept
   as a lower bound), then one short sentence of numbers; every figure is in `income.jump`.
   The figure never changes for it.
+- **An opponent's deploy orders in view are a floor on its observed deploy (#1079, `src/seen-deploys.ts`, pure).** The
+  tracker read a deploy only from the change between two boards, so under fog armies its own orders showed being deployed
+  read as a stack walking in (live: 208 in its orders, 33 read). `seenDeploysOf` adds up each player's deploy orders in view
+  on a resolved turn (#570's `seen`) less the Reinforcement card armies among them — every play in view; with none in view,
+  one card's when a play could be hidden (card plays fogged or not stated) and the fastest clock lets it hold one (always in a
+  team game: one hand); only one hidden card is allowed for. A progressive card counts at the most it can be worth (`upTo`:
+  its percentage of every territory on the map, or of the turns before this one); a player whose card cannot be bounded gets no row.
+  `TurnBoard.seenDeploys` carries it and `ObservedTurn.ordersFloor` is the floor on `raw`, `low` and `high`, proof as
+  `captureFloor` is: it confirms a carry it reaches, the rise cap never holds below it, the could-earn cap still applies.
+  A lower bound only: a deploy into the fog is not shown, and `fogArmies` is not adjusted. A jump whose reading it reaches is
+  `supported` (`IncomeJump.ordered`), never `reveal`; a "(#1079)" note says when it set a turn's reading; #427's
+  card-in-track never takes a turn below it. Sources: the decision log for earlier turns (`loggedSeenDeploys`, in
+  `boardHistory`, calibration and the end-of-game pass) and, for the turn just resolved, the LatestGameInfo in hand
+  (`withLastTurn`: the log gets that turn only once the plan is made). The single-turn observation the planner uses below two
+  observed turns does not read it. Checked on 4 finished games (docs/RESEARCH.md): never above the real deploy. Without the
+  field a track is byte-identical (golden 0 of 6253).
 - **The tracker reads each turn pair once (`createTracker`, `src/analysis/opponents.ts`).** `trackOpponents` is
   `createTracker(g, me, settings, game)`, every board `add`ed, then `tracks()`; `tracks()` after b1..bk is exactly
   `trackOpponents([b1..bk])` (`tests/analysis/tracker-incremental.test.ts`, every prefix of synthetic games). An

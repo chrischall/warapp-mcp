@@ -342,6 +342,8 @@ export function enemyDeployEstimates(
     // exactly, when every owner shows; under fog only a jump of the card's armies over its visible income
     // counts (a smaller excess may be a bonus the fog hides — and the tracked income then carries the jump).
     const above = (low: number, income: number) => (exact !== null ? low > income : low >= income + cardArmies);
+    // #1079: what its deploy orders in view add up to with the card armies out was paid by income, never by a card.
+    const paidBy = (x: { visibleIncome: number; ordersFloor?: number }) => Math.max(x.visibleIncome, x.ordersFloor ?? 0);
     let tracked = usable ? usable.income : null;
     // #427: the tracker reads every deploy as income, so a card play it saw set its figure (the most it was
     // seen to deploy) and was then carried, while the clock adds the next card on top: one card counted
@@ -350,13 +352,13 @@ export function enemyDeployEstimates(
     let cardInTrack: EnemyDeployEstimate['cardInTrack'] = null;
     if (usable && tracked !== null && when.reinforcement && cardArmies > 0 && when.turn !== null && when.turn !== undefined) {
       const r = when.reinforcement;
-      const read = playsOf(usable.turns.filter((x) => above(x.low, x.visibleIncome)).map((x) => x.from), playerId, when.plays);
+      const read = playsOf(usable.turns.filter((x) => above(x.low, paidBy(x))).map((x) => x.from), playerId, when.plays);
       const plays = new Set(cardsCounted(read.turns, r, when.turn, read.seen).counted);
       const top = usable.turns.filter((x) => x.observed >= tracked!);
       if (top.length && top.every((x) => plays.has(x.from))) {
         const without = Math.max(
           usable.visibleIncome,
-          ...usable.turns.map((x) => (plays.has(x.from) ? Math.min(x.cap, Math.max(0, x.raw - cardArmies)) : x.observed)),
+          ...usable.turns.map((x) => (plays.has(x.from) ? Math.min(x.cap, Math.max(x.ordersFloor ?? 0, x.raw - cardArmies)) : x.observed)),
         );
         if (without < tracked) {
           cardInTrack = { was: tracked, income: without, armies: cardArmies, turns: top.map((x) => x.from).sort(byNum) };
@@ -575,7 +577,7 @@ export function enemyDeployEstimates(
     // above its income is seen (`above`); the next card is due as {@link cardsCounted} says.
     const played: number[] = [];
     if (when.reinforcement) {
-      for (const x of track?.turns ?? []) if (above(x.low, x.visibleIncome)) played.push(x.from);
+      for (const x of track?.turns ?? []) if (above(x.low, paidBy(x))) played.push(x.from);
       // Last turn's deploy was paid by last turn's income: what it held on the previous board (a
       // bonus it lost since paid for it), never below this board's figure.
       if (observation && previous && when.turn !== null && when.turn !== undefined) {

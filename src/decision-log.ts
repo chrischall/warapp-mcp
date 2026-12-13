@@ -186,6 +186,8 @@ export interface LoggedTrackTurn {
   coverage: number | null;
   /** #418: what a capture with every source in view proved. */
   captureFloor?: number;
+  /** #1079: what its deploy orders in view add up to, card armies out. */
+  ordersFloor?: number;
   /** #418: every army it could deploy was in view. */
   accounted?: true;
   /** #271: a pattern of captures out of the fog set this much income. */
@@ -919,6 +921,7 @@ export function loggedTrack(t: LoggableTrack): LoggedTrack | undefined {
       cap: x.cap,
       coverage: x.coverage?.share ?? null,
       ...(x.captureFloor !== undefined ? { captureFloor: x.captureFloor } : {}),
+      ...(x.ordersFloor !== undefined ? { ordersFloor: x.ordersFloor } : {}),
       ...(x.accounted ? { accounted: true as const } : {}),
       ...(x.fogCaptures ? { fogCaptures: x.fogCaptures.income } : {}),
     })),
