@@ -1,5 +1,5 @@
 // #1048 / #1051: a turn queue whose call is cancelled briefs no further game and says so (`cancelled: true`, the rest
-// in `more`). A client never sees the answer of a call it cancelled, so the call's own signal (mcp-utils'
+// in `more`, the game being planned at the cancel included). A client never sees the answer of a call it cancelled, so the call's own signal (mcp-utils'
 // `currentCallSignal`, which mcp-host's cancel aborts) is stood in for here, and the answer read as usual.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -82,9 +82,8 @@ describe('#1048: a cancelled turn queue', () => {
       await h.call('warapp_turn_queue', {}),
     );
     expect(q.cancelled).toBe(true);
-    expect(q.games.map((g) => g.id)).toEqual([SOON]);
-    // The game being planned when the call was cancelled stopped too (its plan never ran).
-    expect(q.games[0]!.status).not.toBe('planned');
-    expect(q.more).toEqual([GAME]);
+    // The game being planned when the call was cancelled is still to plan, not failed.
+    expect(q.games).toEqual([]);
+    expect(q.more).toEqual([SOON, GAME]);
   });
 });

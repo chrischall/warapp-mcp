@@ -102,6 +102,7 @@ describe('#1048: background jobs', () => {
     // SOON is briefed first; GAME's read is held.
     const mid = await until(s.job.id, (x) => x.briefs?.length === 1);
     expect(mid.briefs![0]).toMatchObject({ id: SOON, status: 'planned' });
+    expect(mid.briefs![0]).toHaveProperty('seconds', expect.any(Number));
     expect(mid.job.progress).toEqual({ done: 1, total: 2, game: GAME });
     expect(mid.result).toBeUndefined();
     expect((await status(s.job.id, { skip_briefs: 1 })).briefs).toEqual([]);
@@ -141,8 +142,20 @@ describe('#1048: background jobs', () => {
     const before = feeds();
     release!();
     const done = await until(s.job.id, (x) => x.job.state === 'cancelled');
-    expect(done.result).toMatchObject({ cancelled: true, more: [GAME] });
+    expect(done.result).toMatchObject({ cancelled: true, games: [], count: 0, more: [SOON, GAME] });
     expect(feeds()).toBe(before);
+  });
+
+  it('a cancel while the last game is planned keeps the finished briefs and lists that game in more', async () => {
+    await serve(GAME);
+    const s = await start('warapp_turn_queue');
+    await until(s.job.id, (x) => x.briefs?.length === 1 && x.job.progress?.game === GAME);
+    await h!.call('warapp_cancel_job', { job_id: s.job.id });
+    release!();
+    const done = await until(s.job.id, (x) => x.job.state === 'cancelled');
+    expect(done.result!.games!.map((g) => [g.id, g.status])).toEqual([[SOON, 'planned']]);
+    expect(done.result).toMatchObject({ cancelled: true, more: [GAME] });
+    expect(done.job.progress).toMatchObject({ done: 1, total: 2 });
   });
 
   it('a plan that refuses is a failed job with its reason', async () => {

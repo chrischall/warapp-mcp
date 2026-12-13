@@ -297,14 +297,14 @@ export function registerTurnQueueTool(server: McpServer, ctx: LiveContext, opts:
       title: 'Brief every war.app game waiting on me',
       description: untrustedDescription(
         'One call for a play loop: every war.app (Warzone) game waiting on your turn, the least boot time left first, each ' +
-          'with a compact brief — id, name, format, turn, boot minutes left, your strategy note, the plan as data ' +
+          'with a compact brief — id, name, format, turn, boot minutes left, the seconds it took, your strategy note, the plan as data ' +
           "(warapp_plan_turn's structured answer, compacted: incomes, opponents' estimates, weak borders, free captures, " +
           'bonus holds, warnings and orders counts), the outlook that plan logged (state, income against the strongest, ' +
           "surrender line) and other players' unread private, team or group messages where war.app flags them. Bounded: " +
           `at most \`max_games\` plans (default and most ${MAX_QUEUE_GAMES}), one game at a time, each under ` +
           `\`per_game_timeout_seconds\` (default ${QUEUE_GAME_TIMEOUT_S}) and all under \`time_budget_seconds\` (default ` +
           `${QUEUE_TIME_BUDGET_S}, the game list read included); a game that fails or times out carries its reason (a timed-out plan is ` +
-          'stopped), the rest are named in `more`; the chat read has its own timeout and never discards a finished plan. Each ' +
+          'stopped), the rest are named in `more` (with a cancelled queue, also the game it was planning); the chat read has its own timeout and never discards a finished plan. Each ' +
           `brief stays under ${MAX_BRIEF_CHARS} characters (\`cut\` says what was cut). Each plan runs exactly as ` +
           'warapp_plan_turn does, so it writes what that tool writes (board cache, decision log, outlook log) and nothing ' +
           `to war.app. Read-only on war.app; it never submits orders. Field guide: ${QUEUE_NOTE}`,
@@ -438,11 +438,18 @@ async function runTurnQueue(ctx: LiveContext, opts: { env?: EnvSource }, args: T
     }
     job?.progress({ done: briefs.length, total: waiting.length, game: g.id });
     const brief = await briefOf(g);
+    // The game a cancel stopped is still to plan, not failed; one whose plan finished first keeps its brief.
+    if (brief.status !== 'planned' && brief.status !== 'picks' && currentCallSignal()?.aborted) {
+      cancelled = true;
+      more.push(g.id);
+      continue;
+    }
     briefs.push(brief);
     job?.part(brief);
   }
 
   async function briefOf(g: MyGame): Promise<Rec> {
+    const from = Date.now();
     const left = g.boot?.leftMinutes;
     const unread = unreadChannels(g);
     const note = ctx.dataDir && token !== undefined ? await readGameNote(ctx.dataDir, g.id, token) : undefined;
@@ -461,6 +468,8 @@ async function runTurnQueue(ctx: LiveContext, opts: { env?: EnvSource }, args: T
     };
     if (isRecord(base.note) && note && [...note.text].length > QUEUE_NOTE_MAX) base.note.cut = [...note.text].length - QUEUE_NOTE_MAX;
     if (g.state === PICKS_STATE) return { ...base, status: 'picks', reason: 'Territories are being picked: warapp_plan_picks, then warapp_submit_picks.' };
+    /** The brief, with how long the game took: its reads, its plan and its chat. */
+    const finished = (rest: Rec) => fitBrief({ ...base, seconds: Math.round((Date.now() - from) / 100) / 10, ...rest });
     const remaining = Math.max(5 * second, budgetMs - (Date.now() - started));
     const timeoutMs = Math.min(perGameS * second, remaining);
     const chatMs = Math.min(QUEUE_CHAT_TIMEOUT_S * second, timeoutMs);
@@ -491,13 +500,12 @@ async function runTurnQueue(ctx: LiveContext, opts: { env?: EnvSource }, args: T
       const dipNow = await chat;
       const withDip = dipNow ? { diplomacy: dipNow } : {};
       if (e instanceof QueueTimeout)
-        return fitBrief({
-          ...base,
+        return finished({
           status: 'timeout',
           reason: `The plan took longer than ${Math.round(timeoutMs / second)} s and was stopped: it starts no further war.app request (one already sent finishes, and it may have written some logs).`,
           ...withDip,
         });
-      return fitBrief({ ...base, status: 'failed', reason: reasonOf(e), ...withDip });
+      return finished({ status: 'failed', reason: reasonOf(e), ...withDip });
     }
     const dip = await chat;
     const text = (planResult.content as Array<{ type: string; text?: string }>)[0]?.text;
@@ -509,11 +517,10 @@ async function runTurnQueue(ctx: LiveContext, opts: { env?: EnvSource }, args: T
       structured = undefined;
     }
     if (planResult.isError || !structured)
-      return fitBrief({ ...base, status: 'failed', reason: reasonOf(text ?? 'warapp_plan_turn gave no answer') });
+      return finished({ status: 'failed', reason: reasonOf(text ?? 'warapp_plan_turn gave no answer') });
     // #852: the same compact outlook warapp_plan_turn's structured answer carries (one function).
     const outlook = compactOutlookOf(ctx.dataDir && token !== undefined ? await readOutlookLog(ctx.dataDir, g.id, token) : undefined);
-    return fitBrief({
-      ...base,
+    return finished({
       status: 'planned',
       plan: compactPlan(structured, include_orders === true),
       ...(outlook ? { outlook } : {}),
