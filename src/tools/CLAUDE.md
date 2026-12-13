@@ -2169,7 +2169,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **The turn queue (#816, `src/tools/turn-queue.ts`, `warapp_turn_queue`; read-only on war.app).** One call for a play loop:
   the games `fetchMyGames` lists waiting on me (`waitingOnYou`; `game_ids` narrows it, ids not waiting are `notWaiting`),
   ordered by `queueOrder` — the least `boot.leftMinutes` first (unknown last), then opening turns, then id. Each game gets
-  a brief: id, name (`untrustedText`), `format` (from the list's seats and teams), turn, `bootMinutes`/`bootSoon`,
+  a brief: id, name (`untrustedText`), `format` (from the list's seats and teams), turn, `bootMinutes`/`bootSoon`, `seconds` (how long its reads, plan and chat took; none for a picking game),
   `opening`, `realTime`, `left`, the flagged `unread` channels, my strategy note (`QUEUE_NOTE_MAX` 600 code points, `cut`
   counted), then `status`. A picking game is `picks` (pointer to warapp_plan_picks, no plan, not counted toward
   `max_games`). Otherwise `runPlanTurn` (`src/tools/turn.ts`: warapp_plan_turn's handler, extracted so both share it) with
@@ -2192,7 +2192,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   plan's, that can only end a chat read that has already timed out; no new game after `time_budget_seconds` (45), and the game list (`fetchMyGames`) and the account read
   are bounded by what is left of it too (item 14: a list that does not answer is a refusal; an account read that does not,
   `accountWarning`, no notes or outlooks; `turnQueueTiming.minReadMs`, 10 s, is their floor). The rest
-  are `more` (`outOfTime` when the budget stopped it). A timeout or a refusal is that game's `status: timeout | failed`
+  are `more` (`outOfTime` when the budget stopped it; `cancelled` when a cancel did, the game being planned then included,
+  unless its plan finished first). A timeout or a refusal is that game's `status: timeout | failed`
   with a `reason`, never a failed call. **A timed-out plan is stopped (#829 item 10):** `runPlanTurn` takes no AbortSignal,
   so each plan, chat read and list read runs on `abandonableContext(ctx, signal)` — `client.getGame`/`getGameIds`/
   `probeAuth`/`keepModeTerritories`, `rpc.call`, `fetchPage`, `bundle` and the account reads reject once the queue aborts
