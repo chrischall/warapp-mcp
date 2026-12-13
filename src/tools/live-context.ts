@@ -26,6 +26,8 @@ import { createGameFacts, type GameFacts } from './game-facts.js';
 import { currentWriteCall } from './write-call.js';
 
 export interface LiveContext {
+  /** The context this one was derived from (`abandonableContext`): state kept per context (`src/tools/pace.ts`) is the origin's. */
+  origin?: LiveContext;
   client: WarappClient;
   rpc: WarappRpc;
   /** The loaded client bundle (cached per process). */

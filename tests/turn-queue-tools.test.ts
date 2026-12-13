@@ -409,6 +409,18 @@ describe('warapp_turn_queue (#816)', () => {
     expect(textOf(r)).toMatch(/did not answer within 100 s/);
   });
 
+  it('#1048: its list read refreshes the boot clocks warapp_session_status warns from', async () => {
+    const all = listOf();
+    const games = all.filter((g) => g.id !== SOON);
+    h = await harness(tmp(), { games });
+    const bootSoon = async () => payload<{ pace?: { bootSoon: Array<{ id: number }> } }>(await h!.call('warapp_session_status')).pace?.bootSoon.map((g) => g.id);
+    await h.call('warapp_my_games');
+    expect(await bootSoon()).toEqual([]);
+    games.push(all.find((g) => g.id === SOON)!);
+    await h.call('warapp_turn_queue', { max_games: 1 });
+    expect(await bootSoon()).toEqual([SOON]);
+  });
+
   it('a game the plan refuses is `failed` with the reason; the call still answers', async () => {
     h = await liveHarness({
       feed: [{ ...feedGame(), state: 'Finished' }],

@@ -31,6 +31,7 @@ export function abandonableContext(ctx: LiveContext, signal: AbortSignal): LiveC
       signal.aborted ? refuse() : fn(...a);
   return {
     ...ctx,
+    origin: ctx.origin ?? ctx,
     client: guard(ctx.client, ['getGame', 'getGameIds', 'probeAuth', 'keepModeTerritories']),
     rpc: guard(ctx.rpc, ['call']),
     fetchPage: gate(ctx.fetchPage),

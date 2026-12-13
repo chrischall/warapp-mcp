@@ -236,8 +236,8 @@ export async function fetchMyGames(ctx: LiveContext): Promise<{ me: number } & M
     return readMyGames(await ctx.bundle(), env.body);
   };
   const [me, list] = await Promise.all([myInGameId(ctx), listMyGames(read)]);
-  // Pace: keep the boot clocks for warapp_session_status (no request of its own).
-  rememberPace(ctx, summarizeMyGames(list.games, me), Date.now());
+  // Pace: keep the boot clocks for warapp_session_status (no request of its own), also when the turn queue's derived context reads the list.
+  rememberPace(ctx.origin ?? ctx, summarizeMyGames(list.games, me), Date.now());
   return { me, ...list };
 }
 
