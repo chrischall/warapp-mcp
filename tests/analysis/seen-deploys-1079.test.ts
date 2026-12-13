@@ -86,6 +86,15 @@ describe('deploy orders in view are a floor on the observed deploy (#1079)', () 
     expect(text).toContain('confirmed — its deploy orders in view come to 50 from income; do not lower it');
     expect(text).not.toMatch(/not confirmed|revealed|banked;/);
   });
+  it('an allowance for a hidden card is not proof: two cards could have been played out of sight', () => {
+    const t = trackOf([...quiet, on(5, at(15), seen(50, { card: 12, hidden: true })), on(6, at(15, 2, 52))]);
+    expect(t.incomeJump).toMatchObject({ ordered: 38, orderedHidden: true });
+    const text = incomeJumpText(t.incomeJump!, t.income!, t.turns.slice(0, -1));
+    expect(text).toContain('kept — its deploy orders in view come to 38 from income, unless it played two or more cards out of sight');
+    expect(text).not.toMatch(/confirmed|do not lower/);
+    // Every card in view: the wording stays.
+    expect(withOrders.incomeJump).not.toHaveProperty('orderedHidden');
+  });
   it('a tracker fed one board at a time reads the same', () => {
     const boards = [...quiet, on(5, at(15), seen(50)), on(6, at(15, 2, 52), seen(7)), on(7, at(16, 2, 52))];
     const tracker = createTracker(g, ME, STD);

@@ -1445,6 +1445,8 @@ export interface IncomeJump {
   stock?: { start: number; rate: number; turns: number; received: number; lossesAll: number };
   /** #1079: its deploy orders in view that turn alone reach `observed` (card armies out): what they add up to. */
   ordered?: number;
+  /** `ordered` allows for one Reinforcement card out of sight: two played unseen would leave it too high, so it is no proof. */
+  orderedHidden?: true;
   /**
    * `supported`: `ordered`, or armiesNow + lossesSeen − cameIntoView > armiesBefore + earnedSince (more armies
    * than it could have banked, even leaving out what came into view), or armiesNow + lossesAll >
@@ -1584,7 +1586,7 @@ export function incomeJump(
     high: x.high,
     ...(fromMe ? { fromMe } : {}),
     ...(stock ? { stock } : {}),
-    ...(ordered !== undefined ? { ordered } : {}),
+    ...(ordered !== undefined ? { ordered, ...(x.seenDeploys?.hidden ? { orderedHidden: true as const } : {}) } : {}),
     verdict,
   };
 }
@@ -1601,7 +1603,9 @@ export function incomeJumpText(j: IncomeJump, income: number, earlier: readonly 
   const onJump = j.earnedSince - earlier.reduce((s, p) => s + p.earned, 0);
   const proven = j.verdict === 'supported' && seen - j.cameIntoView > banked;
   const verdict = j.ordered !== undefined
-    ? `confirmed — its deploy orders in view come to ${j.ordered} from income; do not lower it`
+    ? j.orderedHidden
+      ? `kept — its deploy orders in view come to ${j.ordered} from income, unless it played two or more cards out of sight`
+      : `confirmed — its deploy orders in view come to ${j.ordered} from income; do not lower it`
     : proven
     ? 'confirmed — armies it could not have banked; do not lower it'
     : j.verdict === 'supported'

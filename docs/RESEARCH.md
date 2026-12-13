@@ -104,8 +104,8 @@ and read what it writes after the auth; its caller shows where each argument com
   the ~10 more current-era games #506 asks for.
 - **Deploy orders in view against the real deploy (#1079), 2026-12-13.** Four finished games (2 FFAs, 2 team games), the
   `seen` orders kept while playing against the finished history: of 99 opponent player-turns 55 had a deploy in view, whose
-  sum was the whole deploy on 4, less on 51 and above it on none. My own seat matched on 50 of 50 turns. On 42 pairs the sum beat the tracked income 19 times, each
-  time with the tracked income below the real deploy of the next turn too. Not settled: a Reinforcement play was never in
-  view, though card armies were deployed on a few turns (so one hidden card is allowed for); 15 rows are one opponent's; no
+  sum was the whole deploy on 4, less on 51 and above it on none. My own seat matched on 50 of 50 turns. On 42 pairs (from 3 of the 4 games) the sum beat the tracked income 19 times, each
+  time with the tracked income below the real deploy of the next turn too. Not settled: no opponent's Reinforcement play was ever in
+  view (mine were), though card armies were deployed on a few turns (so one hidden card is allowed for); 15 rows are one opponent's; no
   mod, commerce or Local Deployment game. Offline, the local logs (12 games, 28 rows, 126 tracks) changed no track and the
   calibration harness's report is identical: they hold too few kept turns to measure the effect on estimate ÷ truth.

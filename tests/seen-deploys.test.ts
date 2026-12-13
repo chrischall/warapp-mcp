@@ -66,6 +66,11 @@ describe('seenDeploysOf (#1079)', () => {
     expect(of([deploy(A, 66), play(A), deploy(B, 5)], cards({}, { Mode: 1, ProgressivePercentage: 0.1 }))).toEqual([{ playerId: B, armies: 5, card: 0, plays: 0 }]);
     expect(of([deploy(A, 66)], cards({ CardPlayingsFogged: true }, { Mode: 1 }))).toEqual([]);
   });
+  it('reads nothing in a commerce game, whatever an army costs: gold saved on earlier turns may have paid', () => {
+    const commerce = (armyCostMultiplier: number) => ({ ...settings(), commerce: true, commerceRules: { armyCostMultiplier } }) as GameSettings;
+    expect(of([deploy(A, 9)], commerce(0))).toEqual([]);
+    expect(of([deploy(A, 9)], commerce(20))).toEqual([]);
+  });
   it('reads nothing without the settings: a card cannot be ruled out', () => {
     expect(of([deploy(A, 66)], undefined)).toEqual([]);
   });

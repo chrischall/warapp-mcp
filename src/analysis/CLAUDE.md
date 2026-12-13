@@ -1357,7 +1357,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   read as a stack walking in (live: 208 in its orders, 33 read). `seenDeploysOf` adds up each player's deploy orders in view
   on a resolved turn (#570's `seen`) less the Reinforcement card armies among them — every play in view; with none in view,
   one card's when a play could be hidden (card plays fogged or not stated) and the fastest clock lets it hold one (always in a
-  team game: one hand); only one hidden card is allowed for. A progressive card counts at the most it can be worth (`upTo`:
+  team game: one hand); only one hidden card is allowed for, so a jump resting on that allowance reads `kept`, not `confirmed` (`orderedHidden`). No row in a commerce game (gold carries over). A progressive card counts at the most it can be worth (`upTo`:
   its percentage of every territory on the map, or of the turns before this one); a player whose card cannot be bounded gets no row.
   `TurnBoard.seenDeploys` carries it and `ObservedTurn.ordersFloor` is the floor on `raw`, `low` and `high`, proof as
   `captureFloor` is: it confirms a carry it reaches, the rise cap never holds below it, the could-earn cap still applies.

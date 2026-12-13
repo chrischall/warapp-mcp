@@ -35,10 +35,11 @@ function mostPerCard(game: SeenDeploysGame, fixed: number | null, turn: number):
  * Reinforcement play in view; with none in view, one card's when a play could be hidden (`CardPlayingsFogged` on or not
  * stated) and a card could be in hand (the fastest clock; always in a team game, where teammates fill one hand). Only
  * one hidden card is allowed for. A progressive card counts at the most it can be worth ({@link mostPerCard}, `upTo`). No
- * row for a player with no deploy in view, nor for one whose card armies cannot be bounded; none at all without the settings.
+ * row for a player with no deploy in view, nor for one whose card armies cannot be bounded; none at all without the settings, nor in
+ * a commerce game: gold carries over, so a deploy may be paid by several turns' income.
  */
 export function seenDeploysOf(orders: readonly SeenOrder[], game: SeenDeploysGame, turn: number): SeenDeploys[] {
-  if (!game.settings) return [];
+  if (!game.settings || game.settings.commerce) return [];
   const armies = new Map<number, number>();
   const plays = new Map<number, number>();
   for (const o of orders) {
