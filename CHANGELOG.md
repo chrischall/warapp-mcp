@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.43.1](https://github.com/chrischall/warapp-mcp/compare/v0.43.0...v0.43.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* a cancelled turn queue lists the game it was planning in `more`, and each brief says how long it took ([#1082](https://github.com/chrischall/warapp-mcp/issues/1082)) ([f5b2b75](https://github.com/chrischall/warapp-mcp/commit/f5b2b757efee31ba0d997007290658f3f9081fdd))
+* a turn queue's game list read refreshes the boot warnings in warapp_session_status ([#1084](https://github.com/chrischall/warapp-mcp/issues/1084)) ([106f74e](https://github.com/chrischall/warapp-mcp/commit/106f74e6cafab7cfd3611a876f51e20dd2ea45b3))
+
 ## [0.43.0](https://github.com/chrischall/warapp-mcp/compare/v0.42.3...v0.43.0) (2026-12-13)
 
 
