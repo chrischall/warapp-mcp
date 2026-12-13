@@ -86,6 +86,7 @@ import { scrubNames } from '../decision-log.js';
 import { coordinationDue, MAX_COORDINATION_NOTE, nextCoordinationId, type Coordination } from '../analysis/coordination.js';
 import { resolveTeamsFor } from './team-source.js';
 import { privateMessagingFields, privateMessagingOf } from '../private-messaging.js';
+import { withLastTurn } from '../seen-deploys.js';
 
 const VIEWS = ['compact', 'full'] as const;
 const MAX_SCOPE_ITEMS = 200;
@@ -822,7 +823,7 @@ function registerGetRelationsTool(server: McpServer, ctx: LiveContext, env: EnvS
           const { territories, info } = await loadLiveGame(ctx, game);
           diplomacyOthers = boardCardsInEffect(game, me, turn, info).diplomacyOthers;
           const board: BoardState = boardStateFromLive(territories, me, game.players);
-          boards = [...boards.filter((b) => b.turn !== turn), { turn, board }];
+          boards = [...withLastTurn(boards.filter((b) => b.turn !== turn), info, game, turn), { turn, board }];
           live = true;
           if (ctx.dataDir) {
             await writeBoardCache(ctx.dataDir, game.id, me.id, turn, board);

@@ -14,7 +14,8 @@ import type { GameMap, GameSettings } from './normalize.js';
 import { normalizeSettings } from './normalize.js';
 import { anonymousHistoryOfRecord, finishedPath, historyOfRecord, listFinishedRecords, readFinishedRecord, type RecordHistory } from './finished-store.js';
 import { readStoredMap } from './map-store.js';
-import type { TurnBoard } from './analysis/opponents.js';
+import type { SeenDeploys, TurnBoard } from './analysis/opponents.js';
+import { loggedSeenDeploys, withSeenDeploys, type SeenDeploysGame } from './seen-deploys.js';
 import { playerRecordSalt } from './player-record-store.js';
 import { gamesDir, loadReplay } from './replay.js';
 import { readCachedOrders } from './trend.js';
@@ -136,20 +137,25 @@ export function seenBoards(cached: readonly TurnBoard[], logged: ReadonlyMap<num
   return { boards, loggedTurns };
 }
 
-/** The boards a game's decision log kept, as `playerId`, by turn, each with its sent orders. Never throws. */
-async function loggedBoards(dir: string, gameId: number, playerId: number): Promise<Map<number, { board: TurnBoard['board']; sent?: LoggedSent }>> {
-  const out = new Map<number, { board: TurnBoard['board']; sent?: LoggedSent }>();
+/**
+ * The boards a game's decision log kept, as `playerId`, by turn, each with its sent orders, and (#1079) the deploy
+ * orders in view it kept of each turn (`seen`). Never throws.
+ */
+async function loggedBoards(dir: string, gameId: number, playerId: number, game: SeenDeploysGame): Promise<{ boards: Map<number, { board: TurnBoard['board']; sent?: LoggedSent }>; seen: Map<number, SeenDeploys[]> }> {
+  const boards = new Map<number, { board: TurnBoard['board']; sent?: LoggedSent }>();
+  let seen = new Map<number, SeenDeploys[]>();
   try {
     const log = await readDecisionLog(dir, gameId, playerId);
-    if (!log) return out;
+    if (!log) return { boards, seen };
+    seen = loggedSeenDeploys(log, game);
     for (const [turn, board] of exactBoards(log)) {
       const sent = log.turns[String(turn)]?.sent;
-      out.set(turn, { board, ...(sent ? { sent } : {}) });
+      boards.set(turn, { board, ...(sent ? { sent } : {}) });
     }
   } catch {
     // none
   }
-  return out;
+  return { boards, seen };
 }
 
 /** #503: a finished game's facts for the opening benchmark's era split and flags. */
@@ -299,13 +305,15 @@ export async function* calibrationSourceStream(dir: string, counts: Pick<Calibra
           return { turn: b.turn, board: b.board, ...(o ? { orders: o } : {}) };
         })
       : [];
-    const logged = mine ? await loggedBoards(dir, replay!.game.id, replay!.playerId!) : new Map<number, { board: TurnBoard['board']; sent?: LoggedSent }>();
+    const { boards: logged, seen: seenDeploys } = mine
+      ? await loggedBoards(dir, replay!.game.id, replay!.playerId!, { settings, players: replay!.game.players, map })
+      : { boards: new Map<number, { board: TurnBoard['board']; sent?: LoggedSent }>(), seen: new Map<number, SeenDeploys[]>() };
     const { boards: seenCached, loggedTurns } = mine ? seenBoards(fromCache, logged, history) : { boards: fromCache, loggedTurns: 0 };
     const recovered = fromReplay ? undefined : named.get(path);
     const gameId = fromReplay ? replay!.game.id : recovered?.gameId;
     // #568: the fogged view captured while the game was played (real ids: only with the settings record's players).
     const fog = fromReplay && replay!.playerId === history.me ? await readFogHistory(dir, replay!.game.id, replay!.playerId!) : undefined;
-    const { cached, boards, capturedTurns } = boardsFor({
+    const { cached: own, boards, capturedTurns } = boardsFor({
       cached: seenCached,
       // The capture's replay restarts from a logged board after a turn it did not ask (GetTurns is asked only for gaps).
       captured: fog ? fogBoards(fog, replay!.game.players, wallMultipliers(settings.raw), new Map([...logged].map(([t, l]) => [t, l.board]))) : [],
@@ -313,6 +321,8 @@ export async function* calibrationSourceStream(dir: string, counts: Pick<Calibra
       map,
       fog: settings.fog,
     });
+    // #1079: as the live tracker reads them, whichever source a turn's board came from.
+    const cached = withSeenDeploys(own, seenDeploys);
     const sentTurns = fromCache.length
       ? fromCache.flatMap((b) => (b.orders ? [b.turn] : []))
       : recovered

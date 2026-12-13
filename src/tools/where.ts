@@ -41,6 +41,7 @@ import { plannerSettings } from '../analysis/planner-settings.js';
 import { boardHistory, currentTurn, requireTurnPhase } from './turn.js';
 import { captureObservation } from './decision-capture.js';
 import { resolveTeamsFor } from './team-source.js';
+import { withLastTurn } from '../seen-deploys.js';
 
 const VIEWS = ['compact', 'full'] as const;
 /** The most entries any one list names on the compact view; the rest are a count. */
@@ -177,7 +178,7 @@ export function registerWhereTool(server: McpServer, ctx: LiveContext, deps: { e
       // The teams, once my seat is found: GameFeed's, else the game list's (asked once per game, kept).
       const { game, me, known: teamsKnown } = await resolveTeamsFor(ctx, feed, seat);
       const map = mapOf(game);
-      const { territories } = await loadLiveGame(ctx, game);
+      const { territories, info } = await loadLiveGame(ctx, game);
       const graph = graphOf(map);
       // The board war.app showed: the model takes the starts the award proves as `proven`, never
       // as territories standing on the board.
@@ -185,7 +186,7 @@ export function registerWhereTool(server: McpServer, ctx: LiveContext, deps: { e
       const settings = plannerSettings(game.settings);
       const turn = currentTurn(game);
       const history = await boardHistory(ctx, game, me, turn);
-      const boards = turn !== null ? [...history.boards, { turn, board }] : [{ turn: 0, board }];
+      const boards = turn !== null ? [...withLastTurn(history.boards, info, game, turn), { turn, board }] : [{ turn: 0, board }];
       const about = trackGame(game.players, game.settings, map, game.endRules);
       const tracks = trackOpponents(graph, boards, me.id, settings, about);
       const award = await loadAward(ctx.dataDir, game, me, board, turn, { decisionLog: ctx.decisionLog });

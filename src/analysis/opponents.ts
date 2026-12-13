@@ -137,6 +137,26 @@ export interface TurnBoard {
   orders?: MyOrders;
   /** Profiles A1: `history` for a board read from GameFeed's unverified `GetHistory`; absent for a cached live board. */
   source?: 'history';
+  /** #1079: the deploy orders in view on that turn, added up per player (src/seen-deploys.ts). Absent when none was read. */
+  seenDeploys?: readonly SeenDeploys[];
+}
+
+/**
+ * #1079: one player's deploy orders in view on a resolved turn. `armies` less `card` was paid by its income: a lower
+ * bound, since a deploy into the fog is not shown.
+ */
+export interface SeenDeploys {
+  playerId: number;
+  /** The armies of its deploy orders in view. */
+  armies: number;
+  /** Of them, what Reinforcement cards may have paid: those it was seen to play, else one it may have played out of sight. */
+  card: number;
+  /** Reinforcement plays of its in view. */
+  plays: number;
+  /** `card` allows for a play that may be hidden. */
+  hidden?: true;
+  /** `card` is the most the cards can be worth (a progressive card), not their own figure. */
+  upTo?: true;
 }
 
 /** My orders on one turn (#119): my deploys and the moves I sent (attacks and transfers alike). */
@@ -290,6 +310,13 @@ export interface ObservedTurn {
    * reaches is confirmed ({@link confirmedBy}): proof may always raise an estimate. Absent with no floor.
    */
   captureFloor?: number;
+  /**
+   * #1079: what its deploy orders in view add up to, less the Reinforcement card armies among them ({@link SeenDeploys}):
+   * `raw`, `low` and `high` are at least this, and a carry it reaches is confirmed, as with `captureFloor`. Absent with none.
+   */
+  ordersFloor?: number;
+  /** #1079: the figures `ordersFloor` is from; `set` when it raised the turn's reading above what the boards showed. */
+  seenDeploys?: Omit<SeenDeploys, 'playerId'> & { set?: true };
   /**
    * #418: every army it could have deployed that turn is accounted for in view ({@link everyArmyInView}):
    * the over-read tripwire may lower the carry toward this turn's reading ({@link carryIncome}).
@@ -1252,12 +1279,15 @@ export function everyArmyInView(
 /**
  * #123 review: a turn read in full — no ambiguous army was read as a move out of the fog (the
  * bound cut nothing) — whose observed deploy reaches `income` confirms it, and so does a pattern of
- * fog captures (#271) or a capture floor (#418, {@link ObservedTurn.captureFloor}) that reaches it. A figure only bound-cut
+ * fog captures (#271), a capture floor (#418, {@link ObservedTurn.captureFloor}) or its own deploy orders in view
+ * (#1079, {@link ObservedTurn.ordersFloor}) that reach it. A figure only bound-cut
  * readings reached (each up to twice the income carried so far) is a guess, however often it
  * compounded.
  */
 const confirmedBy = (window: readonly ObservedTurn[], income: number) =>
-  window.some((x) => (x.fogArmies === 0 && x.observed >= income) || (x.fogCaptures?.income ?? 0) >= income || (x.captureFloor ?? 0) >= income);
+  window.some(
+    (x) => (x.fogArmies === 0 && x.observed >= income) || (x.fogCaptures?.income ?? 0) >= income || Math.max(x.captureFloor ?? 0, x.ordersFloor ?? 0) >= income,
+  );
 
 /**
  * #119: no decay. Walk the observed turns: each window's figure (as `trackedIncome` reads it)
@@ -1276,7 +1306,7 @@ const confirmedBy = (window: readonly ObservedTurn[], income: number) =>
  * turn's visible income when larger — not above the reading, which an over-read would pass), a window
  * figure above the carry that no turn read in full confirmed rises at most to {@link RISE_CAP} × that
  * figure, rounded up; on a turn read in full that observed less than the carry it does not rise at all.
- * #418: never below a capture floor in the window (proof may always raise an estimate).
+ * #418: never below a capture floor in the window (proof may always raise an estimate), nor (#1079) its deploy orders in view.
  *
  * #418, the over-read tripwire: on a turn with every army it could have deployed in view
  * ({@link ObservedTurn.accounted}), a carry above that turn's reading steps down at most one step,
@@ -1311,8 +1341,8 @@ function carryIncome(observed: readonly ObservedTurn[]): Carry | null {
       if (!(disproved || est.income >= kept)) carry = { ...prev, income: kept };
       else {
         const before = Math.max(prev.income, x.visibleIncome);
-        // #418: proof may always raise an estimate: the hold never goes below a capture floor in the window.
-        const proof = Math.max(0, ...window.map((w) => w.captureFloor ?? 0));
+        // #418: proof may always raise an estimate: the hold never goes below a capture floor (#1079: or its deploy orders) in the window.
+        const proof = Math.max(0, ...window.map((w) => Math.max(w.captureFloor ?? 0, w.ordersFloor ?? 0)));
         // #567: nor below the low end of a turn read from RISE_LOW_COVERAGE or more of its frontier.
         const low = disproved
           ? 0
@@ -1413,8 +1443,12 @@ export interface IncomeJump {
    * cannot explain them — this counts every army it has, wherever it stood.
    */
   stock?: { start: number; rate: number; turns: number; received: number; lossesAll: number };
+  /** #1079: its deploy orders in view that turn alone reach `observed` (card armies out): what they add up to. */
+  ordered?: number;
+  /** `ordered` allows for one Reinforcement card out of sight: two played unseen would leave it too high, so it is no proof. */
+  orderedHidden?: true;
   /**
-   * `supported`: armiesNow + lossesSeen − cameIntoView > armiesBefore + earnedSince (more armies
+   * `supported`: `ordered`, or armiesNow + lossesSeen − cameIntoView > armiesBefore + earnedSince (more armies
    * than it could have banked, even leaving out what came into view), or armiesNow + lossesAll >
    * `stock.received`; `reveal`: neither, but the first holds counting what came into view;
    * `banked`: neither.
@@ -1533,8 +1567,10 @@ export function incomeJump(
         high: x.high,
       };
   }
+  // #1079: its own deploy orders settle it: no armies come into view or banked deploy themselves.
+  const ordered = (x.ordersFloor ?? 0) >= x.observed ? x.ordersFloor : undefined;
   const verdict =
-    seen - cameIntoView > banked || (stock && now.total + stock.lossesAll > stock.received) ? 'supported' : seen > banked ? 'reveal' : 'banked';
+    ordered !== undefined || seen - cameIntoView > banked || (stock && now.total + stock.lossesAll > stock.received) ? 'supported' : seen > banked ? 'reveal' : 'banked';
   return {
     turn: x.from,
     observed: x.observed,
@@ -1550,6 +1586,7 @@ export function incomeJump(
     high: x.high,
     ...(fromMe ? { fromMe } : {}),
     ...(stock ? { stock } : {}),
+    ...(ordered !== undefined ? { ordered, ...(x.seenDeploys?.hidden ? { orderedHidden: true as const } : {}) } : {}),
     verdict,
   };
 }
@@ -1565,7 +1602,11 @@ export function incomeJumpText(j: IncomeJump, income: number, earlier: readonly 
   const readings = earlier.map((p) => `+${p.earned}`).join(', ');
   const onJump = j.earnedSince - earlier.reduce((s, p) => s + p.earned, 0);
   const proven = j.verdict === 'supported' && seen - j.cameIntoView > banked;
-  const verdict = proven
+  const verdict = j.ordered !== undefined
+    ? j.orderedHidden
+      ? `kept — its deploy orders in view come to ${j.ordered} from income, unless it played two or more cards out of sight`
+      : `confirmed — its deploy orders in view come to ${j.ordered} from income; do not lower it`
+    : proven
     ? 'confirmed — armies it could not have banked; do not lower it'
     : j.verdict === 'supported'
       ? 'kept — more armies than its earlier rate allows; not proof of this turn'
@@ -1574,7 +1615,7 @@ export function incomeJumpText(j: IncomeJump, income: number, earlier: readonly 
   // A carried figure (#119) may have been cut since: a bonus it held visibly broken, or more than it could earn.
   const cut = income < j.observed ? ` Tracked ~${income}/turn, less ${j.observed - income} since (a bonus broken, or more than it could earn).` : '';
   // #123: armies the jump turn read as deploy that may be a stack out of the fog.
-  const amb = j.ambiguous ? ` Turn ${j.turn} reads +${j.low} to +${j.high}: ${j.ambiguous} may be a stack out of the fog.` : '';
+  const amb = j.ambiguous && j.ordered === undefined ? ` Turn ${j.turn} reads +${j.low} to +${j.high}: ${j.ambiguous} may be a stack out of the fog.` : '';
   const m = j.fromMe;
   const fromMe = m
     ? `, ${m.armies} on territor${m.territories.length === 1 ? 'y' : 'ies'} ${m.territories.join(', ')} taken from me${
@@ -1587,7 +1628,9 @@ export function incomeJumpText(j: IncomeJump, income: number, earlier: readonly 
   const rate = k ? `at ${k.rate} a turn` : '';
   const from = k ? `(starting armies ${k.start} + ${k.rate} × ${k.turns} turns)` : '';
   let tail: string;
-  if (proven) tail = `: more by ${seen - banked}${j.cameIntoView ? `, ${seen - j.cameIntoView - banked} without the ${j.cameIntoView} that came into view` : ''}.`;
+  // #1079: the orders settle it: the sums are given, with no verdict drawn from them.
+  if (j.ordered !== undefined) tail = '.';
+  else if (proven) tail = `: more by ${seen - banked}${j.cameIntoView ? `, ${seen - j.cameIntoView - banked} without the ${j.cameIntoView} that came into view` : ''}.`;
   else if (j.verdict === 'supported' && k)
     tail = `; ${rate} it could have received at most ${k.received} ${from}, yet shows ${had} with its losses, more by ${had - k.received}: armies it could not have had at that rate (cards aside).`;
   else
@@ -1686,6 +1729,8 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
   // One board per turn (the last given wins), oldest first.
   const byTurn = new Map<number, BoardState>();
   const ordersOn = new Map<number, MyOrders | undefined>();
+  /** #1079: the deploy orders in view on each turn, added up per player. */
+  const seenDeploysOn = new Map<number, readonly SeenDeploys[] | undefined>();
   /** #420: the turns whose board came from GameFeed history (army counts unverified). */
   const fromHistory = new Set<number>();
   let turns: number[] = [];
@@ -1818,11 +1863,16 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
       // #418: a capture with every source army in view proves a minimum deploy (my orders known: one
       // beside my land reads too). Proof may always raise the reading.
       const proof = captureFloor(g, before, after, playerId, settings, guard, { me, orders, bomb: bombPossibleOn(settings, from) });
-      const floor = Math.max(repelled?.floor ?? 0, proof.floor);
-      const raw = Math.max(
+      // #1079: its own deploy orders in view: at least what they add up to, less the card armies among them.
+      const shown = seenDeploysOn.get(from)?.find((d) => d.playerId === playerId);
+      const ordersFloor = shown ? Math.max(0, shown.armies - shown.card) : 0;
+      const floor = Math.max(repelled?.floor ?? 0, proof.floor, ordersFloor);
+      const boardsRead = Math.max(
         measured ? Math.max(0, observeSigned(g, after, before, playerId, settings, context).signed + measured) : Math.max(0, signed),
-        floor,
+        repelled?.floor ?? 0,
+        proof.floor,
       );
+      const raw = Math.max(boardsRead, floor);
       const losses = Math.max(0, change.losses + measured);
       // #123: with my orders known, what stood on an emptied capture is measured: no high reading.
       const low = Math.max(0, o.low + measured, floor);
@@ -1873,6 +1923,19 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
         repelled: repelled?.territories.length ? repelled : null,
         repelledFloor: repelled?.floor ?? 0,
         ...(proof.floor > 0 ? { proven: proof.territories, captureFloor: proof.floor } : {}),
+        ...(shown && ordersFloor > 0
+          ? {
+              ordersFloor,
+              seenDeploys: {
+                armies: shown.armies,
+                card: shown.card,
+                plays: shown.plays,
+                ...(shown.hidden ? { hidden: true as const } : {}),
+                ...(shown.upTo ? { upTo: true as const } : {}),
+                ...(ordersFloor > boardsRead ? { set: true as const } : {}),
+              },
+            }
+          : {}),
         ...(everyArmyInView(g, before, after, playerId, me, orders, settings) ? { accounted: true as const } : {}),
         combat: combatLosses(
           g,
@@ -2061,6 +2124,18 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
       const one = r.territories.length === 1;
       notes.push(
         `Turn ${x.from}: its attack on territor${one ? 'y' : 'ies'} ${r.territories.join(', ')} that held needed at least ${r.attackers} attackers for what I lost there (my orders say what stood there); its stacks beside ${one ? 'it' : 'them'} could send ${r.supply} at the start of the turn, so it deployed at least ${r.floor} that turn, fog or not.`,
+      );
+    }
+    // #1079: its own deploy orders in view, where they say more than the boards read.
+    for (const x of observed.filter((x) => x.seenDeploys?.set)) {
+      const d = x.seenDeploys!;
+      const card = !d.card
+        ? ''
+        : d.hidden
+          ? `, less ${d.upTo ? 'up to ' : ''}${d.card} for a Reinforcement card it may have played out of sight`
+          : `, less ${d.upTo ? 'up to ' : ''}${d.card} for the Reinforcement card${d.plays === 1 ? '' : 's'} it played`;
+      notes.push(
+        `Turn ${x.from}: its deploy orders in view add up to ${d.armies}${card}, so its income paid for at least ${x.ordersFloor} that turn, more than the boards read; a deploy into the fog is not shown (#1079).`,
       );
     }
     // #271 (2): a pattern of captures that needed attackers out of sight (the latest one).
@@ -2304,6 +2379,7 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
       const newest = turns.at(-1);
       byTurn.set(b.turn, neutralizeSeats(b.board, seats));
       ordersOn.set(b.turn, b.orders);
+      seenDeploysOn.set(b.turn, b.seenDeploys);
       if (b.source === 'history') fromHistory.add(b.turn);
       else fromHistory.delete(b.turn);
       if (newest === undefined || b.turn > newest) {

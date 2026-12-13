@@ -15,6 +15,7 @@ import { carriesTeam } from '../teams.js';
 import { boardCardsInEffect, sanctionMyIncome } from './card-effects.js';
 import { estimateGameContext } from './estimate-context.js';
 import { commerceDeployOf } from './commerce-deploy.js';
+import { withLastTurn } from '../seen-deploys.js';
 
 export interface StressOpponentsInput {
   graph: MapGraph;
@@ -83,7 +84,7 @@ export function stressOpponents(input: StressOpponentsInput) {
   const previous = input.previous ? neutralizeSeats(input.previous, seats) : undefined;
   const tracks =
     turn !== null
-      ? trackOpponents(graph, [...input.boards, { turn, board: seen }], me.id, settings, trackGame(game.players, game.settings, map, game.endRules))
+      ? trackOpponents(graph, [...withLastTurn([...input.boards], info, { ...game, map }, turn), { turn, board: seen }], me.id, settings, trackGame(game.players, game.settings, map, game.endRules))
       : undefined;
   // #253: what the army cap leaves me and what I earn before the cut.
   const incomeOnBoard = incomeDetail(graph, board, me.id, game.settings);

@@ -24,7 +24,7 @@ import { attacksBetween, historyAttacksOf, historyOrdersOf } from '../analysis/h
 import { historyIndex, type HistoryIndex } from '../analysis/history-index.js';
 import { readLedger } from '../relations-store.js';
 import { captureFinished, excludedKind, outcomeOf, type FinishedCapture, type GameKind } from '../analysis/finished-game.js';
-import { compactDecisionLog, decisionLogMode, finishDecisionLogs, recordTruth } from '../decision-log.js';
+import { compactDecisionLog, decisionLogMode, finishDecisionLogs, readDecisionLog, recordTruth } from '../decision-log.js';
 import { teammatesOf } from '../teams.js';
 import {
   aggregateCalibration,
@@ -37,6 +37,7 @@ import {
 import type { MapGraph } from '../analysis/graph.js';
 import { profileFormatOf } from '../analysis/opponent-profile.js';
 import { trackGame, type MyOrders, type TurnBoard } from '../analysis/opponents.js';
+import { loggedSeenDeploys, withSeenDeploys } from '../seen-deploys.js';
 import { recordLessons, recordLessonsExcluded, recordMapExcluded, recordMapGame } from '../lessons-store.js';
 import { endingOf, foldGame, markHistoryFolded, profileFileState, type FoldSeat } from '../profile-store.js';
 import type { WarappClient } from '../client.js';
@@ -647,10 +648,12 @@ async function processHistory(dataDir: string, env: EnvSource, salt: string, me:
   }
   try {
     const cachedOrders = await readCachedOrders(dataDir, gameId, me);
-    const cached: TurnBoard[] = ((await readCachedPlayer(dataDir, gameId)) === me ? await readBoardHistory(dataDir, gameId, me) : []).map((b) => {
+    const own: TurnBoard[] = ((await readCachedPlayer(dataDir, gameId)) === me ? await readBoardHistory(dataDir, gameId, me) : []).map((b) => {
       const o = cachedOrders.get(b.turn);
       return { turn: b.turn, board: b.board, ...(o ? { orders: o } : {}) };
     });
+    // #1079: with the opponents' deploy orders the decision log kept, as the tracker read them while the game was played.
+    const cached = withSeenDeploys(own, loggedSeenDeploys(await readDecisionLog(dataDir, gameId, me).catch(() => undefined), { ...resolved, map: g.map }));
     // Every seat as still playing: a final state would read a seat out on every earlier board.
     const asPlaying = resolved.players.map(({ state: _state, ...p }) => p);
     // Only the boards the cached turns were played on are scored: no other crosses to the worker.
