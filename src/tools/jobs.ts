@@ -42,6 +42,7 @@ function jobView(j: JobView): Record<string, unknown> {
     ...(j.progress ? { progress: j.progress } : {}),
     queuedAt: iso(j.queuedAt),
     ...(from !== undefined ? { secondsRunning: Math.round(((j.endedAt ?? Date.now()) - from) / 1000) } : {}),
+    ...(j.endedAt !== undefined ? { endedAt: iso(j.endedAt) } : {}),
     ...(j.error !== undefined ? { error: j.error } : {}),
   };
 }
@@ -102,21 +103,22 @@ export function registerJobTools(server: McpServer, jobs: BackgroundJobs): void 
           'place in the queue; progress, done of total and the game being worked on; seconds running), without results. ' +
           'With job_id: that job, with `briefs` (the games a turn queue has finished so far) while it runs, then `result`: ' +
           'exactly what the tool would have answered (a cancelled turn queue keeps the briefs it finished). `wait_seconds` ' +
-          'holds the answer until the job ends or that long has passed, instead of asking again and again. One job runs at ' +
+          'holds the answer until the job ends or that long has passed; with `skip_briefs` (how many briefs you have read) it ' +
+          'also answers as soon as there is one more, so you can start on that game. One job runs at ' +
           `a time, at most ${JOB_LIMIT_MS / 60_000} minutes. ${KEEP_ALIVE} It makes no war.app request.`,
       ),
       _meta: lookupMeta(['job status', 'is my plan ready', 'background jobs', 'turn queue progress']),
       annotations: toolAnnotations({ title: 'Check war.app background jobs', readOnly: true, idempotent: true, openWorld: false }),
       inputSchema: z.object({
         job_id: jobIdArg.optional().describe('One job, with its results. Left out: every job, without results.'),
-        wait_seconds: z.number().int().min(0).max(MAX_JOB_WAIT_S).optional().describe('With job_id: wait up to this long for it to end (default 0).'),
+        wait_seconds: z.number().int().min(0).max(MAX_JOB_WAIT_S).optional().describe('With job_id: wait up to this long for it to end, or with skip_briefs for the next brief (default 0).'),
         skip_briefs: z.number().int().min(0).optional().describe("With job_id: leave out a turn queue's first n briefs, the ones you have already read."),
       }),
     },
     async ({ job_id, wait_seconds, skip_briefs }) => {
       if (job_id === undefined) return respond(undefined, ['compact'], () => ({ jobs: jobs.list().map(jobView) }));
       found(jobs, job_id);
-      if (wait_seconds) await jobs.settled(job_id, wait_seconds * 1000, currentCallSignal());
+      if (wait_seconds) await jobs.settled(job_id, wait_seconds * 1000, currentCallSignal(), skip_briefs);
       const job = found(jobs, job_id);
       const skip = skip_briefs ?? 0;
       const { result } = job;

@@ -137,8 +137,8 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   all under `time_budget_seconds` (45 by default): `timeout`/`failed` games carry a reason, the rest are in `more`
   (call again with `game_ids`). Each plan writes what `warapp_plan_turn` writes; nothing is submitted.
   With several games on big maps, pass `background: true`: it answers at once with a job id and has no time budget.
-  `warapp_job_status` with that id (`wait_seconds: 45`) gives each brief as it is done (`skip_briefs` leaves out the ones
-  already read) and then the whole answer; `warapp_cancel_job` stops it. `warapp_plan_turn` takes `background` too. Ask at
+  `warapp_job_status` with that id (`wait_seconds: 45`, and `skip_briefs`: how many you have read) answers as soon as
+  the next brief is done, and at the end gives the whole answer; `warapp_cancel_job` stops it. `warapp_plan_turn` takes `background` too. Ask at
   least every 10 minutes: an idle hosted server stops, and its jobs are lost.
 - **"Find me a game" / "what open games are there?"** → `warapp_list_open_games`: open games
   from war.app's Open Games page (free, multi-day, no-team by default; `pace`, `max_players`,

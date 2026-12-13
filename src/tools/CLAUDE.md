@@ -2160,10 +2160,10 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `withCallSignal` and on `abandonableContext` (`src/tools/abandonable-context.ts`), so cancelling the call that started
   it stops nothing, while `warapp_cancel_job` and the limit (`JOB_LIMIT_MS`, 30 min) end its plan's worker, let no
   further war.app request start, and give it `JOB_GRACE_MS` (30 s) to settle before the next job starts. A queue in a job
-  has no time budget unless given one (its list and account reads keep the call's), and gives each plan
+  has no time budget unless given one (its list and account reads then keep the default one), and gives each plan
   `QUEUE_JOB_GAME_TIMEOUT_S` (120 s). `warapp_job_status`: every job without results, or one with `briefs` (the finished
   ones, while it runs) then `result`, the tool's own answer parsed (`resultOf`; its error text is the job's `error`);
-  `wait_seconds` up to `MAX_JOB_WAIT_S` (45). The last `JOBS_KEPT` (10) finished jobs stay, in memory only: a restart
+  `wait_seconds` up to `MAX_JOB_WAIT_S` (45), which with `skip_briefs` ends at the first brief past that count. The last `JOBS_KEPT` (10) finished jobs stay, in memory only: a restart
   loses them, and mcp-host stops a child after 10 idle minutes (a running job is no call), which the answers say. Neither tool
   is confirm-gated: `warapp_cancel_job` is a local write (this server's own work; nothing reaches war.app or a player).
 - **The turn queue (#816, `src/tools/turn-queue.ts`, `warapp_turn_queue`; read-only on war.app).** One call for a play loop:

@@ -60,7 +60,7 @@ interface Job extends Omit<JobView, 'position' | 'parts'> {
   run: (h: JobHandle) => Promise<unknown>;
   abort: AbortController;
   parts: unknown[];
-  /** Calls waiting for the job to end ({@link BackgroundJobs.settled}). */
+  /** Calls waiting for the job to end or for its next part ({@link BackgroundJobs.settled}). */
   waiters: Set<() => void>;
 }
 
@@ -124,19 +124,25 @@ export class BackgroundJobs {
     return 'stopping';
   }
 
-  /** Resolves once the job is over, after `ms`, or when `signal` aborts. */
-  async settled(id: string, ms: number, signal?: AbortSignal): Promise<void> {
+  /**
+   * Resolves once the job is over, after `ms`, or when `signal` aborts; with `partsRead`, also as soon as it has more
+   * parts than that.
+   */
+  async settled(id: string, ms: number, signal?: AbortSignal, partsRead = Number.POSITIVE_INFINITY): Promise<void> {
     const job = this.jobs.find((j) => j.id === id);
-    if (!job || isOver(job) || signal?.aborted) return;
+    if (!job || isOver(job) || signal?.aborted || job.parts.length > partsRead) return;
     await new Promise<void>((resolve) => {
       const finish = () => {
         clearTimeout(timer);
-        job.waiters.delete(finish);
+        job.waiters.delete(check);
         signal?.removeEventListener('abort', finish);
         resolve();
       };
+      const check = () => {
+        if (isOver(job) || job.parts.length > partsRead) finish();
+      };
       const timer = setTimeout(finish, ms);
-      job.waiters.add(finish);
+      job.waiters.add(check);
       signal?.addEventListener('abort', finish);
     });
   }
@@ -178,7 +184,9 @@ export class BackgroundJobs {
         if (live()) job.progress = p;
       },
       part: (p) => {
-        if (live()) job.parts.push(p);
+        if (!live()) return;
+        job.parts.push(p);
+        for (const check of [...job.waiters]) check();
       },
     };
     try {
@@ -209,7 +217,7 @@ export class BackgroundJobs {
     job.state = state;
     job.endedAt = Date.now();
     delete job.stopping;
-    for (const done of [...job.waiters]) done();
+    for (const check of [...job.waiters]) check();
     const over = this.jobs.filter(isOver).sort((a, b) => a.endedAt! - b.endedAt!);
     const drop = new Set(over.slice(0, Math.max(0, over.length - this.keep)));
     if (drop.size) this.jobs = this.jobs.filter((j) => !drop.has(j));

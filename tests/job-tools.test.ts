@@ -105,9 +105,14 @@ describe('#1048: background jobs', () => {
     expect(mid.job.progress).toEqual({ done: 1, total: 2, game: GAME });
     expect(mid.result).toBeUndefined();
     expect((await status(s.job.id, { skip_briefs: 1 })).briefs).toEqual([]);
+    // A wait with skip_briefs answers at a brief not read yet, though the job still runs.
+    expect((await status(s.job.id, { wait_seconds: 30, skip_briefs: 0 })).job.state).toBe('running');
+    const next = status(s.job.id, { wait_seconds: 30, skip_briefs: 1 });
     release!();
+    const read = await next;
+    expect((read.briefs ?? read.result!.games!).map((g) => g.id)).toEqual([GAME]);
     const done = await status(s.job.id, { wait_seconds: 30 });
-    expect(done.job.state).toBe('done');
+    expect(done.job).toMatchObject({ state: 'done', endedAt: expect.any(String) });
     expect(done.result!.games!.map((g) => [g.id, g.status])).toEqual([[SOON, 'planned'], [GAME, 'planned']]);
     expect(done.briefs).toBeUndefined();
     expect((await status(s.job.id, { skip_briefs: 1 })).result!.games!.map((g) => g.id)).toEqual([GAME]);

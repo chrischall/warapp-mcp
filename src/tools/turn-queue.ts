@@ -382,8 +382,8 @@ async function runTurnQueue(ctx: LiveContext, opts: { env?: EnvSource }, args: T
   const started = Date.now();
   const budgetMs = job && time_budget_seconds === undefined ? Number.POSITIVE_INFINITY : (time_budget_seconds ?? QUEUE_TIME_BUDGET_S) * second;
   const perGameS = per_game_timeout_seconds ?? (job ? QUEUE_JOB_GAME_TIMEOUT_S : QUEUE_GAME_TIMEOUT_S);
-  // The reads before the plans keep the call's own budget in a job too (a timer takes no infinite wait).
-  const remainingMs = () => Math.max(turnQueueTiming.minReadMs, Math.min(budgetMs, QUEUE_TIME_BUDGET_S * second) - (Date.now() - started));
+  // With no budget given, the reads before the plans keep the default one in a job too (a timer takes no infinite wait).
+  const remainingMs = () => Math.max(turnQueueTiming.minReadMs, (time_budget_seconds ?? QUEUE_TIME_BUDGET_S) * second - (Date.now() - started));
   // #829 item 14: the list read is bounded by the budget too; with no list there is nothing to brief.
   const listAbort = new AbortController();
   let listed: Awaited<ReturnType<typeof fetchMyGames>>;

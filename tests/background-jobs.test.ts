@@ -104,6 +104,31 @@ describe('BackgroundJobs (#1048)', () => {
     expect(jobs.start('turn-queue', 'same', a.run).existing).toBe(false);
   });
 
+  it('a wait can end at the next part, not only at the end', async () => {
+    const jobs = new BackgroundJobs();
+    let part = (_: unknown) => {};
+    let finish = () => {};
+    const { job } = jobs.start('k', 'a', (h) => {
+      part = h.part;
+      return new Promise<void>((r) => {
+        finish = r;
+      });
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    part('one');
+    await jobs.settled(job.id, 60_000, undefined, 0);
+    let woke = false;
+    const wait = jobs.settled(job.id, 60_000, undefined, 1).then(() => {
+      woke = true;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(woke).toBe(false);
+    part('two');
+    await wait;
+    expect(jobs.get(job.id)).toMatchObject({ state: 'running', parts: ['one', 'two'] });
+    finish();
+  });
+
   it('a job being cancelled is not handed to a caller asking for the same work', async () => {
     const jobs = new BackgroundJobs();
     const one = jobs.start('turn-queue', 'same', () => new Promise(() => {}));
