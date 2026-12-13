@@ -119,6 +119,17 @@ describe('#1048: background jobs', () => {
     expect((await status(s.job.id, { skip_briefs: 1 })).result!.games!.map((g) => g.id)).toEqual([GAME]);
   });
 
+  it('a wait that ends at a new brief counts it in the progress', async () => {
+    await serve(SOON);
+    const s = await start('warapp_turn_queue');
+    await until(s.job.id, (x) => x.job.progress?.game === SOON);
+    const next = status(s.job.id, { wait_seconds: 30, skip_briefs: 0 });
+    release!();
+    const read = await next;
+    expect(read.briefs!.map((g) => g.id)).toEqual([SOON]);
+    expect(read.job.progress).toMatchObject({ done: 1, total: 2 });
+  });
+
   it('the same call again is the same job; a plan queues behind it and runs after', async () => {
     await serve(SOON);
     const s = await start('warapp_turn_queue');

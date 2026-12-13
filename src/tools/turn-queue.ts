@@ -445,6 +445,8 @@ async function runTurnQueue(ctx: LiveContext, opts: { env?: EnvSource }, args: T
       continue;
     }
     briefs.push(brief);
+    // Before the part: that wakes a waiting warapp_job_status, whose count must include this brief.
+    job?.progress({ done: briefs.length, total: waiting.length });
     job?.part(brief);
   }
 
