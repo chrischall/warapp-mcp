@@ -146,9 +146,9 @@ const LARGE_BOUND = 13_000;
 /**
  * The 12-seat, 864-territory game over four turns (2026-12-05: at most 15,823 characters before the folds, 14,674 after;
  * 14,936 once the borders my orders move from are kept outside the cap; 15,082 once the outlook carries the hopeless
- * check every turn, #984).
+ * check every turn, #984; 15,660 with `incomeLeader`, #1089).
  */
-const TWELVE_SEAT_BOUND = 15_200;
+const TWELVE_SEAT_BOUND = 15_800;
 /**
  * The late 11-seat game with `strategy: true` and check_plan's `prepare_submit` (2026-12-06: before the folds at most
  * 26,748 and 19,788 characters, after 22,279 and 12,318; the target is about 25K, the client's cap).
@@ -244,6 +244,42 @@ describe('warapp_plan_turn answers with the lean structured view by default', ()
     expect(size).toBeLessThanOrEqual(LARGE_BOUND);
     expect(size * 1.5).toBeLessThan(await sizeOf({ structured: false }));
   }, 60_000);
+
+  it('#1089: every view of a free-for-all carries `incomeLeader`; the orders, the log and the outlook agree with it', async () => {
+    const seats = 6;
+    const { feed, board } = largeGame({ seats, fogFar: true });
+    h = await harnessFor(feed, board, Array.from({ length: seats }, (_, i) => inGameOf(i)));
+    const lean = payload<Rec>(await call());
+    const leader = lean.incomeLeader as Rec;
+    // Three of the five opponents are out of sight and have no estimate: who leads cannot be told.
+    expect(leader).toMatchObject({ tier: 'unknown', player: expect.any(Number), income: expect.any(Number), floor: expect.any(Number) });
+    expect((leader.outOfView as Rec).count).toBe(((leader.outOfView as Rec).ids as number[]).length);
+    expect(leader.why).toContain('out-of-view');
+    expect(leader.text).toMatch(/^Income leader: cannot tell\. .*Do not quote this income to other players\.$/);
+    // Near the top: before the lists.
+    const keys = Object.keys(lean);
+    expect(keys.indexOf('incomeLeader')).toBeLessThan(keys.indexOf('warnings'));
+    for (const args of [{ structured: true }, { view: 'full' }, { view: 'compact' }, { structured: false }]) {
+      const d = payload<Rec>(await call(args));
+      expect(d.incomeLeader, JSON.stringify(args)).toEqual(leader);
+      expect(d.orders).toEqual(lean.orders);
+    }
+    const full = payload<{ profile: { ranking: Rec; notes: string[] }; outlook?: Rec }>(await call({ view: 'full' }));
+    expect(full.profile.ranking.incomeLeader).toBe('unknown');
+    expect(full.profile.notes.find((n) => n.startsWith('FFA ranking:'))).toContain('Which opponent leads on income cannot be told:');
+    // The decision log keeps the read, ids and figures only; the planner's own profile note is not changed.
+    const { readDecisionLog } = await import('../src/decision-log.js');
+    const entry = Object.values((await readDecisionLog(h.dataDir, GAME))!.turns).find((t) => t.decision)!;
+    expect(entry.decision!.leaderRead).toMatchObject({ tier: 'unknown', player: leader.player, income: leader.income, floor: leader.floor, outOfView: (leader.outOfView as Rec).count });
+    const { readOutlookLog } = await import('../src/outlook-log.js');
+    expect((await readOutlookLog(h.dataDir, GAME, Number(ANN.feed)))!.latest!.leader).toEqual({ tier: 'unknown', player: leader.player });
+  }, 120_000);
+
+  it('#1089: no `incomeLeader` outside a free-for-all', async () => {
+    const { feed, board } = largeGame({ seats: 2 });
+    h = await harnessFor(feed, board, [inGameOf(0), inGameOf(1)]);
+    for (const args of [{}, { structured: true }, { view: 'full' }]) expect(payload<Rec>(await call(args))).not.toHaveProperty('incomeLeader');
+  }, 120_000);
 
   it('a 12-seat game over four turns: repeated lines fold, safety lines stay, and every answer stays under its bound', async () => {
     // One data dir across turns, so the tracker and the board cache see the boards change (as turn-tools does).

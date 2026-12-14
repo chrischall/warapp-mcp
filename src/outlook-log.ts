@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { updateJson } from './map-store.js';
 import type { HowLost } from './analysis/how-lost.js';
+import type { LeaderTier } from './analysis/leader-read.js';
 import {
   loggedHopeless,
   splitReading,
@@ -126,6 +127,8 @@ export interface OutlookLog {
     evidence?: LoggedEvidence;
     /** #436: the surrender line (advice only) on the newest turn, when under it. */
     surrenderLine?: { crossed: boolean; turnsBelow: number; line: number; thin?: true };
+    /** #1089: who led the opponents on income in that plan, and how sure (additive; free-for-alls only). */
+    leader?: { tier: LeaderTier; player: number | null };
     /** #984: the hopeless streak on the newest turn (advice only; its check is that turn's `hopeless`). */
     hopeless?: LoggedHopelessStreak;
   };
@@ -295,6 +298,7 @@ function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
             },
           }
         : {}),
+      ...(outlook.leader ? { leader: { ...outlook.leader } } : {}),
       // #984: the hopeless streak, so the turn queue and the lean plan carry it every turn.
       ...(outlook.hopeless
         ? {

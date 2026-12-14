@@ -21,6 +21,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import type { HeadroomRow } from '../analysis/headroom.js';
+import type { LeaderRead } from '../analysis/leader-read.js';
 import type { OutlookLean, OutlookState } from '../analysis/outlook.js';
 import type { stressPlan } from '../analysis/stress.js';
 import type { CommitmentWarning } from '../analysis/commitments.js';
@@ -107,6 +108,8 @@ export async function capturePlan(
     outlookLean?: OutlookLean;
     /** The per-opponent deploy estimates the plan worked from (scored against the truth at the end, #412 task 3). */
     estimates?: readonly EnemyDeployEstimate[];
+    /** #1089: who leads the opponents on income, and how sure. */
+    leaderRead?: LeaderRead | null;
     graph: MapGraph;
     /** This turn's income, card armies out. */
     income: number;
@@ -134,6 +137,7 @@ export async function capturePlan(
       outlookState: a.outlookState,
       ...(a.outlookLean ? { outlookLean: a.outlookLean } : {}),
       ...(a.estimates ? { estimates: a.estimates } : {}),
+      ...(a.leaderRead ? { leaderRead: a.leaderRead } : {}),
       players: a.players,
       ...(a.firstMover !== undefined ? { firstMover: a.firstMover } : {}),
       ...(a.cards ? { cards: a.cards } : {}),

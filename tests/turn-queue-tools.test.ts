@@ -291,6 +291,15 @@ describe('warapp_turn_queue (#816)', () => {
     expect(QUEUE_NOTE).toMatch(/board cache/);
   });
 
+  it('#1089: a free-for-all brief names the income leader in four fields, from the same read as warapp_plan_turn', async () => {
+    h = await harness(tmp());
+    const q = await queue({ game_ids: [GAME] });
+    const planned = payload<{ incomeLeader: { tier: string; player: number; income: number; outOfView: { count: number } } }>(await h.call('warapp_plan_turn', { game_id: GAME, structured: true }));
+    const l = planned.incomeLeader;
+    expect((q.games[0]!.plan as { incomeLeader: unknown }).incomeLeader).toEqual({ tier: l.tier, player: l.player, income: l.income, outOfView: l.outOfView.count });
+    expect(QUEUE_NOTE).toMatch(/incomeLeader/);
+  });
+
   it('include_orders gives the orders exactly as warapp_plan_turn structured does', async () => {
     h = await harness(tmp());
     const q = await queue({ include_orders: true, max_games: 1 });

@@ -6,6 +6,7 @@
 // its scoring; the plan echoes it. #178: it counts the humans still playing and the AI opponents, and names who
 // the game ends with when the AIs surrender to the last human (`endsWith`).
 
+import type { LeaderTier } from './leader-read.js';
 import type { BoardState } from '../board.js';
 import { holdsSeat } from '../player-states.js';
 import { carriesTeam, isTeamGame } from '../teams.js';
@@ -185,6 +186,8 @@ interface FfaRanking {
   of: number;
   commonThreat: number | null;
   players: { playerId: number; armies: number; income: number; strength: number }[];
+  /** #1089: how sure the plan is of which opponent leads on income; set only on warapp_plan_turn's view of the profile. */
+  incomeLeader?: LeaderTier;
 }
 
 const playing = (p: ProfilePlayer) => (p.state ?? 'Playing') === 'Playing';

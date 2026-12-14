@@ -121,6 +121,19 @@ describe('readChatMessage', () => {
     expect(r.advice?.reasons).not.toContain(NO_STANDING_REASON);
   });
 
+  it("#1089: the leader's estimate reaches the draft only with the standing's tier at leads", () => {
+    const draft = (leaderTier?: 'leads' | 'probably' | 'unknown') =>
+      readChatMessage(
+        { text: 'income check?', senderId: BLUE, channel: 'public' },
+        ctx({
+          standing: { standing: 'behind', iLead: false, myIncome: 9, strongest: { playerId: GREEN, income: 20, thin: false }, leaderId: GREEN, ...(leaderTier ? { leaderTier } : {}), basis: 'x' },
+        }),
+        { advise: true },
+      ).advice?.draft;
+    expect(draft('leads')).toContain('20');
+    for (const t of ['probably', 'unknown', undefined] as const) expect(draft(t)).toBe('My income is 9.');
+  });
+
   it('leading the FFA: an income check gets no figure', () => {
     const r = readChatMessage(
       { text: 'whats everyones income?', senderId: BLUE, channel: 'public' },

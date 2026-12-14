@@ -91,6 +91,8 @@ export function compactOutlookOf(log: OutlookLog | undefined): Record<string, un
       ? { surrenderLine: { crossed: line.crossed, turnsBelow: line.turnsBelow, needed: SURRENDER_TURNS, line: line.line, ...(line.thin ? { thin: true } : {}) } }
       : {}),
     ...(hopeless ? { hopeless } : {}),
+    // #1089: how sure that plan was of which opponent leads on income (free-for-alls).
+    ...(latest?.leader ? { leader: latest.leader.tier } : {}),
   };
 }
 

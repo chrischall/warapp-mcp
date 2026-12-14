@@ -90,7 +90,9 @@ describe('decision log capture (#412 task 2)', () => {
     for (const x of e.decision!.estimates!) {
       // #586: the tracker's own figures beside them when a track was used (and its method once it observed a turn).
       const keys = Object.keys(x).filter((k) => k !== 'track' && k !== 'method').sort();
-      expect(keys).toEqual(['coverage', 'estimate', 'player', 'source', 'stages', 'thin']);
+      expect(keys).toEqual(['coverage', 'estimate', 'floor', 'player', 'source', 'stages', 'thin']);
+      // #1089: what it is proven to earn.
+      expect(typeof x.floor).toBe('number');
       // #568: the stages are figures only.
       for (const v of Object.values(x.stages!)) expect(v === null || typeof v === 'number').toBe(true);
       if (x.track) expect(JSON.stringify(x.track)).not.toMatch(/[A-Za-z]{4,} [A-Za-z]/);

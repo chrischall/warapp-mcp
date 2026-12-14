@@ -10,6 +10,7 @@ import { chatAutomationMode } from '../chat-automation.js';
 import { privateMessagingOf } from '../private-messaging.js';
 import { chatBlocks, type ChatBlock, type ChatBlockMessage } from '../analysis/chat-blocks.js';
 import type { ChatTruce } from '../analysis/chat-read.js';
+import { tierOf, type LeaderRead } from '../analysis/leader-read.js';
 import type { BoardState } from '../board.js';
 import type { PendingSurrender } from '../surrender-pending.js';
 import type { ChatLine } from '../chat.js';
@@ -73,6 +74,8 @@ export function standingFromOutlook(log: OutlookLog | undefined): ChatStandingRe
       ...(figures ? { myIncome: figures.mine.income } : {}),
       ...(strongest ? { strongest: { playerId: strongest.playerId, income: strongest.income, thin: row?.thin ?? true } } : {}),
       ...(iLead === false && strongest ? { leaderId: strongest.playerId } : {}),
+      // #1089: the tier was judged for the plan's highest estimate; another player named here is not known to lead.
+      ...(latest.leader && strongest ? { leaderTier: latest.leader.player === strongest.playerId ? latest.leader.tier : ('unknown' as const) } : {}),
       basis: `the outlook log of turn ${latest.turn} (the last turn planned here; outlook ${state})`,
     };
   } catch {
@@ -260,6 +263,8 @@ export function planStanding(a: {
   myIncome: number;
   estimates: readonly Pick<EnemyDeployEstimate, 'playerId' | 'estimate' | 'thinEvidence'>[];
   players: readonly { id: number; team?: number | null }[];
+  /** #1089: the plan's leader read; none outside a free-for-all. */
+  leaderRead?: LeaderRead | null;
 }): ChatStandingRead {
   const myTeam = a.players.find((p) => p.id === a.me)?.team;
   const ally = (id: number) => id === a.me || (carriesTeam(myTeam) && a.players.find((p) => p.id === id)?.team === myTeam);
@@ -270,6 +275,7 @@ export function planStanding(a: {
     ...(leader !== undefined ? { iLead: leader === a.me, leaderId: leader } : {}),
     myIncome: a.myIncome,
     ...(top ? { strongest: { playerId: top.playerId, income: top.estimate, thin: !!top.thinEvidence } } : {}),
+    ...(a.leaderRead && top ? { leaderTier: tierOf(a.leaderRead, top.playerId) } : {}),
     basis: "this turn's plan",
   };
 }

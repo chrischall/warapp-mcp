@@ -128,6 +128,7 @@ import type { BoardState } from '../board.js';
 import { holdsSeat } from '../player-states.js';
 import { carriesTeam, isTeamGame } from '../teams.js';
 import { neighborsOf, type MapGraph } from './graph.js';
+import { leaderNote, type LeaderRead, type LeaderTier } from './leader-read.js';
 import { createTracker, DEFAULT_TERRITORY_LIMIT, staticSeatsFor, type OpponentTracker, type TrackGame, type TurnBoard } from './opponents.js';
 import { neutralizeSeats } from './static-seats.js';
 import { ownerShown, type PlannerSettings } from './planner.js';
@@ -816,6 +817,8 @@ export interface GameOutlook {
   hopeless?: HopelessStreak;
   /** #955: each judged turn's hopeless check, oldest first (the outlook log keeps them). */
   hopelessChecks?: (HopelessCheck & { turn: number })[];
+  /** #1089: the plan's leader read (free-for-alls), its tier and player, so the outlook log carries it; absent without one. */
+  leader?: { tier: LeaderTier; player: number | null };
 }
 
 interface OutlookInput {
@@ -856,6 +859,8 @@ interface OutlookInput {
   surrenderLog?: Readonly<Record<string, LoggedIncomeTurn>>;
   /** Owner decision 2026-12-06: the alliances the crossed line's "hopeless" text counts ({@link OutlookAlliances}). Text only. */
   alliances?: OutlookAlliances;
+  /** #1089: who leads the opponents on income, and how sure: the surrender line's and the income reading's wording. Text only. */
+  leaderRead?: LeaderRead | null;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -1908,7 +1913,10 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const closer = (last.bonusesInReach ?? []).find((b) => lastIncome.mine + b.value >= line);
     const crossed = !lastThin && turnsBelow >= SURRENDER_TURNS && !closer;
     const who = lastIncome.theirs.team !== undefined ? `team ${lastIncome.theirs.team}` : `player ${lastIncome.theirs.playerId}`;
-    const est = `${who}'s ~${lastIncome.theirs.estimate} (${lastIncome.planned ? "the plan's own estimate, above the outlook's" : lastIncome.calibrated ? "calibrated on past games' estimate ÷ truth" : 'the tracked figure, uncalibrated'}${
+    // #1089: under fog the highest estimate is often not the real leader, so it is called what it is (only when it is the
+    // plan's highest: a large game judges the near opponents), and said when it cannot be told.
+    const highest = lastIncome.theirs.team === undefined && input.leaderRead?.playerId === lastIncome.theirs.playerId ? 'the highest estimate, ' : '';
+    const est = `${highest}${who}'s ~${lastIncome.theirs.estimate} (${lastIncome.planned ? "the plan's own estimate, above the outlook's" : lastIncome.calibrated ? "calibrated on past games' estimate ÷ truth" : 'the tracked figure, uncalibrated'}${
       lastIncome.anywhere ? `; the strongest of every opponent, near or not${'near' in lastIncome.theirs && !lastIncome.theirs.near ? ' — this one is not near your land' : ''}` : ''
     })`;
     const mineText = `my ${teamGame ? "team's " : ''}income ${lastIncome.mine}`;
@@ -1955,6 +1963,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       : closer
         ? `Under the surrender line for ${turnsBelow} turn${turnsBelow === 1 ? '' : 's'} (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}), but bonus ${closer.bonus} (+${closer.value}) is in reach and would close the gap.`
         : `Under the surrender line for ${turnsBelow} of the ${SURRENDER_TURNS} turns it needs (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}).`;
+    const leaderText = lastIncome.theirs.team === undefined ? leaderNote(input.leaderRead, lastIncome.theirs.playerId) : '';
     surrenderLine = {
       crossed,
       turnsBelow,
@@ -1968,7 +1977,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       ...(lastIncome.planned ? { planned: true as const } : {}),
       ...(closer ? { closer } : {}),
       ...(lastThin ? { thin: lastThin } : {}),
-      advice,
+      advice: `${advice}${leaderText}`,
       ...(crossed && latestOpponents?.length ? { opponents: latestOpponents } : {}),
       ...(hopeless ? { hopeless } : {}),
     };
@@ -2049,7 +2058,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           : inc.byArmyLead && inc.armyLead
             ? `ahead on a ${inc.armyLead.ratio}× army lead in view (${teamGame ? "my team's" : 'mine'} ${inc.armyLead.mine} against ${inc.armyLead.team !== undefined ? `team ${inc.armyLead.team}` : `player ${inc.armyLead.playerId}`}'s ${inc.armyLead.theirs}; ${ARMY_LEAD_AHEAD_RATIO}× needed) with ${teamGame ? "my team's" : 'my'} income at least ${INCOME_AHEAD_RATIO}× the estimate${last.evidence?.thin ? ': the frontier read is thin, but the armies in view are the least an opponent has' : ''}`
             : `${inc.lean}${inc.byTrend ? ' on the trend' : ''}`;
-      reading += ` On incomes: ${teamGame ? "my team's" : 'mine'} ${inc.mine} against the strongest, ${whose}, at ${range}${inc.planned ? ", the plan's own estimate" : inc.calibrated ? ", calibrated on past games' estimate ÷ truth" : ''}: ${leanText}.`;
+      reading += ` On incomes: ${teamGame ? "my team's" : 'mine'} ${inc.mine} against ${t.team === undefined && input.leaderRead?.playerId === t.playerId ? 'the highest estimate' : 'the strongest'}, ${whose}, at ${range}${inc.planned ? ", the plan's own estimate" : inc.calibrated ? ", calibrated on past games' estimate ÷ truth" : ''}: ${leanText}.${t.team === undefined ? leaderNote(input.leaderRead, t.playerId) : ''}`;
       if (inc.noLeadClaim && inc.lean !== 'unknown') reading += ' No lead is claimed on the likely high: the evidence is thin.';
       // #776 (owner): the goal is every opponent out and every territory taken, so a lead this large is a reason to
       // press for the finish, never to coast. Advice in the basis only: the planner reads winning and losing (#201).
@@ -2118,5 +2127,6 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     ...(surrenderLine ? { surrenderLine } : {}),
     ...(hopelessView ? { hopeless: hopelessView } : {}),
     ...(hopelessChecks.length ? { hopelessChecks } : {}),
+    ...(input.leaderRead ? { leader: { tier: input.leaderRead.tier, player: input.leaderRead.playerId } } : {}),
   };
 }

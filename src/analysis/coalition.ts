@@ -27,6 +27,7 @@ import { specialUnitStrength } from './combat.js';
 import { neighborsOf, type MapGraph } from './graph.js';
 import { SURRENDER_TURNS, type OpponentIncome } from './outlook.js';
 import type { ChatAutomation } from '../chat-automation.js';
+import type { LeaderClaim } from './leader-read.js';
 
 /** Owner decision of 2026-11-23: the coalition attempt gets this many turns once the surrender line is crossed. */
 export const COALITION_GRACE_TURNS = 2;
@@ -147,6 +148,10 @@ export interface CoalitionInput {
   myIncome: number;
   /** The side the surrender line judges against (a player in a free-for-all) and its estimate. */
   leader: { playerId: number; estimate: number };
+  /** #1089: why that side cannot be called the income leader for sure, as a clause; absent when it can. Text only. */
+  leaderUncertain?: string;
+  /** #1089: what a draft may say of that side; absent: no claim (D3). Text only. */
+  leaderClaim?: LeaderClaim;
   /** Every opponent's income estimate (the surrender line's `opponents`). */
   opponents: readonly OpponentIncome[];
   /** Players still playing, me included (3+ needed). */
@@ -235,13 +240,23 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
   const outreach = partners.slice(0, OUTREACH_DRAFTS).map((p) => p.playerId);
   const automation: ChatAutomation = input.automation === 'on' ? 'on' : 'off';
   const privateOff = input.privateMessaging === false;
+  // D3 (no false statement of fact), #1089: the draft claims no more of the leader than the plan can tell.
+  const threat = {
+    leads: 'is pulling ahead of every one of us, and I doubt any of us can hold it alone',
+    strongest: 'looks like the strongest of us from what I can see, and I doubt any of us can hold it alone',
+    // The plan may rate another player above it, the recipient even: nothing is said of the others.
+    none: 'is stronger than I can hold alone',
+  }[input.leaderClaim ?? 'none'];
   const drafts: CoalitionDraft[] = inForce && !privateOff
     ? partners.slice(0, OUTREACH_DRAFTS).map((p) => {
         const j = p.jointBreak;
         const draft = j
-          ? `Player ${leader.playerId} is pulling ahead of every one of us, and whoever it turns on next is finished. [[b:${j.bonus}]] is worth +${j.value} a turn to it, and you border it at [[t:${j.target}]]: if we both press it now we can break it before it decides the game. I propose we hold off attacking each other while we do. I will tell you before I change that.`
-          : `Player ${leader.playerId} is pulling ahead of every one of us, and whoever it turns on next is finished. I propose we hold off attacking each other and both press it on our borders with it, before it decides the game. I will tell you before I change that.`;
+          ? `Player ${leader.playerId} ${threat}. [[b:${j.bonus}]] is worth +${j.value} a turn to it, and you border it at [[t:${j.target}]]: if we both press it now we can break it before it decides the game. I propose we hold off attacking each other while we do. I will tell you before I change that.`
+          : `Player ${leader.playerId} ${threat}. I propose we hold off attacking each other and both press it on our borders with it, before it decides the game. I will tell you before I change that.`;
         const reasons = [
+          ...(input.leaderUncertain
+            ? [`Player ${leader.playerId} may not be the leader: ${input.leaderUncertain}.`]
+            : []),
           `A coalition against the free-for-all leader (#445): the trailing players earn ~${trailingIncome} against its ~${leader.estimate}${viableBy === 'after-break' && afterBreak ? `, ~${afterBreak.leaderIncome} once bonus ${afterBreak.bonus} (+${afterBreak.value}) breaks` : ''}.`,
           j
             ? `The joint break: bonus ${j.bonus} costs the leader +${j.value} a turn; its weak member ${j.target} shows ${j.defenders} defender${j.defenders === 1 ? '' : 's'} against ${j.theirArmiesBeside} of theirs beside it${j.myArmiesBeside !== undefined ? ` and ${j.myArmiesBeside} of mine` : ''}.`
@@ -267,7 +282,8 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
       })
     : [];
   const ranked = partners.map((p) => `player ${p.playerId}${p.jointBreak ? ` (bonus ${p.jointBreak.bonus}, +${p.jointBreak.value})` : ''}`).join(', ');
-  const sums = `the trailing players together earn ~${trailingIncome} against player ${leader.playerId}'s ~${leader.estimate}`;
+  // #1089: said when who leads cannot be told, or the plan's highest estimate is another player's.
+  const sums = `the trailing players together earn ~${trailingIncome} against player ${leader.playerId}'s ~${leader.estimate}${input.leaderUncertain ? ` (${input.leaderUncertain})` : ''}`;
   const advice = inForce
     ? `Try a coalition first (attempt turn ${graceTurn} of ${COALITION_GRACE_TURNS}; advice only, nothing is sent): ${sums}${
         viableBy === 'after-break' && afterBreak ? `, and would out-earn it once bonus ${afterBreak.bonus} (+${afterBreak.value}) breaks (~${afterBreak.leaderIncome})` : ''

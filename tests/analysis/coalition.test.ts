@@ -71,6 +71,32 @@ describe('coalitionAdvice (#445)', () => {
     expect(r.graceTurns).toBe(COALITION_GRACE_TURNS);
   });
 
+  it('#1089: says why the leader may not lead; nothing else changes', () => {
+    const sure = coalitionAdvice(base())!;
+    const why = 'which opponent leads on income cannot be told: 2 of 4 opponents have no estimate';
+    const r = coalitionAdvice(base({ leaderUncertain: why }))!;
+    expect(r.advice).toContain(`against player 2's ~30 (${why})`);
+    expect(r.drafts[0]!.reasons[0]).toBe(`Player 2 may not be the leader: ${why}.`);
+    expect(sure.advice).not.toContain('cannot be told');
+    const rest = ({ advice: _a, drafts: _d, ...x }: typeof r) => x;
+    expect(rest(r)).toEqual(rest(sure));
+    expect(r.drafts.map((d) => d.draft)).toEqual(sure.drafts.map((d) => d.draft));
+  });
+
+  it('#1089, D3: a draft claims no more of the leader than the plan can tell, and nothing with no read', () => {
+    const says = (over: Partial<CoalitionInput>) => coalitionAdvice(base(over))!.drafts.map((d) => d.draft.split('. ')[0]);
+    const both = (x: string) => [x, x];
+    expect(says({ leaderClaim: 'leads' })).toEqual(both('Player 2 is pulling ahead of every one of us, and I doubt any of us can hold it alone'));
+    expect(says({ leaderClaim: 'strongest' })).toEqual(both('Player 2 looks like the strongest of us from what I can see, and I doubt any of us can hold it alone'));
+    const none = both('Player 2 is stronger than I can hold alone');
+    expect(says({ leaderClaim: 'none' })).toEqual(none);
+    expect(says({})).toEqual(none);
+  });
+
+  it("#1089: no draft carries an opponent's estimated income", () => {
+    for (const d of coalitionAdvice(base())!.drafts) expect(d.draft).not.toMatch(/~|income|\b(30|12|9|8|6)\b/);
+  });
+
   it('#790: with private messages off, drafts nothing and says why (a public alliance is read by the leader)', () => {
     const r = coalitionAdvice(base({ privateMessaging: false, automation: 'on' }))!;
     expect(r.inForce).toBe(true);

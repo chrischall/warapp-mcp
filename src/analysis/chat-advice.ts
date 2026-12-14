@@ -15,6 +15,7 @@
 // the message text is never read (only its labels). Pure and deterministic; never throws.
 
 import type { ClassifiedMessage, Intent } from './chat-intent.js';
+import type { LeaderTier } from './leader-read.js';
 import type { GameFormat, GameStanding } from './profile.js';
 
 export const CHAT_STANCES = ['ignore', 'vague', 'share', 'propose', 'accept', 'decline', 'price', 'report', 'react'] as const;
@@ -47,6 +48,8 @@ export interface ChatAdviceGame {
   strongest?: { playerId: number; income: number; thin?: boolean; name?: string } | null;
   /** The free-for-all leader by the plan's ranking. */
   leaderId?: number | null;
+  /** #1089: how sure the plan is that {@link strongest} leads the opponents on income; absent when nothing read it. */
+  leaderTier?: LeaderTier;
   /** My id, to tell a gang-up on me from one on someone else. */
   meId?: number;
   sender: ChatAdviceSender;
@@ -130,8 +133,10 @@ function checkAdvice(c: ClassifiedMessage, g: ChatAdviceGame): ChatAdvice {
     if (c.addressedToMe) return advice('vague', reasons, notes, { draft: DRAFTS.vagueNumbers });
     return advice('ignore', [...reasons, 'Asked of everyone: silence draws no attention.'], notes);
   }
+  // #1089: with the income leader not told apart, whoever the plan puts first only may lead.
+  const leads = g.leaderTier === 'unknown' ? 'may lead' : 'leads';
   if (sender.isLeader === true || (g.leaderId != null && sender.id === g.leaderId)) {
-    return advice('vague', [`The sender (player ${sender.id}) leads: my figures would only help the leader.`], notes, { draft: DRAFTS.vagueNumbers });
+    return advice('vague', [`The sender (player ${sender.id}) ${leads}: my figures would only help the leader.`], notes, { draft: DRAFTS.vagueNumbers });
   }
   const clearLeader = strongest !== null && finite(g.myIncome) && strongest.income >= CLEAR_LEAD_RATIO * g.myIncome;
   if (g.standing === 'behind' || clearLeader) {
@@ -139,13 +144,18 @@ function checkAdvice(c: ClassifiedMessage, g: ChatAdviceGame): ChatAdvice {
       return advice('vague', ['Behind, but my income is not known here: share nothing rather than guess.'], notes, { draft: DRAFTS.vagueNumbers });
     }
     let draft = `My income is ${g.myIncome}.`;
-    const reasons = ['I am behind and another player leads: my honest income helps the table see who is ahead.'];
-    if (strongest && strongest.thin !== true && strongest.playerId !== g.meId) {
+    const reasons = [`I am behind and another player ${leads}: my honest income helps the table see who is ahead.`];
+    // #1089: an estimate of another player told to the table must be near certain; at any other tier it is often wrong.
+    if (strongest && strongest.thin !== true && strongest.playerId !== g.meId && g.leaderTier === 'leads') {
       const who = typeof strongest.name === 'string' && strongest.name.trim() ? strongest.name.trim() : `player ${strongest.playerId}`;
       draft += ` By my estimate ${who} is on about ${strongest.income}.`;
       reasons.push(`The leader's figure is the plan's estimate (player ${strongest.playerId}), not a thin one.`);
     } else if (strongest) {
-      reasons.push("The leader's estimate is thin: it is left out of the draft.");
+      reasons.push(
+        strongest.thin === true
+          ? "The leader's estimate is thin: it is left out of the draft."
+          : 'The strongest estimate is not sure enough to tell another player: it is left out of the draft.',
+      );
     }
     return advice('share', reasons, notes, { draft });
   }
@@ -202,7 +212,7 @@ function advise(c: ClassifiedMessage, g: ChatAdviceGame, intents: Set<Intent>, s
     const target = named.find((id) => id !== sender.id);
     const againstLeader = target !== undefined && g.leaderId != null && target === g.leaderId;
     const reasons = againstLeader && g.iLead !== true
-      ? [`${who} asks to gang up on the leader (player ${target}): a deal offer — price it before answering.`]
+      ? [`${who} asks to gang up on ${g.leaderTier === 'unknown' ? `player ${target}, who may lead` : `the leader (player ${target})`}: a deal offer — price it before answering.`]
       : [`${who} asks for a joint attack${target !== undefined ? ` on player ${target}` : ''}: treat it as a deal offer and price it; never agree on the spot.`];
     return advice('price', reasons, [NOTES.gangUp, NOTES.noGangUpCalls], { priceWith: 'warapp_advise_diplomacy' });
   }

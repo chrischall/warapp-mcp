@@ -1119,6 +1119,27 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `src/trend.ts`) only for turns the cache lacks, not at all when the two previous turns are
   cached; it reports `trendSource`. A board the decoder refuses is never written there. Each
   write keeps the game's settings beside it (`<dataDir>/games/<gameId>.json`, see "Offline replay").
+- **Who leads on income, and how sure (#1089, `src/analysis/leader-read.ts`, pure, report only).** The plan's highest
+  opponent estimate was the true top earner on 49% of 417 planned free-for-all turns (a random pick: 45%), and no ranking
+  of what the board shows did better than counting territories in view (51%). So `leaderRead` (free-for-alls, two or more
+  opponents playing) grades the highest estimate instead of moving it: `unknown` when an opponent still playing has no
+  estimate (`out-of-view`), the estimate's source is the fog prior (`prior`, however much of the
+  map shows: right on 3 of 7 such turns), the board hides half the map or more with
+  `FFA_BIG_SEATS` (7) or more seats (`large-game-hidden`), or the highest estimates tie (`tie`, nobody named); `leads` when
+  under half the map is hidden or its proven `floor` is at least every other estimate, never with 7 or more seats (there
+  `probably`); else `probably`. Over 28 finished games the one named was the real top earner on 96% of `leads` turns (46
+  turns, 10 games), 70% of `probably` (70, 14) and 37% of `unknown` (301, 28; 46% at 3–6 seats, 21% at 7+): turns of one
+  game are not independent, and `leads` rests on few games, so no percentage is quoted at that tier. `floor`
+  (`leaderFloor`) counts proofs only: income in view and, over the income window, the deploy orders seen less a possible card
+  (`ordersFloor`); not a capture's or a repelled attack's proof, which may be card armies, and never the tracker's `low`,
+  which counts kills as certain. It is the best of the window, so it can be out of date: the read shows it at most at the
+  estimate and says "recently". `overBudget`: the estimates together exceed
+  what the board could pay these opponents, so at least one is too high (it does not say which, or that the ranking is wrong).
+  `leaderReadFor` picks the seats: teammates and static seats (#270) out, truce partners and AI-played seats in. It is
+  computed in the tool layer after the plan, so no estimate, order, ranking, surrender count or advice kind reads it
+  (golden byte-identical); it only words the places that name a leader (src/tools/CLAUDE.md). `frontierCoverage` says
+  nothing of deep fog: it measures the frontier of the territories in view, so a huge opponent showing a handful of
+  territories can read 40%+ covered. `inView` lists each opponent's territories in view for that reason, with no verdict.
 - **Surviving a wrong estimate (#275, pattern 1).** An estimate is a floor. `src/analysis/headroom.ts`
   (pure; `headroomTable`) gives, for every border of mine after my orders, the smallest single deploy on a
   neighbouring enemy stack that takes it (turn simulator, both move orders unless known; the attack is tried

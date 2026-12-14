@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
+import type { LeaderRead } from '../../src/analysis/leader-read.js';
 import { gameOutlook, type GameOutlook } from '../../src/analysis/outlook.js';
 import { planTurn } from '../../src/analysis/planner.js';
 import type { TurnBoard } from '../../src/analysis/opponents.js';
@@ -143,5 +144,34 @@ describe('the plan incomes warapp_plan_turn passes the outlook (#753)', () => {
       [6, [[FOE, 50]]],
     ]);
     expect(planIncomesFor(undefined, 6, []).size).toBe(0);
+  });
+});
+
+// #1089: the surrender line judges against the highest estimate; when who leads cannot be told it says so. Text only.
+describe('the surrender line and the leader read (#1089)', () => {
+  const read = (over: Partial<LeaderRead> = {}): LeaderRead => ({
+    tier: 'leads', playerId: FOE, income: 20, floor: 7, outOfView: [], inView: [[FOE, 2], [30, 1]], hiddenShare: 0.2, seats: 4, budget: null, sum: 30, overBudget: false, why: [], ...over,
+  });
+  const at = (leaderRead?: LeaderRead | null) => gameOutlook({ graph: buildGraph(map), me: ME, boards: boards(), game, planIncomes: plans(22), ...(leaderRead !== undefined ? { leaderRead } : {}) });
+  const strip = ({ basis: _b, surrenderLine, leader: _l, ...o }: GameOutlook) => ({ ...o, surrenderLine: { ...surrenderLine, advice: '' } });
+
+  it('names the highest estimate, and says when the leader cannot be told; every figure and count stays', () => {
+    const plain = at();
+    expect(plain.surrenderLine).toBeDefined();
+    expect(plain).not.toHaveProperty('leader');
+    expect(at(null).surrenderLine!.advice).toBe(plain.surrenderLine!.advice);
+    const sure = at(read());
+    expect(sure.surrenderLine!.advice).toContain("the highest estimate, player 20's ~22");
+    expect(sure.surrenderLine!.advice).not.toContain('cannot be told');
+    expect(sure.leader).toEqual({ tier: 'leads', player: FOE });
+    const unknown = at(read({ tier: 'unknown', outOfView: [40], why: ['out-of-view'] }));
+    expect(unknown.surrenderLine!.advice).toContain('Which opponent leads on income cannot be told: 1 of 3 opponents has no estimate.');
+    expect(unknown.basis).toContain('against the highest estimate, player 20, at');
+    expect(unknown.leader).toEqual({ tier: 'unknown', player: FOE });
+    // Another player is the plan's highest: the judged one is not called that (a large game judges the near ones).
+    const other = at(read({ playerId: 30 }));
+    expect(`${other.surrenderLine!.advice} ${other.basis}`).not.toContain('the highest estimate');
+    expect(other.surrenderLine!.advice).toContain("The plan's highest income estimate is player 30's, not this player's.");
+    for (const o of [sure, unknown, other]) expect(strip(o)).toEqual(strip(plain));
   });
 });
