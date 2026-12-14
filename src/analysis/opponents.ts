@@ -932,8 +932,8 @@ export function measureOrders(
 }
 
 /**
- * My holds that fell to `playerId`, in id order: the armies standing there now (`survivors`), and what my
- * defenders killed beyond the guard the board reading priced (`kills`; my orders say how many stood there).
+ * My holds that fell to `playerId`, in id order, with what my defenders killed beyond the guard the board reading
+ * priced (`kills`; my orders say how many stood there).
  */
 function fallenHolds(
   g: MapGraph,
@@ -943,7 +943,7 @@ function fallenHolds(
   playerId: number,
   orders: MyOrders,
   settings: PlannerSettings,
-): { territoryId: number; survivors: number; kills: number }[] {
+): { territoryId: number; kills: number }[] {
   const defensive = settings.defensiveKillRate ?? DEFAULT_DEFENSIVE_KILL_RATE;
   const guard = (settings.oneArmyStandsGuard ?? true) ? 1 : 0;
   const was = new Map(before.territories.map((t) => [t.territoryId, t]));
@@ -953,16 +953,14 @@ function fallenHolds(
   for (const d of orders.deploys) deployed.set(d.territoryId, (deployed.get(d.territoryId) ?? 0) + Math.max(0, d.armies));
   const sent = new Map<number, number>();
   for (const m of orders.moves) sent.set(m.from, (sent.get(m.from) ?? 0) + Math.max(0, m.armies));
-  const out: { territoryId: number; survivors: number; kills: number }[] = [];
+  const out: { territoryId: number; kills: number }[] = [];
   for (const id of [...now.keys()].sort(byNum)) {
     if (!g.territoryById.has(id)) continue;
     const b = visibleState(was.get(id));
-    const a = visibleState(now.get(id));
-    if (!owns(b, me) || !owns(a, playerId)) continue;
+    if (!owns(b, me) || !owns(visibleState(now.get(id)), playerId)) continue;
     const defenders = Math.max(0, b!.armies! + (deployed.get(id) ?? 0) - (sent.get(id) ?? 0));
     out.push({
       territoryId: id,
-      survivors: a!.armies!,
       kills: straightKills(defenders, defensive) - straightKills(Math.min(b!.armies!, guard), defensive),
     });
   }
@@ -973,39 +971,23 @@ function fallenHolds(
  * #1089: of what my fallen holds killed, the part `playerId`'s stacks beside them that left view can have lost.
  * {@link measureOrders} adds the kills back because the board reads them as those stacks' shrink; a stack in view
  * before and hidden now shows no shrink (losing the hold took my sight of it), so adding its dead back counts them as
- * new armies. Each such stack (less the guard) covers the survivors first, as `observeSigned`'s `arrivals` does, then
- * the dead, once for all the holds it borders. What they cannot cover still counts. Only the high reading keeps the
- * rest: had the stacks stayed put, the dead were deployed.
+ * new armies. `hiddenLeft` is what `observeSigned` left of each such stack once the turn's captures, the neutrals
+ * included, took their survivors out of them (and out of the sources in view first); each army answers for one dead at
+ * most, whatever holds it borders. What they cannot cover still counts. Only the high reading keeps the rest: had the
+ * stacks stayed put, the dead were deployed.
  */
-function absorbedKills(
-  g: MapGraph,
-  before: BoardState,
-  after: BoardState,
-  me: number,
-  playerId: number,
-  orders: MyOrders,
-  settings: PlannerSettings,
-): number {
-  const holds = fallenHolds(g, before, after, me, playerId, orders, settings);
-  if (!holds.length) return 0;
-  const guard = (settings.oneArmyStandsGuard ?? true) ? 1 : 0;
-  const now = new Map(after.territories.map((t) => [t.territoryId, t]));
-  const left = new Map<number, number>();
-  for (const t of before.territories) {
-    const b = visibleState(t);
-    if (b?.owner.kind !== 'player' || b.owner.playerId !== playerId || visibleState(now.get(t.territoryId))) continue;
-    left.set(t.territoryId, Math.max(0, b.armies! - guard));
-  }
+function absorbedKills(g: MapGraph, holds: readonly { territoryId: number; kills: number }[], hiddenLeft: ReadonlyMap<number, number>): number {
+  const left = new Map(hiddenLeft);
   let absorbed = 0;
   for (const h of holds) {
-    let came = 0;
+    let dead = h.kills;
     for (const n of [...neighborsOf(g, h.territoryId)].sort(byNum)) {
-      const take = Math.min(left.get(n) ?? 0, h.survivors + h.kills - came);
+      const take = Math.min(left.get(n) ?? 0, dead);
       if (take <= 0) continue;
       left.set(n, left.get(n)! - take);
-      came += take;
+      dead -= take;
+      absorbed += take;
     }
-    absorbed += Math.max(0, came - h.survivors);
   }
   return absorbed;
 }
@@ -1909,9 +1891,6 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
       // My own orders that turn, when known, are measurements (#119).
       const orders = ordersOn.get(from);
       const inFull = orders ? measureOrders(g, before, after, me, playerId, orders, settings) : 0;
-      // #1089: less the dead its stacks now out of view account for: no shrink of theirs was read.
-      const absorbed = orders ? absorbedKills(g, before, after, me, playerId, orders, settings) : 0;
-      const measured = inFull - absorbed;
       // The same context the board-only reading used (#123): without `most`, the surplus on a
       // reinforced capture would be read as a move out of the fog again.
       const expected = e.observation.expected;
@@ -1925,10 +1904,14 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
         // #418: a Bomb it may have played halves a capture's defenders before the proof reads them.
         ...(bombPossibleOn(settings, from) ? { bomb: true } : {}),
       };
-      const { signed, ...o } =
+      // #1089: less the dead its stacks now out of view account for: no shrink of theirs was read.
+      const fallen = orders ? fallenHolds(g, before, after, me, playerId, orders, settings) : [];
+      const absorbed = fallen.length ? absorbedKills(g, fallen, observeSigned(g, after, before, playerId, settings, context).hiddenLeft) : 0;
+      const measured = inFull - absorbed;
+      const { signed, hiddenLeft: _hiddenLeft, ...o } =
         expected !== null && carriedSoFar > expected
           ? observeSigned(g, after, before, playerId, settings, context)
-          : { ...e.observation, signed: e.observedRaw! };
+          : { ...e.observation, signed: e.observedRaw!, hiddenLeft: undefined };
       // #271 (1): a failed attack on a hold of mine bounds its deploy from below, fog or not.
       const repelled = orders ? repelledFloor(g, before, after, me, playerId, orders, settings, guard, bombPossibleOn(settings, from)) : null;
       // #418: a capture with every source army in view proves a minimum deploy (my orders known: one

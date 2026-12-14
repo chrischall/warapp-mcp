@@ -91,6 +91,60 @@ describe('what a fallen hold of mine killed is charged to the stacks that left v
     expect(turn.low).toBe(KILLS - 48 + GUARD_KILL);
   });
 
+  // The stacks answer for each army once, over every capture of the turn (review of #1090).
+  describe('several captures share the stacks that left view', () => {
+    const graphOf = (links: [number, number][]) => {
+      const at = [...new Set(links.flat())].sort((a, b) => a - b);
+      return buildGraph({
+        ...map,
+        territories: at.map((id) => ({ id, name: `T${id}`, connectedTo: links.filter((l) => l.includes(id)).map(([a, b]) => (a === id ? b : a)) })),
+        bonuses: [{ id: 901, name: 'B901', value: 2000, territoryIds: [9], bonusIds: [] }],
+      });
+    };
+    const none: MyOrders = { deploys: [], moves: [], sent: [], cards: [] };
+    const readOn = (links: [number, number][], b: BoardState, a: BoardState) =>
+      trackOpponents(graphOf(links), [{ turn: 7, board: b, orders: none }, { turn: 8, board: a }], ME, S).find((t) => t.playerId === A)!.turns[0]!;
+    // A's T3 is beside T1 and T2; its T5 stays in view beside my T4.
+    const shared: [number, number][] = [[1, 3], [2, 3], [1, 4], [2, 4], [4, 5], [3, 9]];
+
+    it.each([
+      [501, 420],
+      [701, 220],
+      [921, 2], // all of it explained, but for the guard kill each capture is priced at
+    ])('two holds of mine fall to one stack of %i: %i proven', (stack, proven) => {
+      // 250 stand on each and each killed 210: 920 needed.
+      const turn = readOn(
+        shared,
+        board([mine(1, 300), mine(2, 300), enemy(3, stack), mine(4, 50), enemy(5, 20), fogged(9)]),
+        board([enemy(1, 250), enemy(2, 250), fogged(3), mine(4, 50), enemy(5, 20), fogged(9)]),
+      );
+      expect(turn.low).toBe(proven);
+      expect(turn.observed).toBe(proven);
+    });
+
+    it('a neutral it took as well uses the stack up too', () => {
+      // 200 + 210 for my hold, 250 + 70 for the neutral, less the 500 that could move.
+      const neutral: TerritoryState = { territoryId: 2, owner: { kind: 'neutral' }, armies: 100 };
+      const turn = readOn(
+        shared,
+        board([mine(1, 300), neutral, enemy(3, 501), mine(4, 50), enemy(5, 20), fogged(9)]),
+        board([enemy(1, 200), enemy(2, 250), fogged(3), mine(4, 50), enemy(5, 20), fogged(9)]),
+      );
+      expect(turn.low).toBe(230);
+    });
+
+    it('a source in view pays for the survivors first, so the hidden one is free for the dead', () => {
+      // 300 moved out of T2 in view and 200 out of T3: 500 for the 460 needed.
+      const turn = readOn(
+        [[1, 2], [1, 3], [1, 4], [2, 4], [4, 5], [3, 9]],
+        board([mine(1, 300), enemy(2, 301), enemy(3, 201), mine(4, 50), enemy(5, 20), fogged(9)]),
+        board([enemy(1, 250), enemy(2, 1), fogged(3), mine(4, 50), enemy(5, 20), fogged(9)]),
+      );
+      expect(turn.low).toBe(0);
+      expect(turn.observed).toBe(0);
+    });
+  });
+
   it('a stack still in view shows its own shrink: every kill counts, as before', () => {
     const turn = read(before(400, 200), fell(enemy(2, 1), enemy(3, 1))).turns[0]!;
     expect(turn.absorbed).toBeUndefined();

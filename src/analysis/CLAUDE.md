@@ -1312,10 +1312,11 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `TurnBoard.orders` (orders sent from the web client stay unknown, which changes nothing;
   `warapp_uncommit_turn` drops the turn's cached orders once the withdrawal is confirmed; #1089: what a hold of mine
   killed as it fell is added back only beyond what the taker's stacks beside it that left view can have lost
-  (`absorbedKills`: each stack in view before and hidden now, less the guard, covers the survivors first, as #271's
-  arrivals, then the dead) — no shrink of theirs was read, so the dead had become new income, and `ObservedTurn.absorbed`
+  (`absorbedKills`: what `observeSigned`'s `hiddenLeft` keeps of each stack in view before and hidden now, once all the
+  turn's captures, neutrals included, took their survivors out of the sources in view and then out of them; each army
+  answers once) — no shrink of theirs was read, so the dead had become new income, and `ObservedTurn.absorbed`
   keeps them in `high` only. On 29 finished free-for-alls (983 estimates) it changed 46, 35 of them closer to the truth
-  (those 46: 2.16× → 1.65×); top earners 0.914× → 0.907×, the others 1.890× → 1.858×. Owner decision 2026-12-14: shipped
+  (those 46: 2.16× → 1.63×); top earners 0.914× → 0.907×, the others 1.890× → 1.857×. Owner decision 2026-12-14: shipped
   though #731's gate (the top earners' mean must not fall) misses by 0.007, since it corrects an over-read; golden
   unchanged; #271: a failed
   attack on a hold of mine — my loss there needs at least loss ÷ the offensive kill rate attackers, luck
