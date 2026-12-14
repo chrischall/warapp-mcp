@@ -171,7 +171,7 @@ export interface LoggedEstimate {
    * holds the track is not). Absent when no track was used, and in entries written before #586.
    */
   track?: LoggedTrack;
-  /** #1089: what the opponent is proven to earn (`leaderFloor`), any format. Absent in entries written before #1089. */
+  /** #1089: what the opponent is proven to have earned lately (`leaderFloor`), any format; not capped at the estimate, as `leaderRead.floor` is. Absent in entries written before #1089. */
   floor?: number;
 }
 

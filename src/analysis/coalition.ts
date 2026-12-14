@@ -244,7 +244,8 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
   const threat = {
     leads: 'is pulling ahead of every one of us, and I doubt any of us can hold it alone',
     strongest: 'looks like the strongest of us from what I can see, and I doubt any of us can hold it alone',
-    none: 'is stronger than I can hold alone, and I doubt any of us can',
+    // The plan may rate another player above it, the recipient even: nothing is said of the others.
+    none: 'is stronger than I can hold alone',
   }[input.leaderClaim ?? 'none'];
   const drafts: CoalitionDraft[] = inForce && !privateOff
     ? partners.slice(0, OUTREACH_DRAFTS).map((p) => {

@@ -88,7 +88,7 @@ describe('coalitionAdvice (#445)', () => {
     const both = (x: string) => [x, x];
     expect(says({ leaderClaim: 'leads' })).toEqual(both('Player 2 is pulling ahead of every one of us, and I doubt any of us can hold it alone'));
     expect(says({ leaderClaim: 'strongest' })).toEqual(both('Player 2 looks like the strongest of us from what I can see, and I doubt any of us can hold it alone'));
-    const none = both('Player 2 is stronger than I can hold alone, and I doubt any of us can');
+    const none = both('Player 2 is stronger than I can hold alone');
     expect(says({ leaderClaim: 'none' })).toEqual(none);
     expect(says({})).toEqual(none);
   });
