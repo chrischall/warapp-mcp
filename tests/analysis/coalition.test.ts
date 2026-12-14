@@ -71,6 +71,22 @@ describe('coalitionAdvice (#445)', () => {
     expect(r.graceTurns).toBe(COALITION_GRACE_TURNS);
   });
 
+  it('#1089: says the leader is only the strongest in view when who leads cannot be told; nothing else changes', () => {
+    const sure = coalitionAdvice(base())!;
+    const r = coalitionAdvice(base({ leaderUncertain: '2 of 4 opponents have no estimate' }))!;
+    expect(r.advice).toContain('against player 2, the strongest in view, at ~30 (which opponent leads on income cannot be told: 2 of 4 opponents have no estimate)');
+    expect(r.drafts[0]!.reasons[0]).toContain('Player 2 is only the strongest in view: which opponent leads on income cannot be told (2 of 4 opponents have no estimate).');
+    expect(sure.advice).not.toMatch(/in view|cannot be told/);
+    // The drafts (public bonus values only, no estimate) and every verdict stay.
+    expect(r.drafts.map((d) => d.draft)).toEqual(sure.drafts.map((d) => d.draft));
+    const rest = ({ advice: _a, drafts: _d, ...x }: typeof r) => x;
+    expect(rest(r)).toEqual(rest(sure));
+  });
+
+  it("#1089: no draft carries an opponent's estimated income", () => {
+    for (const d of coalitionAdvice(base())!.drafts) expect(d.draft).not.toMatch(/~|income|\b(30|12|9|8|6)\b/);
+  });
+
   it('#790: with private messages off, drafts nothing and says why (a public alliance is read by the leader)', () => {
     const r = coalitionAdvice(base({ privateMessaging: false, automation: 'on' }))!;
     expect(r.inForce).toBe(true);

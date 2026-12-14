@@ -239,3 +239,33 @@ describe('#436: the chat standing read from the outlook log', () => {
     expect(standingFromOutlook(log('behind' as GameOutlook['state']))?.standing).toBe('behind');
   });
 });
+
+describe('#1089: the leader read beside the outlook', () => {
+  const strongest = { playerId: 30, armies: 50, income: 20 };
+  const log = (leader?: { tier: 'leads' | 'probably' | 'unknown'; player: number | null }) => ({
+    gameId: 1,
+    playerId: 2,
+    turns: { '5': { mine: 40, low: 70, high: 90, ratio: { low: 0.4, high: 0.6 }, state: 'losing' as const, figures: { mine: { armies: 20, income: 8 }, strongest } } },
+    latest: { turn: 5, state: 'losing' as const, heldTurns: 3, basis: '', ...(leader ? { leader } : {}) },
+  });
+
+  it('is kept with the latest outlook, and absent when the outlook carries none', async () => {
+    const { outlookLogFrom } = await import('../src/outlook-log.js');
+    const o = outlook(4);
+    expect(outlookLogFrom(1, 2, o).latest).not.toHaveProperty('leader');
+    expect(outlookLogFrom(1, 2, { ...o, leader: { tier: 'unknown', player: null } }).latest!.leader).toEqual({ tier: 'unknown', player: null });
+  });
+
+  it('reaches the chat standing, judged for the player the log names as strongest; an older log gives no tier', async () => {
+    const { standingFromOutlook } = await import('../src/tools/chat-advice.js');
+    expect(standingFromOutlook(log({ tier: 'leads', player: 30 }))?.leaderTier).toBe('leads');
+    expect(standingFromOutlook(log({ tier: 'leads', player: 31 }))?.leaderTier).toBe('unknown');
+    expect(standingFromOutlook(log())).not.toHaveProperty('leaderTier');
+  });
+
+  it('is one word in the compact outlook row', async () => {
+    const { compactOutlookOf } = await import('../src/tools/my-games.js');
+    expect(compactOutlookOf(log({ tier: 'probably', player: 30 }))).toMatchObject({ leader: 'probably' });
+    expect(compactOutlookOf(log())).not.toHaveProperty('leader');
+  });
+});

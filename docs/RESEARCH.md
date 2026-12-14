@@ -109,3 +109,45 @@ and read what it writes after the auth; its caller shows where each argument com
   view (mine were), though card armies were deployed on a few turns (so one hidden card is allowed for); 15 rows are one opponent's; no
   mod, commerce or Local Deployment game. Offline, the local logs (12 games, 28 rows, 126 tracks) changed no track and the
   calibration harness's report is identical: they hold too few kept turns to measure the effect on estimate ÷ truth.
+- **Who leads a free-for-all on income (#1089), 2026-12-14.** 29 finished free-for-alls replayed on the estimator of that
+  day: 527 planned turns, 983 opponent-turns with an estimate; 4 games have 7 or more seats. Turns of one game are not
+  independent.
+
+  | Estimate ÷ truth | n | Geometric mean | Under half | Over 1.5× |
+  |---|---|---|---|---|
+  | Top earner | 432 | 0.914 | 18.8% | 20.1% |
+  | Others | 551 | 1.890 | 2.4% | 62.8% |
+  | 3–6 seats, top earner / others | 353 / 274 | 1.019 / 1.765 | 11.9% / 0.4% | 19.5% / 58.8% |
+  | 7+ seats, top earner / others | 79 / 277 | 0.561 / 2.022 | 49.4% / 4.3% | 22.8% / 66.8% |
+
+  Frontier coverage does not separate the two: in every band the top earner reads 0.77–1.07 and the others 1.5–2.1. The
+  true top earner ranked first, on 420 turns with two or more opponents left (a random pick: 45%): the plan's estimate 49%
+  (58% at 3–6 seats, 23% at 7+), without the #568 lift 53%, the tracker alone 45%, territories in view 51%, armies in view
+  48%, income in view 43%. When the one named is wrong the true one had no estimate at all on 42% of turns. So the plan says
+  how sure it is (`incomeLeader`) instead: the built read, over 417 turns of 28 games, names the true top earner on 89% of
+  `leads` turns (53 turns, 11 games), 65% of `probably` (71, 14) and 38% of `unknown` (293, 28); giving each game one
+  vote, 74%, 61% and 45%.
+- **Estimator changes tried for the same question (#1089), all rejected, 2026-12-14.** The gate: the top earners' mean must
+  not fall, and no group's share under half may rise by more than a point. Error is the mean of |ln(estimate ÷ truth)|.
+
+  | Candidate | Top earner | Others | Error | Gate |
+  |---|---|---|---|---|
+  | Baseline | 0.914 | 1.890 | 0.654 | |
+  | No #568 lift | 0.694 | 1.373 | 0.571 | fails |
+  | Lift damped further (power 0.5 / 0.75) | 0.788 / 0.849 | 1.601 / 1.725 | 0.576 / 0.603 | fails |
+  | Lift capped at 1× / 2× / 3× my income | 0.728 / 0.802 / 0.846 | 1.567 / 1.746 / 1.805 | 0.587 / 0.618 / 0.631 | fails |
+  | No lift on a jump (2× / 3×) | 0.849 / 0.882 | 1.689 / 1.763 | 0.637 / 0.645 | fails |
+  | #775 hold off | 0.959 | 2.025 | 0.663 | passes |
+  | #731 halving off / 7+ seat cap off | 0.931 / 0.931 | 1.929 / 2.023 | 0.651 / 0.663 | passes |
+  | Estimates capped together at what the board can pay | 0.859 | 1.826 | 0.624 | fails |
+  | Lift bands re-measured on the current tracker | 0.809 | 1.613 | 0.570 | fails |
+
+  Choosing on the other games and testing on the one left out gave no family a gain worth having: the lift rules, the
+  tracker rules and the joint cap fell back to the baseline (the lift family on 28 of 29 folds, the other two on all), and
+  switching the gates off made the held-out error worse (0.659). Keeping every board instead of ten gained 0.003. The gate
+  itself blocks correcting an over-read top earner.
+- **The lift's stored bands are stale (#1089), 2026-12-14.** Stored tracker ÷ truth 0.236, 0.383 and 0.631 for the
+  under-25, 25–50 and 50–75% coverage bands; the tracker of that day reads 0.388, 0.531 and 0.760 on these games (n 156,
+  650, 132), so the lift multiplies by about 2.95, 2.05 and 1.41 where 2.03, 1.61 and 1.23 would fit. Each band keeps the
+  samples of the tracker that made them and is never recomputed. Correcting it is the largest error gain measured and fails
+  the gate above, so it is the owner's call.

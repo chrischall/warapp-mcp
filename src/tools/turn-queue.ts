@@ -140,6 +140,17 @@ export function compactPlan(s: Rec, includeOrders: boolean): Rec {
     nextIncome: s.nextIncome,
     ...(s.nextIncomeLow !== undefined ? { nextIncomeLow: s.nextIncomeLow } : {}),
     ...(isRecord(s.firstMover) && s.firstMover.who !== undefined ? { firstMover: s.firstMover.who } : {}),
+    // #1089: who leads the opponents on income, and how sure (free-for-alls); warapp_plan_turn has the proof and the reasons.
+    ...(isRecord(s.incomeLeader)
+      ? {
+          incomeLeader: {
+            tier: s.incomeLeader.tier,
+            player: s.incomeLeader.player,
+            income: s.incomeLeader.income,
+            outOfView: isRecord(s.incomeLeader.outOfView) ? s.incomeLeader.outOfView.count : null,
+          },
+        }
+      : {}),
     opponents,
     weakBorders: weakBorders.slice(0, QUEUE_LIST_MAX),
     ...(weakBorders.length > QUEUE_LIST_MAX ? { weakBordersMore: weakBorders.length - QUEUE_LIST_MAX } : {}),
@@ -272,12 +283,13 @@ export const QUEUE_NOTE =
   'One brief per game waiting on you, the least boot time left first (bootMinutes: boot + bank − your turn so far, ' +
   'UNVERIFIED live), then opening turns. status: planned (plan below), picks (territory picking: warapp_plan_picks), ' +
   'timeout / failed (reason; ask warapp_plan_turn for that game). plan: warapp_plan_turn `structured: true`, compacted — ' +
-  'income, nextIncome(+Low), opponents (id, estimate, source, range under thin evidence), weakBorders (borders that do not ' +
+  'income, nextIncome(+Low), incomeLeader (free-for-alls: the highest income estimate among the opponents; tier: how sure it ' +
+  'is the leader, leads, probably or unknown; outOfView: how many have no estimate), opponents (id, estimate, source, range under thin evidence), weakBorders (borders that do not ' +
   'hold against the full deploy, or cannot be judged), freeCaptures, bonusHolds, bonusesAtRisk (ids), conceded (count), ' +
   'warnings (count), orders (a count; include_orders gives them, exactly what warapp_submit_turn takes). Each plan runs as ' +
   'warapp_plan_turn does, side effects included: the board cache, the decision log, the outlook log, the move order and ' +
   'the fog history are written; a plan that timed out may have written some of them before it was stopped. outlook: what that plan logged ' +
-  '(state, lean, your income against the strongest side\'s estimate, the advice-only surrender line). note: your ' +
+  '(state, lean, your income against the strongest side\'s estimate, the advice-only surrender line, leader: that tier). note: your ' +
   'strategy note (warapp_set_game_note). unread: the channels war.app flags; diplomacy: other players\' unread messages ' +
   'there (private, team, group), newest first cut, "unread" by THIS MACHINE\'s chat cursor (warapp_get_chat mark_seen), not ' +
   'war.app\'s read marks, never marked seen; the chat read has its own timeout, so a slow one leaves the plan intact ' +

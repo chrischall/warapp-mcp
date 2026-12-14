@@ -892,7 +892,7 @@ describe('warapp_get_chat', () => {
               evidence: { incomes: null, opponents: [{ playerId: 4242, income: 20, source: 'tracked', coverage: 0.8, thin: false }], thin: false },
             },
           },
-          latest: { turn: 2, state: 'losing', heldTurns: 1, basis: 'x' },
+          latest: { turn: 2, state: 'losing', heldTurns: 1, basis: 'x', leader: { tier: 'leads', player: 4242 } },
         }),
       );
       const p = payload<{ messages: Array<Record<string, unknown>> } & Record<string, unknown>>(await h.call('warapp_get_chat', { game_id: GAME }));

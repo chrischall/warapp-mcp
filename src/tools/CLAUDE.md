@@ -1313,6 +1313,21 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (`exposedNextTurn` 4,319 → 1,294, `headroom` 3,715 → 1,134, `otherReplies` 1,127 → a count, the preview 4,675 →
   3,914 with its 30-odd sure attacks counted). The synthetic boards fire few warning families; the live game's state is
   not kept locally, so the 86K/52K answers were not replayed.
+- **`incomeLeader` (#1089, the read is `src/analysis/leader-read.ts`, src/analysis/CLAUDE.md "Who leads on income").** In
+  every warapp_plan_turn view of a free-for-all, near the top, and absent elsewhere: `tier` (`leads`, `probably`,
+  `unknown`), `player` (null on a tie), `income`, `floor` (proven), `outOfView` {count, ids} and `inView` {count, players:
+  [id, territories in view], fewest first} (10 each at most), `why`, `overBudget` {sum, budget} when it applies, and `text`.
+  It reads `setup.estimates`, as the opponents' rows do, so a `known_income` what-if does not move it. There is no warning
+  of its own: a line on most plans would be skipped. Where advice leans on the ranking, the wording carries it and nothing
+  else changes: the surrender line and the outlook's basis say "the highest estimate" and, at `unknown` or when they judge
+  another player, "Which opponent leads on income cannot be told: …"; the coalition's advice and reasons (its
+  `leaderUncertain`; the drafts unchanged); view "full"'s `profile.ranking.incomeLeader` and FFA ranking note (a copy,
+  `withIncomeLeader`); the chat advice's reasons ("may lead"). **A chat draft quotes another player's estimated income only
+  at `leads`** (`adviseReply`, `leaderTier`; the stance stays `share`): at any other tier, or from an outlook log written
+  before this, only my own income. The tier reaches the chat tools through the outlook log (`latest.leader` {tier, player},
+  `unknown` when the log's strongest is another player), and the compact outlook rows as `leader`. A turn queue brief keeps
+  `tier`, `player`, `income` and the `outOfView` count. The decision log keeps `decision.leaderRead` (with `hiddenShare`,
+  `budget`, `sum`) and each estimate's `floor`, both additive.
 - **The turn tools' descriptions are short; the play loop is in the server instructions (owner, 2026-12-04).**
   warapp_plan_turn, warapp_check_plan and warapp_submit_turn's descriptions went from 33,212 to about 13,300 characters
   (bounded each in `tests/turn-tool-descriptions.test.ts`, which also pins the safety lines: review with the user, chat
@@ -2175,7 +2190,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `max_games`). Otherwise `runPlanTurn` (`src/tools/turn.ts`: warapp_plan_turn's handler, extracted so both share it) with
   `structured: true`, so every side effect of a plan runs (board cache, decision log, outlook log, award, move order, fog
   history); `compactPlan` keeps figures and ids (`Name (id)` strings for territories and bonuses): income, card armies,
-  nextIncome(+Low), firstMover's `who`, opponents (id, estimate, source, range, coverage), `weakBorders` (the borders whose
+  nextIncome(+Low), firstMover's `who`, `incomeLeader` (#1089), opponents (id, estimate, source, range, coverage), `weakBorders` (the borders whose
   `holdable` is not true), free captures (+ the bonuses each completes), bonus holds, bonusesAtRisk ids, conceded and
   warnings counts, `strikes` (#829 item 9: the #815 strike options, `QUEUE_STRIKES_MAX` (3) — territory, owner, need,
   needIfReinforced, valuePerArmy, eliminates; #837 item 1: an unsure strike adds `sure: false` and `unseen`, the count of

@@ -62,12 +62,35 @@ describe('adviseReply: income and position checks', () => {
   });
 
   it('FFA, behind and another player clearly leads → share my real income, naming the leader only with a real estimate', () => {
-    const a = adviseReply(cls(['income-check']), game({ standing: 'behind' }));
+    const a = adviseReply(cls(['income-check']), game({ standing: 'behind', leaderTier: 'leads' }));
     expect(a.stance).toBe('share');
     expect(a.draft).toMatch(/\b12\b/);
     expect(a.draft).toMatch(/\b20\b/);
     expect(a.draft).toMatch(/Green Owl/);
     expect(a.noteIds.length).toBeGreaterThan(0);
+  });
+
+  it("#1089: the other player's estimate goes in the draft only when the plan is sure who leads; the stance stays", () => {
+    for (const leaderTier of ['probably', 'unknown', undefined] as const) {
+      const a = adviseReply(cls(['income-check']), game({ standing: 'behind', ...(leaderTier ? { leaderTier } : {}) }));
+      expect(a.stance).toBe('share');
+      expect(a.draft).toBe('My income is 12.');
+      expect(a.reasons.join(' ')).toMatch(/left out of the draft/);
+    }
+  });
+
+  it('#1089: who leads cannot be told: the reasons say may lead, the stance unchanged', () => {
+    const at = (leaderTier: 'leads' | 'unknown', over: Parameters<typeof game>[0] = {}) => adviseReply(cls(['income-check']), game({ standing: 'behind', leaderTier, ...over }));
+    expect(at('leads').reasons[0]).toBe('I am behind and another player leads: my honest income helps the table see who is ahead.');
+    expect(at('unknown').reasons[0]).toBe('I am behind and another player may lead: my honest income helps the table see who is ahead.');
+    const sender = { sender: { id: LEADER, isLeader: true } };
+    expect(at('leads', sender).reasons[0]).toContain('leads:');
+    expect(at('unknown', sender)).toMatchObject({ stance: 'vague' });
+    expect(at('unknown', sender).reasons[0]).toContain('may lead:');
+    const gang = (leaderTier: 'leads' | 'unknown') => adviseReply(cls(['coordination-ask'], { mentions: { players: [LEADER], territories: [], bonuses: [] } }), game({ leaderTier }));
+    expect(gang('leads').reasons[0]).toContain(`the leader (player ${LEADER})`);
+    expect(gang('unknown').reasons[0]).toContain(`player ${LEADER}, who may lead`);
+    expect(gang('unknown').stance).toBe(gang('leads').stance);
   });
 
   it('a thin estimate of the leader is never stated', () => {

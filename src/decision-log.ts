@@ -57,6 +57,7 @@
 import { open, readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type AccuracySummary, estimateOff, type LoggedTurn, type TruthResult, type TurnAccuracy, type TurnTruth } from './analysis/decision-truth.js';
+import { leaderFloor, loggedLeader, type LeaderRead, type LoggedLeaderRead } from './analysis/leader-read.js';
 import type { OutlookLean, OutlookReading, OutlookState } from './analysis/outlook.js';
 import type { IncomeJump, IncomeRise, IncomeTrip, MyOrders, ObservedLow, OpponentTrack } from './analysis/opponents.js';
 import type { EnemyDeployEstimate, PlanInput, TurnPlan } from './analysis/plan/shared.js';
@@ -170,6 +171,8 @@ export interface LoggedEstimate {
    * holds the track is not). Absent when no track was used, and in entries written before #586.
    */
   track?: LoggedTrack;
+  /** #1089: what the opponent is proven to earn (`leaderFloor`), any format. Absent in entries written before #1089. */
+  floor?: number;
 }
 
 /** #586: one reading of the tracker's income window ({@link ObservedTurn}), figures only. */
@@ -284,6 +287,8 @@ export interface LoggedDecision {
   outlookLean?: OutlookLean;
   /** Each opponent's deploy estimate the plan worked from; absent in entries written without them. */
   estimates?: LoggedEstimate[];
+  /** #1089: who led the opponents on income, and how sure; free-for-alls only, absent in entries written before #1089. */
+  leaderRead?: LoggedLeaderRead;
   /**
    * My income as the plan read it, card armies out (the input's `income − cardArmies`). Kept here, not
    * only in the replay `input` compaction drops, so the end-of-game truth scores a turn the same before
@@ -714,6 +719,8 @@ export interface DecisionRecord {
   outlookLean?: OutlookLean;
   /** The per-opponent deploy estimates the plan worked from. */
   estimates?: readonly EnemyDeployEstimate[];
+  /** #1089: the plan's leader read. */
+  leaderRead?: LeaderRead | null;
   /** The game's players, for scrubbing names; only ids are ever written. */
   players?: readonly { id: number; name?: string }[];
   /** #586: the game's map id. */
@@ -881,6 +888,7 @@ export function loggedEstimates(
   estimates: readonly EnemyDeployEstimate[],
   tracks?: readonly LoggableTrack[],
 ): LoggedEstimate[] {
+  const tracked = new Map((tracks ?? []).map((t) => [t.playerId, t] as const));
   const methods = new Map((tracks ?? []).flatMap((t) => (t.incomeMethod ? [[t.playerId, t.incomeMethod] as const] : [])));
   const internals = new Map((tracks ?? []).flatMap((t) => {
     const logged = loggedTrack(t);
@@ -897,6 +905,7 @@ export function loggedEstimates(
       ...(methods.has(e.playerId) ? { method: methods.get(e.playerId)! } : {}),
       stages: estimateStages(e),
       ...(internals.has(e.playerId) ? { track: internals.get(e.playerId)! } : {}),
+      floor: leaderFloor(e, tracked.get(e.playerId)),
     }));
 }
 
@@ -950,6 +959,7 @@ function decisionOf(
   estimates: readonly EnemyDeployEstimate[] | undefined,
   income: number | undefined,
   tracks?: PlanInput['tracks'],
+  leaderRead?: LeaderRead | null,
 ): LoggedDecision {
   return encodeValue({
     goal: plan.goal,
@@ -966,6 +976,7 @@ function decisionOf(
     outlook: outlook ?? null,
     ...(outlookLean ? { outlookLean } : {}),
     ...(estimates ? { estimates: loggedEstimates(estimates, tracks) } : {}),
+    ...(leaderRead ? { leaderRead: loggedLeader(leaderRead) } : {}),
     ...(income !== undefined ? { income } : {}),
   }) as LoggedDecision;
 }
@@ -1130,7 +1141,7 @@ export async function recordDecision(
         kind: 'planned',
         input,
         planner: { version: VERSION, ...(build ? { build } : {}) },
-        decision: decisionOf(rec.plan, rec.outlookState, rec.outlookLean, rec.estimates, earnedIncome(rec.input), rec.input.tracks),
+        decision: decisionOf(rec.plan, rec.outlookState, rec.outlookLean, rec.estimates, earnedIncome(rec.input), rec.input.tracks, rec.leaderRead),
         times: encodeValue({ plannedAt: iso(rec.now), ...rec.times }) as DecisionTimes,
         ...(rec.firstMover !== undefined ? { firstMover: rec.firstMover ? { ...rec.firstMover } : null } : {}),
         ...(rec.cards ? { cards: encodeValue(rec.cards) as LoggedCards } : {}),

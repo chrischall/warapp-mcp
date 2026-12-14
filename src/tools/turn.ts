@@ -72,6 +72,7 @@ import { guardOffExposure } from '../analysis/guard-off.js';
 import { plannerSettings } from '../analysis/planner-settings.js';
 import { bonusDelayWarning, type BonusDelay } from '../analysis/bonus-delay.js';
 import { BELOW_PLAN_MIN_SHORT, type HoldOrders, type HoldShortfall } from '../analysis/hold-diff.js';
+import { leaderReadFor, leaderUncertain, leaderView, withIncomeLeader, type LeaderRead } from '../analysis/leader-read.js';
 import { guardCase } from '../analysis/profile.js';
 import { boardStateFromLive, inGameId, inGameOf, playersByInGameId, type LiveTerritory } from '../live.js';
 import { armiesForGold, cityAdvice, cityPurchaseCost, commerceDeploy, commerceRules, goldForArmies, type CommerceDeploy } from '../commerce.js';
@@ -3040,6 +3041,8 @@ async function coalitionFor(
     graph: MapGraph;
     board: BoardState;
     pacts: Parameters<typeof atPeaceWith>[0];
+    /** #1089: who leads the opponents on income, and how sure. */
+    leaderRead: LeaderRead | null;
   },
 ) {
   const { game, me, turn, line, playing, graph, board } = a;
@@ -3064,10 +3067,12 @@ async function coalitionFor(
     if (t.owner.kind === 'player' && t.owner.playerId !== leader && neighborsOf(graph, t.territoryId).some((n) => leaderLand.has(n))) beside.add(t.owner.playerId);
   const log = ctx.dataDir ? await readOutlookLog(ctx.dataDir, game.id, me.id) : undefined;
   const streak = log ? surrenderStreak(log.turns, turn) : undefined;
+  const uncertain = leaderUncertain(a.leaderRead, leader);
   return coalitionAdvice({
     me: me.id,
     myIncome: line.myIncome,
     leader: { playerId: leader, estimate: line.theirIncome },
+    ...(uncertain ? { leaderUncertain: uncertain } : {}),
     opponents: line.opponents!,
     playersLeft: playing.length,
     bordersLeader: beside,
@@ -3332,7 +3337,9 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           'fields. Its `orders` array is exactly what warapp_submit_turn takes: review it with the user first, and stress-test ' +
           'it with warapp_check_plan. The planner obeys the kill rates, luck, rounding, Local Deployment, No-Split and ' +
           'commanders, and lists moves in the order to send them. ' +
-          'Default fields: `income` (card armies out), `nextIncome` (the best case: every capture lands, nothing falls) and ' +
+          'Default fields: `incomeLeader` (free-for-alls: the highest income among the opponents, `tier` how sure, ' +
+          '`floor` proven, who is `outOfView`); ' +
+          '`income` (card armies out), `nextIncome` (the best case: every capture lands, nothing falls) and ' +
           '`nextIncomeLow` (with the conceded borders and those that fall below their opponent\'s estimate gone); ' +
           '`opponents` (deploy `estimate`, its `source`, a thin-evidence `range`, the share of its frontier read as ' +
           '`coverage`); `weakBorders` (not holdable against the whole deploy: `short`, `holdable`, null when hidden armies ' +
@@ -3662,6 +3669,14 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // leader's; after the plan, so nothing the plan reads changes (text only). #955: so does the hopeless check, made
       // every turn, so the outlook is made again with them whenever there are any.
       const alliances = outlookAlliances(truces);
+      // #1089: who leads the opponents on income, and how sure (free-for-alls; report only). After the plan and off its
+      // own estimates, so no order, ranking or count reads it: it words the outlook, the coalition and the chat advice.
+      const leaderRead = leaderReadFor({
+        graph, board, me: me.id, format: plan.profile.format, estimates, tracks, settings,
+        players: setup.gameContext.players ?? [],
+        ...(setup.gameContext.endRules ? { endRules: setup.gameContext.endRules } : {}),
+      });
+      const incomeLeader = leaderRead ? { incomeLeader: leaderView(leaderRead) } : {};
       if (turn !== null && (plan.front || plan.profile.standing === 'ahead' || plan.profile.standing === 'behind' || planIncomes.size))
         outlook = gameOutlook({
           ...outlookInput,
@@ -3671,8 +3686,9 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           standing: plan.profile.standing,
           ...(planIncomes.size ? { planIncomes } : {}),
           ...(alliances ? { alliances } : {}),
+          leaderRead,
         });
-      else if (alliances) outlook = gameOutlook({ ...outlookInput, alliances });
+      else if (alliances || leaderRead) outlook = gameOutlook({ ...outlookInput, ...(alliances ? { alliances } : {}), leaderRead });
       // #194: since last turn — this turn's income (cards aside) against the next income the previous
       // turn's plan expected, and what was lost since the previous board. Read before this turn's write.
       const expectedNow =
@@ -3784,6 +3800,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             outlookState: outlook.state,
             ...(outlook.lean ? { outlookLean: outlook.lean } : {}),
             estimates,
+            leaderRead,
             graph,
             income: income - cards.extraArmies,
             players: game.players,
@@ -4187,7 +4204,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       const playing = game.players.filter((p) => holdsSeat(p.state));
       const coalition =
         line?.crossed && plan.profile.format === 'ffa' && line.team === undefined && line.opponents && playing.length >= 3 && turn !== null && line.playerId !== me.id
-          ? await coalitionFor(ctx, opts.env, { game, me, turn, line, playing, graph, board, pacts: truces?.pacts ?? [] })
+          ? await coalitionFor(ctx, opts.env, { game, me, turn, line, playing, graph, board, pacts: truces?.pacts ?? [], leaderRead })
           : null;
       // The coalition, while in force, replaces the surrender advice; otherwise the surrender advice leads.
       if (coalition?.inForce) warnings.unshift(coalition.advice);
@@ -4241,7 +4258,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
               format: plan.profile.format,
               territories: map.territories.map((t) => ({ id: t.id, name: t.name })),
               bonuses: map.bonuses.map((b) => ({ id: b.id, name: b.name })),
-              standing: planStanding({ profile: plan.profile, me: me.id, myIncome, estimates, players: game.players }),
+              standing: planStanding({ profile: plan.profile, me: me.id, myIncome, estimates, players: game.players, leaderRead }),
               truces: chatTruces(planLedger ? ledgerTruces(planLedger) : undefined, turn, game.players),
               privateMessaging: privateMessagingOf(game),
             },
@@ -4274,6 +4291,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           ...gameNote,
           committed,
           goal: plan.goal,
+          ...incomeLeader,
           income: myIncome,
           ...(cards.extraArmies ? { cardArmies: cards.extraArmies } : {}),
           nextIncome: plan.expected.nextIncome,
@@ -4350,6 +4368,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             committed,
             goal: plan.goal,
             format: plan.profile.format,
+            ...incomeLeader,
             ...lists,
             // Live-play item 6: the completions within reach not made, one line (the rationale says why for each).
             ...(skippedLean ? { skippedCompletions: skippedLean } : {}),
@@ -4392,6 +4411,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         ...gameNote,
         ...(gameNote.gameNote ? { gameNoteNote: GAME_NOTE_NOTE } : {}),
         committed,
+        ...incomeLeader,
         ...(scope.large
           ? {
               scale: {
@@ -4432,7 +4452,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         // #276: the guard case first, on or off, with what it means for interior defence.
         profile:
           rung === 'full'
-            ? { guard: guardCase(game.settings), ...plan.profile }
+            ? { guard: guardCase(game.settings), ...withIncomeLeader(plan.profile, leaderRead) }
             : {
                 guard: guardCase(game.settings),
                 format: plan.profile.format,

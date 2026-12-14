@@ -12,6 +12,7 @@ import { PRIVATE_MESSAGING_OFF, PRIVATE_MESSAGING_UNREAD } from '../private-mess
 import { carriesTeam, isTeamGame } from '../teams.js';
 import { adviseReply, type ChatAdvice, type ChatAdviceGame, type ChatAdviceSender, type ChatStance } from './chat-advice.js';
 import { classifyMessage, type ChatIntentPlayer, type Intent, type IntentConfidence, type NamedPlace } from './chat-intent.js';
+import type { LeaderTier } from './leader-read.js';
 import type { GameFormat, GameStanding } from './profile.js';
 import { agreementState, type Agreement, type RelationPlayer } from './relations.js';
 
@@ -33,6 +34,8 @@ export interface ChatStandingRead {
   myIncome?: number | null;
   strongest?: ChatAdviceGame['strongest'];
   leaderId?: number | null;
+  /** #1089: how sure the plan is that `strongest` leads the opponents on income; absent when not read. */
+  leaderTier?: LeaderTier;
   /** Where it was read, e.g. "this turn's plan". */
   basis: string;
 }
@@ -222,6 +225,7 @@ export function readChatMessage(msg: ChatReadMessage, ctx: ChatReadContext, opts
       // The leader's name is never put in a draft: it is another player's words.
       ...(s?.strongest ? { strongest: { playerId: s.strongest.playerId, income: s.strongest.income, ...(s.strongest.thin !== undefined ? { thin: s.strongest.thin } : {}) } } : {}),
       ...(s && s.leaderId !== undefined ? { leaderId: s.leaderId } : {}),
+      ...(s?.leaderTier ? { leaderTier: s.leaderTier } : {}),
       ...(c.meId !== undefined ? { meId: c.meId } : {}),
       sender: {
         id: senderId,
