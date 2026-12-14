@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { leaderClaim, leaderFloor, leaderNote, leaderRead, leaderReadFor, leaderText, leaderUncertain, leaderView, loggedLeader, tierOf, type LeaderReadInput } from '../../src/analysis/leader-read.js';
+import { highestRead, leaderClaim, leaderFloor, leaderNote, leaderRead, leaderReadFor, leaderText, leaderUncertain, leaderView, loggedLeader, tierOf, type LeaderReadInput } from '../../src/analysis/leader-read.js';
 import type { ObservedTurn, OpponentTrack } from '../../src/analysis/opponents.js';
 import type { EnemyDeployEstimate } from '../../src/analysis/plan/shared.js';
 import type { GameMap } from '../../src/normalize.js';
@@ -261,6 +261,15 @@ describe('leaderNote: the sentence advice carries when it names a leader', () =>
 
   it('never says "cannot be told" when the read names another player as the leader', () => {
     expect(leaderNote(leaderRead(input())!, 3)).toBe(" The plan's highest income estimate is player 2's, not this player's.");
+  });
+});
+
+describe('highestRead: the players with the highest estimate', () => {
+  it('is the one named, those tied, or nobody', () => {
+    expect(highestRead(leaderRead(input()))).toEqual([2]);
+    expect(highestRead(leaderRead(input({ estimates: [est(2, 20), est(3, 20), est(4, 8)] })))).toEqual([2, 3]);
+    expect(highestRead(leaderRead(input({ estimates: [] })))).toEqual([]);
+    expect(highestRead(null)).toEqual([]);
   });
 });
 

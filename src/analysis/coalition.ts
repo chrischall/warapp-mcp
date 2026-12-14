@@ -152,6 +152,8 @@ export interface CoalitionInput {
   leaderUncertain?: string;
   /** #1089: what a draft may say of that side; absent: no claim (D3). Text only. */
   leaderClaim?: LeaderClaim;
+  /** The players with the plan's highest income estimate (`highestRead`): a draft to one of them, the judged side not among them, warns. Text only. */
+  highest?: readonly number[];
   /** Every opponent's income estimate (the surrender line's `opponents`). */
   opponents: readonly OpponentIncome[];
   /** Players still playing, me included (3+ needed). */
@@ -254,6 +256,9 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
           ? `Player ${leader.playerId} ${threat}. [[b:${j.bonus}]] is worth +${j.value} a turn to it, and you border it at [[t:${j.target}]]: if we both press it now we can break it before it decides the game. I propose we hold off attacking each other while we do. I will tell you before I change that.`
           : `Player ${leader.playerId} ${threat}. I propose we hold off attacking each other and both press it on our borders with it, before it decides the game. I will tell you before I change that.`;
         const reasons = [
+          ...(input.highest?.includes(p.playerId) && !input.highest.includes(leader.playerId)
+            ? [`Check before sending: player ${p.playerId} has the plan's highest income estimate, so this may propose a truce to the real leader against a weaker player ${leader.playerId}.`]
+            : []),
           ...(input.leaderUncertain
             ? [`Player ${leader.playerId} may not be the leader: ${input.leaderUncertain}.`]
             : []),

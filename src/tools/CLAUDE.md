@@ -1336,7 +1336,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   told: …", or "The plan's highest income estimate is player N's, not this player's." when they judge another; the
   coalition's advice and reasons say the same (`leaderUncertain`), and its drafts claim no more than `leaderClaim` (D3): "is
   pulling ahead" at `leads` only, "looks like the strongest … from what I can see" for the plan's highest read at `probably`
-  or `unknown`, "is stronger than I can hold alone" for another player, a tie or a fog prior; view "full"'s `profile.ranking.incomeLeader` and FFA ranking note (a copy,
+  or `unknown`, "is stronger than I can hold alone" for another player, a tie or a fog prior; a draft to the plan's highest itself
+  (`highestRead`, the judged side not among them) warns first in its `reasons` that it may be the real leader; view "full"'s `profile.ranking.incomeLeader` and FFA ranking note (a copy,
   `withIncomeLeader`); the chat advice's reasons ("may lead"). **A chat draft quotes another player's estimated income only
   at `leads`** (`adviseReply`, `leaderTier`; the stance stays `share`): at any other tier, or from an outlook log written
   before this, only my own income. The tier reaches the chat tools through the outlook log (`latest.leader` {tier, player},
