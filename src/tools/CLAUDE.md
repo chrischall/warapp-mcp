@@ -1321,7 +1321,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   of its own: a line on most plans would be skipped. Where advice leans on the ranking, the wording carries it and nothing
   else changes: the surrender line and the outlook's basis say "the highest estimate" and, at `unknown` or when they judge
   another player, "Which opponent leads on income cannot be told: …"; the coalition's advice and reasons (its
-  `leaderUncertain`; the drafts unchanged); view "full"'s `profile.ranking.incomeLeader` and FFA ranking note (a copy,
+  `leaderUncertain`; a draft then says the player "looks like the strongest of us from what I can see", not that it pulls ahead: D3); view "full"'s `profile.ranking.incomeLeader` and FFA ranking note (a copy,
   `withIncomeLeader`); the chat advice's reasons ("may lead"). **A chat draft quotes another player's estimated income only
   at `leads`** (`adviseReply`, `leaderTier`; the stance stays `share`): at any other tier, or from an outlook log written
   before this, only my own income. The tier reaches the chat tools through the outlook log (`latest.leader` {tier, player},

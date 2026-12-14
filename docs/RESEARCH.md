@@ -125,8 +125,8 @@ and read what it writes after the auth; its caller shows where each argument com
   (58% at 3–6 seats, 23% at 7+), without the #568 lift 53%, the tracker alone 45%, territories in view 51%, armies in view
   48%, income in view 43%. When the one named is wrong the true one had no estimate at all on 42% of turns. So the plan says
   how sure it is (`incomeLeader`) instead: the built read, over 417 turns of 28 games, names the true top earner on 89% of
-  `leads` turns (53 turns, 11 games), 65% of `probably` (71, 14) and 38% of `unknown` (293, 28); giving each game one
-  vote, 74%, 61% and 45%.
+  `leads` turns (53 turns, 11 games), 70% of `probably` (70, 14) and 37% of `unknown` (294, 28); giving each game one
+  vote, 74%, 64% and 45% (with #1090; before it 89%, 65% and 38%).
 - **Estimator changes tried for the same question (#1089), all rejected, 2026-12-14.** The gate: the top earners' mean must
   not fall, and no group's share under half may rise by more than a point. Error is the mean of |ln(estimate ÷ truth)|.
 
@@ -145,7 +145,9 @@ and read what it writes after the auth; its caller shows where each argument com
   Choosing on the other games and testing on the one left out gave no family a gain worth having: the lift rules, the
   tracker rules and the joint cap fell back to the baseline (the lift family on 28 of 29 folds, the other two on all), and
   switching the gates off made the held-out error worse (0.659). Keeping every board instead of ten gained 0.003. The gate
-  itself blocks correcting an over-read top earner.
+  itself blocks correcting an over-read top earner. These figures predate #1090, which shipped on the owner's decision
+  though it misses the gate by 0.007: a fallen hold's kills are no longer read as the attacker's income (top earner 0.907,
+  others 1.857, error 0.643).
 - **The lift's stored bands are stale (#1089), 2026-12-14.** Stored tracker ÷ truth 0.236, 0.383 and 0.631 for the
   under-25, 25–50 and 50–75% coverage bands; the tracker of that day reads 0.388, 0.531 and 0.760 on these games (n 156,
   650, 132), so the lift multiplies by about 2.95, 2.05 and 1.41 where 2.03, 1.61 and 1.23 would fit. Each band keeps the

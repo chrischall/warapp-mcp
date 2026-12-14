@@ -1127,7 +1127,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   `FFA_BIG_SEATS` (7) or more seats (`large-game-hidden`), or the highest estimates tie (`tie`, nobody named); `leads` when
   under half the map is hidden or its proven `floor` is at least every other estimate, never with 7 or more seats (there
   `probably`); else `probably`. Over 28 finished games the one named was the real top earner on 89% of `leads` turns (53
-  turns, 11 games), 65% of `probably` (71, 14) and 38% of `unknown` (293, 28; 46% at 3–6 seats, 23% at 7+): turns of one
+  turns, 11 games), 70% of `probably` (70, 14) and 37% of `unknown` (294, 28; 46% at 3–6 seats, 21% at 7+): turns of one
   game are not independent, and `leads` rests on few games, so no percentage is quoted at that tier. `floor`
   (`leaderFloor`) counts proofs only: income in view, the deploy orders seen, a capture with every source in view, a
   repelled attack; never the tracker's `low`, which counts kills as certain. `overBudget`: the estimates together exceed

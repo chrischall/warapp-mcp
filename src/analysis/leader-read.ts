@@ -1,6 +1,6 @@
 // #1089: which opponent leads a free-for-all on income, and how sure that is (pure, report only: no estimate, order,
 // ranking or surrender count reads it). Under fog the highest estimate is often not the real top earner, because the
-// real one may show little land or none. On 29 finished free-for-alls (420 planned turns) the highest estimate was right
+// real one may show little land or none. On 28 finished free-for-alls (417 planned turns) the highest estimate was right
 // on about 9 turns in 10 read `leads`, 2 in 3 read `probably` and 4 in 10 read `unknown` (2 in 10 with 7+ seats). The
 // size of the lead separates nothing (an estimate twice the second is right about half the time): who is in view does.
 import type { BoardState } from '../board.js';

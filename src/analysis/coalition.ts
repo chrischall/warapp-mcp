@@ -147,7 +147,7 @@ export interface CoalitionInput {
   myIncome: number;
   /** The side the surrender line judges against (a player in a free-for-all) and its estimate. */
   leader: { playerId: number; estimate: number };
-  /** #1089: why that side cannot be called the income leader for sure; absent when it can. Text only (never the drafts). */
+  /** #1089: why that side cannot be called the income leader for sure; absent when it can. Text only. */
   leaderUncertain?: string;
   /** Every opponent's income estimate (the surrender line's `opponents`). */
   opponents: readonly OpponentIncome[];
@@ -237,12 +237,14 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
   const outreach = partners.slice(0, OUTREACH_DRAFTS).map((p) => p.playerId);
   const automation: ChatAutomation = input.automation === 'on' ? 'on' : 'off';
   const privateOff = input.privateMessaging === false;
+  // D3 (no false statement of fact), #1089: the draft claims a lead only when the plan can tell who leads.
+  const lead = input.leaderUncertain ? 'looks like the strongest of us from what I can see' : 'is pulling ahead of every one of us';
   const drafts: CoalitionDraft[] = inForce && !privateOff
     ? partners.slice(0, OUTREACH_DRAFTS).map((p) => {
         const j = p.jointBreak;
         const draft = j
-          ? `Player ${leader.playerId} is pulling ahead of every one of us, and whoever it turns on next is finished. [[b:${j.bonus}]] is worth +${j.value} a turn to it, and you border it at [[t:${j.target}]]: if we both press it now we can break it before it decides the game. I propose we hold off attacking each other while we do. I will tell you before I change that.`
-          : `Player ${leader.playerId} is pulling ahead of every one of us, and whoever it turns on next is finished. I propose we hold off attacking each other and both press it on our borders with it, before it decides the game. I will tell you before I change that.`;
+          ? `Player ${leader.playerId} ${lead}, and whoever it turns on next is finished. [[b:${j.bonus}]] is worth +${j.value} a turn to it, and you border it at [[t:${j.target}]]: if we both press it now we can break it before it decides the game. I propose we hold off attacking each other while we do. I will tell you before I change that.`
+          : `Player ${leader.playerId} ${lead}, and whoever it turns on next is finished. I propose we hold off attacking each other and both press it on our borders with it, before it decides the game. I will tell you before I change that.`;
         const reasons = [
           ...(input.leaderUncertain
             ? [`Player ${leader.playerId} is only the strongest in view: which opponent leads on income cannot be told (${input.leaderUncertain}).`]

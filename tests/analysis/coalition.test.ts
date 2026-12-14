@@ -77,8 +77,11 @@ describe('coalitionAdvice (#445)', () => {
     expect(r.advice).toContain('against player 2, the strongest in view, at ~30 (which opponent leads on income cannot be told: 2 of 4 opponents have no estimate)');
     expect(r.drafts[0]!.reasons[0]).toContain('Player 2 is only the strongest in view: which opponent leads on income cannot be told (2 of 4 opponents have no estimate).');
     expect(sure.advice).not.toMatch(/in view|cannot be told/);
-    // The drafts (public bonus values only, no estimate) and every verdict stay.
-    expect(r.drafts.map((d) => d.draft)).toEqual(sure.drafts.map((d) => d.draft));
+    // D3: a draft states no lead the plan cannot tell; the rest of it and every verdict stay.
+    for (const [i, d] of r.drafts.entries()) {
+      expect(sure.drafts[i]!.draft).toContain('Player 2 is pulling ahead of every one of us');
+      expect(d.draft).toBe(sure.drafts[i]!.draft.replace('is pulling ahead of every one of us', 'looks like the strongest of us from what I can see'));
+    }
     const rest = ({ advice: _a, drafts: _d, ...x }: typeof r) => x;
     expect(rest(r)).toEqual(rest(sure));
   });
