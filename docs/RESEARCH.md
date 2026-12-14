@@ -124,9 +124,9 @@ and read what it writes after the auth; its caller shows where each argument com
   true top earner ranked first, on 420 turns with two or more opponents left (a random pick: 45%): the plan's estimate 49%
   (58% at 3–6 seats, 23% at 7+), without the #568 lift 53%, the tracker alone 45%, territories in view 51%, armies in view
   48%, income in view 43%. When the one named is wrong the true one had no estimate at all on 42% of turns. So the plan says
-  how sure it is (`incomeLeader`) instead: the built read, over 417 turns of 28 games, names the true top earner on 89% of
-  `leads` turns (53 turns, 11 games), 70% of `probably` (70, 14) and 37% of `unknown` (294, 28); giving each game one
-  vote, 74%, 64% and 45% (with #1090; before it 89%, 65% and 38%).
+  how sure it is (`incomeLeader`) instead: the built read, over 417 turns of 28 games, names the true top earner on 96% of
+  `leads` turns (46 turns, 10 games), 70% of `probably` (70, 14) and 37% of `unknown` (301, 28); giving each game one
+  vote, 89%, 64% and 45% (with #1090). A first version let a fog prior read `leads`: right on 3 of 7 such turns.
 - **Estimator changes tried for the same question (#1089), all rejected, 2026-12-14.** The gate: the top earners' mean must
   not fall, and no group's share under half may rise by more than a point. Error is the mean of |ln(estimate ÷ truth)|.
 

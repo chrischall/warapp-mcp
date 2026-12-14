@@ -1913,8 +1913,9 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const closer = (last.bonusesInReach ?? []).find((b) => lastIncome.mine + b.value >= line);
     const crossed = !lastThin && turnsBelow >= SURRENDER_TURNS && !closer;
     const who = lastIncome.theirs.team !== undefined ? `team ${lastIncome.theirs.team}` : `player ${lastIncome.theirs.playerId}`;
-    // #1089: under fog the highest estimate is often not the real leader, so it is called what it is, and said when it cannot be told.
-    const highest = input.leaderRead && lastIncome.theirs.team === undefined ? 'the highest estimate, ' : '';
+    // #1089: under fog the highest estimate is often not the real leader, so it is called what it is (only when it is the
+    // plan's highest: a large game judges the near opponents), and said when it cannot be told.
+    const highest = lastIncome.theirs.team === undefined && input.leaderRead?.playerId === lastIncome.theirs.playerId ? 'the highest estimate, ' : '';
     const est = `${highest}${who}'s ~${lastIncome.theirs.estimate} (${lastIncome.planned ? "the plan's own estimate, above the outlook's" : lastIncome.calibrated ? "calibrated on past games' estimate ÷ truth" : 'the tracked figure, uncalibrated'}${
       lastIncome.anywhere ? `; the strongest of every opponent, near or not${'near' in lastIncome.theirs && !lastIncome.theirs.near ? ' — this one is not near your land' : ''}` : ''
     })`;
@@ -2057,7 +2058,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
           : inc.byArmyLead && inc.armyLead
             ? `ahead on a ${inc.armyLead.ratio}× army lead in view (${teamGame ? "my team's" : 'mine'} ${inc.armyLead.mine} against ${inc.armyLead.team !== undefined ? `team ${inc.armyLead.team}` : `player ${inc.armyLead.playerId}`}'s ${inc.armyLead.theirs}; ${ARMY_LEAD_AHEAD_RATIO}× needed) with ${teamGame ? "my team's" : 'my'} income at least ${INCOME_AHEAD_RATIO}× the estimate${last.evidence?.thin ? ': the frontier read is thin, but the armies in view are the least an opponent has' : ''}`
             : `${inc.lean}${inc.byTrend ? ' on the trend' : ''}`;
-      reading += ` On incomes: ${teamGame ? "my team's" : 'mine'} ${inc.mine} against ${input.leaderRead ? 'the highest estimate' : 'the strongest'}, ${whose}, at ${range}${inc.planned ? ", the plan's own estimate" : inc.calibrated ? ", calibrated on past games' estimate ÷ truth" : ''}: ${leanText}.${t.team === undefined ? leaderNote(input.leaderRead, t.playerId) : ''}`;
+      reading += ` On incomes: ${teamGame ? "my team's" : 'mine'} ${inc.mine} against ${t.team === undefined && input.leaderRead?.playerId === t.playerId ? 'the highest estimate' : 'the strongest'}, ${whose}, at ${range}${inc.planned ? ", the plan's own estimate" : inc.calibrated ? ", calibrated on past games' estimate ÷ truth" : ''}: ${leanText}.${t.team === undefined ? leaderNote(input.leaderRead, t.playerId) : ''}`;
       if (inc.noLeadClaim && inc.lean !== 'unknown') reading += ' No lead is claimed on the likely high: the evidence is thin.';
       // #776 (owner): the goal is every opponent out and every territory taken, so a lead this large is a reason to
       // press for the finish, never to coast. Advice in the basis only: the planner reads winning and losing (#201).

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TerritoryState } from '../../src/board.js';
 import { buildGraph } from '../../src/analysis/graph.js';
-import { leaderFloor, leaderNote, leaderRead, leaderReadFor, leaderText, leaderUncertain, leaderView, loggedLeader, tierOf, type LeaderReadInput } from '../../src/analysis/leader-read.js';
+import { leaderClaim, leaderFloor, leaderNote, leaderRead, leaderReadFor, leaderText, leaderUncertain, leaderView, loggedLeader, tierOf, type LeaderReadInput } from '../../src/analysis/leader-read.js';
 import type { ObservedTurn, OpponentTrack } from '../../src/analysis/opponents.js';
 import type { EnemyDeployEstimate } from '../../src/analysis/plan/shared.js';
 import type { GameMap } from '../../src/normalize.js';
@@ -84,11 +84,11 @@ describe('leaderRead: the tier (#1089)', () => {
     expect(r).toMatchObject({ tier: 'unknown', playerId: 2, outOfView: [5, 9], why: ['out-of-view'] });
   });
 
-  it("unknown when the top figure is the fog prior's, not when it is surely first or another's is", () => {
+  it("unknown when the top figure is the fog prior's, however much of the map shows; not when another's is", () => {
     const b = viewOf(6, [2, 3, 4]);
     expect(leaderRead(input({ board: b, estimates: [est(2, 20, { source: 'prior' }), est(3, 12)], playing: [2, 3] }))).toMatchObject({ tier: 'unknown', why: ['prior'] });
     expect(leaderRead(input({ board: b, estimates: [est(2, 20), est(3, 12, { source: 'prior' })], playing: [2, 3] }))!.tier).toBe('probably');
-    expect(leaderRead(input({ estimates: [est(2, 20, { source: 'prior' }), est(3, 12), est(4, 8)] }))!.tier).toBe('leads');
+    expect(leaderRead(input({ estimates: [est(2, 20, { source: 'prior' }), est(3, 12), est(4, 8)] }))).toMatchObject({ tier: 'unknown', why: ['prior'] });
   });
 
   it('unknown with nobody named on a tie for first, or with no estimate at all', () => {
@@ -103,9 +103,14 @@ describe('leaderRead: the tier (#1089)', () => {
 });
 
 describe('leaderRead: the proven floor', () => {
-  it('is the visible income, or what its orders, captures and repelled attacks prove over the income window', () => {
+  it('is the visible income, or what its deploy orders in view prove over the income window; a capture or a repelled attack may be card armies', () => {
     expect(leaderFloor(est(2, 40, { bonusIncome: 9 }), undefined)).toBe(14);
-    expect(leaderFloor(est(2, 40), track(2, [turn(4, { ordersFloor: 11 }), turn(5, { captureFloor: 17 }), turn(6, { repelledFloor: 13 })]))).toBe(17);
+    expect(leaderFloor(est(2, 40), track(2, [turn(4, { ordersFloor: 11 }), turn(5, { captureFloor: 17 }), turn(6, { repelledFloor: 13 })]))).toBe(11);
+  });
+
+  it('is never shown above the estimate: a proof from before a bonus broke is out of date', () => {
+    const r = leaderRead(input({ tracks: [track(2, [turn(5, { ordersFloor: 90 })])] }))!;
+    expect(r).toMatchObject({ income: 20, floor: 20 });
   });
 
   it("never reads the tracker's low, observed or measured figures, nor a turn outside the window", () => {
@@ -165,10 +170,10 @@ describe('leaderText: uncertainty first, one hit rate, no reason that does not a
   const small = { estimates: [est(2, 9), est(3, 6), est(4, 5)] };
   it('unknown', () => {
     expect(leaderText(leaderRead(input({ ...small, board: b, playing: [2, 3, 4, 5], seats: 5 }))!)).toBe(
-      'Income leader: cannot tell. 1 of 4 opponents has no estimate. Highest read: player 2 at ~9, proven 5; right about 4 times in 10. Do not quote this income to other players.',
+      'Income leader: cannot tell. 1 of 4 opponents has no estimate. Highest read: player 2 at ~9, proven 5 recently; right about 4 times in 10. Do not quote this income to other players.',
     );
     expect(leaderText(leaderRead(input({ ...small, board: b, playing: [2, 3, 4, 5, 6], seats: 8 }))!)).toBe(
-      'Income leader: cannot tell. 2 of 5 opponents have no estimate; the board hides 70% of the map in an 8-seat game. Highest read: player 2 at ~9, proven 5; right about 2 times in 10. Do not quote this income to other players.',
+      'Income leader: cannot tell. 2 of 5 opponents have no estimate; the board hides 70% of the map in an 8-seat game. Highest read: player 2 at ~9, proven 5 recently; right about 2 times in 10. Do not quote this income to other players.',
     );
     const prior = leaderText(leaderRead(input({ board: b, playing: [2, 3], estimates: [est(2, 9, { source: 'prior' }), est(3, 6)] }))!);
     expect(prior).toContain("cannot tell. player 2's figure is the fog prior, not a reading.".replace('player 2', 'Player 2'));
@@ -184,10 +189,10 @@ describe('leaderText: uncertainty first, one hit rate, no reason that does not a
 
   it('probably, leads', () => {
     expect(leaderText(leaderRead(input({ ...small, seats: 7 }))!)).toBe(
-      'Income leader: probably player 2 at ~9 (proven 5), right about 2 times in 3. Do not quote this income to other players.',
+      'Income leader: probably player 2 at ~9 (proven 5 recently), right about 2 times in 3. Do not quote this income to other players.',
     );
     const leads = leaderText(leaderRead(input(small))!);
-    expect(leads).toBe('Income leader: player 2 at ~9 (proven 5).');
+    expect(leads).toBe('Income leader: player 2 at ~9 (proven 5 recently).');
     expect(leads).not.toContain('%');
   });
 });
@@ -197,11 +202,11 @@ describe('the read beside advice that names a leader', () => {
     expect(leaderUncertain(null, 2)).toBeUndefined();
     const leads = leaderRead(input())!;
     expect(leaderUncertain(leads, 2)).toBeUndefined();
-    expect(leaderUncertain(leads, 3)).toBe("the plan's highest income estimate is player 2's");
+    expect(leaderUncertain(leads, 3)).toBe("the plan's highest income estimate is player 2's, not this player's");
     expect(tierOf(leads, 2)).toBe('leads');
     expect(tierOf(leads, 3)).toBe('unknown');
     const unknown = leaderRead(input({ playing: [2, 3, 4, 7] }))!;
-    expect(leaderUncertain(unknown, 2)).toBe('1 of 4 opponents has no estimate');
+    expect(leaderUncertain(unknown, 2)).toBe('which opponent leads on income cannot be told: 1 of 4 opponents has no estimate');
     expect(tierOf(unknown, 2)).toBe('unknown');
     // Probably is said as probably, not as unknown.
     const probably = leaderRead(input({ seats: 7 }))!;
@@ -252,5 +257,22 @@ describe('leaderNote: the sentence advice carries when it names a leader', () =>
     expect(leaderNote(leaderRead(input())!, 2)).toBe('');
     expect(leaderNote(undefined, 2)).toBe('');
     expect(leaderNote(leaderRead(input({ playing: [2, 3, 4, 7] }))!, 2)).toBe(' Which opponent leads on income cannot be told: 1 of 4 opponents has no estimate.');
+  });
+
+  it('never says "cannot be told" when the read names another player as the leader', () => {
+    expect(leaderNote(leaderRead(input())!, 3)).toBe(" The plan's highest income estimate is player 2's, not this player's.");
+  });
+});
+
+describe('leaderClaim: what a message to another player may say of a player (D3)', () => {
+  it('the lead only at leads, the strongest seen only for the highest read, else no claim', () => {
+    const b = viewOf(6, [2, 3, 4]);
+    expect(leaderClaim(leaderRead(input()), 2)).toBe('leads');
+    expect(leaderClaim(leaderRead(input({ seats: 7 })), 2)).toBe('strongest'); // probably
+    expect(leaderClaim(leaderRead(input({ playing: [2, 3, 4, 7] })), 2)).toBe('strongest'); // unknown
+    expect(leaderClaim(leaderRead(input()), 3)).toBe('none'); // another player is the highest
+    expect(leaderClaim(leaderRead(input({ board: b, estimates: [est(2, 20, { source: 'prior' }), est(3, 12)], playing: [2, 3] })), 2)).toBe('none'); // a guess, not seen
+    expect(leaderClaim(leaderRead(input({ estimates: [est(2, 20), est(3, 20)] })), 2)).toBe('none'); // a tie
+    expect(leaderClaim(null, 2)).toBe('none');
   });
 });

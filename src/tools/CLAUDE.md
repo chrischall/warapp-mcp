@@ -1319,9 +1319,12 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   [id, territories in view], fewest first} (10 each at most), `why`, `overBudget` {sum, budget} when it applies, and `text`.
   It reads `setup.estimates`, as the opponents' rows do, so a `known_income` what-if does not move it. There is no warning
   of its own: a line on most plans would be skipped. Where advice leans on the ranking, the wording carries it and nothing
-  else changes: the surrender line and the outlook's basis say "the highest estimate" and, at `unknown` or when they judge
-  another player, "Which opponent leads on income cannot be told: …"; the coalition's advice and reasons (its
-  `leaderUncertain`; a draft then says the player "looks like the strongest of us from what I can see", not that it pulls ahead: D3); view "full"'s `profile.ranking.incomeLeader` and FFA ranking note (a copy,
+  else changes: the surrender line and the outlook's basis say "the highest estimate" only of the
+  plan's highest (a large game's outlook judges the near opponents), and at `unknown` "Which opponent leads on income cannot be
+  told: …", or "The plan's highest income estimate is player N's, not this player's." when they judge another; the
+  coalition's advice and reasons say the same (`leaderUncertain`), and its drafts claim no more than `leaderClaim` (D3): "is
+  pulling ahead" at `leads` only, "looks like the strongest … from what I can see" for the plan's highest read at `probably`
+  or `unknown`, "is stronger than I can hold alone" for another player, a tie or a fog prior; view "full"'s `profile.ranking.incomeLeader` and FFA ranking note (a copy,
   `withIncomeLeader`); the chat advice's reasons ("may lead"). **A chat draft quotes another player's estimated income only
   at `leads`** (`adviseReply`, `leaderTier`; the stance stays `share`): at any other tier, or from an outlook log written
   before this, only my own income. The tier reaches the chat tools through the outlook log (`latest.leader` {tier, player},

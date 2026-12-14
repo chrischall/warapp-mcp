@@ -30,7 +30,7 @@ export interface LeaderRead {
   playerId: number | null;
   /** That highest estimate; `null` with none. */
   income: number | null;
-  /** What that opponent is proven to earn ({@link leaderFloor}); `null` when nobody is named. */
+  /** What that opponent is proven to have earned lately ({@link leaderFloor}), at most `income`; `null` when nobody is named. */
   floor: number | null;
   /** The players tied for first; absent without a tie. */
   tied?: number[];
@@ -70,15 +70,16 @@ export interface LeaderReadInput {
 const incomeOf = (e: EnemyDeployEstimate) => e.estimate - (e.card?.armies ?? 0);
 
 /**
- * What `e`'s opponent is proven to earn: the larger of its visible income and, over its track's income window, what its
- * deploy orders in view add up to (#1079) and what a capture or a repelled attack proved. Never the tracker's `low`,
- * `observed` or `measured`, which a walk out of the fog can lift.
+ * What `e`'s opponent is proven to earn, or to have earned on a turn of its track's income window: the larger of its visible
+ * income and what its deploy orders in view add up to, a possible card out (#1079). Not what a capture or a repelled attack
+ * proved, which may be card armies, and never the tracker's `low`, `observed` or `measured`, which a walk out of the fog can
+ * lift. It may be above the estimate when a bonus has broken since.
  */
 export function leaderFloor(e: Pick<EnemyDeployEstimate, 'base' | 'bonusIncome'>, track: Partial<Pick<OpponentTrack, 'turns' | 'incomeTurns'>> | undefined): number {
   const window = new Set(track?.incomeTurns ?? []);
   return Math.max(
     e.base + e.bonusIncome,
-    ...(track?.turns ?? []).filter((t) => window.has(t.from)).flatMap((t) => [t.ordersFloor ?? 0, t.captureFloor ?? 0, t.repelledFloor ?? 0]),
+    ...(track?.turns ?? []).filter((t) => window.has(t.from)).map((t) => t.ordersFloor ?? 0),
   );
 }
 
@@ -119,11 +120,12 @@ export function leaderRead(input: LeaderReadInput): LeaderRead | null {
   const first = rows[0];
   const tied = first ? rows.filter((r) => r.income === first.income).map((r) => r.e.playerId) : [];
   const top = tied.length === 1 ? first : undefined;
-  const floor = top ? leaderFloor(top.e, input.tracks.find((t) => t.playerId === top.e.playerId)) : null;
+  const floor = top ? Math.min(top.income, leaderFloor(top.e, input.tracks.find((t) => t.playerId === top.e.playerId))) : null;
 
   const big = seats >= FFA_BIG_SEATS;
   const mostlyHidden = hiddenShare >= LEADER_HIDDEN_SHARE;
-  const sure = top !== undefined && outOfView.length === 0 && (!mostlyHidden || (!big && rows.slice(1).every((r) => floor! >= r.income)));
+  // A fog prior is a guess, however much of the map shows.
+  const sure = top !== undefined && top.e.source !== 'prior' && outOfView.length === 0 && (!mostlyHidden || (!big && rows.slice(1).every((r) => floor! >= r.income)));
   const why: LeaderWhy[] = sure
     ? []
     : [
@@ -212,13 +214,13 @@ function tieText(ids: readonly number[]): string {
 /** The read in one short line by player id, the uncertainty first; a hit rate only where it is a warning. */
 export function leaderText(r: LeaderRead): string {
   const over = r.overBudget ? ` Also, together the estimates (~${r.sum}) exceed the ~${r.budget} a turn the board can pay: at least one is too high.` : '';
-  if (r.tier === 'leads') return `Income leader: player ${r.playerId} at ~${r.income} (proven ${r.floor}).${over}`;
-  if (r.tier === 'probably') return `Income leader: probably player ${r.playerId} at ~${r.income} (proven ${r.floor}), right about 2 times in 3. ${NO_QUOTE}${over}`;
+  if (r.tier === 'leads') return `Income leader: player ${r.playerId} at ~${r.income} (proven ${r.floor} recently).${over}`;
+  if (r.tier === 'probably') return `Income leader: probably player ${r.playerId} at ~${r.income} (proven ${r.floor} recently), right about 2 times in 3. ${NO_QUOTE}${over}`;
   const reasons = reasonsOf(r);
   const why = reasons.length ? ` ${capital(reasons.join('; '))}.` : '';
   const highest =
     r.playerId !== null
-      ? ` Highest read: player ${r.playerId} at ~${r.income}, proven ${r.floor}; right about ${r.seats >= FFA_BIG_SEATS ? 2 : 4} times in 10.`
+      ? ` Highest read: player ${r.playerId} at ~${r.income}, proven ${r.floor} recently; right about ${r.seats >= FFA_BIG_SEATS ? 2 : 4} times in 10.`
       : r.tied
         ? ` ${capital(tieText(r.tied))} tie for the highest read at ~${r.income}.`
         : '';
@@ -241,19 +243,30 @@ export function leaderView(r: LeaderRead) {
 }
 
 /**
- * Why advice that names `playerId` as the leader cannot be sure of it: the read is `unknown`, or it names another
- * player (the outlook's own estimates and the plan's may differ). `undefined` when it may stand, or with no read.
+ * Why advice that names `playerId` as the leader cannot be sure of it, as a clause: the read is `unknown`, or it names
+ * another player (the outlook's own estimates and the plan's may differ). `undefined` when it may stand, or with no read.
  */
 export function leaderUncertain(r: LeaderRead | null | undefined, playerId: number): string | undefined {
   if (!r) return undefined;
-  if (r.tier === 'unknown') return [...reasonsOf(r), ...(r.tied ? [`${tieText(r.tied)} tie for the highest estimate`] : [])].join('; ');
-  return r.playerId === playerId ? undefined : `the plan's highest income estimate is player ${r.playerId}'s`;
+  if (r.tier === 'unknown')
+    return `which opponent leads on income cannot be told: ${[...reasonsOf(r), ...(r.tied ? [`${tieText(r.tied)} tie for the highest estimate`] : [])].join('; ')}`;
+  return r.playerId === playerId ? undefined : `the plan's highest income estimate is player ${r.playerId}'s, not this player's`;
 }
 
 /** {@link leaderUncertain} as a sentence to add to such advice (a leading space); empty when the name may stand. */
 export function leaderNote(r: LeaderRead | null | undefined, playerId: number): string {
   const why = leaderUncertain(r, playerId);
-  return why ? ` Which opponent leads on income cannot be told: ${why}.` : '';
+  return why ? ` ${capital(why)}.` : '';
+}
+
+/**
+ * What a message to another player may say of `playerId` (D3, no false statement of fact): that it `leads` only at that tier,
+ * that it looks the `strongest` only when its figure is the plan's highest and was read off the board, else `none`.
+ */
+export type LeaderClaim = 'leads' | 'strongest' | 'none';
+export function leaderClaim(r: LeaderRead | null | undefined, playerId: number): LeaderClaim {
+  if (!r || r.playerId !== playerId || r.why.includes('prior')) return 'none';
+  return r.tier === 'leads' ? 'leads' : 'strongest';
 }
 
 /**

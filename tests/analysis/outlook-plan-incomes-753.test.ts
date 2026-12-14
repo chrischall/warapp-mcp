@@ -168,6 +168,10 @@ describe('the surrender line and the leader read (#1089)', () => {
     expect(unknown.surrenderLine!.advice).toContain('Which opponent leads on income cannot be told: 1 of 3 opponents has no estimate.');
     expect(unknown.basis).toContain('against the highest estimate, player 20, at');
     expect(unknown.leader).toEqual({ tier: 'unknown', player: FOE });
-    for (const o of [sure, unknown]) expect(strip(o)).toEqual(strip(plain));
+    // Another player is the plan's highest: the judged one is not called that (a large game judges the near ones).
+    const other = at(read({ playerId: 30 }));
+    expect(`${other.surrenderLine!.advice} ${other.basis}`).not.toContain('the highest estimate');
+    expect(other.surrenderLine!.advice).toContain("The plan's highest income estimate is player 30's, not this player's.");
+    for (const o of [sure, unknown, other]) expect(strip(o)).toEqual(strip(plain));
   });
 });
