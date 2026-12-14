@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.44.0](https://github.com/chrischall/warapp-mcp/compare/v0.43.1...v0.44.0) (2026-12-14)
+
+
+### Features
+
+* a free-for-all plan says which opponent leads on income and how sure it is ([#1091](https://github.com/chrischall/warapp-mcp/issues/1091)) ([f649ae9](https://github.com/chrischall/warapp-mcp/commit/f649ae96f9c59e23680a742f685a8b7c9596595a))
+
+
+### Bug Fixes
+
+* a background turn queue's progress counts the brief a waiting warapp_job_status has just been given ([#1086](https://github.com/chrischall/warapp-mcp/issues/1086)) ([2ed799f](https://github.com/chrischall/warapp-mcp/commit/2ed799fc53ba4d7b52a0e8fd466f899bb7a1d7c0))
+* **chat:** a truce draft to the player who may really be leading warns before you send it ([#1094](https://github.com/chrischall/warapp-mcp/issues/1094)) ([65e5c7d](https://github.com/chrischall/warapp-mcp/commit/65e5c7d1f805e673a944adb4f0370e1bb7d8cacd))
+* **estimates:** armies lost taking a hold of mine no longer read as the attacker's income ([#1090](https://github.com/chrischall/warapp-mcp/issues/1090)) ([a970aef](https://github.com/chrischall/warapp-mcp/commit/a970aef2e43e77cc89e59d58b8c0f6a26ee8e393))
+* **my-games:** a game my seat has left never reads as waiting on others; every game says where it stands ([#1088](https://github.com/chrischall/warapp-mcp/issues/1088)) ([64ecdd2](https://github.com/chrischall/warapp-mcp/commit/64ecdd2ce9f0c1d0c57fae479285bdabbe5c7531))
+
 ## [0.43.1](https://github.com/chrischall/warapp-mcp/compare/v0.43.0...v0.43.1) (2026-12-13)
 
 
