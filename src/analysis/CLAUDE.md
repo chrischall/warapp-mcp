@@ -1310,7 +1310,15 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   my own orders on a turn are measurements (`measureOrders`): `warapp_submit_turn` caches the
   deploys and moves it sent beside the boards, and `boardHistory` attaches them as
   `TurnBoard.orders` (orders sent from the web client stay unknown, which changes nothing;
-  `warapp_uncommit_turn` drops the turn's cached orders once the withdrawal is confirmed; #271: a failed
+  `warapp_uncommit_turn` drops the turn's cached orders once the withdrawal is confirmed; #1089: what a hold of mine
+  killed as it fell is added back only beyond what the taker's stacks beside it that left view can have lost
+  (`absorbedKills`: what `observeSigned`'s `hiddenLeft` keeps of each stack in view before and hidden now, once all the
+  turn's captures, neutrals included, took their survivors out of the sources in view and then out of them; each army
+  answers once) — no shrink of theirs was read, so the dead had become new income, and `ObservedTurn.absorbed`
+  keeps them in `high` only. On 29 finished free-for-alls (983 estimates) it changed 46, 35 of them closer to the truth
+  (those 46: 2.16× → 1.63×); top earners 0.914× → 0.907×, the others 1.890× → 1.857×. Owner decision 2026-12-14: shipped
+  though #731's gate (the top earners' mean must not fall) misses by 0.007, since it corrects an over-read; golden
+  unchanged; #271: a failed
   attack on a hold of mine — my loss there needs at least loss ÷ the offensive kill rate attackers, luck
   included, all from its stacks beside it at the start of the turn without Multi-Attack — bounds that
   turn's deploy from below when it is the only other player beside the hold and every neighbour was in

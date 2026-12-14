@@ -823,7 +823,7 @@ export function observeDeploy(
   rates: PlannerSettings = {},
   context: ObserveContext = {},
 ): DeployObservation {
-  const { signed: _signed, ...o } = observeSigned(g, board, previous, playerId, rates, context);
+  const { signed: _signed, hiddenLeft: _hiddenLeft, ...o } = observeSigned(g, board, previous, playerId, rates, context);
   return o;
 }
 
@@ -838,7 +838,7 @@ export function observeSigned(
   playerId: number,
   rates: PlannerSettings = {},
   context: ObserveContext = {},
-): DeployObservation & { signed: number } {
+): DeployObservation & { signed: number; hiddenLeft: ReadonlyMap<number, number> } {
   const before = new Map(previous.territories.map((t) => [t.territoryId, t]));
   let total = 0;
   /** What `low` and `high` differ from `total` by. */
@@ -1114,6 +1114,7 @@ export function observeSigned(
     stacks,
     deploy: Math.max(0, total, floor),
     signed: total,
+    hiddenLeft,
     counted,
     captured,
     fromFog,

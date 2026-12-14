@@ -254,6 +254,11 @@ export interface ObservedTurn {
    */
   measured: number;
   /**
+   * #1089: what a fallen hold of mine killed that its stacks now out of view account for ({@link absorbedKills}):
+   * left out of `measured` and `losses`, counted only in `high`. Absent at 0.
+   */
+  absorbed?: number;
+  /**
    * Bonuses it visibly held in full on the earlier board of which the later one shows a member
    * held by someone else: visibly broken (#119: only that lowers a carried income).
    */
@@ -902,7 +907,7 @@ function visiblyBroken(g: MapGraph, before: BoardState, after: BoardState, playe
  * - a hold of mine that fell to it: its defenders were my armies there plus what I deployed there
  *   less what I sent out of it; the board reading priced the capture at the guard (#123, the
  *   least I may have left), so the difference in what they killed (at the defensive kill rate)
- *   is the correction;
+ *   is the correction (less what its stacks now out of view absorbed: {@link absorbedKills}, #1089);
  * - its failed attack on a hold of mine ({@link attacksOnMyHolds}): what it lost there — the board
  *   reads that loss as a shrink, so it counts back.
  * Kill counts are straight-rounded expectations: luck can move them.
@@ -917,6 +922,28 @@ export function measureOrders(
   settings: PlannerSettings = {},
 ): number {
   const offensive = settings.offensiveKillRate ?? DEFAULT_OFFENSIVE_KILL_RATE;
+  // My failed attacks (a source that fell this turn may have been taken before my attack ran: not
+  // measured): the same count the planner's single-turn reading uses (#226, failedAttackKills).
+  let measured = 0;
+  for (const k of failedAttackKills(g, before, after, me, playerId, orders, { offensiveKillRate: offensive }).values()) measured += k;
+  for (const h of fallenHolds(g, before, after, me, playerId, orders, settings)) measured += h.kills;
+  for (const a of attacksOnMyHolds(g, before, after, me, orders, settings)) if (a.attacker === playerId) measured += a.attackerLoss;
+  return measured;
+}
+
+/**
+ * My holds that fell to `playerId`, in id order, with what my defenders killed beyond the guard the board reading
+ * priced (`kills`; my orders say how many stood there).
+ */
+function fallenHolds(
+  g: MapGraph,
+  before: BoardState,
+  after: BoardState,
+  me: number,
+  playerId: number,
+  orders: MyOrders,
+  settings: PlannerSettings,
+): { territoryId: number; kills: number }[] {
   const defensive = settings.defensiveKillRate ?? DEFAULT_DEFENSIVE_KILL_RATE;
   const guard = (settings.oneArmyStandsGuard ?? true) ? 1 : 0;
   const was = new Map(before.territories.map((t) => [t.territoryId, t]));
@@ -926,20 +953,43 @@ export function measureOrders(
   for (const d of orders.deploys) deployed.set(d.territoryId, (deployed.get(d.territoryId) ?? 0) + Math.max(0, d.armies));
   const sent = new Map<number, number>();
   for (const m of orders.moves) sent.set(m.from, (sent.get(m.from) ?? 0) + Math.max(0, m.armies));
-  // My failed attacks (a source that fell this turn may have been taken before my attack ran: not
-  // measured): the same count the planner's single-turn reading uses (#226, failedAttackKills).
-  let measured = 0;
-  for (const k of failedAttackKills(g, before, after, me, playerId, orders, { offensiveKillRate: offensive }).values()) measured += k;
-  const ids = [...new Set(after.territories.map((t) => t.territoryId))].sort(byNum);
-  for (const id of ids) {
+  const out: { territoryId: number; kills: number }[] = [];
+  for (const id of [...now.keys()].sort(byNum)) {
     if (!g.territoryById.has(id)) continue;
     const b = visibleState(was.get(id));
     if (!owns(b, me) || !owns(visibleState(now.get(id)), playerId)) continue;
     const defenders = Math.max(0, b!.armies! + (deployed.get(id) ?? 0) - (sent.get(id) ?? 0));
-    measured += straightKills(defenders, defensive) - straightKills(Math.min(b!.armies!, guard), defensive);
+    out.push({
+      territoryId: id,
+      kills: straightKills(defenders, defensive) - straightKills(Math.min(b!.armies!, guard), defensive),
+    });
   }
-  for (const a of attacksOnMyHolds(g, before, after, me, orders, settings)) if (a.attacker === playerId) measured += a.attackerLoss;
-  return measured;
+  return out;
+}
+
+/**
+ * #1089: of what my fallen holds killed, the part `playerId`'s stacks beside them that left view can have lost.
+ * {@link measureOrders} adds the kills back because the board reads them as those stacks' shrink; a stack in view
+ * before and hidden now shows no shrink (losing the hold took my sight of it), so adding its dead back counts them as
+ * new armies. `hiddenLeft` is what `observeSigned` left of each such stack once the turn's captures, the neutrals
+ * included, took their survivors out of them (and out of the sources in view first); each army answers for one dead at
+ * most, whatever holds it borders. What they cannot cover still counts. Only the high reading keeps the rest: had the
+ * stacks stayed put, the dead were deployed.
+ */
+function absorbedKills(g: MapGraph, holds: readonly { territoryId: number; kills: number }[], hiddenLeft: ReadonlyMap<number, number>): number {
+  const left = new Map(hiddenLeft);
+  let absorbed = 0;
+  for (const h of holds) {
+    let dead = h.kills;
+    for (const n of [...neighborsOf(g, h.territoryId)].sort(byNum)) {
+      const take = Math.min(left.get(n) ?? 0, dead);
+      if (take <= 0) continue;
+      left.set(n, left.get(n)! - take);
+      dead -= take;
+      absorbed += take;
+    }
+  }
+  return absorbed;
 }
 
 /** A hold of mine that lost armies my orders do not explain: an attack on it that failed (#123 review). */
@@ -1562,7 +1612,7 @@ export function incomeJump(
       fromMe = {
         territories: [...taken].sort((a, b) => a - b),
         armies: taken.reduce((s, id) => s + (now.ids.get(id) ?? 0), 0),
-        guardPriced: !x.measured && taken.some((id) => x.emptied.includes(id)),
+        guardPriced: !x.measured && !x.absorbed && taken.some((id) => x.emptied.includes(id)),
         low: x.low,
         high: x.high,
       };
@@ -1840,7 +1890,7 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
       const net = change.net;
       // My own orders that turn, when known, are measurements (#119).
       const orders = ordersOn.get(from);
-      const measured = orders ? measureOrders(g, before, after, me, playerId, orders, settings) : 0;
+      const inFull = orders ? measureOrders(g, before, after, me, playerId, orders, settings) : 0;
       // The same context the board-only reading used (#123): without `most`, the surplus on a
       // reinforced capture would be read as a move out of the fog again.
       const expected = e.observation.expected;
@@ -1854,10 +1904,14 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
         // #418: a Bomb it may have played halves a capture's defenders before the proof reads them.
         ...(bombPossibleOn(settings, from) ? { bomb: true } : {}),
       };
-      const { signed, ...o } =
+      // #1089: less the dead its stacks now out of view account for: no shrink of theirs was read.
+      const fallen = orders ? fallenHolds(g, before, after, me, playerId, orders, settings) : [];
+      const absorbed = fallen.length ? absorbedKills(g, fallen, observeSigned(g, after, before, playerId, settings, context).hiddenLeft) : 0;
+      const measured = inFull - absorbed;
+      const { signed, hiddenLeft: _hiddenLeft, ...o } =
         expected !== null && carriedSoFar > expected
           ? observeSigned(g, after, before, playerId, settings, context)
-          : { ...e.observation, signed: e.observedRaw! };
+          : { ...e.observation, signed: e.observedRaw!, hiddenLeft: undefined };
       // #271 (1): a failed attack on a hold of mine bounds its deploy from below, fog or not.
       const repelled = orders ? repelledFloor(g, before, after, me, playerId, orders, settings, guard, bombPossibleOn(settings, from)) : null;
       // #418: a capture with every source army in view proves a minimum deploy (my orders known: one
@@ -1876,7 +1930,7 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
       const losses = Math.max(0, change.losses + measured);
       // #123: with my orders known, what stood on an emptied capture is measured: no high reading.
       const low = Math.max(0, o.low + measured, floor);
-      const high = Math.max(raw, o.high + measured - (orders ? o.emptiedHigh : 0));
+      const high = Math.max(raw, o.high + inFull - (orders ? o.emptiedHigh : 0));
       const seenObserved = Math.min(raw, e.observedCap!);
       const broken = visiblyBroken(g, before, after, playerId);
       // #418: did I lead it on the board read?
@@ -1904,6 +1958,7 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
         raw,
         ...(context.expected !== undefined ? { expected: context.expected } : {}),
         measured,
+        ...(absorbed ? { absorbed } : {}),
         broken: broken.map((b) => b.id),
         brokenValue: broken.reduce((sum, b) => sum + b.value, 0),
         cap: e.observedCap!,
@@ -2118,6 +2173,11 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
       notes.push(
         `My own orders on turn ${measuredTurns.map((x) => `${x.from} (${x.measured > 0 ? '+' : ''}${x.measured})`).join(', ')} count as measurements: the defenders my failed attacks killed, and what a hold of mine that fell really killed.`,
       );
+    const absorbedTurns = observed.filter((x) => x.absorbed);
+    if (absorbedTurns.length)
+      notes.push(
+        `A hold of mine that fell on turn ${absorbedTurns.map((x) => `${x.from} (${x.absorbed})`).join(', ')} killed armies of its stacks that then left view: those dead are not read as a deploy, only in the high figure (#1089).`,
+      );
     // #271 (1): its failed attacks on my holds, each a bound on that turn's deploy.
     for (const x of observed.filter((x) => (x.repelledFloor ?? 0) > 0)) {
       const r = x.repelled!;
@@ -2170,7 +2230,7 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
       notes.push(
         `Growth next to the fog beyond twice what it was expected to deploy, on turn ${span(fogGrowthTurns)}: read as stacks that walked in from the fog, not income; it may be income the fog hides, the high figure.`,
       );
-    const emptiedTurns = observed.filter((x) => x.emptied.length && !x.measured);
+    const emptiedTurns = observed.filter((x) => x.emptied.length && !x.measured && !x.absorbed);
     if (emptiedTurns.length)
       notes.push(
         `Captures from me on turn ${span(emptiedTurns)} priced at the guard I may have left (my orders that turn are unknown); had my stack stood there, the high figure.`,
