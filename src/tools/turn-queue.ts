@@ -276,6 +276,51 @@ async function readDiplomacy(ctx: LiveContext, feed: Promise<Game>): Promise<Rec
 }
 
 /** The answer's one-line pointer to {@link QUEUE_NOTE}, which is in the description (owner, 2026-12-04: 1,811 characters, a third of each answer). */
+/** #1088: at most this many games my seat has left are listed in the queue's `out` (the rest counted in `outMore`). */
+export const MAX_OUT_LISTED = 20;
+
+/** #1088: why a game asked for by id is not in the queue. */
+export type NotWaitingReason =
+  | { phase: 'playing'; reason: 'committed' }
+  | { phase: 'lobby' }
+  | { phase: 'out'; state: string }
+  | { phase: 'ended' }
+  | { phase: 'not-listed' };
+
+/**
+ * #1088: per game id asked for and not waiting on me, where it stands: in play but committed (or not my turn), a lobby,
+ * my seat out (its state) while the others play on, over, or not in the game list at all.
+ */
+export function notWaitingWhy(ids: readonly number[], summary: readonly MyGame[], rawById: ReadonlyMap<number, RawMyGame>): Record<string, NotWaitingReason> {
+  const byId = new Map(summary.map((g) => [g.id, g]));
+  const out: Record<string, NotWaitingReason> = {};
+  for (const id of ids) {
+    const g = byId.get(id);
+    if (g?.phase === 'out') out[id] = { phase: 'out', state: g.out ?? 'left' };
+    else if (g?.phase === 'lobby') out[id] = { phase: 'lobby' };
+    else if (g) out[id] = { phase: 'playing', reason: 'committed' };
+    else if (rawById.get(id) && isFinished(rawById.get(id)!)) out[id] = { phase: 'ended' };
+    else out[id] = { phase: 'not-listed' };
+  }
+  return out;
+}
+
+/**
+ * #1088: the games my seat has left (surrendered, booted, eliminated) while the others play on — never in the queue, so a
+ * play loop reading only the queue would otherwise not see that it is out of them. `{}` when there are none.
+ */
+export function outGamesView(summary: readonly MyGame[]): Record<string, unknown> {
+  const gone = summary.filter((g) => g.phase === 'out');
+  if (!gone.length) return {};
+  return {
+    out: gone.slice(0, MAX_OUT_LISTED).map((g) => ({ id: g.id, turn: g.turn, state: g.out ?? 'left' })),
+    ...(gone.length > MAX_OUT_LISTED ? { outMore: gone.length - MAX_OUT_LISTED } : {}),
+    outNote:
+      'Games my seat has left while the others play on (`state`: surrendered, booted, eliminated): no turn of mine comes in them, ' +
+      'whoever the game still waits on. warapp_get_game says how (`howLost`).',
+  };
+}
+
 export const QUEUE_NOTE_POINTER = "Each brief's fields are explained in this tool's description (its field guide).";
 
 /** The note the answer carries — as its field guide in the tool's description, the answer holding {@link QUEUE_NOTE_POINTER}. */
@@ -298,7 +343,9 @@ export const QUEUE_NOTE =
   'capture every turn assumed; pieces UNVERIFIED live; warapp_get_game `cards.pieces` has the figures). A plan past its timeout is stopped: it starts no further war.app request (one already sent ' +
   'finishes). A brief over ' +
   `${MAX_BRIEF_CHARS} characters is cut (\`cut\` names the parts, each list's \`…More\` counts the rest). more: waiting ` +
-  'games left for another call (pass them as game_ids).';
+  'games left for another call (pass them as game_ids). out (#1088): the games my seat has left (surrendered, booted, ' +
+  'eliminated) while the others play on — no turn of mine comes there, whoever they wait on. notWaitingWhy: for each ' +
+  'game_ids entry not in the queue, its phase (playing and committed, lobby, out with my state, ended, not-listed).';
 
 const queueAnswer = (answer: Rec) => respond(undefined, ['compact'], () => answer);
 
@@ -418,6 +465,9 @@ async function runTurnQueue(ctx: LiveContext, opts: { env?: EnvSource }, args: T
   const wanted = game_ids ? new Set(game_ids) : undefined;
   const waiting = queueOrder(summary.filter((g) => g.waitingOnYou && (!wanted || wanted.has(g.id))));
   const notWaiting = game_ids ? game_ids.filter((id) => !waiting.some((g) => g.id === id)) : [];
+  // #1088: why each asked-for game is not in the queue, and the games my seat has left while the others play on.
+  const whyNot = notWaiting.length ? notWaitingWhy(notWaiting, summary, rawById) : undefined;
+  const outView = outGamesView(summary);
   // The account read (usually cached by the list read) is bounded too: without it notes and outlooks are not read.
   const tokenAbort = new AbortController();
   const token = ctx.dataDir
@@ -550,7 +600,8 @@ async function runTurnQueue(ctx: LiveContext, opts: { env?: EnvSource }, args: T
     ...(more.length ? { more } : {}),
     ...(outOfTime ? { outOfTime: true } : {}),
     ...(cancelled ? { cancelled: true } : {}),
-    ...(notWaiting.length ? { notWaiting } : {}),
+    ...(notWaiting.length ? { notWaiting, notWaitingWhy: whyNot } : {}),
+    ...outView,
     listed: raw.length,
     complete: !partial,
     queueNote: QUEUE_NOTE_POINTER,

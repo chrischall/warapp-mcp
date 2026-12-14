@@ -107,7 +107,7 @@ describe('warapp_my_games view "triage" (#791)', () => {
     expect(rowsOf(p)).toEqual([
       { id: 3001, turn: 7, waiting: true, bootMinutes: 240, bootSoon: true, left: 2 },
       // Unread private chat comes next, as in the default view.
-      { id: 3004, turn: null, state: 'WaitingForPlayers', left: 2, unread: ['private'] },
+      { id: 3004, turn: null, state: 'WaitingForPlayers', phase: 'lobby', left: 2, unread: ['private'] },
       { id: 3002, turn: 4, left: 2, unread: ['public'] },
       { id: 3003, turn: 10, left: 2 },
     ]);

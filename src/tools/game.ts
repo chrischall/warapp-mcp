@@ -9,13 +9,13 @@ import { callScoped } from './game-refresh.js';
 import { isStaticSeat } from '../analysis/static-seats.js';
 import { recordFinalResult } from '../outlook-log.js';
 import { historyWindow, type HistoryWindow } from '../history-window.js';
-import { historyReport } from '../trend.js';
+import { historyReport, readCachedPlayer } from '../trend.js';
 import { currentTurn, gameIdArg, mapSummary, readAnnotations, respond, turnsCompleted, untrustedDescription, viewArg } from './common.js';
 import { resolveView } from '@chrischall/mcp-utils';
 import type { CardStateRead } from './card-state-view.js';
 import { lookupMeta } from './hints.js';
 import { lossReport } from './how-lost.js';
-import { END_STATS_NOTE, endOfGame, finishedAccount, type EndOfGameResult } from './end-of-game.js';
+import { collectedOf, END_STATS_NOTE, endOfGame, finishedAccount, gameStanding, type EndOfGameResult } from './end-of-game.js';
 import { foldFinished, type FinishedFold } from './profile-hook.js';
 import { NO_BOOT_MINUTES } from './boot-player.js';
 import { leaverClocks } from './leaver-clocks.js';
@@ -78,6 +78,35 @@ function listedPlayers(game: Game, me: number | undefined): Record<string, unkno
         'waitingOn names every human still to commit, and view "full" lists every seat.',
     },
   };
+}
+
+/** #1088: my seat's states that keep me in a game: playing, or invited to a lobby. */
+const SEAT_IN_STATES: ReadonlySet<string> = new Set(['Playing', 'Invited']);
+
+/** #1088: where a game stands for me (as warapp_my_games' `phase`). */
+export type SeatPhase = 'lobby' | 'playing' | 'out' | 'ended';
+
+/**
+ * #1088: my seat in `game` (`me`, a GameFeed id): its state and the game's phase for me — `ended` once the game is over,
+ * `out` when my seat has left (surrendered, booted, eliminated…) while the others play on, else `lobby` or `playing`.
+ * `undefined` when my seat is not known or not in the game.
+ */
+export function mySeatOf(game: Pick<Game, 'state' | 'players'>, me: number | undefined): { id: number; state: string | null; phase: SeatPhase; note?: string } | undefined {
+  if (me === undefined) return undefined;
+  const seat = game.players.find((p) => p.id === me);
+  if (!seat) return undefined;
+  const state = seat.state ?? null;
+  if (game.state === 'Finished') return { id: me, state, phase: 'ended' };
+  if (state !== null && !SEAT_IN_STATES.has(state))
+    return {
+      id: me,
+      state,
+      phase: 'out',
+      note:
+        `My seat is out (${state}) while the others play on: nothing here waits on me, and \`waitingOn\` names only the ` +
+        'players still in. No turn of mine comes in this game.',
+    };
+  return { id: me, state, phase: game.state === 'WaitingForPlayers' ? 'lobby' : 'playing' };
 }
 
 function compact(game: Game, me?: number, clockOf?: (playerId: number) => SeatClock | undefined, clockUnread?: string) {
@@ -152,6 +181,23 @@ function compact(game: Game, me?: number, clockOf?: (playerId: number) => SeatCl
  * signed-in account).
  */
 
+/**
+ * #1088: my GameFeed id in `game`: the decision log's account, else the board cache's, else the signed-in account (one
+ * InviteToken read at most, usually cached) — only when that account holds a seat here. Never throws.
+ */
+async function seatAccount(
+  game: Pick<Game, 'id' | 'players'>,
+  logged: number | undefined,
+  dir: (() => string) | undefined,
+  identity: (() => Promise<number | undefined>) | undefined,
+): Promise<number | undefined> {
+  const seated = (id: number | undefined) => (id !== undefined && game.players.some((p) => p.id === id) ? id : undefined);
+  if (seated(logged) !== undefined) return logged;
+  const cached = dir ? await readCachedPlayer(dir(), game.id).catch(() => undefined) : undefined;
+  if (seated(cached) !== undefined) return cached;
+  return seated(identity ? await identity().catch(() => undefined) : undefined);
+}
+
 export function registerGameTool(
   server: McpServer,
   client: WarappClient,
@@ -171,7 +217,10 @@ export function registerGameTool(
       title: 'Get a war.app (Warzone) game',
       description: untrustedDescription(
         'Look up one war.app (Warzone) multiplayer game by id: its state (lobby, distributing, playing, finished), ' +
-          'the turn being played (`turn`; `turnsCompleted` counts the finished ones), the players (`staticSeat`: out, no AI on the seat, its land read as neutral) and who has committed orders (who the game is waiting on; ' +
+          'the turn being played (`turn`; `turnsCompleted` counts the finished ones), my seat (`mySeat`, #1088: its state and ' +
+          '`phase` — `playing`, `lobby`, `out` when my seat has left (surrendered, booted, eliminated) while the others play on, ' +
+          'so nothing waits on me and `waitingOn` names only them, or `ended` with `collected`: its history and stats kept on ' +
+          'this machine), the players (`staticSeat`: out, no AI on the seat, its land read as neutral) and who has committed orders (who the game is waiting on; ' +
           `over ${MAX_LISTED_PLAYERS} seats compact lists the first ${MAX_LISTED_PLAYERS} still playing, mine too, and \`playersOmitted\` counts the rest by state, ` +
           '`waitingOn` still naming every human to commit), and a digest of ' +
           'its settings — fog, kill rates, luck, rounding, base income, army cap, enabled cards — plus which map it ' +
@@ -279,6 +328,7 @@ export function registerGameTool(
       let fold: FinishedFold | undefined;
       let lost: Record<string, unknown> | undefined;
       let end: EndOfGameResult | undefined;
+      let finishedMe: number | undefined;
       if (dir) {
         await recordFinalResult(dir(), game);
         // #274: a game I lost says how, from the boards cached while it was played.
@@ -290,6 +340,7 @@ export function registerGameTool(
         // `include_history` re-runs a failed pass from this read.
         if (game.state === 'Finished') {
           const me = await finishedAccount(dir(), env ?? process.env, game.id, identity);
+          finishedMe = me;
           end = await endOfGame({ client, dataDir: dir(), env: env ?? process.env }, game.id, me, game, include_history ? { history: game, retry: true } : {});
         }
       }
@@ -301,7 +352,15 @@ export function registerGameTool(
       // the decision log's own.
       const log = dir && game.state === 'Playing' ? await readDecisionLog(dir(), game.id).catch(() => undefined) : undefined;
       const turnOrder = log ? await turnOrderFor({ dataDir: dir!(), game, me: log.playerId, log }) : undefined;
+      // #1088: my seat and where the game stands for me, so a game my seat has left never reads as waiting on others.
+      // A finished game's account is the end-of-game pass's (finishedAccount: never read with profiling off, asked at most
+      // once per game); only a game still on asks the signed-in account here.
+      const seat = mySeatOf(game, finishedMe ?? (await seatAccount(game, log?.playerId, dir, game.state === 'Finished' ? undefined : identity)));
+      const collected =
+        seat?.phase === 'ended' && dir ? collectedOf(await gameStanding({ dataDir: dir(), env: env ?? process.env }, seat.id, game.id)) : undefined;
+      const mySeat = seat ? { mySeat: { ...seat, ...(collected !== undefined ? { collected } : {}) } } : {};
       const folded = {
+        ...mySeat,
         ...cardRead,
         ...modsRead,
         ...(turnOrder ? { turnOrder } : {}),
@@ -326,7 +385,11 @@ export function registerGameTool(
       };
       return respond(view, VIEWS, (rung) => {
         // A mega game's unknown turn order is counted, not listed (compactTurnOrder); view "full" keeps it whole.
-        if (rung === 'compact') return { ...compact(game, log?.playerId, clocks.clockOf, clocks.unread), ...folded, ...(turnOrder ? { turnOrder: compactTurnOrder(turnOrder) } : {}), ...historyRead };
+        if (rung === 'compact') {
+          const { game: head, ...rest } = compact(game, log?.playerId, clocks.clockOf, clocks.unread);
+          // #1088: my seat right after the game, before the players and `waitingOn`.
+          return { game: head, ...mySeat, ...rest, ...folded, ...(turnOrder ? { turnOrder: compactTurnOrder(turnOrder) } : {}), ...historyRead };
+        }
         // The history is for the server to store and analyse (the end-of-game pass reads it whole); the model gets its
         // summary (`historyRead`) unless it asks for the turns themselves with view "raw" (owner, 2026-12-01).
         if (rung === 'full') {

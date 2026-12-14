@@ -971,6 +971,17 @@ export async function gameStanding(deps: Pick<EndOfGameDeps, 'dataDir' | 'env'>,
   }
 }
 
+/**
+ * #1088: whether a finished game's history and end-of-game stats are kept on this machine: its record captured them, or
+ * its pass ran and the record was since pruned (the stores it fed keep them); `false` when the pass has not run, failed or
+ * its record does not parse; `null` when nothing can be told (no data directory, profiling off).
+ */
+export function collectedOf(s: GameStanding): boolean | null {
+  if (s.state === 'unknown') return null;
+  if (s.state === 'processed-record-pruned') return true;
+  return s.state === 'recorded' && s.status === 'captured';
+}
+
 /** Whether `reread` names a game in this standing. */
 function rereadWanted(s: GameStanding, scope: RereadScope): boolean {
   if (s.state === 'processed-record-pruned') return scope === 'all';

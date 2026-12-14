@@ -21,7 +21,7 @@ import { readAnnotations, respond, untrustedDescription, untrustedText, WARAPP_U
 import { canonicalMeta } from './hints.js';
 import { picksReader, type LiveContext } from './live-context.js';
 import { holdsSeat, playerStateName } from '../player-states.js';
-import { sweepFinished } from './end-of-game.js';
+import { collectedOf, gameStanding, sweepFinished } from './end-of-game.js';
 import { accountUnknown } from './write-kit.js';
 import { SURRENDER_MEMO_TTL_MS, type GameFacts } from './game-facts.js';
 import { rememberPace } from './pace.js';
@@ -141,6 +141,9 @@ export function triageRow(
     turn: g.turn,
     ...(g.state !== 'Playing' ? { state: g.state } : {}),
     ...(g.out ? { out: g.out } : {}),
+    // #1088: a lobby, a game my seat has left, or one that is over says so; a game I play in needs no word.
+    ...(g.phase !== 'playing' ? { phase: g.phase } : {}),
+    ...(g.ended ? { ended: g.ended } : {}),
     ...(g.waitingOnYou ? { waiting: true } : {}),
     ...(surrenderOwed(g.surrenderPending) ? { surrenderOwed: true } : {}),
     ...(left !== undefined && left !== null ? { bootMinutes: left, ...(g.boot?.soon ? { bootSoon: true } : {}) } : {}),
@@ -152,6 +155,19 @@ export function triageRow(
   };
 }
 
+/**
+ * #1088: each ended game's `ended.collected` — its history and end-of-game stats kept on this machine — from this server's
+ * state alone (no request); left as it is without a data directory or the account.
+ */
+export async function withCollected(games: MyGame[], dataDir: string | undefined, env: EnvSource, me: number | undefined): Promise<MyGame[]> {
+  if (!dataDir || me === undefined || !games.some((g) => g.ended)) return games;
+  return Promise.all(
+    games.map(async (g) =>
+      g.ended ? { ...g, ended: { ...g.ended, collected: collectedOf(await gameStanding({ dataDir, env }, me, g.id)) } } : g,
+    ),
+  );
+}
+
 /** The note the triage view carries. */
 export const TRIAGE_NOTE =
   'One row per game: turn; waiting (your turn); surrenderOwed (a surrender waits on your acceptance); bootMinutes (your time ' +
@@ -160,7 +176,8 @@ export const TRIAGE_NOTE =
   "on this machine: its turn, your income and the strongest opponent side's estimate with its range) and surrenderLine (on that " +
   'plan, under the advice-only surrender line: crossed, turns below, thin: a thin read, not judged); note (the first 80 characters of your own strategy note ' +
   'for the game, warapp_set_game_note; warapp_plan_turn shows it whole); out (#990: my seat has left the game — its state; ' +
-  'listed only with include_out, last, its plan `stale` and no surrenderLine). A field left out: none, or nothing stored.';
+  'listed only with include_out, last, its plan `stale` and no surrenderLine); phase (#1088, when not `playing`: `lobby`, `out` — ' +
+  'my seat has left while the others play on — or `ended`, with `ended.closed` and `ended.collected`). A field left out: none, or nothing stored.';
 
 /** #791: whether a game passes `waiting_only` / `unread_only` (both given: either). No filter: every game. */
 function passes(waiting: boolean, unread: boolean, waitingOnly?: boolean, unreadOnly?: boolean): boolean {
@@ -390,6 +407,10 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
           'game or any write of yours reads them again); warapp_accept_surrender always reads fresh. ' +
           'A game your seat has left while it goes on (surrendered, booted, eliminated) carries `out` (your seat\'s state), ' +
           'comes last and is counted in `outGames`; triage leaves it out unless `include_out` (`outLeftOut`). ' +
+          '#1088: every game carries `phase`, one of `lobby` (not started), `playing` (in play, my seat still in), `out` ' +
+          '(my seat has left while the others play on: nothing waits on me) and `ended` (the game is over), and an ended game ' +
+          '`ended`: `closed` (the app\'s My Games no longer shows it; warapp_close_finished_game closes it) and `collected` ' +
+          '(its end-of-game pass kept its history and stats on this machine; null when that cannot be told). ' +
           'Finished games are left out unless ' +
           '`include_finished` (`finishedLeftOut` counts them). `listed` is how many games war.app returned and ' +
           '`complete` false (with a `warning`) means the list may be partial. Use the id with the other warapp tools. ' +
@@ -408,7 +429,8 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
               'surrenderOwed, bootMinutes/bootSoon, players left, unread channels, and from the last plan this server stored for ' +
               "the game, read from this machine with no war.app request, your income against the strongest opponent's estimate " +
               'and the surrender line, and the first 80 characters of your strategy note (warapp_set_game_note)), from the same reads as compact. "brief": one line per game — game id — name — "turn N" (or the ' +
-              'state when not being played) — "waiting on you" or "waiting on others", then " — unread private" and ' +
+              'state when not being played) — "waiting on you", "waiting on others", "you are out (<state>), others play on" or ' +
+              '"ended" (", closed" once closed), then " — unread private" and ' +
               '" — unread public, team, group" when war.app shows unread chat there, inside the untrusted-data ' +
               'envelope as data: string[]; "-- none" when there are no games, and a last "-- the list may be ' +
               'partial…" line when it may be. Brief reads no game details, so it says nothing of pending surrenders.',
@@ -448,7 +470,7 @@ export function registerMyGamesTool(server: McpServer, ctx: LiveContext, deps: {
       // #791 item 8: a finished game's strategy note is done with (this server's data only; never throws).
       if (ctx.dataDir && token !== undefined) await dropGameNotes(ctx.dataDir, token, raw.filter(isFinished).map((g) => g.id));
       const kept = include_finished ? raw : raw.filter((g) => !isFinished(g));
-      const summary = summarizeMyGames(kept, me);
+      const summary = await withCollected(summarizeMyGames(kept, me), ctx.dataDir, env, token);
       // #629: the unread-mail check war.app piggybacked on the list's replies (no extra request).
       const mail = mailSignal(ctx.rpc.unreadMail);
       if (view === 'brief') {

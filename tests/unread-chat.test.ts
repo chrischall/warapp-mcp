@@ -104,7 +104,7 @@ type InboxGame = {
 type Inbox = { games: InboxGame[]; quiet: number[]; read: number; next?: string; partial?: boolean } & Record<string, unknown>;
 
 describe('briefGameLine: unread chat from the game list flags', () => {
-  const game = (over: Partial<MyGame> = {}): MyGame => ({ id: 1, name: 'G', state: 'Playing', turn: 3, waitingOnYou: false, players: [], ...over });
+  const game = (over: Partial<MyGame> = {}): MyGame => ({ id: 1, name: 'G', state: 'Playing', turn: 3, waitingOnYou: false, players: [], phase: 'playing', ...over });
   const flags = (over: Partial<NonNullable<MyGame['unreadChat']>> = {}) => ({ public: false, team: false, private: false, group: false, toMe: false, ...over });
 
   it('appends unread private first, then the other unread channels; nothing when clear or unknown', () => {
