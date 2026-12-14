@@ -72,7 +72,7 @@ import { guardOffExposure } from '../analysis/guard-off.js';
 import { plannerSettings } from '../analysis/planner-settings.js';
 import { bonusDelayWarning, type BonusDelay } from '../analysis/bonus-delay.js';
 import { BELOW_PLAN_MIN_SHORT, type HoldOrders, type HoldShortfall } from '../analysis/hold-diff.js';
-import { leaderClaim, leaderReadFor, leaderUncertain, leaderView, withIncomeLeader, type LeaderRead } from '../analysis/leader-read.js';
+import { highestRead, leaderClaim, leaderReadFor, leaderUncertain, leaderView, withIncomeLeader, type LeaderRead } from '../analysis/leader-read.js';
 import { guardCase } from '../analysis/profile.js';
 import { boardStateFromLive, inGameId, inGameOf, playersByInGameId, type LiveTerritory } from '../live.js';
 import { armiesForGold, cityAdvice, cityPurchaseCost, commerceDeploy, commerceRules, goldForArmies, type CommerceDeploy } from '../commerce.js';
@@ -3074,6 +3074,7 @@ async function coalitionFor(
     leader: { playerId: leader, estimate: line.theirIncome },
     ...(uncertain ? { leaderUncertain: uncertain } : {}),
     leaderClaim: leaderClaim(a.leaderRead, leader),
+    highest: highestRead(a.leaderRead),
     opponents: line.opponents!,
     playersLeft: playing.length,
     bordersLeader: beside,

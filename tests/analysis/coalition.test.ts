@@ -93,6 +93,21 @@ describe('coalitionAdvice (#445)', () => {
     expect(says({})).toEqual(none);
   });
 
+  it('a draft to the player the plan reads highest warns first that it may be the real leader; the message and the rest stay', () => {
+    const plain = coalitionAdvice(base())!;
+    const r = coalitionAdvice(base({ highest: [4] }))!;
+    expect(r.drafts.map((d) => d.to)).toEqual([4, 3]);
+    expect(r.drafts[0]!.reasons[0]).toBe(
+      "Check before sending: player 4 has the plan's highest income estimate, so this may propose a truce to the real leader against a weaker player 2.",
+    );
+    expect(r.drafts[1]!.reasons).toEqual(plain.drafts[1]!.reasons);
+    expect(r.drafts[0]!.reasons.slice(1)).toEqual(plain.drafts[0]!.reasons);
+    expect(r.drafts.map((d) => d.draft)).toEqual(plain.drafts.map((d) => d.draft));
+    // The judged player is the plan's highest, alone or tied: no warning.
+    expect(coalitionAdvice(base({ highest: [LEADER] }))).toEqual(plain);
+    expect(coalitionAdvice(base({ highest: [LEADER, 4] }))).toEqual(plain);
+  });
+
   it("#1089: no draft carries an opponent's estimated income", () => {
     for (const d of coalitionAdvice(base())!.drafts) expect(d.draft).not.toMatch(/~|income|\b(30|12|9|8|6)\b/);
   });

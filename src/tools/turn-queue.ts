@@ -275,7 +275,6 @@ async function readDiplomacy(ctx: LiveContext, feed: Promise<Game>): Promise<Rec
   };
 }
 
-/** The answer's one-line pointer to {@link QUEUE_NOTE}, which is in the description (owner, 2026-12-04: 1,811 characters, a third of each answer). */
 /** #1088: at most this many games my seat has left are listed in the queue's `out` (the rest counted in `outMore`). */
 export const MAX_OUT_LISTED = 20;
 
@@ -321,6 +320,7 @@ export function outGamesView(summary: readonly MyGame[]): Record<string, unknown
   };
 }
 
+/** The answer's one-line pointer to {@link QUEUE_NOTE}, which is in the description (owner, 2026-12-04: 1,811 characters, a third of each answer). */
 export const QUEUE_NOTE_POINTER = "Each brief's fields are explained in this tool's description (its field guide).";
 
 /** The note the answer carries — as its field guide in the tool's description, the answer holding {@link QUEUE_NOTE_POINTER}. */

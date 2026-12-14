@@ -259,6 +259,11 @@ export function leaderNote(r: LeaderRead | null | undefined, playerId: number): 
   return why ? ` ${capital(why)}.` : '';
 }
 
+/** The players with the plan's highest income estimate: the one named, or those tied; none with no read. */
+export function highestRead(r: LeaderRead | null | undefined): number[] {
+  return r ? (r.playerId !== null ? [r.playerId] : [...(r.tied ?? [])]) : [];
+}
+
 /**
  * What a message to another player may say of `playerId` (D3, no false statement of fact): that it `leads` only at that tier,
  * that it looks the `strongest` only when its figure is the plan's highest and was read off the board, else `none`.
