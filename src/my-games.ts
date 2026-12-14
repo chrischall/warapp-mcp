@@ -167,6 +167,32 @@ export interface MyGame {
    * nothing waits on me there and a stored plan is from before I left. Absent while I play, am invited, or the game is over.
    */
   out?: string;
+  /**
+   * #1088: where the game stands for me, one of four: `lobby` (not started), `playing` (in play, my seat still in), `out`
+   * (my seat has left — surrendered, booted, eliminated, ended by vote — while the others play on: nothing waits on me),
+   * `ended` (the game is over). {@link gamePhase}.
+   */
+  phase: GamePhase;
+  /**
+   * #1088: an ended game — `closed`: the app's My Games no longer shows it (its Victory / Defeat window was seen,
+   * GameInfo field 20; warapp_close_finished_game closes it); the tool adds `collected` (its end-of-game pass kept
+   * the history and stats on this machine). Absent unless `phase` is `ended`.
+   */
+  ended?: { closed: boolean; collected?: boolean | null };
+}
+
+/** #1088: where a game stands for me. */
+export type GamePhase = 'lobby' | 'playing' | 'out' | 'ended';
+
+/**
+ * #1088: a game's {@link GamePhase} from the list: over when war.app says Finished; else out when my seat's state is
+ * neither playing nor invited (my seat not in the list reads as out too: nothing of mine is in play); else a lobby while it
+ * waits for players; else playing.
+ */
+export function gamePhase(stateCode: number, mySeat: number | undefined): GamePhase {
+  if (stateCode === GAME_FINISHED) return 'ended';
+  if (mySeat === undefined || !SEAT_IN.has(mySeat)) return 'out';
+  return stateCode === GAME_WAITING ? 'lobby' : 'playing';
 }
 
 /** #990: my seat's states that are not "out": still playing, or invited to a lobby. */
@@ -388,6 +414,7 @@ export function summarizeMyGames(games: readonly RawMyGame[], myInGameId: number
     const waitingOnYou = active && me !== undefined && me.stateCode === PLAYER_PLAYING && !me.committed;
     const boot =
       active && me?.stateCode === PLAYER_PLAYING ? bootView(g.boot, waitingOnYou, isOpening(g.stateCode, g.lastTurn)) : undefined;
+    const phase = gamePhase(g.stateCode, me?.stateCode);
     return {
       id: g.id,
       name: g.name,
@@ -402,6 +429,8 @@ export function summarizeMyGames(games: readonly RawMyGame[], myInGameId: number
       unreadChat: unreadChatView(g.unreadChat),
       ...(boot ? { boot } : {}),
       ...(me !== undefined && g.stateCode !== GAME_FINISHED && !SEAT_IN.has(me.stateCode) ? { out: playerStateName(me.stateCode) } : {}),
+      phase,
+      ...(phase === 'ended' ? { ended: { closed: g.seenEndGame === true } } : {}),
     };
   });
   // Waiting on me first — #504: an opening turn close to a boot before the rest, soonest first — then unread
@@ -470,11 +499,19 @@ export function unflaggedFinished(games: readonly RawMyGame[]): number[] {
     .sort((a, b) => a - b);
 }
 
+/** #1088: the brief line's status words. */
+function phaseText(game: MyGame): string {
+  if (game.phase === 'out') return `you are out (${game.out ?? 'left'}), others play on`;
+  if (game.phase === 'ended') return game.ended?.closed ? 'ended, closed' : 'ended';
+  return game.waitingOnYou ? 'waiting on you' : 'waiting on others';
+}
+
 /** The longest line `view: 'brief'` answers (the context-groups contract). */
 const BRIEF_MAX = 120;
 
 /**
- * One brief line, `id — name — <turn N | state> — waiting on you | waiting on others`, then ` — unread private`
+ * One brief line, `id — name — <turn N | state> — waiting on you | waiting on others | you are out (<state>), others
+ * play on | ended[, closed]` (#1088: a game my seat has left never reads "waiting on others"), then ` — unread private`
  * and ` — unread <channels>` from the game list's unread flags (flags, not counts),
  * at most {@link BRIEF_MAX} characters: the name (another player's text) is
  * flattened to one line and shortened first. #852: the game id leads, so two games of one name are told apart,
@@ -489,7 +526,7 @@ export function briefGameLine(game: MyGame): string {
     game.boot?.soon && game.boot.leftMinutes !== null
       ? ` — ${game.boot.openingSoon ? 'opening turn, ' : ''}boot in ${minutesText(game.boot.leftMinutes)}`
       : '';
-  const tail = ` — ${where} — ${game.waitingOnYou ? 'waiting on you' : 'waiting on others'}${soon}${unread}`;
+  const tail = ` — ${where} — ${phaseText(game)}${soon}${unread}`;
   const head = `${game.id} — `;
   const flat = game.name.replace(/\s+/g, ' ').trim() || '(untitled)';
   const room = BRIEF_MAX - head.length - tail.length;

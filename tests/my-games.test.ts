@@ -299,11 +299,15 @@ describe('warapp_my_games', () => {
       // Pace: the synthetic list's 3-day boot, no bank, my turn just begun.
       // #504: turn 2 is an opening turn; with all its time left it is not close to a boot.
       boot: { bootMinutes: 4320, bankedMinutes: 0, allowanceMinutes: 4320, leftMinutes: 4320, opening: true, soon: false },
+      // #1088: in play, my seat still in.
+      phase: 'playing',
       // #317: this fake answers no GameRefresh, so the details are unread: unknown, never "none".
       surrenderPending: null,
     });
-    expect(games[1]).toMatchObject({ state: 'DistributingTerritories', turn: null });
-    expect(games[3]).toMatchObject({ state: 'WaitingForPlayers', turn: null });
+    expect(games[1]).toMatchObject({ state: 'DistributingTerritories', turn: null, phase: 'playing' });
+    expect(games[3]).toMatchObject({ state: 'WaitingForPlayers', turn: null, phase: 'lobby' });
+    // #1088: a game my seat has left while the others play on.
+    expect(games[4]).toMatchObject({ id: 1005, out: 'Eliminated', phase: 'out' });
     expect((games[3]!.players as unknown[])[1]).toEqual({ name: 'Cy', state: 'Invited', committed: false });
     expect(p.waitingOnYou).toBe(2);
 
@@ -351,7 +355,8 @@ describe('warapp_my_games', () => {
       '1004 — Picking — DistributingTerritories — waiting on you',
       '1001 — Committed already — turn 5 — waiting on others',
       '1003 — Lobby — WaitingForPlayers — waiting on others',
-      '1005 — Out of it — turn 10 — waiting on others',
+      // #1088: a game my seat has left never reads "waiting on others".
+      '1005 — Out of it — turn 10 — you are out (Eliminated), others play on',
     ]);
   });
 
@@ -522,7 +527,12 @@ describe('warapp_my_games: the whole list (#260)', () => {
     expect((p.games as Array<{ id: number }>).map((g) => g.id)).not.toContain(1006);
     expect(p).toMatchObject({ count: 5, listed: 6, finishedLeftOut: 1, complete: true });
     const all = payload(await h!.call('warapp_my_games', { include_finished: true }));
-    expect((all.games as Array<{ id: number; state: string }>).find((g) => g.id === 1006)).toMatchObject({ state: 'Finished' });
+    // #1088: over, and (this fake list sets no SeenEndGameWindow) not yet closed; no data dir, so nothing said of collected.
+    expect((all.games as Array<{ id: number; state: string }>).find((g) => g.id === 1006)).toMatchObject({
+      state: 'Finished',
+      phase: 'ended',
+      ended: { closed: false },
+    });
     expect(all).toMatchObject({ count: 6, listed: 6, complete: true });
     expect(all).not.toHaveProperty('finishedLeftOut');
   });
@@ -556,6 +566,7 @@ describe('briefGameLine', () => {
     turn: 3,
     waitingOnYou: false,
     players: [],
+    phase: 'playing',
     ...over,
   });
 
@@ -806,7 +817,7 @@ describe('pace: the boot clock', () => {
   });
 
   it('brief names a boot under six hours away', () => {
-    const g: MyGame = { id: 1, name: 'G', state: 'Playing', turn: 3, waitingOnYou: true, players: [], boot: bootView(clock({ turnForMs: 40 * H }), true)! };
+    const g: MyGame = { id: 1, name: 'G', state: 'Playing', turn: 3, waitingOnYou: true, players: [], phase: 'playing', boot: bootView(clock({ turnForMs: 40 * H }), true)! };
     expect(briefGameLine(g)).toBe('1 — G — turn 3 — waiting on you — boot in 4h');
     expect(minutesText(2640)).toBe('1d 20h');
     expect(minutesText(45)).toBe('45m');

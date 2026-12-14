@@ -384,6 +384,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   chat. `warapp_my_games`' compact view lists it last and counts `outGames`; its triage view leaves it out (`outLeftOut`)
   unless `include_out`, where the row's stored plan carries `stale: true` and its `surrenderLine` is dropped (nothing acts
   on it now). Brief is unchanged.
+- **Where a game stands for me (#1088).** Every `MyGame` carries `phase` (`gamePhase`): `ended` (war.app says Finished),
+  `out` (my seat neither Playing nor Invited, or not in the list, while the game goes on), `lobby` (WaitingForPlayers),
+  else `playing`; an ended game carries `ended: { closed }` (GameInfo field 20, SeenEndGameWindow: off the app's My Games,
+  what warapp_close_finished_game sets) and, from `withCollected` with a data dir and the account, `collected`
+  (`collectedOf(gameStanding)`: its end-of-game pass captured the history and stats, or ran and its record was pruned;
+  `null` profiling off). The brief line never says "waiting on others" for an out game (`you are out (<state>), others play
+  on`) and says `ended` / `ended, closed`; triage rows carry `phase` when not playing and `ended`. `warapp_get_game` adds
+  `mySeat` right after `game` (`mySeatOf`: id, state, phase, a note when out that `waitingOn` names only the others;
+  `collected` when ended) from the decision log's account, else the board cache's, else the signed-in one when seated.
+  `warapp_turn_queue` lists the out games (`out`, at most `MAX_OUT_LISTED`, `outMore`, `outNote`) and, for `game_ids` not
+  queued, `notWaitingWhy` (playing and committed, lobby, out with the state, ended, not-listed). The bug it fixes: an
+  eliminated seat read as "waiting on others" in the brief line and `waitingOn`, so a turns check reported a game it was out of.
 - **Message ids, reactions as advice, and chat that arrives mid-turn (#996, #991).** `shown()` gives every message its
   `id` (GameMessage field 4, what `warapp_react_to_message` takes), null with `idMissing`: `gamefeed` (a line from
   GameFeed, `ChatLine.fromFeed`, which carries no ids) or `not-in-reply`. The intent `acknowledgement` (a whole message of
