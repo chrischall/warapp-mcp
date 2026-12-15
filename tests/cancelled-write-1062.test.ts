@@ -1,21 +1,43 @@
 // #1062: a write whose call was cancelled — above all one that waited behind a blocked main thread (hosted 0.41.0,
-// 2026-12-11: a cancelled warapp_react_to_message ran once the loop freed) — is refused before anything is sent. The
-// call's own signal (mcp-utils' `currentCallSignal`, which mcp-host's cancel aborts) is stood in for here.
+// 2026-12-11: a cancelled warapp_react_to_message ran once the loop freed) — is refused before anything is sent.
+// mcp-utils' registerWrite makes the check (3.14.0). The cancel here is a real one; the only stand-in is a hook that
+// runs once a write's plan is done, so the cancel lands after the reads, and a count of the executes that ran.
+import { McpToolError, withCallSignal } from '@chrischall/mcp-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
 import { sendAndVerify } from '../src/tools/write-kit.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 
-const call = vi.hoisted(() => ({ signal: undefined as AbortSignal | undefined }));
+const write = vi.hoisted(() => ({ afterPlan: undefined as (() => Promise<void>) | undefined, plans: 0, executes: 0 }));
 vi.mock('@chrischall/mcp-utils', async (original) => {
   const real = await original<typeof import('@chrischall/mcp-utils')>();
-  return { ...real, currentCallSignal: () => call.signal ?? real.currentCallSignal() };
+  type Def = { plan: (...a: unknown[]) => Promise<unknown>; execute: (...a: unknown[]) => Promise<unknown> };
+  const registerWrite = (server: unknown, def: Def, ...rest: unknown[]) =>
+    (real.registerWrite as (...a: unknown[]) => unknown)(
+      server,
+      {
+        ...def,
+        plan: async (...a: unknown[]) => {
+          const planned = await def.plan(...a);
+          write.plans += 1;
+          await write.afterPlan?.();
+          return planned;
+        },
+        execute: (...a: unknown[]) => {
+          write.executes += 1;
+          return def.execute(...a);
+        },
+      },
+      ...rest,
+    );
+  return { ...real, registerWrite };
 });
 
 let h: Harness | undefined;
 afterEach(async () => {
-  call.signal = undefined;
+  write.afterPlan = undefined;
+  write.plans = write.executes = 0;
   await h?.harness.close();
   h = undefined;
 });
@@ -54,40 +76,50 @@ function aborted(): AbortSignal {
 }
 
 describe('#1062: a cancelled write sends nothing', () => {
-  it('refuses a confirm whose call was cancelled, and sends no request', async () => {
-    const s = surrenderServer();
-    h = await liveHarness({ pages: { 'https://war.app/InviteToken': `<p>Your invite token is ${ME}</p>` }, feed: [feedGame()], warapp: s.warapp });
-    const preview = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
-    call.signal = aborted();
-    const r = await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken: preview.confirmToken });
-    expect(r.isError).toBe(true);
-    expect(textOf(r)).toMatch(/cancelled before anything was sent, so nothing changed/);
-    expect(s.sent).toEqual([]);
-  });
+  /** Call `name` down the client's own transport and cancel it, for real, once its plan is done. */
+  async function callThenCancel(name: string, args: Record<string, unknown>): Promise<void> {
+    const transport = (h!.harness.client as unknown as { transport: { send: (m: unknown) => Promise<void> } }).transport;
+    const id = 990002;
+    const planned = write.plans;
+    write.afterPlan = async () => {
+      await transport.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'test' } });
+      await new Promise((r) => setTimeout(r, 20));
+    };
+    await transport.send({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+    await new Promise((r) => setTimeout(r, 200));
+    write.afterPlan = undefined;
+    // The plan ran to its end, so it was the cancel after it that stopped the write.
+    expect(write.plans).toBe(planned + 1);
+  }
 
-  it('spends the token on a cancelled confirm, and its hint says to preview again', async () => {
+  it('never executes a confirmed write cancelled after its plan, and its token is spent', async () => {
     const s = surrenderServer();
     h = await liveHarness({ pages: { 'https://war.app/InviteToken': `<p>Your invite token is ${ME}</p>` }, feed: [feedGame()], warapp: s.warapp });
-    const preview = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
-    call.signal = aborted();
-    const cancelled = await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken: preview.confirmToken });
-    expect(cancelled.isError).toBe(true);
-    expect(textOf(cancelled)).toMatch(/preview it again/);
-    call.signal = undefined;
-    const again = await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken: preview.confirmToken });
+    const { confirmToken } = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
+    await callThenCancel('warapp_surrender', { game_id: GAME_ID, confirmToken });
+    expect(write.executes).toBe(0);
+    expect(s.sent).toEqual([]);
+    const again = await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken });
     expect(textOf(again)).toMatch(/TOKEN_REUSED/);
     expect(s.sent).toEqual([]);
   });
 
-  it('refuses the token-only confirm too (warapp_confirm replays the write under its own call)', async () => {
+  it('never executes the token-only confirm either (warapp_confirm replays the write under its own call)', async () => {
     const s = surrenderServer();
     h = await liveHarness({ pages: { 'https://war.app/InviteToken': `<p>Your invite token is ${ME}</p>` }, feed: [feedGame()], warapp: s.warapp });
-    const preview = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
-    call.signal = aborted();
-    const r = await h.call('warapp_confirm', { confirmToken: preview.confirmToken, expect_tool: 'warapp_surrender' });
-    expect(r.isError).toBe(true);
-    expect(textOf(r)).toMatch(/cancelled before anything was sent/);
+    const { confirmToken } = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
+    await callThenCancel('warapp_confirm', { confirmToken, expect_tool: 'warapp_surrender' });
+    expect(write.executes).toBe(0);
     expect(s.sent).toEqual([]);
+  });
+
+  it('a write not cancelled executes and sends as before', async () => {
+    const s = surrenderServer();
+    h = await liveHarness({ pages: { 'https://war.app/InviteToken': `<p>Your invite token is ${ME}</p>` }, feed: [feedGame()], warapp: s.warapp });
+    const { confirmToken } = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
+    await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken });
+    expect(write.executes).toBe(1);
+    expect(s.sent).toEqual([GAME_ID]);
   });
 
   // A cancel right behind its call (both queued while the loop was blocked) already stops the call at its first read,
@@ -124,11 +156,13 @@ describe('#1062: a cancelled write sends nothing', () => {
       unreadable: () => 'unconfirmed' as const,
       classify: () => 'confirmed' as const,
     };
-    call.signal = aborted();
-    await expect(sendAndVerify(spec)).rejects.toThrow(/cancelled before anything was sent/);
+    const e = (await withCallSignal(aborted(), () => sendAndVerify(spec)).catch((x: unknown) => x)) as McpToolError;
+    expect(e).toBeInstanceOf(McpToolError);
+    expect(e.kind).toBe('not_sent');
+    expect(e.message).toMatch(/cancelled before anything was sent, so nothing changed/);
+    expect(e.hint).toMatch(/preview/i);
     expect(sends).toBe(0);
-    call.signal = new AbortController().signal;
-    await expect(sendAndVerify(spec)).resolves.toBe('confirmed');
+    await expect(withCallSignal(new AbortController().signal, () => sendAndVerify(spec))).resolves.toBe('confirmed');
     expect(sends).toBe(1);
   });
 });

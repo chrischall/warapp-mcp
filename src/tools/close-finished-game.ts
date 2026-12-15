@@ -134,7 +134,7 @@ async function executeBatch(ctx: LiveContext, st: BatchState) {
     } catch (e) {
       if (notSent(e) && rows.size === 0 && id === st.gameIds[0]) {
         throw new McpToolError(`The request was not sent (${failureText(e)}), so nothing changed.`, {
-          kind: 'unknown',
+          kind: 'not_sent',
           hint: 'Fix what stopped it (a signed-in war.app tab open and paired), then confirm the action again.',
         });
       }

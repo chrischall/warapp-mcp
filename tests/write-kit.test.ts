@@ -169,6 +169,7 @@ describe('sendAndVerify: send, classify the failure, read back', () => {
       ),
     );
     expect(e.message).toMatch(/^The request was not sent \(.+\), so nothing changed\.$/);
+    expect((e as McpToolError).kind).toBe('not_sent');
     expect(read).toBe(false);
   });
 
