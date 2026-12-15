@@ -19,11 +19,10 @@
 // Airlift changes nothing here), and luck is resolved at its expectation, as the simulator does.
 
 import type { BoardState } from '../board.js';
-import { COMMANDER_STRENGTH } from './combat.js';
 import type { MapGraph } from './graph.js';
 import { neighborsOf } from './graph.js';
 import { neutralizeSeats } from './static-seats.js';
-import { simTerritories, simulateTurn, type SimOrder, type SimSettings, type SimTerritory } from './turn-sim.js';
+import { simTerritories, simulateTurn, unitsWorth, type SimOrder, type SimSettings, type SimTerritory } from './turn-sim.js';
 
 export interface HoldOrders {
   deploys: readonly { territoryId: number; armies: number }[];
@@ -93,7 +92,7 @@ export function holdsBelowPlan(input: HoldDiffInput): HoldShortfall[] {
     return (id: number) => {
       const t = r.territories.get(id);
       if (!t || t.owner !== me) return 0;
-      return t.armies + (t.commander === me ? COMMANDER_STRENGTH : 0);
+      return t.armies + unitsWorth(t, me, false);
     };
   };
   const planned = standing(input.plan);

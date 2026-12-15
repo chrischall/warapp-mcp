@@ -727,7 +727,7 @@ export function reportTruce(
     const name = r.card
       ? `Diplomacy card with player ${r.player}`
       : ruleOnly(r)
-        ? `Diplomacy 2 alliance with player ${r.player}`
+        ? `${r.mod} alliance with player ${r.player}`
         : `Truce with player ${r.player}${r.agreement ? ` (agreement ${r.agreement})` : ''}`;
     // What enforces it: the Diplomacy 2 mod's alliance (a card enforcing it too lasts longer and is named instead).
     const byMod = r.mod !== undefined && !r.card && !(r.enforcedUntil !== undefined && turnNow !== null && r.enforcedUntil > turnNow + 1);
@@ -762,7 +762,7 @@ export function reportTruce(
       const notice = st === 'notice' && r.endsTurn !== undefined ? ` (in notice${r.noticeBy ? ` given by ${r.noticeBy === 'me' ? 'me' : 'them'}` : ''}: binding until turn ${r.endsTurn})` : '';
       rationale.push(
         enforced && byMod
-          ? `${name}${notice}: the Diplomacy 2 mod's alliance is in effect, so the game skips every attack between player ${r.player} and me this turn — its threat is 0 and no attack on it is planned (T9); ` +
+          ? `${name}${notice}: the ${r.mod} mod's alliance is in effect, so the game skips every attack between player ${r.player} and me this turn — its threat is 0 and no attack on it is planned (T9); ` +
               'either side may enter a break this turn, unseen, that applies at its end, so its stacks still count for next turn\'s look-ahead.'
           : enforced
           ? `${name}${notice}: a Diplomacy card is in effect, so player ${r.player}'s attacks on me do nothing this turn — its threat is 0 and no attack on it is planned (T9)` +
@@ -851,7 +851,7 @@ export function truceBreakLosses(pc: PlanCtx, plan: { deploys: readonly PlannedD
       deploys: [...myDeploys, ...(deploy > 0 ? [{ player: partner, territoryId: from, armies: deploy }] : [])],
       orders: [
         { player: me, orders: myOrders },
-        { player: partner, orders: [{ from, to, armies: (start.get(from)?.armies ?? 0) + deploy, withCommander: true }] },
+        { player: partner, orders: [{ from, to, armies: (start.get(from)?.armies ?? 0) + deploy, withCommander: true, withUnits: true }] },
       ],
       moveOrder: order,
       settings,

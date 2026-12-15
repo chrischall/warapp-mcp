@@ -24,6 +24,8 @@ export const Method = {
   RetrievePrivateMessageHistory: 47,
   RetrieveGameGroupMessageHistory: 48,
   GetGameSettings: 50,
+  /** A mod's own message to its server code (the client's SendGameCustomMessage). Bundle-read, UNVERIFIED live. */
+  GameCustomMessage: 51,
   GetMyGames: 52,
   AcceptGame: 62,
   AcceptOpenSeat: 63,
@@ -434,6 +436,17 @@ export function writeVoteToEndGameParams(w: Writer, p: { gameId: number; vote: b
  */
 export function writeBootPlayerParams(w: Writer, p: { gameId: number; playerId: number }): void {
   w.int32(p.gameId).int32(p.playerId).bool(false);
+}
+
+/**
+ * GameCustomMessage(auth, …) — what a mod's `SendGameCustomMessage` sends to its `Server_GameCustomMessage`. READ
+ * FROM THE CLIENT BUNDLE's writer, NOT VERIFIED LIVE: after the auth block the int32 game id, the int32 mod id, the
+ * per-method "a mod hooks this method" bool (sent true: only a mod with that hook takes a message), then the payload, an
+ * optional string holding the table's XML (`modTableXml`). The reply is an optional string, the table the mod
+ * returned. war.app answers 594 in an archived game.
+ */
+export function writeGameCustomMessageParams(w: Writer, p: { gameId: number; modId: number; payload: string }): void {
+  w.int32(p.gameId).int32(p.modId).bool(true).string(p.payload);
 }
 
 /**
@@ -1271,6 +1284,70 @@ export function writePurchaseOrder(w: Writer, o: PurchaseOrder): void {
   writeOrderBase(w, o.playerId);
 }
 
+const ORDER_TAG_CUSTOM = 23;
+/** The client's caps on a custom order's message and payload (characters). */
+const MAX_CUSTOM_MESSAGE = 512;
+const MAX_CUSTOM_PAYLOAD = 1024;
+
+/** An order only its mod understands: a line of text players see, and a payload the mod's turn hook reads. */
+export interface CustomOrderFields {
+  message: string;
+  payload: string;
+  /** The mod that reads it (the client names it in the order's metadata). */
+  modId: number;
+  /** The gold it costs; none for a free order. */
+  gold?: number;
+  /** The turn phase it runs in (a {@link TurnPhase} number); without one it is sent last. */
+  phase?: number;
+}
+
+const RESOURCE_GOLD = 1;
+
+/**
+ * Encode a custom order (`GameOrderCustom`), as the client writes one a mod adds. READ FROM THE CLIENT BUNDLE's writer,
+ * NOT VERIFIED LIVE: tag 23, the cost (bool false, or bool true and a dict of resource type → int32: gold is 1), the
+ * optional strings message and metadata (`{"ModID":<id>}`), the turn phase (bool false, or bool true and its byte), the
+ * optional string payload, then the order base.
+ */
+export function writeCustomOrder(w: Writer, o: CustomOrderFields & { playerId: number }): void {
+  checkCustomText(o);
+  w.u8(ORDER_TAG_CUSTOM).bool(o.gold !== undefined);
+  if (o.gold !== undefined) w.int32(1).int32(RESOURCE_GOLD).int32(o.gold);
+  w.string(o.message).string(JSON.stringify({ ModID: o.modId })).bool(o.phase !== undefined);
+  if (o.phase !== undefined) w.u8(o.phase);
+  w.string(o.payload);
+  writeOrderBase(w, o.playerId);
+}
+
+function checkCustomText(o: { message: string; payload: string }): void {
+  if (o.message.length > MAX_CUSTOM_MESSAGE) throw new RangeError(`a custom order's message holds at most ${MAX_CUSTOM_MESSAGE} characters`);
+  if (o.payload.length > MAX_CUSTOM_PAYLOAD) throw new RangeError(`a custom order's payload holds at most ${MAX_CUSTOM_PAYLOAD} characters`);
+}
+
+const ORDER_TAG_PLAY_CUSTOM_CARD = 25;
+
+/** A play of a card a mod added to the game. */
+export interface CustomCardPlayFields {
+  /** The card's GUID in my hand. */
+  cardId: string;
+  /** The card's type id in this game (1,000,000 or more). */
+  cardType: number;
+  message: string;
+  payload: string;
+  phase: number;
+}
+
+/**
+ * Encode a play of a mod's card (`GameOrderPlayCardCustom`). READ FROM THE CLIENT BUNDLE's writer, NOT VERIFIED LIVE: tag
+ * 25, int32 card type, the optional strings description, metadata (none: the client keeps map annotations there) and
+ * payload, the turn phase's byte, the card's GUID, then the order base.
+ */
+export function writePlayCustomCardOrder(w: Writer, o: CustomCardPlayFields & { playerId: number }): void {
+  checkCustomText(o);
+  w.u8(ORDER_TAG_PLAY_CUSTOM_CARD).int32(o.cardType).string(o.message).string(null).string(o.payload).u8(o.phase).guid(o.cardId);
+  writeOrderBase(w, o.playerId);
+}
+
 /** A commander an order takes along: its GUID and its owner's in-game id, as the live board reads them. */
 export interface OrderCommander {
   /** The unit's GUID (32 hex digits; dashes allowed). */
@@ -1278,6 +1355,15 @@ export interface OrderCommander {
   /** In-game id of its owner. */
   owner: number;
 }
+
+/** A mod's custom unit an order takes along, written back as the live board reads it. */
+export interface OrderUnit extends OrderCommander {
+  meta: string;
+  health?: number;
+}
+
+/** The special-unit tag of a CustomSpecialUnit: an optional int32 (its health), its metadata, then the GUID and owner. */
+const SPECIAL_UNIT_CUSTOM = 6;
 
 /** The special-unit tag of a Commander (`warlight.shared.Commander`, from the bundle; docs/WEB-PROTOCOL.md). */
 const SPECIAL_UNIT_COMMANDER = 1;
@@ -1295,6 +1381,8 @@ interface AttackTransferOrder {
   attackTeammates?: boolean;
   /** Take this commander along (the client writes it in the order's Armies as a special unit). */
   commander?: OrderCommander;
+  /** Take these custom units along. */
+  units?: readonly OrderUnit[];
 }
 
 /**
@@ -1311,8 +1399,16 @@ export function writeAttackTransferOrder(w: Writer, o: AttackTransferOrder): voi
     // Armies: not fogged, count, then the special units (count byte; each a tag, a GUID, an owner)
     .bool(false)
     .int32(o.armies);
-  if (o.commander) w.u8(1).u8(SPECIAL_UNIT_COMMANDER).guid(o.commander.id).int32(o.commander.owner);
-  else w.u8(0);
+  const units = o.units ?? [];
+  const count = units.length + (o.commander ? 1 : 0);
+  if (count > 255) throw new Error('an order takes at most 255 special units along');
+  w.u8(count);
+  if (o.commander) w.u8(SPECIAL_UNIT_COMMANDER).guid(o.commander.id).int32(o.commander.owner);
+  for (const u of units) {
+    w.u8(SPECIAL_UNIT_CUSTOM).bool(u.health !== undefined);
+    if (u.health !== undefined) w.int32(u.health);
+    w.string(u.meta).guid(u.id).int32(u.owner);
+  }
   w.int32(o.to);
   writeOrderBase(w, o.playerId);
 }
@@ -1485,6 +1581,7 @@ export type TurnOrder =
       byPercent?: boolean;
       attackTeammates?: boolean;
       commander?: OrderCommander;
+      units?: readonly OrderUnit[];
     }
   | (CardPlayFields & {
       kind: 'card';
@@ -1499,7 +1596,10 @@ export type TurnOrder =
     })
   | { kind: 'discard'; cardId: string }
   /** #332: cities to build (a commerce game that allows them). */
-  | { kind: 'purchase'; cities: ReadonlyArray<{ territoryId: number; count: number }> };
+  | { kind: 'purchase'; cities: ReadonlyArray<{ territoryId: number; count: number }> }
+  /** An order of a mod the game runs (a mod plugin builds it, src/mod-sdk.ts). */
+  | (CustomOrderFields & { kind: 'custom' })
+  | (CustomCardPlayFields & { kind: 'custom-card' });
 
 /**
  * The `warlight.shared.TurnPhase` each order runs in. war.app refuses a turn
@@ -1533,6 +1633,11 @@ export const TurnPhase = {
   DiplomacyCards: 75,
   /** Bundle, UNVERIFIED live. */
   SanctionsCards: 80,
+  /**
+   * Not a phase of war.app's: a custom order that names none, which the client's order check skips (bundle, UNVERIFIED
+   * live). It sorts last here, where the client's append puts it.
+   */
+  CustomOrders: 1000,
 } as const;
 
 const CARD_PHASE: Readonly<Record<CardPlayKind, number>> = {
@@ -1557,6 +1662,8 @@ export function turnPhaseOf(o: TurnOrder): number {
   if (o.kind === 'move') return TurnPhase.Attacks;
   if (o.kind === 'discard') return TurnPhase.Discards;
   if (o.kind === 'purchase') return TurnPhase.Purchases;
+  if (o.kind === 'custom') return o.phase ?? TurnPhase.CustomOrders;
+  if (o.kind === 'custom-card') return o.phase;
   return CARD_PHASE[o.card];
 }
 
@@ -1569,7 +1676,7 @@ export function turnPhaseOf(o: TurnOrder): number {
  * only when its order asks (`beforeMove`, #186; docs/WEB-PROTOCOL.md).
  */
 function compareTurnOrders(a: TurnOrder, b: TurnOrder): number {
-  return turnPhaseOf(a) - turnPhaseOf(b) || Number(a.kind === 'card') - Number(b.kind === 'card');
+  return turnPhaseOf(a) - turnPhaseOf(b) || Number(a.kind.endsWith('card')) - Number(b.kind.endsWith('card'));
 }
 
 /**
@@ -1615,7 +1722,8 @@ function sendOrderSequence(orders: readonly TurnOrder[]): TurnOrder[] {
  * plays (or one written above a chosen move, `beforeMove`, UNVERIFIED live: {@link sendOrderSequence}),
  * then any Blockade plays. The targeted cards (UNVERIFIED live, V9) take the bundle's phases: Spy,
  * Reconnaissance and Surveillance with the early cards (15), Bomb (30), Emergency Blockade (37), Airlift
- * (43) and Gift (47) between the deploys and the moves, Diplomacy (75) and Sanctions (80) last.
+ * (43) and Gift (47) between the deploys and the moves, Diplomacy (75) and Sanctions (80) last. A mod's orders
+ * run in the phase they name; those that name none follow everything.
  */
 export function writeSendOrdersParams(
   w: Writer,
@@ -1635,6 +1743,10 @@ export function writeSendOrdersParams(
       writeDiscardOrder(w, { playerId, cardId: o.cardId });
     } else if (o.kind === 'purchase') {
       writePurchaseOrder(w, { playerId, cities: o.cities });
+    } else if (o.kind === 'custom') {
+      writeCustomOrder(w, { playerId, ...o });
+    } else if (o.kind === 'custom-card') {
+      writePlayCustomCardOrder(w, { playerId, ...o });
     } else if (o.kind === 'deploy') {
       writeDeployOrder(w, { playerId, territoryId: o.territoryId, armies: o.armies });
     } else {

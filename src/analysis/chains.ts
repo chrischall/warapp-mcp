@@ -5,7 +5,8 @@
 // caller picks what matters (stress.ts the most damaging chain, the planner the armies a chain
 // lands on each territory of mine). Pure and deterministic.
 
-import { COMMANDER_STRENGTH, DEFAULT_DEFENSIVE_KILL_RATE, DEFAULT_OFFENSIVE_KILL_RATE, straightKills } from './combat.js';
+import type { UnitCombat } from '../board.js';
+import { battlePower, DEFAULT_DEFENSIVE_KILL_RATE, DEFAULT_OFFENSIVE_KILL_RATE, standing, straightKills, takeDamage } from './combat.js';
 import { neighborsOf, type MapGraph } from './graph.js';
 import type { SimTerritory } from './turn-sim.js';
 
@@ -20,17 +21,15 @@ export interface KillRates {
 }
 
 /** Luck-free: `sent` armies (and a commander, when it goes along) take `t` as it stands. */
-export function breaksLuckFree(sent: number, withCommander: boolean, t: SimTerritory | undefined, rates: KillRates = {}): boolean {
-  if (!t || t.owner === 'unknown' || sent < 0) return false;
+export function breaksLuckFree(sent: number, withCommander: boolean, t: SimTerritory | undefined, rates: KillRates = {}, units: readonly UnitCombat[] = []): boolean {
+  if (!t || t.owner === 'unknown' || sent < 0 || t.wards) return false;
   const off = rates.offensiveKillRate ?? DEFAULT_OFFENSIVE_KILL_RATE;
   const def = rates.defensiveKillRate ?? DEFAULT_DEFENSIVE_KILL_RATE;
-  const power = sent + (withCommander ? COMMANDER_STRENGTH : 0);
-  const defPower = t.armies + (t.commander !== undefined ? COMMANDER_STRENGTH : 0);
-  const kills = straightKills(power, off);
-  const defenceGone = kills >= t.armies && (t.commander === undefined || kills - t.armies >= COMMANDER_STRENGTH);
-  const losses = straightKills(defPower, def);
-  const lives = sent - Math.min(sent, losses) > 0 || (withCommander && losses - sent < COMMANDER_STRENGTH);
-  return defenceGone && lives;
+  const attack = { armies: sent, commander: withCommander, units };
+  const defence = { armies: t.armies, commander: t.commander !== undefined, units: t.units ?? [] };
+  const defenceLeft = takeDamage(defence, straightKills(battlePower(attack, 'attack'), off));
+  const attackLeft = takeDamage(attack, straightKills(battlePower(defence, 'defence'), def));
+  return !standing(defenceLeft) && standing(attackLeft);
 }
 
 /** One attack of a chain, as {@link searchChains} reports it. */
@@ -82,8 +81,8 @@ export function searchChains(o: ChainSearch): void {
       if (!t || !o.hostile(n, t)) continue;
       nodes++;
       const captured = breaksLuckFree(sending, false, t, o);
-      const defPower = t.armies + (t.commander !== undefined ? COMMANDER_STRENGTH : 0);
-      const survivors = sending - Math.min(sending, straightKills(defPower, def));
+      const defence = { armies: t.armies, commander: t.commander !== undefined, units: t.units ?? [] };
+      const survivors = sending - Math.min(sending, straightKills(battlePower(defence, 'defence'), def));
       const p = [...path, n];
       const sd = [...sends, sending];
       o.onAttack({ path: p, sends: sd, sending, captured, survivors });

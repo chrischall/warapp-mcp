@@ -12,7 +12,9 @@
 // class ends with the shared fields GUID, owner (read from the bundle, #61).
 
 import { McpToolError } from '@chrischall/mcp-utils';
-import type { BoardSpecialUnit, BoardState, TerritoryOwner, TerritoryState } from './board.js';
+import type { BoardSpecialUnit, BoardState, TerritoryOwner, TerritoryState, TerritoryWards, UnitCombat } from './board.js';
+import { modPlugin } from './mod-host/registry.js';
+import type { ModWard } from './mod-sdk.js';
 import type { Player } from './normalize.js';
 import type { DecoderReport } from './protocol/bundle.js';
 import type { Reader } from './protocol/codec.js';
@@ -57,11 +59,15 @@ export interface LiveSpecialUnit {
   health?: number;
   /** A custom unit's combat numbers; absent when its metadata does not read. */
   combat?: CustomUnitCombat;
+  /** Armies each territory next to its target loses in an attack it takes part in, from its mod's settings. */
+  splash?: number;
+  /** A custom unit's metadata as it arrived: an order that moves the unit writes it back. Never shown. */
+  meta?: string;
 }
 
 /**
  * What a custom unit fights as, from its metadata, with the client's defaults for a value left out (read from the 6.10
- * bundle, UNVERIFIED live). Shown only: no estimate or plan counts a custom unit (#128).
+ * bundle, UNVERIFIED live). The plan counts it ({@link unitCombatOf}) unless it multiplies its side's power.
  */
 export interface CustomUnitCombat {
   attackPower: number;
@@ -71,6 +77,8 @@ export interface CustomUnitCombat {
   defenseMultiplier?: number;
   /** The damage that kills it; absent for a unit with `health`, which that damage wears down instead. */
   damageToKill?: number;
+  /** It takes damage before the armies with it (`CombatOrder` below 0). */
+  fightsFirst?: true;
 }
 
 /** The longest custom unit name kept (#860). */
@@ -82,11 +90,12 @@ export const MAX_UNIT_NAME = 200;
  * decoded offline through it; UNVERIFIED live. The optional int is the unit's health: the client's mod API answers
  * `Health` from that field and `ModID` from the metadata (#861 read the int as the mod id).
  */
-function customUnitInfo(values: readonly unknown[]): Pick<LiveSpecialUnit, 'name' | 'mod' | 'health' | 'combat'> {
-  const out: Pick<LiveSpecialUnit, 'name' | 'mod' | 'health' | 'combat'> = {};
+function customUnitInfo(values: readonly unknown[]): Pick<LiveSpecialUnit, 'name' | 'mod' | 'health' | 'combat' | 'meta'> {
+  const out: Pick<LiveSpecialUnit, 'name' | 'mod' | 'health' | 'combat' | 'meta'> = {};
   const [health, meta] = values;
   if (Number.isInteger(health)) out.health = health as number;
   if (typeof meta === 'string' && meta.length <= 100_000) {
+    out.meta = meta;
     try {
       const parsed: unknown = JSON.parse(meta);
       const m = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
@@ -104,6 +113,7 @@ function customUnitInfo(values: readonly unknown[]): Pick<LiveSpecialUnit, 'name
 /** The client's values for a custom unit whose metadata leaves one out. */
 const UNIT_POWER = 10;
 const UNIT_DAMAGE_TO_KILL = 10;
+const UNIT_COMBAT_ORDER = 3000;
 
 /** A custom unit's combat numbers; `undefined` when one is present and not a number (better none than a wrong one). */
 function customUnitCombat(m: Record<string, unknown>, hasHealth: boolean): CustomUnitCombat | undefined {
@@ -113,9 +123,10 @@ function customUnitCombat(m: Record<string, unknown>, hasHealth: boolean): Custo
   const attackMultiplier = read('AttackPowerPercentage', 1);
   const defenseMultiplier = read('DefensePowerPercentage', 1);
   const damageToKill = read('DamageToKill', UNIT_DAMAGE_TO_KILL);
+  const order = read('CombatOrder', UNIT_COMBAT_ORDER);
   if (
     attackPower === undefined || defensePower === undefined || attackMultiplier === undefined ||
-    defenseMultiplier === undefined || damageToKill === undefined
+    defenseMultiplier === undefined || damageToKill === undefined || order === undefined
   ) {
     return undefined;
   }
@@ -125,6 +136,7 @@ function customUnitCombat(m: Record<string, unknown>, hasHealth: boolean): Custo
     ...(attackMultiplier !== 1 ? { attackMultiplier } : {}),
     ...(defenseMultiplier !== 1 ? { defenseMultiplier } : {}),
     ...(hasHealth ? {} : { damageToKill }),
+    ...(order < 0 ? { fightsFirst: true as const } : {}),
   };
 }
 
@@ -163,6 +175,13 @@ export interface LiveTerritory {
    * is unchanged.
    */
   cities?: number;
+  /**
+   * Structures mods built here, from the same dict (a mod's key is `c|<mod id>|<its name>`, read from the bundle,
+   * UNVERIFIED live): name (third-party text, not cleaned here) → count. Absent when there are none.
+   */
+  structures?: Record<string, number>;
+  /** What those structures, and the units mods stand here, do to an attack, as the mods' plugins say. */
+  wards?: TerritoryWards;
 }
 
 /** Reads a registered class from the reply (a loaded `WarappBundle`). */
@@ -233,15 +252,24 @@ export function specialUnitFrom(u: unknown): LiveSpecialUnit | undefined {
 /** The structure type of a City in a territory standing's structures dict (`StructureType2`, client 6.08.0.2). */
 export const CITY_STRUCTURE = '1';
 
-/** The cities a territory standing's structures dict (its only dict keyed by strings) holds; 0 without one. */
-function citiesOf(values: readonly unknown[]): number {
+/** What a territory standing's structures dict (its only dict keyed by strings) holds: the cities, and mods' structures by name. */
+function structuresOf(values: readonly unknown[]): Pick<LiveTerritory, 'cities' | 'structures' | 'wards'> {
   for (const v of values) {
     const list = entries(v);
     if (!list?.length || !list.every((e) => typeof e.key === 'string' && typeof e.value === 'number')) continue;
-    const city = list.find((e) => e.key === CITY_STRUCTURE);
-    return typeof city?.value === 'number' && city.value > 0 ? city.value : 0;
+    const built = (list as { key: string; value: number }[]).filter((e) => e.value > 0);
+    const city = built.find((e) => e.key === CITY_STRUCTURE);
+    let wards: TerritoryWards | undefined;
+    const custom = built.flatMap((e) => {
+      const [, mod, name] = /^c\|(\d+)\|(.+)$/s.exec(e.key) ?? [];
+      if (name === undefined) return [];
+      const ward = modPlugin(Number(mod))?.wards?.structures?.[name];
+      if (ward) wards = addWard(wards, ward, e.value);
+      return [[name, e.value] as const];
+    });
+    return { ...(wards ? { wards } : {}), ...(city ? { cities: city.value } : {}), ...(custom.length ? { structures: Object.fromEntries(custom) } : {}) };
   }
-  return 0;
+  return {};
 }
 
 function territoryOf(key: unknown, ts: Obj): LiveTerritory {
@@ -286,8 +314,11 @@ function territoryOf(key: unknown, ts: Obj): LiveTerritory {
   };
   const units = armyFields.find((v): v is unknown[] => Array.isArray(v));
   if (!armiesHidden && units?.length) out.specialUnits = units.map(specialUnitOf);
-  const cities = citiesOf(values);
-  if (cities > 0) out.cities = cities;
+  Object.assign(out, structuresOf(values));
+  for (const u of out.specialUnits ?? []) {
+    const ward = wardOfUnit(u);
+    if (ward) out.wards = addWard(out.wards, ward);
+  }
   return out;
 }
 
@@ -468,6 +499,41 @@ export function ownerOf(t: LiveTerritory, players: ReadonlyMap<number, Player>):
 }
 
 /** The live standing as a BoardState (verified through the bridge). */
+/**
+ * What a custom unit fights as, for the plan and the simulator. `undefined` for one whose numbers do not read, that
+ * multiplies its side's power, or that only wards its territory: no plain sum gives its strength.
+ */
+export function unitCombatOf(u: LiveSpecialUnit): UnitCombat | undefined {
+  const c = u.combat;
+  if (!c || c.attackMultiplier !== undefined || c.defenseMultiplier !== undefined || wardOfUnit(u)) return undefined;
+  const toughness = u.health ?? c.damageToKill;
+  if (toughness === undefined) return undefined;
+  const whole = (n: number) => Math.max(0, Math.round(n));
+  return {
+    attack: whole(c.attackPower),
+    defence: whole(c.defensePower),
+    toughness: whole(toughness),
+    ...(u.health !== undefined ? { wears: true as const } : {}),
+    ...(c.fightsFirst ? { first: true as const } : {}),
+    ...(u.splash ? { splash: u.splash } : {}),
+  };
+}
+
+/** The units of a live territory as the combat arithmetic takes them. */
+export const combatUnits = (units: readonly LiveSpecialUnit[] | undefined): { kind: SpecialUnitKind; combat?: UnitCombat }[] | undefined =>
+  units?.map((u) => {
+    const combat = unitCombatOf(u);
+    return { kind: u.kind, ...(combat ? { combat } : {}) };
+  });
+
+/** The ward a mod's unit is, when its plugin names it one: such a unit never moves and does not fight. */
+export const wardOfUnit = (u: LiveSpecialUnit): ModWard | undefined =>
+  u.kind === 'custom' && u.mod !== undefined && u.name !== undefined ? modPlugin(u.mod)?.wards?.units?.[u.name] : undefined;
+
+/** `wards` with one more of `kind`. */
+export const addWard = (wards: TerritoryWards | undefined, kind: ModWard, count = 1): TerritoryWards =>
+  kind === 'stops-one-attack' ? { ...wards, forts: (wards?.forts ?? 0) + count } : { ...wards, ...(kind === 'no-damage' ? { noDamage: true } : { noCapture: true }) };
+
 export function toBoardState(territories: readonly LiveTerritory[], players: readonly Player[]): BoardState {
   const byInGame = playersByInGameId(players);
   return {
@@ -486,9 +552,11 @@ export function toBoardState(territories: readonly LiveTerritory[], players: rea
           kind: u.kind,
           id: u.id,
           playerId: byInGame.get(u.owner)?.id ?? u.owner,
+          ...(unitCombatOf(u) ? { combat: unitCombatOf(u)! } : {}),
         }));
       }
       if (t.cities) out.cities = t.cities;
+      if (t.wards) out.wards = t.wards;
       return out;
     }),
   };

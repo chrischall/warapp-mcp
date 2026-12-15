@@ -775,10 +775,10 @@ export interface PlanRelation {
   /** D3: a relation that is only a card in effect (no agreement in the ledger). */
   card?: 'Diplomacy';
   /**
-   * T9: the Diplomacy 2 mod's alliance enforces it (src/mod-alliances.ts). With no `agreement`, a relation that is
+   * T9: the alliance of a mod the game runs enforces it, by the mod's name (src/mod-alliances.ts). With no `agreement`, a relation that is
    * only the alliance (every territory of each side covered), ended with it like a card.
    */
-  mod?: 'Diplomacy 2';
+  mod?: string;
   /** The ledger's agreement id, for the report. */
   agreement?: string;
   /** In notice: who gave it. */
@@ -819,8 +819,8 @@ export interface PlanRelationView {
   enforcedUntil?: number;
   /** D3: only a card in effect, no agreement. */
   card?: 'Diplomacy';
-  /** T9: the Diplomacy 2 mod's alliance enforces it. */
-  mod?: 'Diplomacy 2';
+  /** T9: the alliance of this mod enforces it. */
+  mod?: string;
   trust: 'clear' | 'watch';
   flags: TruceWatchReason[];
   endsTurn?: number;

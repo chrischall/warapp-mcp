@@ -14,7 +14,7 @@ import { armiesToTake, COMMANDER_STRENGTH, specialUnitStrength } from '../analys
 import { neighborsOf, type MapGraph } from '../analysis/graph.js';
 import { moveTiming } from '../analysis/move-timing.js';
 import type { PlannerSettings } from '../analysis/plan/shared.js';
-import { inGameOf, OWNER_NEUTRAL, type LiveTerritory } from '../live.js';
+import { combatUnits, inGameOf, OWNER_NEUTRAL, type LiveTerritory } from '../live.js';
 import type { Player } from '../normalize.js';
 import type { MoveMode } from './order-options.js';
 
@@ -106,7 +106,7 @@ export function baitAttackWarning(input: BaitInput): string | undefined {
       .map((s) => ({ id: s.territoryId, moves: (s.armies ?? 0) - guard }))
       .sort((x, y) => y.moves - x.moves || x.id - y.id);
     if (!stacks.length) continue;
-    const defenders = (target.armies ?? 0) + specialUnitStrength(target.specialUnits) + stacks.reduce((n, s) => n + s.moves, 0);
+    const defenders = (target.armies ?? 0) + specialUnitStrength(combatUnits(target.specialUnits)) + stacks.reduce((n, s) => n + s.moves, 0);
     const needs = armiesToTake(defenders, rates);
     if (needs !== null && a.armies >= needs) continue;
     parts.push(

@@ -928,7 +928,7 @@ export function relieveCaptured(
 
 /** #165: with the guard off, one army breaks a bonus on an empty enemy territory next to mine. */
 export function guardOffBreaks(pc: PlanCtx, ps: PlanState, book: DeployBook, hd: Holds, tgt: Targets) {
-  const { g, board, me, allies, reserve, label, bonusName, mineSet, unitsAt, uncounted, guard, chanceOf, noSplit } = pc;
+  const { g, board, me, allies, reserve, label, bonusName, mineSet, commanderOn, uncounted, guard, chanceOf, noSplit } = pc;
   const { rationale, avail, spared, captured, moves, survivorsAt, captureOrder, captureUndo } = ps;
   const { coverOf, gainWith, deploy, roomAt } = book;
   const { conceded, keepFor, twoStepKeep } = hd;
@@ -945,7 +945,7 @@ export function guardOffBreaks(pc: PlanCtx, ps: PlanState, book: DeployBook, hd:
     const empties = guardOffExposure({ graph: g, board, me, friends: allies, deploys: [], moves: [] }).breaks;
     for (const e of empties) {
       const n = e.territoryId;
-      if (captured.has(n) || spared.has(n) || uncounted(n) || unitsAt(n) > 0 || gainWith([n]) < 0) continue;
+      if (captured.has(n) || spared.has(n) || uncounted(n) || commanderOn(n) || gainWith([n]) < 0) continue;
       // B2 (T1): never a truce's covered territory.
       if (pc.truce.noTarget(n)) continue;
       // #240 review: one army is the attack a territory my attacks failed on, its owner reinforcing
@@ -996,7 +996,7 @@ export function leadStrikes(
   strikeStack: StrikeStack | undefined,
 ) {
   const {
-    g, foe, profile, auto, balanced, territories: state, label, bonusName, mine, mineSet, unitsAt, uncounted, defenceAt,
+    g, foe, profile, auto, balanced, territories: state, label, bonusName, mine, mineSet, commanderOn, uncounted, defenceAt,
     bonusTs, rates, chanceOf, costAt, noSplit, armyLead, leadLever, leadText, myCommanders,
   } = pc;
   const { rationale, avail, spared, captured, moves, survivorsAt, captureOrder, captureUndo } = ps;
@@ -1042,7 +1042,7 @@ export function leadStrikes(
             !pc.truce.noTarget(n) &&
             st.armies !== null &&
             !uncounted(n) &&
-            unitsAt(n) === 0
+            !commanderOn(n)
           );
         })
         .map((n) => {

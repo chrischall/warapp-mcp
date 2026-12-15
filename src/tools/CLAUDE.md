@@ -814,9 +814,30 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   unchanged). `truceRelations` passes allies as `modAllies` → enforced T9 relations (`mod: 'Diplomacy 2'`, `ruleOnly` when no
   agreement) with `enforcedUntil` turn + 1 (an unseen break this turn frees the ally next turn); check_plan warns and
   submit_turn refuses an attack on an ally unless `attack_ally`; get_relations / advise_diplomacy carry `modAlliances`
-  (mismatches, notices). Propose/accept/decline go through `SendGameCustomMessage` and a break is a custom order this
-  server cannot encode: mod diplomacy is manual only, no tool sends it. #680: the alliances between two other players
+  (mismatches, notices). Propose/accept/decline are `warapp_mod_diplomacy` (`GameCustomMessage`, 51; the payload is `modTableXml` of
+  the plugin's table; answers read back, a proposal cannot be) and a break is the `break_alliance` order (`alliancesBroken` →
+  `TurnOrder` `custom`, tag 23), sent last, read back after the commit (`allianceBreakReadBack`; a missing one throws) and given back by
+  `myOrdersOf`; a resend without an entered break warns that it drops it. What an alliance mod's data, messages and orders
+  mean is its plugin's `alliances` (`src/mods/diplomacy-2.ts`); core never names the mod. #680: the alliances between two other players
   (`othersAlliances`, by GameFeed id `modPacts`, both mapped) are `mod` pacts, report only (`truceRelations`' `pacts`).
+- **What a mod lets a player do (`src/tools/mod-orders.ts`, the plugins' `actions` and `check`; UNVERIFIED live).** One order kind,
+  `mod`, for submit_turn, check_plan and get_my_orders: `buildModOrders` checks it as the mod's own menu does (enabled by the
+  host, my territory, the card in my hand by its settings' type, the unit limit) and `modOrdersGold` takes its gold out before
+  cities and deploys (`commerceAfter`). Purchases go as `custom` orders (tag 23 with a cost), cards as `custom-card` (tag 25), each in
+  its phase. Read back after the commit (`modOrderReadBack`; a missing one throws). The settings come from the memoised
+  `modSettingsOf`: a turn costs that request only with a `mod` order or a mod that has a `check`. An action's `effect` (a Shield, a Monolith or a dragon
+  stands before the attacks) is put on the board the stress test, the commander check and the headroom read (`withModEffects`); a
+  purchase that appears at the turn's end is not. Core
+  never names a mod id (`tests/mod-plugins.test.ts`). Gold gifts are a message, not an order: `warapp_mod_gift_gold`
+  (`src/tools/mod-gift-gold.ts`), whose proof is the mod's own answer (`realGold`).
+- **`modAdvice` (`src/tools/mod-advice.ts`; warapp_plan_turn, every view; UNVERIFIED live).** The plugins' `advise`, given the plan's own
+  result (`ModAdviceFacts`: sites with what falls by the headroom table, gold, cards, turns to save with `keepsOf` counted), each put
+  through `buildModOrders` first, so what the submit would refuse is never shown; and the attacks my mod units can join. Report only:
+  never in `orders`, and no planner input. No mod that advises: no request.
+- **Mod units and wards.** `unitCombatOf` (`src/live.ts`) gives a custom unit its `UnitCombat` from its metadata, undefined for one with a
+  percentage (then the planner does not attack it, as before); a plugin's `wards` become `TerritoryState.wards`, which no target passes;
+  `readSplash` adds a dragon's breath from the settings, asked only with such a unit on the board. A move's `units` writes the unit's
+  metadata back as it arrived (`meta`, never shown in an answer).
 - **Accepting another player's surrender is `AcceptSurrender` (70) via `warapp_accept_surrender`, confirm-gated**
   (#317; encoder read from the bundle's writer, golden-pinned, UNVERIFIED live). `player` names the surrendering
   player (optional with one pending). The plan reads the game details and refuses a finished game, a lobby, a game
@@ -1255,7 +1276,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   agreement id, `state` (active, notice with `endsTurn`, broken; outside a free-for-all the planner's `ignored` is read
   as the agreement's own state, since T1 still binds), `scope` (`all`, a territory count, bonus ids) and the watch flags
   as codes (`handover` added) — so a turn agent skips truce partners before attacking; `intel` (`leanIntel`: counts of the
-  stored avoid territories / players applied); `mods` (`leanMods`: `settings.modIds` alone, a `src/known-mods.ts` mod's
+  stored avoid territories / players applied); `mods` (`leanMods`: `settings.modIds` alone, a known mod's
   name and `short` note); `skippedCompletions` (live-play item 6, `leanSkipped`: the plan's skipped completions —
   `src/analysis/CLAUDE.md`, "A skipped completion is explained" — as one line, each `Name (id) +V for C, reason, hold H,
   player P retakes with T`; view "full" lists them whole, `retakenBy` with the player and territory named; absent when none;
@@ -1364,7 +1385,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   included), said once there instead of on the ~70 tools that read war.app; per-call rules (confirm gates, `*_UNVERIFIED`,
   untrusted-text notes) stay on each tool for a client that drops instructions. `turn-queue`'s frozen-tab hint still uses it.
 - **Local times (`WARAPP_TIMEZONE`, `src/local-time.ts`).** One output-layer wrapper (`withLocalTimes` in `registerAllTools`) adds a sibling in the owner's IANA zone beside every timestamp field of every tool's JSON (`time` → `localTime`, `xTime` → `xLocalTime`, else `<key>LocalTime`; ISO or GameFeed US-format UTC values under keys ending time/at/created/since); UTC fields unchanged, unset or invalid (one stderr note) → byte-identical answers. Hosted: set it on the registration.
-- **Known mods (mega-game part 4, `src/known-mods.ts`).** `settings.modIds` (`Mods[].ModID`, the same hunk as #524) lets
+- **Known mods (mega-game part 4; plugins in `src/mods/` since 2026-12-15, `docs/MODS.md`).** `settings.modIds` (`Mods[].ModID`, the same hunk as #524) lets
   `modsWarning` (plan_turn, check_plan, submit preview) name a mod whose published source was read and that changes no turn
   rule — only the Local Deployment Helper (336: zeroes overlapping bonuses at creation, which arrive as `OverriddenBonuses`;
   an auto-deploy in the web client; no turn hook) — with its note instead of "the rules may not hold"; any other id (and
@@ -1433,13 +1454,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   had them swapped): `LiveSpecialUnit.health`, `.mod` from metadata `ModID`, `.combat` (attack and defence power, multipliers, damage to kill;
   6.10's Starting Tank) shown on the full live board and in `customUnits`, never counted by a plan. The decision log and the planner read none
   of it.
-- **Adding a mod.** Read its published source first (the owner's session links it): list its hooks (`Server_Created`,
-  `Server_AdvanceTurn_Start/Order/End`, client hooks) and the keys it reads from `Mod.Settings` and writes to its public
-  and player data. Record them in a `src/known-mods.ts` entry (data only: id, name, `turnRules`, a note in our words that
-  names what changes and points at its settings in the output; mark the id ↔ source link unverified until seen live)
-  and a test in `tests/known-mods.test.ts`. Its settings and public data then show by themselves. Write code only when the
-  mod changes a rule the planner models and the owner asks for it (as Diplomacy 2's alliances); even then read the
-  mod's tables through the shared reader, never a second request.
+- **Adding a mod (docs/MODS.md).** One file per mod in `src/mods/` (`defineMod`, `src/mod-sdk.ts`), then `npm run gen:mods`
+  (the built-in index is generated; `typecheck` fails when it is stale). Read the mod's published source first: list its hooks
+  (`Server_Created`, `Server_AdvanceTurn_Start/Order/End`, client hooks) and the keys it reads from `Mod.Settings` and writes to
+  its public and player data. The note is our words: what changes, pointing at its settings in the output; mark the id ↔ source
+  link unverified until seen live. Its settings and public data then show by themselves. A rule the planner models is a
+  capability in the SDK (`alliances`), read through the shared reader, never a second request and never a mod id in core
+  (`tests/mod-plugins.test.ts` pins that). The host is `src/mod-host/`: `loadMods` at boot adds `WARAPP_MODS_DIR`'s `*.mjs`
+  locally, never hosted.
 - **Cards in effect, listed and enforced (#997).** `activeCardsView` (`src/tools/card-effects.ts`) lists every card the
   board's ActiveCards carry, sure or not: `card`, `playedBy`, a Diplomacy card's `players` or a Sanctions `target` (GameFeed
   ids, `null` for one the game does not seat), `fromTurn` (`untilTurn` − the game's Duration for the card, `cardDuration`)

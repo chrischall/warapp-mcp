@@ -212,7 +212,7 @@ describe('warapp_submit_turn headroom warning (#275 c), compact', () => {
         [3, 'proposed'],
       ] as const),
       { diplomacy: [{ player: 4, untilTurn: 9 }] },
-      { status: 'read', state: { alliances: [] } as never, me: 1, allies: [5], unmapped: 0, feedOf: () => null },
+      { status: 'read', mod: {} as never, state: { alliances: [] } as never, me: 1, allies: [5], unmapped: 0, feedOf: () => null },
     );
     expect([...ids].sort()).toEqual([1, 2, 4, 5]);
     expect([...headroomPartnerIds(new Map(), { diplomacy: [] }, { status: 'no-mod' })]).toEqual([]);

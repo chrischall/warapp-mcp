@@ -305,9 +305,9 @@ describe('the current standing is the current field, not the first one present (
   const writeStanding = (w: Writer, id: number, armies: number) => {
     w.bool(false); // no per-player data
     w.bool(true).list([id], (ww, t) => {
-      ww.int32(t).bool(true).int32(1).int32(t).bool(false).int32(armies).u8(0).int32(123456).bool(false);
+      ww.int32(t).bool(true).int32(1).int32(t).bool(false).int32(armies).u8(0).int32(123456).bool(false).bool(false);
     });
-    w.bool(false); // no active cards
+    w.bool(false).bool(false); // no active cards, no gold
   };
   const reply = (current: boolean) => {
     const w = new Writer();
@@ -421,8 +421,8 @@ describe('special units', () => {
     expect(readLiveStanding(bundle, r)![0]!.specialUnits).toEqual([
       { kind: 'boss', id: BOSS, owner: 123456 },
       // #860: the custom unit's first field is its optional Health (its metadata, not JSON here, gives no name or mod).
-      { kind: 'custom', id: CUSTOM, owner: 123456, health: 9 },
-      { kind: 'custom', id: CMDR_B, owner: 123456 },
+      { kind: 'custom', id: CUSTOM, owner: 123456, health: 9, meta: 'Synthetic' },
+      { kind: 'custom', id: CMDR_B, owner: 123456, meta: 'Other' },
       { kind: 'commander', id: CMDR_A, owner: 123456 },
     ]);
     expect(r.remaining).toBe(0);

@@ -31,6 +31,31 @@ export interface TerritoryState {
   specialUnits?: BoardSpecialUnit[];
   /** #332, commerce games: the cities here (live board only); absent when there are none. */
   cities?: number;
+  /** What a mod put here that changes an attack on it (live board only); absent when there is none. */
+  wards?: TerritoryWards;
+}
+
+/** What stands on a territory that changes an attack on it, by its effect, whichever mod made it. */
+export interface TerritoryWards {
+  /** Each stops one attack: no defender dies, the territory holds, and one of these is gone. */
+  forts?: number;
+  /** An attack does nothing: no damage to either side. */
+  noDamage?: true;
+  /** An attack can kill the armies but not take the territory. */
+  noCapture?: true;
+}
+
+/** What a custom unit fights as: its power on each side, and the damage that kills it. */
+export interface UnitCombat {
+  attack: number;
+  defence: number;
+  toughness: number;
+  /** Damage short of `toughness` wears it down (a unit with health); otherwise it does nothing. */
+  wears?: true;
+  /** It takes damage before the armies with it (the client's `CombatOrder` below 0); otherwise after them. */
+  first?: true;
+  /** Armies each territory next to its target loses in an attack it takes part in, the attacker's own spared. */
+  splash?: number;
 }
 
 /** A special unit on a territory: a commander, a boss or a custom unit. */
@@ -40,6 +65,8 @@ export interface BoardSpecialUnit {
   id: string;
   /** Its owner, keyed like `TerritoryOwner.playerId` (GameFeed id when known). */
   playerId: number;
+  /** A custom unit's strength, when the board gives one that fits a plain sum (no share of its side's power). */
+  combat?: UnitCombat;
 }
 
 export interface BoardState {

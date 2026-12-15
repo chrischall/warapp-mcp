@@ -19,7 +19,9 @@ import {
   DEFAULT_DEFENSIVE_KILL_RATE,
   DEFAULT_OFFENSIVE_KILL_RATE,
   luckFraction,
+  holdingStrength,
   specialUnitStrength,
+  wardText,
   straightKills,
   winChance,
 } from '../combat.js';
@@ -696,17 +698,21 @@ function boardCtx(input: PlanInput, o: OpponentsCtx): BoardCtx {
    * The armies the special units on `id` fight as (a commander: {@link COMMANDER_STRENGTH}); #274: my
    * commander walking away this turn is not counted where it stood (nor, until it lands, where it goes).
    */
-  const unitsAt = (id: number) =>
-    specialUnitStrength(
-      id === leaving ? state.get(id)?.specialUnits?.filter((u) => !(u.kind === 'commander' && u.playerId === me)) : state.get(id)?.specialUnits,
-    );
+  const unitsStanding = (id: number) =>
+    id === leaving ? state.get(id)?.specialUnits?.filter((u) => !(u.kind === 'commander' && u.playerId === me)) : state.get(id)?.specialUnits;
+  const unitsAt = (id: number) => (mineSet.has(id) ? holdingStrength : specialUnitStrength)(unitsStanding(id));
+  const commanderOn = (id: number) => unitsStanding(id)?.some((u) => u.kind === 'commander') === true;
   /**
-   * #128: a territory holding a special unit whose strength the board does not carry (a boss, a
-   * custom unit): it counts as 0 everywhere, so no attack on it is sized as sure.
+   * #128: a territory holding a special unit whose strength the board does not carry (a boss, a custom unit with no
+   * plain strength): it counts as 0 everywhere, so no attack on it is sized as sure. So does one a mod wards (a
+   * fort, a Shield, a Monolith): no attack takes it, whatever its size.
    */
-  const uncounted = (id: number) => (state.get(id)?.specialUnits ?? []).some((u) => u.kind !== 'commander');
-  const uncountedKind = (id: number) =>
-    [...new Set((state.get(id)?.specialUnits ?? []).filter((u) => u.kind !== 'commander').map((u) => (u.kind === 'boss' ? 'a boss' : u.kind === 'custom' ? 'a custom unit' : 'a special unit')))].join(' and ');
+  const strange = (id: number) => (state.get(id)?.specialUnits ?? []).filter((u) => u.kind !== 'commander' && !u.combat);
+  const uncounted = (id: number) => state.get(id)?.wards !== undefined || strange(id).length > 0;
+  const strangeKind = (id: number) =>
+    [...new Set(strange(id).map((u) => (u.kind === 'boss' ? 'a boss' : u.kind === 'custom' ? 'a custom unit' : 'a special unit')))].join(' and ');
+  /** What an {@link uncounted} territory holds, and why that stops an attack. */
+  const uncountedWhy = (id: number) => wardText(state.get(id)?.wards) ?? `${strangeKind(id)}, whose strength the board does not carry`;
   /**
    * What a territory defends as now: its armies plus its special units. #417 (the breach force): land a
    * static seat left whose armies the fog hides stands on {@link VACATED_FOG_ARMIES} at most.
@@ -768,7 +774,9 @@ function boardCtx(input: PlanInput, o: OpponentsCtx): BoardCtx {
     armiesOf,
     unitsAt,
     uncounted,
-    uncountedKind,
+    uncountedWhy,
+    commanderOn,
+    strangeKind,
     defenceAt,
     bonusTs,
     bonusesWith,

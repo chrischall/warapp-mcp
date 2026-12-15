@@ -32,7 +32,9 @@ import {
   leanStrategy,
   leanWarnings,
 } from '../src/tools/plan-lean.js';
-import { LOCAL_DEPLOYMENT_HELPER, METEOR_STRIKE_2 } from '../src/known-mods.js';
+
+const LOCAL_DEPLOYMENT_HELPER = 336;
+const METEOR_STRIKE_2 = 677;
 
 let h: Harness | undefined;
 afterEach(async () => {

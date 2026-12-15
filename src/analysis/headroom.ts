@@ -33,10 +33,10 @@ import type { BoardState } from '../board.js';
 import { bonusTerritories } from './bonuses.js';
 import { breachBehind } from './breach.js';
 import { neutralizeSeats } from './static-seats.js';
-import { armiesToTake, COMMANDER_STRENGTH } from './combat.js';
+import { armiesToTake } from './combat.js';
 import type { MapGraph } from './graph.js';
 import { neighborsOf } from './graph.js';
-import { prepareTurn, simTerritories, withOthers, type SimOrder, type SimSettings, type SimTerritory, type TurnPatch } from './turn-sim.js';
+import { prepareTurn, simTerritories, unitsWorth, withOthers, type SimOrder, type SimSettings, type SimTerritory, type TurnPatch } from './turn-sim.js';
 
 export interface HeadroomInput {
   graph: MapGraph;
@@ -163,6 +163,7 @@ export function headroomTable(input: HeadroomInput): HeadroomRow[] {
               to: attack.to,
               armies: (start.get(attack.from)?.armies ?? 0) + attack.deploy,
               ...(start.get(attack.from)?.commander === attack.player ? { withCommander: true } : {}),
+              withUnits: true,
             },
           ],
         },
@@ -210,7 +211,7 @@ export function headroomTable(input: HeadroomInput): HeadroomRow[] {
 
   /** What `player`'s stack on `s` sends with no deploy (its commander counted). */
   const sendsFrom = (s: number, player: number) =>
-    Math.max(0, (start.get(s)?.armies ?? 0) - guard) + (start.get(s)?.commander === player ? COMMANDER_STRENGTH : 0);
+    Math.max(0, (start.get(s)?.armies ?? 0) - guard) + unitsWorth(start.get(s), player, true);
   const rows: HeadroomRow[] = [];
   for (const b of [...mineAfter].sort(byNum)) {
     const stacks = neighborsOf(graph, b)
@@ -226,7 +227,7 @@ export function headroomTable(input: HeadroomInput): HeadroomRow[] {
         fills.some((fillers) => run({ player, from: s, to: b, deploy: d, fillers }, first).at(b)?.owner === player);
       const found = orders.map((first) => {
         // A guess from the board after my orders: what takes it, less what the stack sends.
-        const defenders = there.armies + (there.commander === me ? COMMANDER_STRENGTH : 0);
+        const defenders = there.armies + unitsWorth(there, me, false);
         const sends = sendsFrom(s, player);
         const guess = Math.max(0, (armiesToTake(defenders, rates) ?? HEADROOM_CAP) - sends);
         const fills = fillerCounts(b, s, first);
@@ -251,7 +252,7 @@ export function headroomTable(input: HeadroomInput): HeadroomRow[] {
     const hollow = (x: number) =>
       [x, ...neighborsOf(graph, x)].every((y) => {
         const at = baseline.territories.get(y);
-        return y === b || !mineAfter.has(y) || (at?.armies ?? 0) + (at?.commander === me ? COMMANDER_STRENGTH : 0) < taker;
+        return y === b || !mineAfter.has(y) || (at?.armies ?? 0) + unitsWorth(at, me, false) < taker;
       });
     const breach = taker > 0 ? breachBehind(graph, mineAfter, front, b, new Set(), hollow) : { ids: [], income: 0 };
     rows.push({

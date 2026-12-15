@@ -24,7 +24,8 @@ import { fogPaceFor, mapMatchOf, trackCalibrationFor } from './past-games.js';
 import { sanctionMyIncome } from './card-effects.js';
 import { CARD_ORDER_DELAY, CARD_REINFORCEMENT, cardRules, cardTypeByName, cardTypeName, normalizeGuid, readHand, reinforcementArmies, type Card } from '../cards.js';
 import { claimedCardUses, claimedCardWarning, teamCardClaims, teamHandLeft, unclaimedFirst } from '../team-cards.js';
-import { boardStateFromLive } from '../live.js';
+import { boardStateFromLive, inGameOf } from '../live.js';
+import { commerceAfter, goldLeftOf } from './commerce-deploy.js';
 import { teammateOrdersStatus, withTeammateOrders } from '../team-orders.js';
 import { teammatesOf } from '../teams.js';
 import { bonusTerritories, paidCompletions } from '../analysis/bonuses.js';
@@ -33,10 +34,12 @@ import { anyTeammateRead, conflictsView, teammateConflictWarning, teammateOrders
 import { assumedWarning, awardView, loadAward, openingThreat } from './award.js';
 import { readLedger } from '../relations-store.js';
 import { resolveIntel } from '../analysis/intel.js';
-import { allyAttackLine, attacksOnAllies, modAllianceWarnings } from './mod-alliances.js';
+import { buildModOrders, modCheckWarnings, modOrdersGold, withModEffects, modOrderWarnings } from './mod-orders.js';
+import { allianceBreakWarnings, alliancesBroken, allyAttackLine, attacksOnAllies, modAllianceWarnings, readModAlliances } from './mod-alliances.js';
 import { avoidPlayersArg, avoidTerritoriesArg, checkLandLast, landLastArg, gameIdArg, graphOf, knownIncomeArg, namer, playerNamer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { HEADROOM_COMPACT, headroomView, readTripwires, headroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
+import { movingUnits } from './order-options.js';
 import { FROZEN_TAB_LINE, loadLiveGame, standInLine, standInOf, type LiveContext } from './live-context.js';
 import { playerArg, resolveMe } from './live.js';
 import { bonusCosts, bonusCostWarnings, bonusRisks, bonusRiskWarnings } from './bonus-cost.js';
@@ -556,6 +559,9 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         const refused = new Set<string>();
         /** #808: the same options by code, for a `compare` row. */
         const refusedCodes = new Set<RefusedOption>();
+        const breakInputs = orders.flatMap((o) => (o.kind === 'break_alliance' ? [o.player] : []));
+        const breakRead = modRead ?? (breakInputs.length ? await readModAlliances(ctx, game, me) : undefined);
+        const allianceBreaks = breakRead ? alliancesBroken(breakRead, game, breakInputs) : [];
         const uses: { card: Card; kind: 'play' | 'discard' }[] = [];
         const useCard = (ref: string, kind: 'play' | 'discard') => {
           const guid = normalizeGuid(ref.trim());
@@ -608,6 +614,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
               ...(o.mode === 'attack-only' || o.mode === 'transfer-only' ? { mode: o.mode } : {}),
               ...(o.percent ? { byPercent: true } : {}),
               ...(o.commander ? { withCommander: true } : {}),
+              ...(o.units ? { withUnits: movingUnits(territories.find((t) => t.territoryId === resolveTerritory(map, o.from).id), inGameOf(me) ?? -1, o.units).map((u) => u.id) } : {}),
               ...(o.attack_teammates ? { attackTeammates: true } : {}),
             });
             const refuse = (code: RefusedOption, text: string) => {
@@ -703,7 +710,15 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           (n, u) => n + (u.kind === 'play' && u.card.type === CARD_REINFORCEMENT ? (reinforcementArmies(u.card, rules) ?? 0) : 0),
           0,
         );
-        const modelledDeploy = so.commerce ? so.commerce.armies : sanction.income;
+        // A mod's purchases come out of the gold the deploys are bought with.
+        const modOrders = await buildModOrders(ctx, game, orders.filter((o) => o.kind === 'mod'), {
+          map, board: territories, me: inGameOf(me) ?? -1, myName: me.name, hand: unclaimedFirst(hand, claimed), used: new Set(uses.map((u) => u.card.id)),
+        });
+        for (const { card } of modOrders) if (card) uses.push({ card, kind: 'play' });
+        // What they put down before this turn's attacks stands in every reply tried.
+        const boardNow = withModEffects(board, modOrders, me.id);
+        const commerce = commerceAfter(game, so.commerce, modOrdersGold(modOrders, so.commerce));
+        const modelledDeploy = commerce ? commerce.armies : sanction.income;
         const submitIncome = deployIncome(modelledDeploy, cardArmies, givenIncome);
         const ld = settings.localDeployments ? poolOverspend(graph, mine, submitIncome, deployedOn) : undefined;
         const ldUncertain = ld
@@ -728,7 +743,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // #1048: in the plan pool's worker thread (8 replies, each a simulated turn, plus look-ahead): other calls are answered meanwhile.
         const report = await planPool().run('stressPlan', {
           graph,
-          board,
+          board: boardNow,
           me: me.id,
           deploys,
           moves,
@@ -760,7 +775,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           graph,
           me: me.id,
           settings,
-          so: commanderOpponents(so),
+          so: { ...commanderOpponents(so), board: withModEffects(so.board, modOrders, me.id) },
           income,
           deploys,
           moves,
@@ -1026,7 +1041,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // #275 (a): the smallest single deploy that takes each border of mine after these orders.
         const headroomRun = await headroomOffThread({
           graph,
-          board,
+          board: boardNow,
           me: me.id,
           deploys,
           moves,
@@ -1129,6 +1144,13 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
               `${cut.map((t) => `${simulatedOn.get(t.territoryId) ?? 0} on ${t.territoryId}`).join(', ')}.`
             : `${localDeployProblem(ld, false)} The modelled pools may be off (${ldUncertain.join(' ')}), so warapp_submit_turn only ` +
               'warns of it; the test tried the deploys as given.';
+        const modChecked = await modCheckWarnings(ctx, game, {
+          board: territories,
+          me: inGameOf(me) ?? -1,
+          moves,
+          income: sanction.income,
+          ...goldLeftOf(commerce, given - cardArmies),
+        });
         const warnings = [
           // #842: a deploy warapp_submit_turn refuses is the first thing said.
           ...(ldLine ? [ldLine] : []),
@@ -1154,11 +1176,14 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
             : []),
           ...(allyHits.length
             ? [
-                `These orders attack a Diplomacy 2 ally — ${allyHits.map((a) => allyAttackLine(a, (t) => name(t).name)).join('; ')}: ` +
+                `These orders attack a ${allyHits[0]!.mod} ally — ${allyHits.map((a) => allyAttackLine(a, (t) => name(t).name)).join('; ')}: ` +
                   'the game skips each such attack and its armies sit idle this turn (warapp_submit_turn refuses it unless attack_ally is true).',
               ]
             : []),
           ...(modRead ? modAllianceWarnings(modRead) : []),
+          ...(breakRead ? allianceBreakWarnings(breakRead, allianceBreaks) : []),
+          ...modOrderWarnings(modOrders),
+          ...modChecked,
           ...(mateConflictLine ? [mateConflictLine] : []),
           ...(mateUncheckedLine ? [mateUncheckedLine] : []),
           // #275 (b): an untrusted estimate is the first thing said (not under an explicit enemy_deploy).

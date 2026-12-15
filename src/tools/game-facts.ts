@@ -1,3 +1,4 @@
+import type { GameModSettings } from '../mod-state.js';
 import type { DetailsSeat } from '../surrender-pending.js';
 // What this process remembers about a game so it is not asked again (the request audit of 2026-12-04). Only facts that
 // cannot change once the game has started (`gameStarted`: being played, or finished — never a lobby or the picking
@@ -49,8 +50,8 @@ export const MAX_GAME_FACTS = 200;
 export const MAX_HISTORY_ASKED = 500;
 
 export interface GameFacts {
-  /** A started game's mod settings (mod id → `Mod.Settings` text), as GetGameSettings answered them. */
-  modSettings: BoundedMemo<number, ReadonlyMap<number, string>>;
+  /** A started game's mod settings (mod id → `Mod.Settings` text) and the cards its mods added, as GetGameSettings answered them. */
+  modSettings: BoundedMemo<number, GameModSettings>;
   /** A started game's mod ids (GameFeed's settings), as warapp_recent_events read them. */
   modIds: BoundedMemo<number, readonly number[]>;
   /**

@@ -74,10 +74,10 @@ import { bonusDelayWarning, type BonusDelay } from '../analysis/bonus-delay.js';
 import { BELOW_PLAN_MIN_SHORT, type HoldOrders, type HoldShortfall } from '../analysis/hold-diff.js';
 import { highestRead, leaderClaim, leaderReadFor, leaderUncertain, leaderView, withIncomeLeader, type LeaderRead } from '../analysis/leader-read.js';
 import { guardCase } from '../analysis/profile.js';
-import { boardStateFromLive, inGameId, inGameOf, playersByInGameId, type LiveTerritory } from '../live.js';
-import { armiesForGold, cityAdvice, cityPurchaseCost, commerceDeploy, commerceRules, goldForArmies, type CommerceDeploy } from '../commerce.js';
-import { commerceDeployOf, submitCommerceCheck } from './commerce-deploy.js';
-import { checkMoveOptions, MOVE_MODES, type MoveMode } from './order-options.js';
+import { boardStateFromLive, combatUnits, inGameId, inGameOf, playersByInGameId, type LiveSpecialUnit, type LiveTerritory } from '../live.js';
+import { armiesForGold, cityAdvice, cityPurchaseCost, commerceRules, goldForArmies, type CommerceDeploy } from '../commerce.js';
+import { commerceAfter, commerceDeployOf, goldLeftOf, submitCommerceCheck } from './commerce-deploy.js';
+import { checkMoveOptions, MOVE_MODES, orderUnit, unitsAttack, type MoveMode, type UnitsArg } from './order-options.js';
 import type { Game, GameMap, GameSettings, Player } from '../normalize.js';
 import {
   AttackTransferMode,
@@ -90,7 +90,7 @@ import {
 } from '../protocol/methods.js';
 import { SERVER_ERROR_MESSAGES, type WarappServerError } from '../protocol/rpc.js';
 import { inferFirstMover } from '../move-order.js';
-import { KNOWN_MODS } from '../known-mods.js';
+import { modPlugin } from '../mod-host/registry.js';
 import { readModsView } from './mod-state.js';
 import { assumedWarning, awardView, firstMoverFor, loadAward, openingThreat } from './award.js';
 import { compactTurnOrder, turnOrderFor } from './turn-order.js';
@@ -98,7 +98,7 @@ import type { TurnOrderRead } from '../analysis/turn-order.js';
 import { activeCardsLine, activeCardsView, boardCardsInEffect, CARDS_IN_EFFECT_UNVERIFIED, sanctionMyIncome } from './card-effects.js';
 import { sanctionPercentage } from '../analysis/cards-in-effect.js';
 import type { SureDiplomacy } from '../analysis/cards-in-effect.js';
-import { myOrdersOf as committedOrdersOf, readMyOrderList } from '../my-orders.js';
+import { missingModOrders, myOrdersOf as committedOrdersOf, readMyOrderList } from '../my-orders.js';
 import { checkAirlifts, checkTargeted, mismatchMessage, recordedWithCommit, sentAirlifts, sentTargeted, targetedMismatchParts } from './airlift-readback.js';
 import { checkPlayerCards, playerCardMismatchParts, READ_BACK_PLAYER_CARDS, sentPlayerCards } from './player-card-readback.js';
 import { alternativeOrders, cardsLeftAfter, playsCardType } from './alternative-orders.js';
@@ -114,7 +114,9 @@ import { STRATEGY_NOTE } from '../analysis/options.js';
 import { FACT_PARTS, FACTS_AVAILABLE, type FactPart, MORE_ON_REQUEST, OWN_PLAN_STEPS, pickFacts, type Situation, situation } from '../analysis/situation.js';
 import { baitAttackWarning, staticInGameOwners } from './bait.js';
 import { breaksInOrders } from '../mod-alliances.js';
-import { allyAttackLine, attacksOnAllies, MOD_ALLIANCES_NOTE, modAllianceWarnings, modPacts, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
+import { buildModOrders, modCheckWarnings, modOrderArg, modOrderLine, modOrdersGold, withModEffects, modOrderWarnings, type ModOrder, type ModOrderInput } from './mod-orders.js';
+import { modAdviceView } from './mod-advice.js';
+import { allianceBreakWarnings, alliancesBroken, allyAttackLine, attacksOnAllies, modAlliancesNote, modAllianceWarnings, modPacts, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
 import { adviseCards, cardGame, cardPieceOption, giftInOrders, intelOrders, handOwners, opponentCanHold, TEAM_HAND } from './card-advice.js';
 import {
   currentTurn,
@@ -336,7 +338,7 @@ const turnOrderArg = z.discriminatedUnion('kind', [
       .number()
       .int()
       .min(0)
-      .describe('Armies to send (0 only with `commander`: the commander alone). With `percent`, the percentage 1–100.'),
+      .describe('Armies to send (0 only with `commander` or `units`: they go alone). With `percent`, the percentage 1–100.'),
     mode: z
       .enum(MOVE_MODES)
       .optional()
@@ -354,6 +356,10 @@ const turnOrderArg = z.discriminatedUnion('kind', [
           'behind scales with the damage taken.',
       ),
     commander: z.boolean().optional().describe('(Commanders games) Take your commander on `from` along.'),
+    units: z
+      .union([z.literal(true), z.array(z.string().min(32).max(36)).min(1).max(50)])
+      .optional()
+      .describe("(Mod games) Take your mods' units on `from` along, such as a dragon: true for all that can move, or their ids from warapp_get_live_board."),
     attack_teammates: z
       .boolean()
       .optional()
@@ -416,6 +422,14 @@ const turnOrderArg = z.discriminatedUnion('kind', [
       .max(64)
       .describe('Card to discard from your hand (any type): its id (GUID) or its type name, e.g. "Order Delay".'),
   }),
+  z.object({
+    kind: z.literal('break_alliance'),
+    player: playerRef.describe(
+      'A Diplomacy 2 ally (a game running mod 191): breaks the alliance at the end of this turn, so either of you can attack ' +
+        'from the next. The other player is told. UNVERIFIED live. Id or name.',
+    ),
+  }),
+  modOrderArg,
 ]);
 
 /** A whole turn's orders, as warapp_plan_turn returns them and warapp_submit_turn takes them. */
@@ -457,12 +471,12 @@ const UNREADABLE_HAND =
   'wrong: check the hand in the game — war.app refuses a commit while you hold more cards than the limit (error 51).';
 
 interface NamedOrder {
-  kind: 'deploy' | 'move' | 'card' | 'discard' | 'purchase';
+  kind: 'deploy' | 'move' | 'card' | 'discard' | 'purchase' | 'break_alliance' | 'mod';
   /** #332: a purchase's cities, by territory. */
   cities?: Array<{ territory: { id: number; name: string }; count: number }>;
   card?: { id: string; name: string; armies?: number };
   target?: { id: number; name: string };
-  /** A targeted card's player(s) (Spy, Sanctions, Gift; Diplomacy): GameFeed id and name. */
+  /** A targeted card's player(s) (Spy, Sanctions, Gift; Diplomacy), or the ally a break names: GameFeed id and name. */
   player?: { id: number; name: string };
   players?: Array<{ id: number; name: string }>;
   /** Surveillance's bonus. */
@@ -471,12 +485,19 @@ interface NamedOrder {
   from?: { id: number; name: string };
   to?: { id: number; name: string };
   armies?: number;
+  /** A mod order: the mod, what it does there, and what it costs. */
+  mod?: number;
+  action?: string;
+  option?: string;
+  gold?: number;
   /** An Order Delay written above this move (1-based, #186), only when placed among the moves. */
   before?: number;
   /** Move options (#165), only when set. */
   mode?: 'attack-only' | 'transfer-only';
   percent?: true;
   commander?: true;
+  /** The mods' units taken along. */
+  units?: { id: string; name: string | null }[];
   attackTeammates?: true;
 }
 
@@ -527,6 +548,10 @@ interface TurnState {
   exceptions?: { agreement: string; with: number; territories: number[]; note?: string }[];
   /** The Diplomacy and Sanctions plays sent (card, players by GameFeed id): once committed they mark the card promises they keep fulfilled. */
   cardPlays?: { card: string; players: number[] }[];
+  /** The players (GameFeed ids) whose mod alliance these orders break: read back once committed. */
+  allianceBreaks?: number[];
+  /** The mod orders sent: read back once committed. */
+  modOrders?: { mod: number; action: string; target: number; option?: string; gold?: number }[];
   /** #274: the commander risk accepted with `accept_commander_risk`, recorded in the result. */
   commanderRisk?: CommanderRisk;
   /** #412: who chose orders that differ from the plan, and why (names already scrubbed), for the decision log. */
@@ -619,10 +644,13 @@ function incomeRefused(e: WarappServerError, income: number, given = false): Mcp
 /** A territory in an error: its map-maker name delimited (errors are outside the untrusted envelope). */
 const label = (t: { id: number; name: string }) => `${untrustedText(t.name)} (${t.id})`;
 
+/** The most known mods whose notes a plan carries in full. */
+const MAX_FULL_MOD_NOTES = 3;
+
 /**
  * #165: with mods on, every plan says the rules it assumes may not hold — except for a mod whose source was read
- * and changes no turn rule (`KNOWN_MODS`, `src/known-mods.ts`): that one gets its own note instead. With the mod
- * ids unread the general warning stands.
+ * and changes no turn rule, or whose change the plan applies (its plugin, `src/mods/`): that one gets its own note
+ * instead. With the mod ids unread the general warning stands.
  */
 export function modsWarning(s: GameSettings | undefined): string[] {
   if (!s?.mods && !s?.modIds?.length) return [];
@@ -634,12 +662,12 @@ export function modsWarning(s: GameSettings | undefined): string[] {
         'this plan assumes may not hold. Check the mods in the game settings.',
     ];
   }
-  // #860: every known mod's note; one that changes turn rules also keeps the general warning.
+  // #860: every known mod's note; one that changes a turn rule the plan does not apply also keeps the general warning.
   const known = ids.flatMap((id) => {
-    const m = KNOWN_MODS.get(id);
+    const m = modPlugin(id);
     return m ? [m] : [];
   });
-  const other = ids.filter((id) => !known.some((m) => m.id === id && !m.turnRules));
+  const other = ids.filter((id) => !known.some((m) => m.id === id && (!m.turnRules || m.modelled)));
   return [
     ...(other.length
       ? [
@@ -647,7 +675,10 @@ export function modsWarning(s: GameSettings | undefined): string[] {
             'income, orders, cards, special units), so the rules this plan assumes may not hold. Check the mods in the game settings.',
         ]
       : []),
-    ...known.map((m) => m.note),
+    // A game of many mods: a line each, so the notes do not bury the plan's own warnings.
+    ...(known.length > MAX_FULL_MOD_NOTES
+      ? [`This game runs ${known.length} known mods (warapp_get_game has each one's full note): ${known.map((m) => `${m.name} (mod ${m.id}): ${m.short}`).join('; ')}.`]
+      : known.map((m) => m.note)),
   ];
 }
 
@@ -1127,6 +1158,8 @@ interface SizedMove {
   percent?: boolean;
   estimate?: number;
   commander?: boolean;
+  /** My mods' units that go along. */
+  riders?: readonly LiveSpecialUnit[];
   attackTeammates?: boolean;
 }
 
@@ -1162,7 +1195,7 @@ export function attackSizes(
     );
   });
   /** Its attackers as they fight: a percentage order's estimate, my commander as 7 more. */
-  const power = (m: SizedMove) => (m.percent ? (m.estimate ?? 0) : m.armies) + (m.commander ? COMMANDER_STRENGTH : 0);
+  const power = (m: SizedMove) => (m.percent ? (m.estimate ?? 0) : m.armies) + (m.commander ? COMMANDER_STRENGTH : 0) + unitsAttack(m.riders);
   const together = new Map<number, { attacks: number; armies: number }>();
   for (const m of attacks) {
     const g = together.get(m.to.id) ?? { attacks: 0, armies: 0 };
@@ -1184,7 +1217,7 @@ export function attackSizes(
       id,
       attackSequence(
         t.armies ?? 0,
-        specialUnitStrength(t.specialUnits),
+        specialUnitStrength(combatUnits(t.specialUnits)),
         attacks.filter((m) => m.to.id === id).map(power),
         combat,
       ),
@@ -1194,11 +1227,11 @@ export function attackSizes(
   return attacks.map((m) => {
     const t = standing.get(m.to.id)!;
     const group = together.get(m.to.id)!;
-    const defenders = (t.armies ?? 0) + specialUnitStrength(t.specialUnits);
+    const defenders = (t.armies ?? 0) + specialUnitStrength(combatUnits(t.specialUnits));
     const sequence = sequences.get(m.to.id);
     const at = seen.get(m.to.id) ?? 0;
     seen.set(m.to.id, at + 1);
-    const chance = sequence ? sequence.chance : winChance(power(m), defenders, combat);
+    const chance = t.wards ? 0 : sequence ? sequence.chance : winChance(power(m), defenders, combat);
     return {
       from: m.from,
       to: m.to,
@@ -1981,7 +2014,7 @@ export async function truceRelations(
       ),
     },
     ...(a.diplomacy?.length ? { diplomacy: a.diplomacy } : {}),
-    ...(mod.status === 'read' && mod.allies.length ? { modAllies: mod.allies } : {}),
+    ...(mod.status === 'read' && mod.allies.length ? { modAllies: { mod: mod.mod.name, players: mod.allies } } : {}),
   });
   return { ...resolved, mod, pacts };
 }
@@ -2942,6 +2975,8 @@ export async function commanderCheck(
      * when absent (warapp_submit_turn), as warapp_check_plan reads them.
      */
     tripwires?: readonly Tripwire[];
+    /** The mod orders sent with these: what they put down before the attacks is counted. */
+    modOrders?: readonly ModOrder[];
     /** Whether the teams are known (`resolveTeams`); false: no tripwire runs. Default true. */
     teamsKnown?: boolean;
     /** Where `WARAPP_PLAYER_PROFILE` is read for the pace and calibration, as the plan reads it; default the process environment. */
@@ -3011,7 +3046,7 @@ export async function commanderCheck(
     graph,
     me: a.me.id,
     settings,
-    so: commanderOpponents(so),
+    so: { ...commanderOpponents(so), board: withModEffects(so.board, a.modOrders ?? [], a.me.id) },
     income: a.income,
     ...(untrusted.size ? { untrusted } : {}),
     deploys: a.deploys,
@@ -3353,7 +3388,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '`coalition` (partners, and `propose` drafts that are never sent); `firstMover` (who moves first, its `source`, `verified`); ' +
           '`committed` (whether your orders are already in this turn); `gameNote` (your strategy note); `chat.unread`; ' +
           '`relations` (each truce or pact partner that binds this turn: kind, state, scope, watch flags), `intel` (stored avoid ' +
-          'promises applied) and `mods` (the game\'s mods, known ones named); ' +
+          'promises applied), `mods` (the game\'s mods) and `modAdvice` (their offers, not in `orders`); ' +
           '`cards` (what the plan plays, discards or advises: `cards.advice` holds Order Delay, Blockade, Bomb, Diplomacy, ' +
           'Sanctions, Airlift, Gift and spy-card advice, each with an `order` to pass to warapp_submit_turn, never added to ' +
           '`orders`, save a completing Gift and a Reconnaissance); `airliftPlan`, `bombPlan` and `blockadePlan` (an ' +
@@ -4082,6 +4117,17 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // #1066 follow-up: a table the worker could not make is said, never read as no border falling.
       if (headroomRun.unchecked) warnings.push(headroomUncheckedLine(headroomRun.unchecked));
       const headroom = headroomRun.rows;
+      // What the game's mods offer beside the plan (report only: no order reads it); nothing, and no request, without them.
+      const modAdvice = await modAdviceView(ctx, {
+        game, map, graph, territories, me: inGameOf(me) ?? -1, myName: me.name,
+        hand: handUnknown ? [] : myCards,
+        friends: new Set(teammatesOf(game.players, me).map((p) => inGameOf(p) ?? -1)),
+        ...(setup.commerce ? { gold: { now: setup.commerce.gold, perTurn: setup.boardIncome } } : {}),
+        headroom,
+        estimateOf: (p) => estimates.find((e) => e.playerId === p)?.estimate,
+        moves: plan.moves,
+        killRates: settings,
+      });
       // #698: the low end of next income — the conceded borders and those the headroom says fall to less than
       // their opponent's own estimate gone (report only; kept in the decision log to be scored against the outcome).
       const incomeLow = nextIncomeLow({
@@ -4324,6 +4370,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         // argument is never silently dropped.
         return respond('compact', VIEWS, () => ({
           ...structuredAnswer(brief),
+          ...modAdvice,
           ...(cardsNext ? { cardsNext } : {}),
           ...(activeNow ? { activeCards: activeCardsLine(activeNow, me.id) } : {}),
           ...(strategyView ? { strategy: leanStrategy(strategyView) } : {}),
@@ -4381,6 +4428,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             ...(relationsLean ? { relations: relationsLean } : {}),
             ...(intelLean ? { intel: intelLean } : {}),
             ...(modsLean ? { mods: modsLean } : {}),
+            ...modAdvice,
             ...(chat
               ? {
                   chat: {
@@ -4439,6 +4487,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         surrenderPending: surrenders,
         // #860: the mods (absent in a game without them).
         ...modsBlock,
+        ...modAdvice,
         // #386: the intel warapp_record_intel kept and what this plan did with it (absent when none is kept).
         ...(intel.report ? { intel: intel.report } : {}),
         goal: plan.goal,
@@ -4850,7 +4899,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           : {}),
         // The Diplomacy 2 mod's alliances (only in a game that runs it): my allies, honoured as enforced truces (T9).
         ...(truces && truces.mod.status !== 'no-mod'
-          ? { modAlliances: { read: truces.mod.status === 'read', allies: truces.mod.status === 'read' ? truces.mod.allies.map(playerRef) : null, note: MOD_ALLIANCES_NOTE } }
+          ? { modAlliances: { read: truces.mod.status === 'read', allies: truces.mod.status === 'read' ? truces.mod.allies.map(playerRef) : null, note: modAlliancesNote(truces.mod.mod) } }
           : {}),
         warnings,
         rationale: coordLines.length ? [...plan.rationale, ...coordLines] : plan.rationale,
@@ -5159,10 +5208,13 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           mode?: MoveMode;
           percent?: boolean;
           commander?: boolean;
+          units?: UnitsArg;
           attackTeammates?: boolean;
         }> = [];
         const cardInputs: CardInput[] = [];
         const discardInputs: Array<{ card: string }> = [];
+        const breakInputs: Array<string | number> = [];
+        const modInputs: ModOrderInput[] = [];
         /** #952: each move's place in the given list (1-based), for the warnings that name an order. */
         const moveOrderNo: number[] = [];
         for (const [oi, o] of orders.entries()) {
@@ -5171,6 +5223,10 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
             cardInputs.push(card);
           } else if (o.kind === 'discard') {
             discardInputs.push({ card: o.card });
+          } else if (o.kind === 'break_alliance') {
+            breakInputs.push(o.player);
+          } else if (o.kind === 'mod') {
+            modInputs.push(o);
           } else if (o.kind === 'deploy') {
             const t = resolveTerritory(map, o.territory);
             deploys.push({ territory: { id: t.id, name: t.name }, armies: o.armies });
@@ -5185,6 +5241,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
               ...(o.mode !== undefined && o.mode !== 'attack-transfer' ? { mode: o.mode } : {}),
               ...(o.percent ? { percent: true } : {}),
               ...(o.commander ? { commander: true } : {}),
+              ...(o.units ? { units: o.units } : {}),
               ...(o.attack_teammates ? { attackTeammates: true } : {}),
             });
           }
@@ -5227,10 +5284,13 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         /** The move (1-based) an Order Delay is placed above, when it is placed among the moves. */
         const placedAt = (p: ResolvedCardPlay) => (p.before !== undefined && p.before <= moves.length ? p.before : undefined);
         const discards = resolveDiscards(pickFrom, plays, discardInputs);
+        const modOrders = await buildModOrders(ctx, game, modInputs, {
+          map, board: territories, me: playerId, myName: me.name, hand: pickFrom, used: new Set([...plays.map((p) => p.card.id), ...discards.map((c) => c.id)]),
+        });
         // Every play and discard takes its card out of the hand; war.app refuses (error 51) while more
         // than MaxCardsHold remain (verified, #20). In a team game the hand is the team's, less what my
         // committed teammates' orders use, and war.app refuses only the last of the team to commit (V8, #310).
-        const used = plays.length + discards.length;
+        const used = plays.length + discards.length + modOrders.filter((o) => o.card).length;
         const team =
           owners.length > 1 ? teamCardLimit(hand, rules, teammatesOf(game.players, me), board.teammateOrders) : undefined;
         const shed = team ? (team.binding ? team.shed : 0) : cardsToShed(myHand, rules);
@@ -5297,18 +5357,13 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           localDeployments: game.settings?.localDeployments === true,
         });
         // #332: in a commerce game the deploy is what my gold buys, as warapp_plan_turn has it.
-        const commerceGold = commerceDeployOf(game, me, info, sanction.income);
+        const allGold = commerceDeployOf(game, me, info, sanction.income);
+        // What the mods' purchases cost comes out of the same gold.
+        const commerceGold = commerceAfter(game, allGold, modOrdersGold(modOrders, allGold));
         // #332: cities bought this turn come out of the same gold, before the deploys (purchases run in phase 0).
         const purchase = cityPurchaseOf(game, cities ?? [], map, territories, playerId, commerceGold);
         // What is left for the deploys keeps the gold's source: only gold read from the board is enforced (#353 review).
-        const commerce =
-          commerceGold && purchase
-            ? commerceDeploy(
-                commerceRules(game.settings)!,
-                commerceGold.source === 'standing' ? commerceGold.gold - purchase.cost : undefined,
-                commerceGold.gold - purchase.cost,
-              )
-            : commerceGold;
+        const commerce = commerceAfter(game, commerceGold, purchase?.cost ?? 0);
         const commerceCheck = submitCommerceCheck(commerce);
         const modelled = commerce ? commerce.armies : sanction.income;
         const cardArmies = plays.reduce((sum, p) => sum + p.armies, 0);
@@ -5404,6 +5459,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         }
         // The Diplomacy 2 mod (only in a game that runs it): an attack on an ally is skipped by the game.
         const modRead = await readModAlliances(ctx, game, me);
+        const allianceBreaks = alliancesBroken(modRead, game, breakInputs);
         const allyOwner = (id: number) => {
           const o = board.territories.find((t) => t.territoryId === id)?.owner;
           return o?.kind === 'player' ? o.playerId : undefined;
@@ -5415,12 +5471,12 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         );
         if (allyHits.length && attack_ally !== true) {
           throw new McpToolError(
-            `These orders attack a Diplomacy 2 ally: ${allyHits.map((a) => allyAttackLine(a, (t) => `${t}`)).join('; ')}. ` +
+            `These orders attack a ${allyHits[0]!.mod} ally: ${allyHits.map((a) => allyAttackLine(a, (t) => `${t}`)).join('; ')}. ` +
               'The game skips an attack between allies, so those armies would sit idle this turn. Nothing was sent.',
             {
               hint:
-                'Drop those orders (warapp_plan_turn never plans them). To break the alliance, enter the break in the mod\'s ' +
-                'menu in the web client: it applies at the end of this turn, so attack next turn. To send them anyway, resend with attack_ally: true.',
+                'Drop those orders (warapp_plan_turn never plans them). To break the alliance, add { "kind": "break_alliance", "player": … }: ' +
+                'it applies at the end of this turn, so attack next turn. To send them anyway, resend with attack_ally: true.',
             },
           );
         }
@@ -5466,12 +5522,17 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         });
         warnings.push(...modAllianceWarnings(modRead));
         // A break entered in the web client is one of my orders: this send replaces the whole list, so it would go.
-        const enteredBreaks = modRead.status === 'read' ? breaksInOrders(readMyOrderList(info) ?? []) : [];
+        const enteredBreaks =
+          modRead.status === 'read'
+            ? breaksInOrders(readMyOrderList(info) ?? []).flatMap((p) => {
+                const id = modRead.feedOf(p);
+                return id === null || allianceBreaks.some((b) => b.player.id === id) ? [] : [id];
+              })
+            : [];
         if (enteredBreaks.length)
           warnings.push(
-            `Your orders on war.app hold a Diplomacy 2 break (in-game player ${enteredBreaks.join(', ')}). This server cannot ` +
-              'send that order, and a send carries only the orders given, so the break may be dropped: check the mod\'s menu in ' +
-              'the web client afterwards and enter it again if it is gone.',
+            `Your orders on war.app hold a break of your alliance with player ${enteredBreaks.join(', ')}. A send replaces the whole ` +
+              'list, so these orders will drop it: to keep it, add { "kind": "break_alliance", "player": … }.',
           );
         if (allyHits.length)
           warnings.push(
@@ -5592,14 +5653,16 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
                 hand,
                 income: givenIncome ?? modelled,
                 ...(teamsKnown ? {} : { teamsKnown: false }),
+                modOrders,
                 deploys: deploys.map((d) => ({ territoryId: d.territory.id, armies: d.armies })),
-                moves: moves.map((m) => ({
+                moves: moves.map((m, i) => ({
                   from: m.from.id,
                   to: m.to.id,
                   armies: m.armies,
                   ...(m.mode === 'attack-only' || m.mode === 'transfer-only' ? { mode: m.mode } : {}),
                   ...(m.percent ? { byPercent: true } : {}),
                   ...(m.commander ? { withCommander: true } : {}),
+                  ...(options.units.has(i) ? { withUnits: options.units.get(i)!.map((u) => u.id) } : {}),
                   ...(m.attackTeammates ? { attackTeammates: true } : {}),
                 })),
                 orderPriority: plays.some((p) => p.kind === 'OrderPriority'),
@@ -5640,7 +5703,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const attacks = attackSizes(
           territories,
           playerId,
-          moves.map((m, i) => ({ ...m, ...(options.estimates.has(i) ? { estimate: options.estimates.get(i)! } : {}) })),
+          moves.map((m, i) => ({ ...m, ...(options.units.has(i) ? { riders: options.units.get(i)! } : {}), ...(options.estimates.has(i) ? { estimate: options.estimates.get(i)! } : {}) })),
           plannerSettings(game.settings),
           teammates,
           diplomacyBlocked(boardCardsInEffect(game, me, turnNumber, info).diplomacy, (p) => {
@@ -5685,11 +5748,12 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           armies: m.percent ? (options.estimates.get(i) ?? 0) : m.armies,
           ...(m.mode === 'attack-only' || m.mode === 'transfer-only' ? { mode: m.mode } : {}),
           ...(m.commander ? { withCommander: true } : {}),
+          ...(options.units.has(i) ? { withUnits: options.units.get(i)!.map((u) => u.id) } : {}),
           ...(m.attackTeammates ? { attackTeammates: true } : {}),
         }));
         const headroomInput = {
           graph: graphOf(map),
-          board,
+          board: withModEffects(board, modOrders, me.id),
           // #270: a static seat deploys nothing; its territories are neutrals here.
           staticSeats: staticSeats(game.players, game.endRules, me.id),
           me: me.id,
@@ -5711,8 +5775,20 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         // The warning leaves out a row whose only threat is a partner (truce or pact, a Diplomacy card, a Diplomacy 2 ally).
         // A partner whose notice ends by next turn keeps its rows: it may attack from then (#880 review).
         const agreementsWithMe = ledger ? ledgerTruces(ledger) : undefined;
+        const trucesNow = chatTruces(agreementsWithMe, turnNumber, game.players);
+        warnings.push(...allianceBreakWarnings(modRead, allianceBreaks, new Set([...trucesNow].flatMap(([id, t]) => (t === 'active' ? [id] : [])))));
+        warnings.push(...modOrderWarnings(modOrders));
+        warnings.push(
+          ...(await modCheckWarnings(ctx, game, {
+            board: territories,
+            me: playerId,
+            moves: moves.map((m) => ({ to: m.to.id })),
+            income: sanction.income,
+            ...goldLeftOf(commerce, deploys.reduce((n, d) => n + d.armies, 0) - cardArmies),
+          })),
+        );
         const partnerIds = headroomPartnerIds(
-          chatTruces(agreementsWithMe, turnNumber, game.players),
+          trucesNow,
           boardCardsInEffect(game, me, turnNumber, info),
           modRead,
           noticeEndingPartners(agreementsWithMe, turnNumber, game.players),
@@ -5795,8 +5871,11 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
               ...(m.percent ? { byPercent: true } : {}),
               ...(m.attackTeammates ? { attackTeammates: true } : {}),
               ...(commander ? { commander } : {}),
+              ...(options.units.has(i) ? { units: options.units.get(i)!.map(orderUnit) } : {}),
             };
           }),
+          ...modOrders.map((o) => o.order),
+          ...allianceBreaks.map((b) => b.order),
         ];
         const named: NamedOrder[] = [
           ...(purchase ? [{ kind: 'purchase' as const, cities: purchase.cities }] : []),
@@ -5809,7 +5888,7 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
             ...(placedAt(p) !== undefined ? { before: placedAt(p)! } : {}),
           })),
           ...[...merged.values()].map((d) => ({ kind: 'deploy' as const, territory: d.territory, armies: d.armies })),
-          ...moves.map((m) => ({
+          ...moves.map((m, i) => ({
             kind: 'move' as const,
             from: m.from,
             to: m.to,
@@ -5817,8 +5896,11 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
             ...(m.mode === 'attack-only' || m.mode === 'transfer-only' ? { mode: m.mode } : {}),
             ...(m.percent ? { percent: true as const } : {}),
             ...(m.commander ? { commander: true as const } : {}),
+            ...(options.units.has(i) ? { units: options.units.get(i)!.map((u) => ({ id: u.id, name: u.name === undefined ? null : untrustedText(u.name) })) } : {}),
             ...(m.attackTeammates ? { attackTeammates: true as const } : {}),
           })),
+          ...modOrders.map(({ order: _order, card, ...o }) => ({ kind: 'mod' as const, ...o, ...(card ? { card: cardView(card) } : {}) })),
+          ...allianceBreaks.map((b) => ({ kind: 'break_alliance' as const, player: b.player })),
         ];
         return {
           gate: {
@@ -5872,6 +5954,8 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
             ...(breaks.length && !approved.length ? { breaks: breaks.map((b) => b.agreement) } : {}),
             ...(approved.length ? { exceptions: approved } : {}),
             ...(promisedPlays.length && ledger?.commitments?.some((c) => c.kind === 'card-play') ? { cardPlays: promisedPlays } : {}),
+            ...(allianceBreaks.length ? { allianceBreaks: allianceBreaks.map((b) => b.player.id) } : {}),
+            ...(modOrders.length ? { modOrders: modOrders.map(({ order: _order, card: _card, target, ...o }) => ({ ...o, target: target.id })) } : {}),
             ...(commanderRisk ? { commanderRisk: commanderRisk.risk } : {}),
             checks,
             ...(chat_reviewed === true ? { chatReviewed: { blocks: blocks.map((b) => ({ case: b.case, intent: b.intent, from: b.from, messageIds: b.messageIds })) } } : {}),
@@ -5978,16 +6062,20 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const lifts = sentAirlifts(st.orders);
         const aimed = sentTargeted(st.orders, READ_BACK_TARGETED);
         const aiming = st.orders.some((o) => o.kind === 'card' && READ_BACK_PLAYER_CARDS.has(o.card));
-        if (!lifts.length && !aimed.length && !aiming) return final;
+        const broken = st.allianceBreaks ?? [];
+        const modSent = st.modOrders ?? [];
+        if (!lifts.length && !aimed.length && !aiming && !broken.length && !modSent.length) return final;
         if (!committedGame) {
           const note =
             result.status === 'resolved'
               ? "The turn resolved at once, so war.app no longer holds the orders to read back: check the card plays in the turn's result on the board."
-              : 'The orders do not read as committed, so the card plays were not read back.';
+              : 'The orders do not read as committed, so they were not checked against what was sent.';
           return {
             ...final,
             ...(lifts.length ? { airliftReadBack: { status: 'not-read' as const, note } } : {}),
             ...(aimed.length || aiming ? { cardReadBack: { status: 'not-read' as const, note } } : {}),
+            ...(broken.length ? { allianceBreakReadBack: { status: 'not-read' as const, players: broken, note } } : {}),
+            ...(modSent.length ? { modOrderReadBack: { status: 'not-read' as const, orders: modSent, note } } : {}),
           };
         }
         const byInGame = playersByInGameId(committedGame.players);
@@ -6002,9 +6090,17 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
         const lifted = checkAirlifts(lifts, read);
         const hit = checkTargeted(aimed, read);
         const named = checkPlayerCards(aimedPlayers, read);
-        if (lifted.status === 'mismatch' || hit.status === 'mismatch' || named.status === 'mismatch') {
+        const keptBreaks = new Set(read?.orders.flatMap((o) => (o.kind === 'break_alliance' ? [o.player] : [])));
+        const lostBreaks = read ? broken.filter((p) => !keptBreaks.has(p)) : [];
+        const lostMods = read ? missingModOrders(modSent, read.orders) : [];
+        if (lifted.status === 'mismatch' || hit.status === 'mismatch' || named.status === 'mismatch' || lostBreaks.length || lostMods.length) {
           const parts = lifted.status === 'mismatch' ? [mismatchMessage(lifted, st.turnNumber, st.gameId)] : [];
-          const extra = [...targetedMismatchParts(hit), ...playerCardMismatchParts(named)];
+          const extra = [
+            ...targetedMismatchParts(hit),
+            ...playerCardMismatchParts(named),
+            ...lostBreaks.map((p) => `the break of your alliance with player ${p} is missing`),
+            ...lostMods.map((o) => `${modOrderLine(o, `${o.target}`)} is missing`),
+          ];
           // #556: what the commit recorded (a truce break, exceptions, …) is said in the error, never dropped.
           const recorded = recordedWithCommit(final as Record<string, unknown>);
           const message =
@@ -6036,6 +6132,12 @@ function registerSubmitTurnTool(server: McpServer, ctx: LiveContext, opts: { env
           ...final,
           ...(lifts.length ? { airliftReadBack: { ...lifted, ...(lifted.status === 'unread' ? unreadNote('Airlifts') : {}) } } : {}),
           ...(aimed.length || aimedPlayers.length || aiming ? { cardReadBack: { ...cards, ...(cards.status === 'unread' ? unreadNote('card plays') : {}) } } : {}),
+          ...(broken.length
+            ? { allianceBreakReadBack: { status: read ? ('verified' as const) : ('unread' as const), players: broken, ...(read ? {} : unreadNote('alliance break')) } }
+            : {}),
+          ...(modSent.length
+            ? { modOrderReadBack: { status: read ? ('verified' as const) : ('unread' as const), orders: modSent, ...(read ? {} : unreadNote('mod orders')) } }
+            : {}),
         };
 
       },

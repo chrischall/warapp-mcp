@@ -7,7 +7,7 @@
 import type { IntelReport } from '../analysis/intel.js';
 import type { PlanRelation, PlanRelationView, SkippedCompletion } from '../analysis/plan/shared.js';
 import type { AgreementScope } from '../analysis/relations.js';
-import { KNOWN_MODS } from '../known-mods.js';
+import { modPlugin } from '../mod-host/registry.js';
 import { isRecord, numOrZero as num } from '../scalars.js';
 
 type Rec = Record<string, unknown>;
@@ -741,7 +741,7 @@ export function leanIntel(report: IntelReport | undefined): Rec | undefined {
 export function leanMods(modIds: readonly number[] | undefined): Rec[] | undefined {
   if (!modIds?.length) return undefined;
   return modIds.map((id) => {
-    const k = KNOWN_MODS.get(id);
+    const k = modPlugin(id);
     return k ? { id, name: k.name, note: k.short } : { id };
   });
 }

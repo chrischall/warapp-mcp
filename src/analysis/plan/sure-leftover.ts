@@ -246,7 +246,7 @@ function thinEnemies(pc: PlanCtx, ps: PlanState, threats: Threats, tgt: Targets,
   // Only under `balanced`: no other goal attacks a player's territory outside a rule that calls for it. With the FFA
   // army lead's lever on, its lead strikes (#167/#774, after the leftover) take these at their own size.
   if (!sureEnemiesOn(pc) || !pc.balanced || pc.leadLever) return [];
-  const { g, territories: state, mineSet, foe, allies, unitsAt, uncounted, costAt, chanceOf, defenceAt, bonusTs, bonusesWith, guard } = pc;
+  const { g, territories: state, mineSet, foe, allies, commanderOn, unitsAt, uncounted, costAt, chanceOf, defenceAt, bonusTs, bonusesWith, guard } = pc;
   const { captured } = ps;
   const ffa = pc.profile.format === 'ffa';
   const fronts = new Map<number, number>();
@@ -284,7 +284,7 @@ function thinEnemies(pc: PlanCtx, ps: PlanState, threats: Threats, tgt: Targets,
     if (st.owner.kind !== 'player' || st.armies === null || st.armies > SURE_ENEMY_MAX_ARMIES) continue;
     const player = st.owner.playerId;
     if (!foe(player) || allies.has(player) || captured.has(t) || ps.spared.has(t)) continue;
-    if (st.specialUnits?.length || unitsAt(t) > 0 || uncounted(t) || pc.truce.noTarget(t)) continue;
+    if (st.specialUnits?.length || commanderOn(t) || uncounted(t) || pc.truce.noTarget(t)) continue;
     // #298: never a member of a bonus dropped after its all-in failed.
     // #203: a lead step is the lead lever's own, at its own size.
     if (tgt.negativeMember.has(t) || tgt.droppedMembers.has(t) || tgt.leadSteps.has(t)) continue;

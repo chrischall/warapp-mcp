@@ -48,7 +48,7 @@ export function spendUnderCap(
   tgt: Targets,
   caps: Captures,
 ): void {
-  const { g, s, goal, foe, income, cardArmies, earnedIncome, territories: state, label, mine, mineSet, armiesOf, unitsAt, uncounted, rates, incomeGain } = pc;
+  const { g, s, goal, foe, income, cardArmies, earnedIncome, territories: state, label, mine, mineSet, armiesOf, commanderOn, uncounted, rates, incomeGain } = pc;
   const { warnings, rationale, captured, spared, moves, avail } = ps;
   const { gainWith, heldNow } = book;
   const { conceded } = hd;
@@ -86,7 +86,7 @@ export function spendUnderCap(
   for (const t of [...g.territoryById.keys()].sort(byNum)) {
     if (mineSet.has(t) || captured.has(t) || spared.has(t) || pc.truce.noTarget(t)) continue;
     const st = state.get(t);
-    if (!st || st.armies === null || uncounted(t) || unitsAt(t) > 0) continue;
+    if (!st || st.armies === null || uncounted(t) || commanderOn(t)) continue;
     const tg = targets.get(t);
     if (st.owner.kind === 'player') {
       if (goal === 'expand' || !foe(st.owner.playerId) || st.armies > CAP_SPEND_ENEMY_MAX) continue;
@@ -222,7 +222,7 @@ export function spendUnderCap(
       if (mineSet.has(t) || captured.has(t) || spared.has(t) || pc.truce.noTarget(t) || cands.includes(t)) continue;
       const st = state.get(t);
       if (st?.owner.kind !== 'player' || st.armies === null || st.armies <= CAP_SPEND_ENEMY_MAX) continue;
-      if (goal === 'expand' || !foe(st.owner.playerId) || uncounted(t) || unitsAt(t) > 0) continue;
+      if (goal === 'expand' || !foe(st.owner.playerId) || uncounted(t) || commanderOn(t)) continue;
       if (!targets.get(t)) {
         const sources = neighborsOf(g, t).filter((n) => mineSet.has(n));
         const cost = pc.costAt(t);

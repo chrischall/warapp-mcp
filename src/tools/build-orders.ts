@@ -243,7 +243,7 @@ export function registerBuildOrdersTool(server: McpServer, ctx: LiveContext): vo
       if (allyHits.length)
         refusals.push({
           code: 'attack-ally',
-          text: `These orders attack a Diplomacy 2 ally: ${allyHits.map((a) => allyAttackLine(a, (t) => `${t}`)).join('; ')}.`,
+          text: `These orders attack a ${allyHits[0]!.mod} ally: ${allyHits.map((a) => allyAttackLine(a, (t) => `${t}`)).join('; ')}.`,
           override: 'attack_ally',
         });
       if (game.settings?.commanders === true) {

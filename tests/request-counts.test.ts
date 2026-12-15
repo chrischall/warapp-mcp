@@ -3,12 +3,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
-import { DIPLOMACY2_MOD_ID } from '../src/mod-alliances.js';
 import { HISTORY_ASKED_TTL_MS } from '../src/tools/game-facts.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
 import { writeGameSettings } from './protocol/mods-bundle.js';
+
+const DIPLOMACY2_MOD_ID = 191;
 
 let h: Harness | undefined;
 afterEach(async () => {

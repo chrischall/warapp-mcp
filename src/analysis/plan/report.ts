@@ -339,7 +339,7 @@ export function reportOffence(
   leadSpareFor: (x: number, n: number) => number,
 ) {
   const {
-    g, foe, profile, auto, goal, territories: state, label, mine, mineSet, unitsAt, uncounted, uncountedKind,
+    g, foe, profile, auto, goal, territories: state, label, mine, mineSet, commanderOn, unitsAt, uncounted, uncountedWhy,
     defenceAt, costAt, toTake, noSplit, leadLever, ffaLeader, leadText, myCommanders, guard,
   } = pc;
   const { warnings, rationale, deployed, avail, spared, unabsorbed, captured, moves } = ps;
@@ -571,11 +571,11 @@ export function reportOffence(
     const reasonFor = (n: number): string => {
       const st = state.get(n)!;
       const p = (st.owner as { playerId: number }).playerId;
-      if (uncounted(n)) return `it holds ${uncountedKind(n)}, whose strength the board does not carry`;
+      if (uncounted(n)) return `it holds ${uncountedWhy(n)}`;
       if (pc.truce.avoided(n)) return 'the plan was told to avoid it (#375)';
       // B2 (T1): the truce covers it.
       if (pc.truce.noTarget(n)) return `my truce with player ${p} covers it (T1)`;
-      if (unitsAt(n) > 0) return `an enemy commander stands there: only a commander strike (rule 1s) attacks it, sized for its owner's whole deploy`;
+      if (commanderOn(n)) return `an enemy commander stands there: only a commander strike (rule 1s) attacks it, sized for its owner's whole deploy`;
       if (spared.has(n) && unabsorbed.has(p))
         return `absorbing player ${p} would not bring my income to the FFA leader's: the armies are better spent against the leader (#201)`;
       if (spared.has(n)) return `player ${p} is a buffer in this FFA: finishing it off costs more frontier than it pays (#179)`;

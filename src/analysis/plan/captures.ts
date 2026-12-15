@@ -261,7 +261,7 @@ export function captureHelper(
   prev: ReturnType<typeof captureRules>,
 ) {
   const {
-    g, s, reserve, label, bonusName, mine, mineSet, armiesOf, unitsAt, defenceAt, rates, chanceOf, luck, noSplit,
+    g, s, reserve, label, bonusName, mine, mineSet, armiesOf, commanderOn, unitsAt, defenceAt, rates, chanceOf, luck, noSplit,
     myCommanders, armiesBehind, costAt, toTake,
   } = pc;
   const {
@@ -687,7 +687,7 @@ export function captureHelper(
   const combinedPlan = (t: number): Combined | null => {
     const tg = targets.get(t)!;
     // A commander takes no partial damage, so softening one is not plain arithmetic: never combined.
-    if (unitsAt(t) > 0) return null;
+    if (commanderOn(t)) return null;
     const eligible = tg.sources
       .filter(
         (x) =>

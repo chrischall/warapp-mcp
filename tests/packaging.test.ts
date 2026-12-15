@@ -634,6 +634,8 @@ describe('docs agree on the confirm-gated writes (#133)', () => {
     warapp_leave_ladder: /\bladders?\b/i,
     warapp_link_session: /\blink/i,
     warapp_react_to_message: /\breact/i,
+    warapp_mod_diplomacy: /\bmod alliance/i,
+    warapp_mod_gift_gold: /\bgold\b/i,
     warapp_nudge_player: /\bnudg/i,
     warapp_send_chat: /\bchat/i,
     warapp_set_quickmatch_settings: /\bquickmatch settings\b/i,

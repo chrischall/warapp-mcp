@@ -84,6 +84,38 @@ function parseXml(xml: string): Node | undefined {
   return stack.length ? undefined : root;
 }
 
+/** Text as an attribute value, so that {@link unescapeXml} gives it back; throws on a character XML 1.0 cannot carry. */
+function escapeXml(s: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: exactly the characters XML 1.0 forbids, and lone surrogates.
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(s)) {
+    throw new RangeError('a mod table text holds a character XML cannot carry');
+  }
+  return s.replace(/[&<>"\t\n\r]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : `&#${c.charCodeAt(0)};`));
+}
+
+function scalarText(v: Exclude<ModValue, ModTable>): string {
+  if (v === null) return 'null';
+  if (typeof v === 'boolean') return v ? 'b|1' : 'b|0';
+  if (typeof v === 'string') return `s|${v}`;
+  if (!Number.isFinite(v)) throw new RangeError(`a mod table number must be finite: ${v}`);
+  return Number.isInteger(v) && Math.abs(v) <= 0x7fffffff ? `i|${v}` : `d|${v}`;
+}
+
+/**
+ * A table as the client's serializer writes it (read from the bundle, UNVERIFIED live): the payload of a mod's
+ * custom message. {@link parseModTable} reads it back. Throws a `RangeError` on a value the format cannot carry.
+ */
+export function modTableXml(t: ModTable): string {
+  const entries = (x: ModTable): string =>
+    [...x]
+      .map(([k, v]) => {
+        const key = `<e k="${escapeXml(scalarText(k))}"`;
+        return v instanceof Map ? `${key}><v>${entries(v)}</v></e>` : `${key} v="${escapeXml(scalarText(v))}" />`;
+      })
+      .join('');
+  return `<m>${entries(t)}</m>`;
+}
+
 const NOT = Symbol('not understood');
 
 /** One scalar as the client's parser reads it. */

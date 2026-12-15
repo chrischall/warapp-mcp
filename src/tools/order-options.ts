@@ -5,9 +5,9 @@
 // UNVERIFIED against a live commit: the encoding follows the client's writer (docs/WEB-PROTOCOL.md).
 import { McpToolError } from '@chrischall/mcp-utils';
 import { percentOf } from '../analysis/turn-sim.js';
-import type { LiveTerritory } from '../live.js';
+import { unitCombatOf, wardOfUnit, type LiveSpecialUnit, type LiveTerritory } from '../live.js';
 import type { GameSettings } from '../normalize.js';
-import type { OrderCommander } from '../protocol/methods.js';
+import type { OrderCommander, OrderUnit } from '../protocol/methods.js';
 import { untrustedText } from './common.js';
 
 /** A move's mode, as warapp_submit_turn takes it. */
@@ -25,20 +25,45 @@ export interface OptionMove {
   mode?: MoveMode;
   percent?: boolean;
   commander?: boolean;
+  /** My mods' units on `from` to take along: all that can move, or the ones named by id. */
+  units?: UnitsArg;
   attackTeammates?: boolean;
+}
+
+export type UnitsArg = true | readonly string[];
+
+const sameId = (a: string, b: string) => a.replaceAll('-', '').toLowerCase() === b.replaceAll('-', '').toLowerCase();
+
+/**
+ * My mods' units on a territory that `units` names. One that wards its territory never moves, nor does one whose
+ * metadata did not read, since the order writes it back. Throws when there is none, or one named is not there.
+ */
+export function movingUnits(t: LiveTerritory | undefined, me: number, units: UnitsArg): LiveSpecialUnit[] {
+  const there = (t?.specialUnits ?? []).filter((u) => u.kind === 'custom' && u.owner === me && u.meta !== undefined && !wardOfUnit(u));
+  const at = `territory ${t?.territoryId ?? '?'}`;
+  const hint = "warapp_get_live_board's specialUnits lists each unit with its id; one bought this turn moves from the next turn.";
+  if (units !== true) {
+    const missing = units.find((id) => !there.some((u) => sameId(u.id, id)));
+    if (missing !== undefined) throw new McpToolError(`No unit of yours with id ${untrustedText(missing)} that can move is on ${at}.`, { hint });
+    return there.filter((u) => units.some((id) => sameId(u.id, id)));
+  }
+  if (!there.length) throw new McpToolError(`No mod unit of yours that can move is on ${at}.`, { hint });
+  return there;
 }
 
 interface MoveOptionsCheck {
   warnings: string[];
   /** Move index → the commander it takes along (GUID and owner, from the live board). */
   commanders: Map<number, OrderCommander>;
+  /** Move index → the mods' units it takes along. */
+  units: Map<number, LiveSpecialUnit[]>;
   /** Move index → for a percentage order, the armies it would send on the board as it stands now. */
   estimates: Map<number, number>;
 }
 
 /** Options used, said once per preview: none of them has been sent in a live commit yet. */
 const OPTIONS_UNVERIFIED =
-  'Order options (Transfer Only, Attack Only, percentage, the commander, attack teammates) follow the war.app ' +
+  'Order options (Transfer Only, Attack Only, percentage, the commander, mod units, attack teammates) follow the war.app ' +
   "client's own encoding but are not yet verified by a live commit: check the orders in the game after sending.";
 
 const label = (t: Place) => `${untrustedText(t.name)} (${t.id})`;
@@ -69,6 +94,9 @@ export function checkMoveOptions(args: {
   const warnings: string[] = [];
   const commanders = new Map<number, OrderCommander>();
   const estimates = new Map<number, number>();
+  const units = new Map<number, LiveSpecialUnit[]>();
+  /** Units moved so far: where each stands now, `null` once it cannot move on. */
+  const unitAt = new Map<string, { unit: LiveSpecialUnit; at: number | null }>();
   let used = false;
   /** Where my commander stands at the start of the turn. */
   const home = board.find((t) => !t.fogged && t.specialUnits?.some((u) => u.kind === 'commander' && u.owner === me));
@@ -119,10 +147,25 @@ export function checkMoveOptions(args: {
       warnings.push(
         `${move(m)} sends ${m.armies}% of the armies ${label(m.from)} can move when it runs: about ${est} now (worked out when the order runs, so it scales with what is left).`,
       );
-    } else if (m.armies === 0 && !m.commander) {
+    } else if (m.armies === 0 && !m.commander && !m.units) {
       throw new McpToolError(`${move(m)} sends no armies.`, {
-        hint: 'Send at least one army; 0 is only for a commander moving alone (`commander: true`).',
+        hint: 'Send at least one army; 0 is only for a commander or mod units moving alone (`commander`, `units`).',
       });
+    }
+
+    if (m.units) {
+      used = true;
+      const named = m.units;
+      const arrived = [...unitAt.values()].filter((u) => u.at === m.from.id && (named === true || named.some((id) => sameId(id, u.unit.id)))).map((u) => u.unit);
+      const going = arrived.length ? arrived : movingUnits(standing.get(m.from.id), me, named);
+      const again = going.find((u) => !arrived.includes(u) && unitAt.has(u.id));
+      if (again) {
+        throw new McpToolError(`A unit moves once a turn, and ${move(m)} would move ${again.id} again.`, {
+          hint: 'Take it along on one move only (under Multi-Attack it may go on from a territory it just took).',
+        });
+      }
+      units.set(i, going);
+      for (const unit of going) unitAt.set(unit.id, { unit, at: s?.multiAttack && !friendly ? m.to.id : null });
     }
 
     if (m.attackTeammates) {
@@ -176,5 +219,11 @@ export function checkMoveOptions(args: {
     }
   });
   if (used) warnings.push(OPTIONS_UNVERIFIED);
-  return { warnings, commanders, estimates };
+  return { warnings, commanders, units, estimates };
 }
+
+/** A unit as an order writes it back ({@link movingUnits} gives only units whose metadata read). */
+export const orderUnit = (u: LiveSpecialUnit): OrderUnit => ({ id: u.id, owner: u.owner, meta: u.meta!, ...(u.health !== undefined ? { health: u.health } : {}) });
+
+/** The armies units attack as, as far as the board gives a plain strength. */
+export const unitsAttack = (units: readonly LiveSpecialUnit[] | undefined): number => (units ?? []).reduce((n, u) => n + (unitCombatOf(u)?.attack ?? 0), 0);

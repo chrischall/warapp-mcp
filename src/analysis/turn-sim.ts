@@ -40,6 +40,11 @@
 //   - A commander fights as 7 armies, takes damage only after the armies with it, and dies only
 //     to 7 damage left over in one battle; its owner is then out and all it held turns neutral.
 //     It moves only when an order takes it along, and never onto a teammate's territory.
+//   - A mod's custom unit fights with its own attack and defence power and dies to its own damage, before the armies
+//     or after them (`UnitCombat`); one with a splash also kills armies on every territory next to its target that is
+//     not the attacker's. It moves only when an order takes it along (`withUnits`), once a turn.
+//   - What a mod put on a territory (`TerritoryWards`): a fort stops one attack (no defender dies) and is gone, a shield
+//     stops all damage to both sides (a Bomb's too), a monolith keeps the territory whatever its armies lose.
 //
 // What the wiki does not state is ASSUMED, and named in `assumptions` whenever a turn relies on
 // it: an order sends what its territory can still move when that is fewer than ordered; an order
@@ -51,13 +56,16 @@
 // With luck or weighted-random rounding a battle is not determined: each one is resolved at its
 // luck-free, straight-rounded expectation and `exact` is false.
 
-import type { BoardState } from '../board.js';
+import type { BoardState, TerritoryWards, UnitCombat } from '../board.js';
 import {
+  battlePower,
   COMMANDER_STRENGTH,
   DEFAULT_DEFENSIVE_KILL_RATE,
   DEFAULT_OFFENSIVE_KILL_RATE,
   luckFraction,
+  standing,
   straightKills,
+  takeDamage,
 } from './combat.js';
 import type { MapGraph } from './graph.js';
 import { neighborsOf } from './graph.js';
@@ -81,6 +89,15 @@ export interface SimTerritory {
   armies: number;
   /** The owner of the commander standing here, when one does. */
   commander?: number;
+  /** The mods' units standing here whose strength is known. */
+  units?: readonly SimUnit[];
+  /** What a mod put here that changes an attack on it. */
+  wards?: TerritoryWards;
+}
+
+export interface SimUnit extends UnitCombat {
+  id: string;
+  owner: number;
 }
 
 export interface SimDeploy {
@@ -97,6 +114,8 @@ export interface SimOrder {
   mode?: 'attack-only' | 'transfer-only';
   /** Take the commander on `from` along (default: it stays). */
   withCommander?: boolean;
+  /** Take the player's custom units on `from` along: all that can still move, or the ones named by id (default: they stay). */
+  withUnits?: boolean | readonly string[];
   /**
    * `armies` is a percentage (1–100) of what `from` can still move when the order runs (#165;
    * the client rounds it to nearest, a half down, and never sends more than can move).
@@ -243,6 +262,8 @@ export function percentOf(pct: number, n: number): number {
 }
 
 interface Cell extends SimTerritory {
+  /** Ids of the units here that have used their move. */
+  unitsMoved?: ReadonlySet<string>;
   /** Armies here that have used their move this turn. */
   moved: number;
   /** The commander here has used its move. */
@@ -296,14 +317,25 @@ export function simTerritories(board: BoardState): Map<number, SimTerritory> {
     // Hidden armies make a territory unknown whoever is shown to hold it: it is never a stack of none.
     const owner: SimOwner = t.owner.kind === 'unknown' || t.armies === null ? 'unknown' : t.owner.kind === 'player' ? t.owner.playerId : 'neutral';
     const commander = t.specialUnits?.find((u) => u.kind === 'commander');
+    const units = t.specialUnits?.flatMap((u) => (u.combat ? [{ ...u.combat, id: u.id, owner: u.playerId }] : []));
     out.set(t.territoryId, {
       owner,
       armies: owner === 'unknown' ? 0 : (t.armies ?? 0),
       ...(commander && owner !== 'unknown' ? { commander: commander.playerId } : {}),
+      ...(units?.length && owner !== 'unknown' ? { units } : {}),
+      ...(t.wards ? { wards: t.wards } : {}),
     });
   }
   return out;
 }
+
+/**
+ * What stands on `t` beside its armies, as armies: `player`'s commander and units, by their attack when `attacking`, else
+ * by what it takes to kill them.
+ */
+export const unitsWorth = (t: SimTerritory | undefined, player: number, attacking: boolean): number =>
+  (t?.commander === player ? COMMANDER_STRENGTH : 0) +
+  (t?.units ?? []).reduce((n, u) => n + (u.owner === player ? (attacking ? u.attack : u.toughness) : 0), 0);
 
 /** The turn's slots: 1 2 … n, n … 2 1, 1 2 … n, for as long as anyone has orders left. */
 function* zigzag(players: readonly number[]): Generator<number> {
@@ -344,7 +376,7 @@ interface Resolved {
   eliminated: number[];
 }
 
-const plain = (c: SimTerritory): SimTerritory => ({ owner: c.owner, armies: c.armies, ...(c.commander !== undefined ? { commander: c.commander } : {}) });
+const plain = (c: SimTerritory): SimTerritory => ({ owner: c.owner, armies: c.armies, ...(c.commander !== undefined ? { commander: c.commander } : {}), ...(c.units?.length ? { units: c.units } : {}), ...(c.wards ? { wards: c.wards } : {}) });
 
 export function simulateTurn(input: SimInput): SimResult {
   const start = input.start ?? simTerritories(input.board);
@@ -397,10 +429,27 @@ function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?
   // Phase 30: the Bombs. The target keeps round-half-down(armies / 2), i.e. half rounded down.
   for (const b of input.bombs ?? []) {
     const c = cellOf(b.target);
-    if (!c || c.owner === 'unknown' || c.owner === b.player) continue;
+    if (!c || c.owner === 'unknown' || c.owner === b.player || c.wards?.noDamage) continue;
     c.armies = Math.floor(c.armies / 2);
     c.moved = Math.min(c.moved, c.armies);
   }
+
+  /** The wards left on a territory: none when nothing of them is. */
+  const setWards = (c: Cell, w: TerritoryWards): void => {
+    const { forts, ...rest } = w;
+    const left: TerritoryWards = { ...rest, ...(forts ? { forts } : {}) };
+    if (Object.keys(left).length) c.wards = left;
+    else delete c.wards;
+  };
+  /** `units` join a territory, their move used when `moved`. */
+  const arrive = (c: Cell, units: readonly SimUnit[], moved: boolean): void => {
+    if (!units.length) return;
+    c.units = [...(c.units ?? []), ...units];
+    if (moved) c.unitsMoved = new Set([...(c.unitsMoved ?? []), ...units.map((u) => u.id)]);
+  };
+  const leave = (c: Cell, units: readonly SimUnit[]): void => {
+    if (units.length) c.units = c.units!.filter((u) => !units.includes(u));
+  };
 
   /** A wall: the territory neutral at its armies × the multiplier (a half rounded down), its special units lost. */
   const wall = (c: Cell, m: number): void => {
@@ -409,6 +458,8 @@ function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?
     c.moved = 0;
     delete c.commander;
     delete c.commanderMoved;
+    delete c.units;
+    if (c.wards) setWards(c, { forts: c.wards.forts ?? 0 });
   };
   // Phase 37: the Emergency Blockades.
   for (const w of input.abandons ?? []) {
@@ -444,6 +495,7 @@ function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?
         c.moved = 0;
       }
       if (c.commander === player) delete c.commander;
+      if (c.units) c.units = c.units.filter((u) => u.owner !== player);
     }
   };
 
@@ -478,6 +530,8 @@ function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?
     // A commander goes along only when asked, has not moved, and is not headed for a teammate's land.
     const takesCommander =
       o.withCommander === true && src.commander === player && !src.commanderMoved && !(isTransfer && dst.owner !== player);
+    const takes = o.withUnits;
+    const units = takes ? (src.units ?? []).filter((u) => u.owner === player && !src.unitsMoved?.has(u.id) && (takes === true || takes.includes(u.id))) : [];
     // The armies that have not moved, less the guard — one of them: an army that arrived never stands guard.
     const unmoved = Math.max(0, src.armies - src.moved);
     const movable = Math.max(0, unmoved - guard);
@@ -490,13 +544,14 @@ function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?
     const limited = o.byPercent ? sent === 0 && asked > 0 : sent < asked;
     const limitedBy = limited ? limitOf(src, Math.max(o.byPercent ? 1 : want, sent + 1), unmoved, guard) : undefined;
     const lim = limitedBy ? { limitedBy } : {};
-    if (sent <= 0 && !takesCommander) return skip('no-armies', limitedBy);
+    if (sent <= 0 && !takesCommander && !units.length) return skip('no-armies', limitedBy);
 
     if (dst.owner === 'unknown') {
       // Its defenders are hidden: the armies leave, and what becomes of them is not known.
       src.armies -= sent;
       src.out += sent;
       if (takesCommander) delete src.commander;
+      leave(src, units);
       log.push({ ...base, sent, kind: 'attack', result: 'unknown', targetOwner: 'unknown', ...lim });
       return true;
     }
@@ -511,30 +566,38 @@ function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?
         dst.commander = player;
         dst.commanderMoved = true;
       }
+      leave(src, units);
+      arrive(dst, units, true);
       log.push({ ...base, sent, kind: 'transfer', result: 'transferred', targetOwner: dst.owner, ...lim });
       return true;
     }
 
     const targetOwner = dst.owner;
     const defCommander = dst.commander;
-    const attackPower = sent + (takesCommander ? COMMANDER_STRENGTH : 0);
-    const defencePower = dst.armies + (defCommander !== undefined ? COMMANDER_STRENGTH : 0);
-    const damageToDefence = straightKills(attackPower, off);
-    const damageToAttack = straightKills(defencePower, def);
+    const attack = { armies: sent, commander: takesCommander, units };
+    const defence = { armies: dst.armies, commander: defCommander !== undefined, units: dst.units ?? [] };
+    const damageToDefence = straightKills(battlePower(attack, 'attack'), off);
+    const damageToAttack = straightKills(battlePower(defence, 'defence'), def);
+    const wards = dst.wards;
+    const defenceLeft = takeDamage(defence, wards?.noDamage || wards?.forts ? 0 : damageToDefence);
+    const attackLeft = takeDamage(attack, wards?.noDamage ? 0 : damageToAttack);
+    if (wards?.forts && !wards.noDamage) setWards(dst, { ...wards, forts: wards.forts - 1 });
 
-    const defendersKilled = Math.min(dst.armies, damageToDefence);
-    const defCommanderDies = defCommander !== undefined && damageToDefence - dst.armies >= COMMANDER_STRENGTH;
-    const defenceGone = defendersKilled === dst.armies && (defCommander === undefined || defCommanderDies);
+    const defendersKilled = dst.armies - defenceLeft.armies;
+    const defCommanderDies = defCommander !== undefined && !defenceLeft.commander;
+    const held = wards?.noDamage === true || wards?.noCapture === true || (wards?.forts ?? 0) > 0;
+    const defenceGone = !standing(defenceLeft) && !held;
 
-    const attackersKilled = Math.min(sent, damageToAttack);
-    const attCommanderDies = takesCommander && damageToAttack - sent >= COMMANDER_STRENGTH;
-    const survivors = sent - attackersKilled;
-    const attackLives = survivors > 0 || (takesCommander && !attCommanderDies);
+    const survivors = attackLeft.armies;
+    const attackersKilled = sent - survivors;
+    const attCommanderDies = takesCommander && !attackLeft.commander;
+    const attackLives = standing(attackLeft);
 
     const event: SimEvent = { ...base, sent, kind: 'attack', result: 'failed', defendersKilled, attackersKilled, survivors, targetOwner, ...lim };
     src.armies -= sent;
     src.out += sent;
     if (takesCommander) delete src.commander;
+    leave(src, units);
 
     if (defenceGone && attackLives) {
       event.result = 'captured';
@@ -546,6 +609,9 @@ function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?
       dst.attacked = s.multiAttack ? 0 : survivors;
       delete dst.commander;
       delete dst.commanderMoved;
+      delete dst.units;
+      delete dst.unitsMoved;
+      arrive(dst, attackLeft.units, !s.multiAttack);
       if (takesCommander && !attCommanderDies) {
         dst.commander = player;
         dst.commanderMoved = !s.multiAttack;
@@ -560,6 +626,8 @@ function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?
         src.commander = player;
         src.commanderMoved = !s.multiAttack;
       }
+      arrive(src, attackLeft.units, !s.multiAttack);
+      if (dst.units) dst.units = defenceLeft.units;
       if (defenceGone) {
         // Both sides wiped out: one defender stands again and the territory is kept.
         if (guard === 0) assumptions.add(ASSUME_WIPE);
@@ -574,6 +642,17 @@ function resolve(input: SimInput, start: StartBoard, record?: boolean[], replay?
       }
     }
     log.push(event);
+    const splash = units.reduce((n, u) => n + (u.splash ?? 0), 0);
+    if (splash > 0) {
+      for (const n of neighborsOf(input.graph, o.to)) {
+        const c = cellOf(n);
+        if (!c || c.owner === player || c.owner === 'unknown' || c.wards?.noDamage) continue;
+        const lost = Math.min(c.armies, splash);
+        c.armies -= lost;
+        c.lost += lost;
+        c.moved = Math.min(c.moved, c.armies);
+      }
+    }
     if (defCommanderDies && defCommander !== undefined) eliminate(defCommander);
     if (attCommanderDies) eliminate(player);
     return true;
@@ -686,7 +765,7 @@ export function prepareTurn(a: Omit<SimInput, 'orders' | 'moveOrder'> & { player
   for (const [id, t] of start) territories.set(id, plain(r.cells.get(id) ?? t));
   const result: SimResult = { territories, log: r.log, exact: r.exact, assumptions: r.assumptions, eliminated: r.eliminated };
   const cards = (a.bombs?.length ?? 0) + (a.abandons?.length ?? 0) + (a.blockades?.length ?? 0) + (a.airlifts?.length ?? 0);
-  if (!replayOn || cards > 0 || [...start.values()].some((t) => t.commander !== undefined)) return { player, result, input, start };
+  if (!replayOn || cards > 0 || [...start.values()].some((t) => t.commander !== undefined || t.units?.some((u) => u.splash))) return { player, result, input, start };
 
   // The groups of orders that can affect one another: orders that share a territory, through any chain of them.
   const parent = new Map<number, number>();

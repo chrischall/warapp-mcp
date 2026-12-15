@@ -94,6 +94,8 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_uncommit_turn: 'change',
   warapp_send_chat: 'send',
   warapp_react_to_message: 'send',
+  warapp_mod_diplomacy: 'change',
+  warapp_mod_gift_gold: 'change',
   warapp_nudge_player: 'send',
   warapp_set_quickmatch_settings: 'change',
   warapp_vote_quickmatch_template: 'change',

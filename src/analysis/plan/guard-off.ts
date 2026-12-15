@@ -155,7 +155,7 @@ export function guardOffRaids(
   worstCase: Map<number, number>,
   previousBoard: BoardState | undefined,
 ): void {
-  const { g, me, territories: state, reserve, label, bonusName, mineSet, unitsAt, uncounted, guard, chanceOf, costAt, noSplit, foe } = pc;
+  const { g, me, territories: state, reserve, label, bonusName, mineSet, commanderOn, uncounted, guard, chanceOf, costAt, noSplit, foe } = pc;
   const { rationale, warnings, avail, spared, captured, moves, survivorsAt, captureOrder, captureUndo } = ps;
   const { reinforcementAt } = threats;
   const { coverOf, gainWith, deploy, roomAt } = book;
@@ -173,7 +173,7 @@ export function guardOffRaids(
   };
   /** Free to take now: not taken this turn, nothing the plan keeps off, never one lowering income. */
   const takeable = (n: number) =>
-    !captured.has(n) && !spared.has(n) && !uncounted(n) && unitsAt(n) === 0 && gainWith([n]) >= 0 && !pc.truce.noTarget(n) && !repulsed.has(n);
+    !captured.has(n) && !spared.has(n) && !uncounted(n) && !commanderOn(n) && gainWith([n]) >= 0 && !pc.truce.noTarget(n) && !repulsed.has(n);
   /**
    * One attack on `n` of `armies` (its bare size: what takes it at 0, plus what goes on next turn),
    * from the neighbour with the most to spare, else deployed. On a player's territory it is sized

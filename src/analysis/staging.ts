@@ -78,7 +78,7 @@ export function stagingReport(input: StagingInput): StagingEntry[] {
   /** Armies to take a territory; `null` when it is fogged or unlisted. */
   const cost = (t: number): number | null => {
     const s = after.get(t);
-    return !s || s.owner === 'unknown' ? null : armiesForChance(s.armies + (s.commander !== undefined ? COMMANDER : 0), chance, combat);
+    return !s || s.owner === 'unknown' ? null : armiesForChance(s.armies + (s.commander !== undefined ? COMMANDER : 0) + (s.units ?? []).reduce((n, u) => n + Math.max(u.defence, u.toughness), 0), chance, combat);
   };
   const sum = (ids: readonly number[]): number | null => {
     let n = 0;

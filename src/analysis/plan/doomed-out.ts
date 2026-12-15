@@ -51,7 +51,7 @@ export function doomedConcededOut(
   caps: Captures,
   threats: Pick<Threats, 'expectedAt' | 'reinforcementAt'>,
 ): void {
-  const { g, foe, territories: state, label, mineSet, unitsAt, uncounted, defenceAt, toTake, chanceOf, costAt, myCommanders, noSplit, rates, deployOf } = pc;
+  const { g, foe, territories: state, label, mineSet, commanderOn, unitsAt, uncounted, defenceAt, toTake, chanceOf, costAt, myCommanders, noSplit, rates, deployOf } = pc;
   const { avail, captured, spared, rationale, warnings, moves, locked, incoming, survivorsAt, captureOrder, captureUndo } = ps;
   const { conceded, stayAt } = hd;
   const { coverOf, gainWith, orderOf } = book;
@@ -96,7 +96,7 @@ export function doomedConcededOut(
       }
       if (captured.has(t) || spared.has(t) || pc.truce.noTarget(t) || tgt.droppedMembers.has(t)) continue;
       const st = state.get(t);
-      if (!st || st.armies === null || uncounted(t) || unitsAt(t) > 0) continue;
+      if (!st || st.armies === null || uncounted(t) || commanderOn(t)) continue;
       const owner = st.owner;
       const enemy = owner.kind === 'player';
       if (owner.kind === 'player' ? !foe(owner.playerId) : owner.kind !== 'neutral') continue;

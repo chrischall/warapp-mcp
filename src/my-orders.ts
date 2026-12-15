@@ -17,6 +17,8 @@
 // (src/protocol/methods.ts `writeCardPlayOrder`). Players come back as GameFeed ids. Never throws.
 
 import { playersByInGameId } from './live.js';
+import { breakOfOrder } from './mod-alliances.js';
+import { modActionOf } from './mod-host/registry.js';
 import type { Player } from './normalize.js';
 import { fields, isObj } from './protocol/decoded.js';
 import { armiesOf, decodeOrder, orderClass } from './team-orders.js';
@@ -35,6 +37,8 @@ export type MyOrder =
       mode?: 'attack-only' | 'transfer-only';
       percent?: true;
       commander?: true;
+      /** GUIDs of the mods' units taken along. */
+      units?: string[];
       attack_teammates?: true;
     }
   | {
@@ -53,7 +57,11 @@ export type MyOrder =
       commander?: true;
       before?: number;
     }
-  | { kind: 'discard'; card: string };
+  | { kind: 'discard'; card: string }
+  /** My break of a mod alliance (Diplomacy 2), by GameFeed id. */
+  | { kind: 'break_alliance'; player: number }
+  /** An order of a mod the game runs, as its plugin reads it: the target is a territory's id or a bonus's. */
+  | { kind: 'mod'; mod: number; action: string; target: number; option?: string; gold?: number };
 
 export interface MyOrders {
   /** In the order war.app keeps them. */
@@ -115,6 +123,30 @@ const TERRITORY_CARDS = new Set(['Blockade', 'Abandon', 'Bomb', 'Reconnaissance'
 const PLAYER_CARDS = new Set(['Spy', 'Sanctions']);
 const PLAIN_CARDS = new Set(['Reinforcement', 'OrderPriority', 'OrderDelay']);
 
+const MOD_ORDERS = new Set(['GameOrderCustom', 'GameOrderPlayCardCustom']);
+
+/** What a mod's order or card play asks for: the payload is whichever of its strings a plugin recognises. */
+function modOrderOf(raw: unknown): ReturnType<typeof modActionOf> {
+  if (!isObj(raw) || !MOD_ORDERS.has(orderClass(raw))) return undefined;
+  for (const v of fields(raw)) {
+    const read = typeof v === 'string' ? modActionOf(v) : undefined;
+    if (read) return read;
+  }
+  return undefined;
+}
+
+type ModOrderRead = Omit<Extract<MyOrder, { kind: 'mod' }>, 'kind'>;
+
+/** The mod orders `sent` that `orders` does not hold, one for one (what they cost is not in every payload). */
+export function missingModOrders<T extends ModOrderRead>(sent: readonly T[], orders: readonly MyOrder[]): T[] {
+  const left = orders.filter((o) => o.kind === 'mod');
+  return sent.filter((s) => {
+    const at = left.findIndex((o) => o.mod === s.mod && o.action === s.action && o.target === s.target && o.option === s.option && (o.gold === undefined || o.gold === s.gold));
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
+  });
+}
+
 /**
  * My orders projected into `warapp_submit_turn`'s shape; `null` (unknown) when the info carries no list of them.
  * A card naming a player not in `players` (in-game ids) is unread, never sent back with a wrong id.
@@ -130,6 +162,18 @@ export function myOrdersOf(info: unknown, players: readonly Player[]): MyOrders 
   const delays: Array<{ order: Extract<MyOrder, { kind: 'card' }>; movesBefore: number }> = [];
   for (const raw of list) {
     const cls = orderClass(raw);
+    const broken = breakOfOrder(raw);
+    if (broken !== undefined) {
+      const player = byInGame.get(broken)?.id;
+      if (player === undefined) unread.push(`${cls} (player ${broken} is not in the game)`);
+      else orders.push({ kind: 'break_alliance', player });
+      continue;
+    }
+    const mod = modOrderOf(raw);
+    if (mod) {
+      orders.push({ kind: 'mod', ...mod });
+      continue;
+    }
     const d = decodeOrder(raw);
     if (!d) {
       unread.push(cls);
@@ -151,6 +195,7 @@ export function myOrdersOf(info: unknown, players: readonly Player[]): MyOrders 
         ...(d.percent ? { percent: true as const } : {}),
         ...(d.attackTeammates ? { attack_teammates: true as const } : {}),
         ...(d.commander ? { commander: true as const } : {}),
+        ...(d.units ? { units: d.units } : {}),
       });
       continue;
     }

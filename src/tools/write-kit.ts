@@ -30,6 +30,9 @@
 //                         unconfirmed; unknown
 //   warapp_vote_to_end    voted, withdrawn, ended → confirmed; unconfirmed; unknown
 //   warapp_boot_player    booted → confirmed; unconfirmed; unknown
+//   warapp_mod_diplomacy  proposed → accepted (nothing to read back); allied, declined → confirmed;
+//                         unconfirmed; unknown
+//   warapp_mod_gift_gold  given, cancelled → confirmed; not_given (the mod refused) → not_applied; unconfirmed; unknown
 //   warapp_uncommit_turn  uncommitted → confirmed; unconfirmed; unknown
 //   warapp_submit_turn    resolved, committed → confirmed; unknown after a send war.app
 //                         accepted (read-back failed or shows nothing yet) → unconfirmed;
