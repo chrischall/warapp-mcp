@@ -21,7 +21,7 @@ import { z } from 'zod';
 import { CHAT_CHANNELS, chatViewMarks, type ChatChannel, type ChatLine, type ChatViewMarks } from '../chat.js';
 import { anyUnreadChat, CHANNEL_FLAG, chatGameIds, GAME_FINISHED, unflaggedFinished, unreadChatOf, type RawMyGame, type UnreadChatFlags } from '../my-games.js';
 import { playersByInGameId } from '../live.js';
-import {
+import { PRIVATE_NOT_ASKED_NOTE,
   CHAT_SOURCE_NOTES,
   type ChatMe,
   chatMe,
@@ -492,6 +492,10 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
             source: read.source,
             ...feedFillFields(read),
             ...(read.olderUnread ? { olderUnread: read.olderUnread } : {}),
+            // #1109: war.app flags unread private chat this read may not show: not every seat's history was asked.
+            ...(read.privateNotAsked && flags?.private && !read.lines.some((l, i) => fresh[i] && l.channel === 'private')
+              ? { privateNotAsked: read.privateNotAsked, privateNote: PRIVATE_NOT_ASKED_NOTE }
+              : {}),
             unread,
             newCount: fresh_.length,
             ...(toMe ? { toMe } : {}),

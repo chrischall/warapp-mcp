@@ -2,6 +2,7 @@
 // (`GetChat=true`, channels unknown), with what is new since the messages were last marked seen; send
 // through the web-client protocol (`SendChat`) publicly, to my team or privately, gated on the user's
 // confirmation — a message reaches other players and cannot be unsent.
+import { readPrivateCounterparts, rememberPrivateCounterparts } from '../private-counterparts.js';
 import { ClientOutOfDateError, WarappServerError } from '../protocol/rpc.js';
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type EnvSource } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
@@ -327,6 +328,26 @@ export interface ChatRead {
    * RetrievePrivateMessageHistory for private): messages war.app counts as seen may be missing there.
    */
   olderUnread?: ChatChannel[];
+  /**
+   * #1109: the other human seats whose private history was not asked for (one request each, bounded): a private message
+   * war.app counts as seen from one of them may be missing. Absent when every seat was asked.
+   */
+  privateNotAsked?: number;
+}
+
+/** #1109: what a chat read says when it did not ask every seat's private history. */
+export const PRIVATE_NOT_ASKED_NOTE =
+  'war.app leaves private messages it counts as seen out of the chat read, and gives each conversation\'s history one ' +
+  'request at a time: only the players you have a known conversation with (ones this server sent to or read from, and ' +
+  '`private_with`) and then the lowest seats were asked. Name a player in `private_with`, or pass `private_sweep: true` ' +
+  'to ask every seat.';
+
+/** #1109: options for a chat read's private history. */
+export interface PrivateReadOptions {
+  /** In-game ids to ask first (the caller names them). */
+  with?: readonly number[];
+  /** Ask every other human seat (at most {@link MAX_PRIVATE_SWEEP}). */
+  sweep?: boolean;
 }
 
 /** The additive fields a result carries for a read GameFeed filled (#313, #321), else none. */
@@ -358,8 +379,8 @@ export type ChatMe = { token: number; inGameId: number } | undefined;
  * and `feedFill` gives the counts.
  * `undefined` when neither is readable. Never throws.
  */
-export async function readChat(ctx: LiveContext, game: Game, me: ChatMe): Promise<ChatRead | undefined> {
-  return (await readChatWithReason(ctx, game, me)).read;
+export async function readChat(ctx: LiveContext, game: Game, me: ChatMe, privateOpts: PrivateReadOptions = {}): Promise<ChatRead | undefined> {
+  return (await readChatWithReason(ctx, game, me, privateOpts)).read;
 }
 
 /**
@@ -396,7 +417,12 @@ function webRequestFailure(e: unknown): WebChatUnread {
  * {@link readChat}, saying why the web chat was not read when the account was known and the read fell back to GameFeed
  * (`webUnread`). Never throws.
  */
-export async function readChatWithReason(ctx: LiveContext, game: Game, me: ChatMe): Promise<{ read: ChatRead | undefined; webUnread?: WebChatUnread }> {
+export async function readChatWithReason(
+  ctx: LiveContext,
+  game: Game,
+  me: ChatMe,
+  privateOpts: PrivateReadOptions = {},
+): Promise<{ read: ChatRead | undefined; webUnread?: WebChatUnread }> {
   const feed = feedChatLines(game.chat);
   const fromFeed: ChatRead | undefined = feed ? { source: 'gamefeed', lines: feed } : undefined;
   if (!me) return { read: fromFeed };
@@ -419,11 +445,11 @@ export async function readChatWithReason(ctx: LiveContext, game: Game, me: ChatM
     const groups = readGameGroups(bundle, env.body.fork());
     const refreshed = readGameRefreshChatOrWhy(bundle, env.body);
     if ('lines' in refreshed) {
-      const { lines, olderUnread } = await withOlder(ctx, game, me, refreshed.lines, groups);
+      const { lines, olderUnread, privateNotAsked } = await withOlder(ctx, game, me, refreshed.lines, groups, privateOpts);
       // The details' reactions dict covers the messages the history reads added too (live 2026-12-11: a group message's).
       if (refreshed.reactionsDict !== undefined) applyReactionsDict(lines, refreshed.reactionsDict);
       const read: ChatRead = lines.length < (feed?.length ?? 0) ? withFeed(lines, feed!) : { source: 'web', lines };
-      return { read: olderUnread.length ? { ...read, olderUnread } : read };
+      return { read: { ...read, ...(olderUnread.length ? { olderUnread } : {}), ...(privateNotAsked ? { privateNotAsked } : {}) } };
     }
     webUnread = { kind: refreshed.failure };
   } catch {
@@ -452,8 +478,66 @@ export function groupViewsOf(lines: readonly ChatLine[]): Map<number, string> {
   return new Map([...top].sort((a, b) => b[0] - a[0]).slice(0, MAX_GROUP_HISTORY));
 }
 
-/** The most private conversations whose history one chat read asks for (one request each). */
+/** The most private conversations whose history one chat read asks for (one request each), known ones aside. */
 export const MAX_PRIVATE_HISTORY = 8;
+
+/** #1109: the most known conversations (sent to, read from, named) one chat read asks for. */
+export const MAX_KNOWN_PRIVATE = 24;
+
+/** #1109: the most seats a private sweep asks (`private_sweep`: every other human seat). */
+export const MAX_PRIVATE_SWEEP = 300;
+
+/**
+ * #1109: whose private history to ask, in order, and how many other human seats are left out. Known counterparts first
+ * (`known`, in priority order, those that are other human seats here; at most {@link MAX_KNOWN_PRIVATE}), then the lowest
+ * seats until {@link MAX_PRIVATE_HISTORY} are asked; with `sweep`, every seat (at most {@link MAX_PRIVATE_SWEEP}). Before
+ * #1109 only the eight lowest seats were asked: in a game of 232 seats, every real conversation was missed.
+ */
+export function privateCounterpartsToAsk(others: readonly number[], known: readonly number[], sweep = false): { ask: number[]; notAsked: number } {
+  const seats = [...new Set(others)].sort((a, b) => a - b);
+  const here = new Set(seats);
+  const first = [...new Set(known.filter((id) => here.has(id)))].slice(0, sweep ? MAX_PRIVATE_SWEEP : MAX_KNOWN_PRIVATE);
+  const room = sweep ? MAX_PRIVATE_SWEEP : Math.max(MAX_PRIVATE_HISTORY, first.length);
+  const chosen = new Set(first);
+  const ask = [...first];
+  for (const id of seats) {
+    if (ask.length >= room) break;
+    if (!chosen.has(id)) {
+      chosen.add(id);
+      ask.push(id);
+    }
+  }
+  return { ask, notAsked: seats.length - ask.length };
+}
+
+/**
+ * #1109: `private_with` as in-game ids: a GameFeed id of a player in the game, or a name matching one player exactly
+ * (case and spaces aside). `unknown` lists what named nobody (a name delimited: it is the caller's text of another's name).
+ */
+export function privateWithIds(players: Game['players'], given: ReadonlyArray<number | string>): { ids: number[]; unknown: string[] } {
+  const ids: number[] = [];
+  const unknown: string[] = [];
+  const norm = (n: string) => n.replace(/\s+/g, ' ').trim().toLowerCase();
+  for (const g of given) {
+    const asId = typeof g === 'number' ? g : /^\d{5,20}$/.test(g.trim()) ? Number(g.trim()) : undefined;
+    const hits = asId !== undefined ? players.filter((p) => p.id === asId) : players.filter((p) => norm(p.name) === norm(String(g)));
+    const id = hits.length === 1 ? inGameOf(hits[0]!) : undefined;
+    if (id === undefined) unknown.push(typeof g === 'number' ? String(g) : untrustedText(g));
+    else if (!ids.includes(id)) ids.push(id);
+  }
+  return { ids, unknown };
+}
+
+/** #1109: the other players my private lines name (the recipient of mine, else the sender), newest first. */
+export function privateCounterpartsOf(lines: readonly ChatLine[], meInGame: number): number[] {
+  const out: number[] = [];
+  for (const l of [...lines].reverse()) {
+    if (l.channel !== 'private') continue;
+    const other = l.sender === meInGame ? l.to : l.sender;
+    if (other !== undefined && other !== null && other !== meInGame && !out.includes(other)) out.push(other);
+  }
+  return out;
+}
 
 /** The most game groups whose history one chat read asks for (one request each, #697). */
 export const MAX_GROUP_HISTORY = 8;
@@ -483,9 +567,11 @@ async function withOlder(
   me: NonNullable<ChatMe>,
   refreshed: ChatLine[],
   groupsRead?: GameGroupInfo[],
-): Promise<{ lines: ChatLine[]; olderUnread: ChatChannel[] }> {
+  privateOpts: PrivateReadOptions = {},
+): Promise<{ lines: ChatLine[]; olderUnread: ChatChannel[]; privateNotAsked?: number }> {
   let lines = refreshed;
   const olderUnread: ChatChannel[] = [];
+  let privateNotAsked: number | undefined;
   const history = async (name: string, method: number, write: (w: Writer) => void): Promise<ChatLine[] | undefined> => {
     try {
       const env = await ctx.rpc.call(name, method, write);
@@ -504,12 +590,15 @@ async function withOlder(
   if (older) lines = mergeChatLines(lines, older);
   else olderUnread.push('public', 'team');
   if (game.settings?.privateMessaging !== false) {
-    const counterparts = game.players
+    const others = game.players
       .filter((p) => !p.isAI)
       .map((p) => inGameOf(p))
-      .filter((id): id is number => id !== undefined && id !== me.inGameId)
-      .sort((a, b) => a - b)
-      .slice(0, MAX_PRIVATE_HISTORY);
+      .filter((id): id is number => id !== undefined && id !== me.inGameId);
+    // #1109: the conversations known first — the lines read, the ones kept on this machine, the caller's.
+    const kept = ctx.dataDir ? await readPrivateCounterparts(ctx.dataDir, game.id, me.token) : [];
+    const known = [...(privateOpts.with ?? []), ...privateCounterpartsOf(refreshed, me.inGameId), ...kept];
+    const { ask: counterparts, notAsked } = privateCounterpartsToAsk(others, known, privateOpts.sweep === true);
+    if (notAsked) privateNotAsked = notAsked;
     let failed = false;
     const got = await inBatches(counterparts, (counterpart) => {
       const withThem = (l: ChatLine) =>
@@ -558,7 +647,9 @@ async function withOlder(
     });
     if (failed) olderUnread.push('unknown');
   }
-  return { lines, olderUnread };
+  // #1109: every conversation read is asked first next time (ids only, kept on this machine).
+  if (ctx.dataDir) await rememberPrivateCounterparts(ctx.dataDir, game.id, me.token, privateCounterpartsOf(lines, me.inGameId));
+  return { lines, olderUnread, ...(privateNotAsked ? { privateNotAsked } : {}) };
 }
 
 /** #875 A1 (owner decision 2026-12-10): how many older-message reads of one game go at once. */
@@ -1006,16 +1097,33 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
               '(ids and kinds only). The group views are "seen up to here" marks: war.app may count those groups read ' +
               '(UNVERIFIED). Default false.',
           ),
+        private_with: z
+          .array(z.union([z.number().int().positive(), z.string().min(1).max(100)]))
+          .max(MAX_KNOWN_PRIVATE)
+          .optional()
+          .describe(
+            "#1109: players whose private conversation with you to read first (GameFeed ids or exact names). war.app " +
+              "leaves out private messages it counts as seen, and each conversation's history is one more request: in a " +
+              'big game only your known conversations (ones sent or read here) and the lowest seats are asked otherwise.',
+          ),
+        private_sweep: z
+          .boolean()
+          .optional()
+          .describe(
+            `#1109: ask every other human seat's private history (at most ${MAX_PRIVATE_SWEEP} requests, a few at a time): slow ` +
+              'in a big game; use it when war.app flags unread private chat that the read does not show. Default false.',
+          ),
       }),
     },
-    async ({ game_id, limit, all, since_turn, channel, group_id, mark_seen, debug_reactions }) => {
+    async ({ game_id, limit, all, since_turn, channel, group_id, mark_seen, debug_reactions, private_with, private_sweep }) => {
       if (group_id !== undefined && channel !== undefined && channel !== 'all' && channel !== 'group') {
         throw new Error(`group_id picks one game group: leave channel out (or use "group"), not "${channel}".`);
       }
       // #790: with its settings, so the advice knows whether private messages are on (one request, a flag more).
       const game = await ctx.client.getGame(game_id, { chat: true, map: false, settings: true });
       const me = await chatMe(ctx);
-      const read = await readChat(ctx, game, me);
+      const named = private_with ? privateWithIds(game.players, private_with) : undefined;
+      const read = await readChat(ctx, game, me, { ...(named ? { with: named.ids } : {}), ...(private_sweep ? { sweep: true } : {}) });
       // The game's name is the host's words: delimited like any third-party text.
       const header = { game: { id: game.id, name: game.name === undefined ? null : untrustedText(game.name), state: game.state } };
       if (!read) {
@@ -1057,6 +1165,8 @@ function registerGetChatTool(server: McpServer, ctx: LiveContext): void {
         source: read.source,
         ...feedFillFields(read),
         ...(read.olderUnread ? { olderUnread: read.olderUnread } : {}),
+        ...(read.privateNotAsked ? { privateNotAsked: read.privateNotAsked, privateNote: PRIVATE_NOT_ASKED_NOTE } : {}),
+        ...(named?.unknown.length ? { privateWithUnknown: named.unknown } : {}),
         view: win.view,
         messages,
         count: picked.length,
@@ -1748,6 +1858,9 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         const sent = fresh ? { ...sent0, newSince: fresh.messages, ...(fresh.more ? { newSinceMore: fresh.more } : {}) } : sent0;
         const allWarnings = [fresh?.warning, warning].filter(Boolean).join(' ');
         const out = allWarnings ? { ...sent, warning: allWarnings } : sent;
+        // #1109: a private conversation I started is read first from now on (its replies may come back counted as seen).
+        if (kind === 'private' && recipient && ctx.dataDir && out.outcome !== 'unknown')
+          await rememberPrivateCounterparts(ctx.dataDir, gameId, Number(account), [recipient.id]);
         if (!commitments) return out;
         // B4: a message war.app confirmed or accepted made its promises: record them as mine. Otherwise
         // whether it went out is open, and so is whether the promises were made.

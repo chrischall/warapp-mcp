@@ -173,6 +173,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   older messages", markers the oldest id received or `999900000000000000` (`OLDEST_CHAT_MARKER`) — merged by id; a
   failed one is named in `olderUnread`; #875 A1 (owner decision 2026-12-10): the private and group history reads go
   `CHAT_HISTORY_BATCH` (4) at a time, answers merged in the asked order. A private message to me carries `toMe: true`; inbox entries count them (#387).
+  **Whose private history is asked (#1109):** the lowest eight seats alone missed every conversation in a 232-seat game.
+  `privateCounterpartsToAsk` asks the known conversations first — `private_with` on warapp_get_chat (GameFeed ids or
+  exact names, `privateWithIds`), the other side of the private lines read (`privateCounterpartsOf`) and the ones kept
+  at `<dataDir>/chat/<gameId>-private.json` (`src/private-counterparts.ts`: in-game ids only, newest first, at most
+  `MAX_KEPT_COUNTERPARTS`, per account; written by every web chat read and by a private warapp_send_chat that was not
+  `unknown`), at most `MAX_KNOWN_PRIVATE` (24) — then the lowest seats up to `MAX_PRIVATE_HISTORY`; `private_sweep: true`
+  asks every seat (at most `MAX_PRIVATE_SWEEP`). Seats left out are counted in `privateNotAsked` (with `privateNote`) on
+  warapp_get_chat, and on an inbox entry when war.app flags unread private chat the read does not show.
   **Game groups (#697):** GameRefresh leaves out a group's seen messages too (live 2026-12-01), so the read also asks
   `RetrieveGameGroupMessageHistory` (48) per group I am in (at most `MAX_GROUP_HISTORY`, 8): the groups the lines name,
   else the chat reply's groups list, else one details GameRefresh (chat off). Not asked with private messaging off or
