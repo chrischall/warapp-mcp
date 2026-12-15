@@ -44,6 +44,8 @@ import { registerTurnQueueTool } from './turn-queue.js';
 import { registerDiplomacyTool } from './diplomacy.js';
 import { registerDiplomacyBoardTool } from './diplomacy-board.js';
 import { registerModAlliancesTool } from './mod-alliances.js';
+import { registerModDiplomacyTool } from './mod-diplomacy.js';
+import { registerModGiftGoldTool } from './mod-gift-gold.js';
 import { registerRouteTool } from './route.js';
 import { registerMoveTimingTool } from './move-timing.js';
 import { registerScoutTool } from './scout.js';
@@ -246,6 +248,9 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   // #817: the cross-game diplomacy board (read-only; sends nothing).
   registerDiplomacyBoardTool(server, live);
   registerModAlliancesTool(server, live);
+  // Propose, accept or decline an alliance in a game whose mod keeps them (confirm-gated).
+  registerModDiplomacyTool(server, live, deps.env ? { env: deps.env } : {});
+  registerModGiftGoldTool(server, live, deps.env ? { env: deps.env } : {});
   // One push socket per process: keyed on the shared fetchproxy bridge so
   // connections share it, with requests routed through the direct-first bridge.
   // While the direct leg is active the push rides a direct WebSocket (the

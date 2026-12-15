@@ -55,7 +55,7 @@ export function planJabs(
   refused: (t: number) => boolean = () => false,
   strike?: number,
 ): Jab[] {
-  const { g, territories: state, label, mineSet, foe, noSplit, unitsAt, defenceAt } = pc;
+  const { g, territories: state, label, mineSet, foe, noSplit, commanderOn, defenceAt } = pc;
   const { moves, avail, captured, rationale } = ps;
   if (noSplit || !jabsTrade(pc)) return [];
   const kills = straightKills(1, pc.rates.offensiveKillRate);
@@ -89,7 +89,7 @@ export function planJabs(
   for (const [t, st] of state) {
     if (st.owner.kind !== 'player' || st.armies === null || mineSet.has(t)) continue;
     const p = st.owner.playerId;
-    if (!foe(p) || attacked.has(t) || captured.has(t) || refused(t) || pc.truce.noTarget(t) || unitsAt(t) > 0) continue;
+    if (!foe(p) || attacked.has(t) || captured.has(t) || refused(t) || pc.truce.noTarget(t) || commanderOn(t)) continue;
     const d = defenceAt(t);
     if (d < 2 || !neighborsOf(g, t).some((n) => mineSet.has(n))) continue;
     const why: Jab['why'] = siegeRank.has(t) && pc.siege?.target === p ? 'siege-break' : edge.has(t) ? 'bonus-edge' : 'attrition';

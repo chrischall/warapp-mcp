@@ -86,12 +86,17 @@ describe('readModSettings (GetGameSettings)', () => {
   it("finds each mod's settings text by its id", () => {
     const xml = '<m><e k="s|MeteorDamage" v="i|7" /></m>';
     const r = readModSettings(bundle, bytes((w) => writeGameSettings(w, new Map([[677, xml], [336, '<Root/>']]))));
-    expect(r).toEqual(new Map([[677, xml], [336, '<Root/>']]));
+    expect(r).toEqual({ xml: new Map([[677, xml], [336, '<Root/>']]), cards: [] });
+  });
+
+  it('finds the cards mods added: type id, mod and name', () => {
+    const cards = [{ id: 1000001, mod: 1001, name: 'Shield' }, { id: 1000003, mod: 1071, name: 'Fort Card' }];
+    expect(readModSettings(bundle, bytes((w) => writeGameSettings(w, new Map(), cards)))?.cards).toEqual(cards);
   });
 
   it('no mods sent is an empty map; a missing entry is left out; no result is unknown', () => {
-    expect(readModSettings(bundle, bytes((w) => writeGameSettings(w, null)))).toEqual(new Map());
-    expect(readModSettings(bundle, bytes((w) => writeGameSettings(w, new Map([[9, null]]))))).toEqual(new Map());
+    expect(readModSettings(bundle, bytes((w) => writeGameSettings(w, null)))).toEqual({ xml: new Map(), cards: [] });
+    expect(readModSettings(bundle, bytes((w) => writeGameSettings(w, new Map([[9, null]]))))).toEqual({ xml: new Map(), cards: [] });
     expect(readModSettings(bundle, bytes((w) => w.bool(false)))).toBeUndefined();
     expect(readModSettings(bundle, bytes((w) => w.bool(true).u8(1).int32(1)))).toBeUndefined();
   });

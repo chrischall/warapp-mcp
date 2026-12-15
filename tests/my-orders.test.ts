@@ -77,6 +77,22 @@ describe('readMyOrderList', () => {
 });
 
 describe('myOrdersOf', () => {
+  it("reads a mod's alliance break by GameFeed id, and any other mod's order as unread", () => {
+    const got = myOrdersOf(
+      info([
+        { kind: 'deploy', territory: 110, armies: 9 },
+        { kind: 'custom', message: 'Breaking alliance with Mate', payload: `Diplomacy2_BreakAlliance_${MATE.inGame}` },
+        { kind: 'custom', message: 'x', payload: '[LDH_V3]' },
+        { kind: 'custom', message: 'x', payload: 'Diplomacy2_BreakAlliance_999999' },
+      ]),
+      PLAYERS,
+    );
+    expect(got).toEqual({
+      orders: [{ kind: 'deploy', territory: 110, armies: 9 }, { kind: 'break_alliance', player: Number(MATE.feed) }],
+      unread: ['GameOrderCustom', 'GameOrderCustom (player 999999 is not in the game)'],
+    });
+  });
+
   it('is null (unknown) when no list was sent', () => {
     expect(myOrdersOf(info(null), PLAYERS)).toBeNull();
   });

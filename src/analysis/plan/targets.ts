@@ -246,7 +246,7 @@ export function captureTargets(
   prev: ReturnType<typeof breakTargets>,
 ) {
   const {
-    g, foe, profile, auto, goal, balanced, territories: state, label, mineSet, unitsAt, uncounted, uncountedKind,
+    g, foe, profile, auto, goal, balanced, territories: state, label, mineSet, commanderOn, uncounted, uncountedWhy,
     defenceAt, bonusTs, costAt, noSplit, leadLever, leadText,
   } = pc;
   const { warnings, rationale } = ps;
@@ -511,13 +511,15 @@ export function captureTargets(
     if (st.owner.kind === 'player' && (!foe(st.owner.playerId) || pc.truce.noTarget(t))) continue;
     if (uncounted(t)) {
       warnings.push(
-        `${label(t)} holds ${uncountedKind(t)}, whose strength the board does not carry: its defence is unknown, so no attack is planned on it.`,
+        state.get(t)!.wards
+          ? `${label(t)} holds ${uncountedWhy(t)}: no attack is planned on it.`
+          : `${label(t)} holds ${uncountedWhy(t)}: its defence is unknown, so no attack is planned on it.`,
       );
       continue;
     }
     const enemy = st.owner.kind === 'player';
     if (enemy && goal !== 'complete-bonus' && !(balanced && (breakMember.has(t) || counterAt.has(t) || foggedMember.has(t))) && !pileMembers.has(t) && !retakeMembers.has(t)) {
-      const lead = leadStepsOn && unitsAt(t) === 0 && !droppedMembers.has(t) && g.map.bonuses.some((b) => b.value > 0 && bonusTs.get(b.id)!.includes(t));
+      const lead = leadStepsOn && !commanderOn(t) && !droppedMembers.has(t) && g.map.bonuses.some((b) => b.value > 0 && bonusTs.get(b.id)!.includes(t));
       // #954: a cheap completion's member is a plain target (its ordinary sizing), unless #203 makes it a lead step.
       if (!lead && cheapMembers.has(t)) {
         const cost = costAt(t);

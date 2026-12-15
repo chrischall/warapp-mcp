@@ -43,7 +43,7 @@ export const LIVE_BUNDLE = [
   'Go.Ha=function(a,b,d){var e=a.bc();switch(e){case 1:return Ga.r(a,b,d);case 2:return Gd.r(a,b,d);' +
     'case 5:return Gr.r(a,b,d);case 9:return Gx.r(a,b,d);case 10:return Gk.r(a,b,d);case 14:return Gy.r(a,b,d);' +
     'case 15:return Gz.r(a,b,d);case 11:return Gl.r(a,b,d);case 12:return Gf.r(a,b,d);case 13:return Gg.r(a,b,d);' +
-    'case 18:return Gb.r(a,b,d);case 20:return Gm.r(a,b,d);case 8:return Gn.r(a,b,d);case 22:return Ge.r(a,b,d);' +
+    'case 18:return Gb.r(a,b,d);case 20:return Gm.r(a,b,d);case 8:return Gn.r(a,b,d);case 22:return Ge.r(a,b,d);case 23:return Gu.r(a,b,d);case 25:return Gv.r(a,b,d);' +
     'default:throw Y.sa(new Pa("unknown order "+e))}};',
   'function Rs(){}W["warlight.shared.GameOrderAttackTransferResult"]=Rs;' +
     'Rs.Ha=function(a,b,d){var e=new Rs;e.r1=Am.Ha(a,e,d);e.r2=Am.Ha(a,e,d);e.r3=Am.Ha(a,e,d);e.r4=P.Yc(a);e.r5=P.Yc(a);return e};',
@@ -68,6 +68,13 @@ export const LIVE_BUNDLE = [
     'b.e5=a.Ua()?P.Sd(a,function(){return P.tL(a)}):null;b.e6=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.Ya(a)}):null;' +
     'b.e7=a.Ua()?P.Sd(a,function(){return a.Ua()?Tm.Ha(a,b,d):null}):null;b.e8=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
     'Go.base(a,b,d);return b};',
+  // GameOrderCustom: an optional cost, the message, the metadata, an optional phase, the payload, then the base.
+  'function Gu(){}W["warlight.shared.GameOrderCustom"]=Gu;' +
+    'Gu.r=function(a,b,d){b=new Gu;b.u0=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.Ya(a)}):null;b.u1=P.wc(a);b.u2=P.wc(a);b.u3=a.Ua()?new Z(P.uq(a)):new Z;b.u4=P.wc(a);' +
+    'Go.base(a,b,d);return b};',
+  // GameOrderPlayCardCustom: the card's type, the line of text, the metadata, the payload, the phase, the card GUID, then the base.
+  'function Gv(){}W["warlight.shared.GameOrderPlayCardCustom"]=Gv;' +
+    'Gv.r=function(a,b,d){b=new Gv;b.v0=P.Ya(a);b.v1=P.wc(a);b.v2=P.wc(a);b.v3=P.wc(a);b.v4=P.uq(a);b.v5=P.tL(a);Go.base(a,b,d);return b};',
   // TerritoryModification: AddArmies, special units added (a list of optional SpecialUnit records), a dict, the GUIDs of
   // the special units removed (the client reads a set; decoded as a list), SetArmiesTo, SetOwner (each optional), a dict,
   // then the territory id.
@@ -112,7 +119,9 @@ export const LIVE_BUNDLE = [
   'Gs.Ha=function(a,b,d){var e=new Gs;' +
     'e.q1=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return Pc.Ha(a,e,d)}):null;' +
     'e.q2=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Ts.Ha(a,e,d):null}):null;' +
-    'e.q3=a.Ua()?P.Sd(a,function(){return Ac.Ha(a,e,d)}):null;return e};',
+    'e.q3=a.Ua()?P.Sd(a,function(){return Ac.Ha(a,e,d)}):null;' +
+    // Commerce: player → resource type → amount (1 is gold).
+    'e.q4=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.ef(a,function(){return P.Ya(a)},function(){return P.Ya(a)})}):null;return e};',
   // Per-player data keyed by in-game id (an unregistered class, as in the client),
   // holding the player's cards: a dict GUID → card instance.
   'Pc.Ha=function(a,b,d){var e=new Pc;e.z1=P.Ya(a);' +
@@ -127,7 +136,8 @@ export const LIVE_BUNDLE = [
   'Nc.Ha=function(a,b,d){var e=new Nc;e.c1=P.tL(a);e.c2=P.Ya(a);return e};',
   'W["warlight.shared.TerritoryStanding"]=Ts;',
   'Ts.Ha=function(a,b,d){var e=new Ts;e.f1=P.Ya(a);e.f2=P.Ya(a);e.f3=Am.Ha(a,e,d);e.f4=P.Ya(a);' +
-    'e.f5=a.Ua()?P.Ya(a):null;return e};',
+    // f6: the structures, type → count.
+    'e.f5=a.Ua()?P.Ya(a):null;e.f6=a.Ua()?P.ef(a,function(){return P.wc(a)},function(){return P.Ya(a)}):null;return e};',
   'W["warlight.shared.Armies"]=Am;',
   'Am.Ha=function(a,b,d){null==d&&(d=0);return Am.r(a,d)};' +
     'Am.r=function(a,b){null==b&&(b=0);var d=P.Yc(a),e=P.Ya(a);if(107>b)var f=null;else f=P.uq(a),' +
@@ -184,6 +194,8 @@ export interface SyntheticTerritory {
   fogged?: boolean;
   /** Special units on the territory (commanders, bosses), none by default. */
   units?: readonly SyntheticUnit[];
+  /** Its structures: type (`1` a city, `c|<mod>|<name>` a mod's) → count. */
+  structures?: Readonly<Record<string, number>>;
 }
 
 /** One order a teammate entered, as the synthetic bundle's GameOrder classes read it. */
@@ -208,6 +220,10 @@ export type SyntheticOrder =
   /** Airlift (12): the armies (and units), from, to. */
   | { kind: 'card'; tag: 12; card: string; from: number; to: number; armies: number; units?: readonly SyntheticUnit[] }
   | { kind: 'discard'; card: string }
+  /** A mod's order (tag 23): its line of text and the payload the mod reads. */
+  | { kind: 'custom'; message: string; payload: string; gold?: number; phase?: number }
+  /** A play of a mod's card (tag 25). */
+  | { kind: 'custom-card'; card: string; type: number; message: string; payload: string; phase: number }
   /**
    * An event (tag 22): a message (none by default), the mod that posted it, and territory changes (#860). Its player is
    * the base's, as for any order.
@@ -258,7 +274,14 @@ function writeOrder(w: Writer, o: SyntheticOrder, player: number): void {
         optInt(cw, c.setOwner).bool(false).int32(c.territory);
       });
     w.bool(false);
-  } else if (o.kind === 'deploy') w.u8(2).int32(o.territory).bool(o.free ?? false).int32(o.armies);
+  } else if (o.kind === 'custom') {
+    w.u8(23).bool(o.gold !== undefined);
+    if (o.gold !== undefined) w.list([o.gold], (gw, g) => gw.int32(1).int32(g));
+    w.string(o.message).string('{"ModID":1}').bool(o.phase !== undefined);
+    if (o.phase !== undefined) w.u8(o.phase);
+    w.string(o.payload);
+  } else if (o.kind === 'custom-card') w.u8(25).int32(o.type).string(o.message).string(null).string(o.payload).u8(o.phase).guid(o.card);
+  else if (o.kind === 'deploy') w.u8(2).int32(o.territory).bool(o.free ?? false).int32(o.armies);
   else if (o.kind === 'move') {
     const units = o.units ?? [];
     w.u8(1).bool(o.attackTeammates ?? false).u8(o.mode ?? 3).bool(o.percent ?? false).int32(o.from);
@@ -304,7 +327,8 @@ function writeTerritory(ww: Writer, t: SyntheticTerritory): void {
   const units = t.units ?? [];
   ww.u8(units.length);
   for (const u of units) writeUnit(ww, u);
-  ww.int32(t.owner).bool(false);
+  ww.int32(t.owner).bool(false).bool(t.structures !== undefined);
+  if (t.structures) ww.list(Object.entries(t.structures), (sw, [k, n]) => sw.string(k).int32(n));
 }
 
 /** The result of GetLatestGameInfo (present flag first), as the synthetic bundle reads it. */
@@ -320,6 +344,8 @@ export function writeLatestGameInfo(
   myOrders?: { player: number; orders: readonly SyntheticOrder[] } | null,
   /** #860: the previous turn's standing (its territories only); absent, none sent. */
   previous?: readonly SyntheticTerritory[],
+  /** Commerce: each player's gold, by in-game id. */
+  gold?: Readonly<Record<number, number>>,
 ): void {
   w.bool(true);
   if (!myOrders) w.bool(false);
@@ -358,6 +384,8 @@ export function writeLatestGameInfo(
         aw.guid(c.guid).int32(c.by).bool(false).bool(false);
         aw.int32(c.expiresAfterTurn);
       });
+    w.bool(gold !== undefined);
+    if (gold) w.list(Object.entries(gold), (gw, [id, n]) => gw.int32(Number(id)).list([n], (rw, amount) => rw.int32(1).int32(amount)));
   }
   if (teammateOrders === undefined) w.bool(false);
   else {
@@ -392,7 +420,7 @@ export function writeLatestGameInfo(
   else {
     w.bool(true).bool(false);
     w.bool(true).list(previous, (ww, t) => writeTerritory(ww, t));
-    w.bool(false);
+    w.bool(false).bool(false);
   }
 }
 

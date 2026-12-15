@@ -895,7 +895,7 @@ export function threatForces(pc: PlanCtx, ps: PlanState, src: ThreatSources, val
 export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src: ThreatSources, forces: ThreatForces) {
   const {
     g, board, game: ctx, foe, custom, estimates, incomePrior, incomePriorSkipped, enemyDeploy, territories: state, label, mine, mineSet,
-    armiesOf, unitsAt, uncounted, uncountedKind, bombOn, toTake, turnNow, holdPasses, myCommanders, s, baseIncome, rates,
+    armiesOf, unitsAt, strangeKind, bombOn, toTake, turnNow, holdPasses, myCommanders, s, baseIncome, rates,
   } = pc;
   const { warnings, rationale } = ps;
   const { growthOf, holdArmies, hiddenFoe, lostAt, teamOf, deployReaching, bombSized, killsOf, takesAlone } = src;
@@ -1115,11 +1115,11 @@ export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src:
   // #128: an enemy unit the board gives no strength for is in no threat: say so.
   for (const e of [...state.keys()].sort(byNum)) {
     const st = state.get(e)!;
-    if (st.owner.kind !== 'player' || !foe(st.owner.playerId) || !uncounted(e)) continue;
+    if (st.owner.kind !== 'player' || !foe(st.owner.playerId) || !strangeKind(e)) continue;
     const next = neighborsOf(g, e).filter((n) => mineSet.has(n));
     if (next.length)
       warnings.push(
-        `${label(e)} (player ${st.owner.playerId}) holds ${uncountedKind(e)}, whose strength the board does not carry: the threat to ${next.map(label).join(', ')} counts its armies only.`,
+        `${label(e)} (player ${st.owner.playerId}) holds ${strangeKind(e)}, whose strength the board does not carry: the threat to ${next.map(label).join(', ')} counts its armies only.`,
       );
   }
   /**

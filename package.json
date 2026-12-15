@@ -37,13 +37,14 @@
     "docs/examples/warapp-auth-flow.json"
   ],
   "scripts": {
-    "build": "tsc && npm run bundle",
+    "gen:mods": "node scripts/gen-mods.mjs",
+    "build": "npm run gen:mods && tsc && npm run bundle",
     "bundle": "mcp-utils-bundle --no-external-dotenv",
     "dev": "node dist/bundle.js",
     "test": "npm run typecheck && npm run lint && vitest run",
     "test:watch": "vitest",
     "test:coverage": "npm run typecheck && npm run lint && vitest run --coverage",
-    "typecheck": "tsc -p tsconfig.test.json",
+    "typecheck": "node scripts/gen-mods.mjs --check && tsc -p tsconfig.test.json",
     "lint": "biome lint --error-on-warnings",
     "skills:check": "mcp-utils-skill-sections --check"
   },

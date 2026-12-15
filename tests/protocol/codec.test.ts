@@ -496,6 +496,7 @@ describe('methods', () => {
       RetrievePrivateMessageHistory: 47,
       RetrieveGameGroupMessageHistory: 48,
       GetGameSettings: 50,
+      GameCustomMessage: 51,
       GetMyGames: 52,
       AcceptGame: 62,
       AcceptOpenSeat: 63,

@@ -1,4 +1,5 @@
 // Attack arithmetic under straight rounding and no luck.
+import type { TerritoryWards, UnitCombat } from '../board.js';
 
 export const DEFAULT_OFFENSIVE_KILL_RATE = 60;
 export const DEFAULT_DEFENSIVE_KILL_RATE = 70;
@@ -54,12 +55,22 @@ export const COMMANDER_STRENGTH = 7;
 
 /**
  * The armies the special units on a territory fight as: {@link COMMANDER_STRENGTH} per
- * commander. Bosses and custom units are not counted (their strength is per-unit data the
- * board does not carry).
+ * commander, and for a mod's custom unit the largest of its powers and the damage that kills it, so
+ * neither its attack nor the attack it takes is put too low. Bosses, and a custom unit with no
+ * plain strength, are not counted.
  */
-export function specialUnitStrength(units: readonly { kind: string }[] | undefined): number {
-  return (units ?? []).reduce((n, u) => n + (u.kind === 'commander' ? COMMANDER_STRENGTH : 0), 0);
+export function specialUnitStrength(units: readonly CountedUnit[] | undefined): number {
+  return (units ?? []).reduce(
+    (n, u) => n + (u.kind === 'commander' ? COMMANDER_STRENGTH : u.combat ? Math.max(u.combat.attack, u.combat.defence, u.combat.toughness) : 0),
+    0,
+  );
 }
+
+type CountedUnit = { kind: string; combat?: UnitCombat };
+
+/** {@link specialUnitStrength} of units that only hold their ground: a custom unit counts the damage that kills it. */
+export const holdingStrength = (units: readonly CountedUnit[] | undefined): number =>
+  (units ?? []).reduce((n, u) => n + (u.kind === 'commander' ? COMMANDER_STRENGTH : (u.combat?.toughness ?? 0)), 0);
 
 // ---- the exact model (S2) ----
 //
@@ -251,3 +262,45 @@ export function armiesForChance(defenders: number, minChance: number, settings: 
  * round(armies / 2) with a half rounded down. One rule for the turn simulator, the Bomb plan and the card advice.
  */
 export const bombLeaves = (armies: number): number => Math.floor(armies / 2);
+
+/** One side of a battle: its armies, a commander with them and the custom units. */
+export interface BattleSide<U extends UnitCombat = UnitCombat> {
+  armies: number;
+  commander: boolean;
+  units?: readonly U[];
+}
+
+/** The armies a side fights as. */
+export const battlePower = (s: BattleSide, as: 'attack' | 'defence'): number =>
+  s.armies + (s.commander ? COMMANDER_STRENGTH : 0) + (s.units ?? []).reduce((n, u) => n + u[as], 0);
+
+/**
+ * What `damage` leaves of a side: the units that take damage first, the armies, the other units, then the commander. A
+ * unit the damage left cannot kill takes the rest of it: worn down when it has health, unharmed otherwise.
+ */
+export function takeDamage<U extends UnitCombat>(s: BattleSide<U>, damage: number): { armies: number; units: U[]; commander: boolean } {
+  let left = damage;
+  const units: U[] = [];
+  const hit = (u: U): void => {
+    if (left < u.toughness) units.push(u.wears && left > 0 ? { ...u, toughness: u.toughness - left } : u);
+    left = Math.max(0, left - u.toughness);
+  };
+  for (const u of s.units ?? []) if (u.first) hit(u);
+  const killed = Math.min(s.armies, left);
+  left -= killed;
+  for (const u of s.units ?? []) if (!u.first) hit(u);
+  return { armies: s.armies - killed, units, commander: s.commander && left < COMMANDER_STRENGTH };
+}
+
+/** Whether anything of a side is left. */
+export const standing = (s: { armies: number; commander: boolean; units?: readonly unknown[] }): boolean =>
+  s.armies > 0 || s.commander || (s.units?.length ?? 0) > 0;
+
+/** What a ward does to an attack, in words for a warning: `holds a fort (…)`. */
+export function wardText(w: TerritoryWards | undefined): string | undefined {
+  if (!w) return undefined;
+  if (w.noDamage) return 'a shield (an attack on it does nothing)';
+  if (w.noCapture) return 'a monolith (an attack can kill its armies, not take it)';
+  if (w.forts) return `${w.forts === 1 ? 'a fort (it stops' : `${w.forts} forts (each stops`} one attack outright)`;
+  return undefined;
+}

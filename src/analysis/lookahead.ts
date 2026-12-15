@@ -14,10 +14,10 @@
 // the planner measures its hold from `power` as its one-step holds are, never below `needs`.
 
 import type { BoardState } from '../board.js';
-import { COMMANDER_STRENGTH, DEFAULT_OFFENSIVE_KILL_RATE, straightKills } from './combat.js';
+import { DEFAULT_OFFENSIVE_KILL_RATE, straightKills } from './combat.js';
 import type { MapGraph } from './graph.js';
 import { neighborsOf } from './graph.js';
-import { prepareTurn, simTerritories, turnAfter, withOthers, type SimDeploy, type SimOrder, type SimSettings, type TurnPatch } from './turn-sim.js';
+import { prepareTurn, simTerritories, turnAfter, unitsWorth, withOthers, type SimDeploy, type SimOrder, type SimSettings, type TurnPatch } from './turn-sim.js';
 
 interface TwoStepInput {
   graph: MapGraph;
@@ -122,7 +122,7 @@ export function twoStepReaches(input: TwoStepInput): TwoStepReach[] {
         for (const order1 of firsts) {
           const r = simulate(
             theirDeploy(from),
-            { player: opp.id, orders: [{ from, to: via, armies: (start.get(from)?.armies ?? 0) + deploy, withCommander: true }] },
+            { player: opp.id, orders: [{ from, to: via, armies: (start.get(from)?.armies ?? 0) + deploy, withCommander: true, withUnits: true }] },
             order1 === 'me' ? [me, opp.id] : [opp.id, me],
           );
           const held = r.at(via);
@@ -136,13 +136,13 @@ export function twoStepReaches(input: TwoStepInput): TwoStepReach[] {
           // Next turn: it deploys there again and attacks on; I add nothing.
           const second = turnAfter(prepared, first, {
             deploys: theirDeploy(via),
-            orders: [{ player: opp.id, orders: [{ from: via, to: territory, armies: (first.at(via)?.armies ?? 0) + deploy, withCommander: true }] }],
+            orders: [{ player: opp.id, orders: [{ from: via, to: territory, armies: (first.at(via)?.armies ?? 0) + deploy, withCommander: true, withUnits: true }] }],
             moveOrder: [opp.id],
           });
           const blow = second.log[0];
           if (!blow) continue;
           const attackers = blow.sent;
-          const power = attackers + (first.at(via)?.commander === opp.id ? COMMANDER_STRENGTH : 0);
+          const power = attackers + unitsWorth(first.at(via), opp.id, true);
           out.push({
             territory,
             armies: there.armies,

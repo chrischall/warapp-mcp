@@ -3,7 +3,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
-import { DIPLOMACY2_MOD_ID } from '../src/mod-alliances.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { writeLatestGameInfo, type SyntheticTerritory } from './protocol/live-bundle.js';
 import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
@@ -14,6 +13,7 @@ afterEach(async () => {
   h = undefined;
 });
 
+const DIPLOMACY2_MOD_ID = 191;
 const GAME = 12345678;
 const ANN = { feed: '3312345644', inGame: 123456 };
 const BOB = { feed: '7176543229', inGame: 765432 };
@@ -169,7 +169,7 @@ describe('warapp_get_relations and warapp_get_mod_alliances', () => {
     expect(p.alliances[0]).toMatchObject({ state: 'allied', id: 2, proposer: { id: Number(BOB.feed), inGameId: BOB.inGame } });
     expect(p.alliances[1]).toMatchObject({ state: 'pending', id: 4, proposer: { inGameId: 1004 } });
     expect(p.allies).toEqual([expect.objectContaining({ id: Number(BOB.feed) })]);
-    expect(p.modDiplomacy).toMatch(/manual only/);
+    expect(p.modDiplomacy).toMatch(/warapp_mod_diplomacy/);
   });
 
   it('advise_diplomacy shows the alliance beside the ledger', async () => {
@@ -184,6 +184,6 @@ describe('warapp_get_relations and warapp_get_mod_alliances', () => {
     h = await harness(ALLIED, { mods: [] });
     const res = await h.call('warapp_get_mod_alliances', { game_id: GAME });
     expect(res.isError).toBe(true);
-    expect(textOf(res)).toMatch(/does not run the Diplomacy 2 mod/);
+    expect(textOf(res)).toMatch(/runs no mod that keeps alliances/);
   });
 });

@@ -43,7 +43,7 @@ export function keptByCompletion(pc: PlanCtx, ps: PlanState, x: number): boolean
 }
 
 export function attackOutOfConceded(pc: PlanCtx, ps: PlanState, book: DeployBook, hd: Holds, tgt: Targets, caps: Captures): void {
-  const { g, goal, foe, territories: state, label, bonusName, mineSet, unitsAt, uncounted, defenceAt, costAt, myCommanders, noSplit } = pc;
+  const { g, goal, foe, territories: state, label, bonusName, mineSet, commanderOn, uncounted, defenceAt, costAt, myCommanders, noSplit } = pc;
   const { avail, captured, spared, rationale } = ps;
   const { conceded } = hd;
   const { targets } = tgt;
@@ -76,7 +76,7 @@ export function attackOutOfConceded(pc: PlanCtx, ps: PlanState, book: DeployBook
       for (const t of neighborsOf(g, x)) {
         if (mineSet.has(t) || captured.has(t) || spared.has(t) || tried.has(t) || pc.truce.noTarget(t) || tgt.droppedMembers.has(t)) continue;
         const st = state.get(t);
-        if (!st || st.armies === null || uncounted(t) || unitsAt(t) > 0) continue;
+        if (!st || st.armies === null || uncounted(t) || commanderOn(t)) continue;
         if (st.owner.kind === 'player' && (goal === 'expand' || !foe(st.owner.playerId))) continue;
         if (st.owner.kind !== 'player' && st.owner.kind !== 'neutral') continue;
         if (defenceAt(t) > CONCEDED_OUT_MAX) continue;

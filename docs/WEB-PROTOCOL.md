@@ -118,6 +118,7 @@ beside a method's name elsewhere in this document may be an older protocol's: th
 | 65 [63] | GetOpenAutoGame | not used |
 | 66 [64] | **DeclineGame** | params: int32 gameId, bool modHook — read from the bundle, **verified live 2026-11-14** (open-seat lobby); see [DeclineGame](#declinegame-leaving-a-lobby) |
 | 69 [67] | **Surrender** | params: int32 gameId, bool surrender, bool false — see [Surrender](#surrender) |
+| 51 [50] | **GameCustomMessage** | params: int32 gameId, int32 modId, bool modHook (true), string payload (mod-table XML) — read from the bundle, UNVERIFIED live; sent by `warapp_mod_diplomacy` and `warapp_mod_gift_gold`; reply: an optional string, the table the mod returned; see [Mods](#mods-settings-stored-data-events-and-custom-units-860) |
 | 70 [68] | **AcceptSurrender** | params: int32 gameId, int32 in-game player id, bool accept, bool modHook — read from the bundle, UNVERIFIED live; sent by `warapp_accept_surrender` (accept only); see [Accepting a surrender](#accepting-a-surrender) |
 | 71 [new in 243] | **TeamSurrender** | params: int32 gameId, byte action (0 propose, 1 accept, 2 decline, 3 withdraw) — read from the bundle, UNVERIFIED live; sent by `warapp_team_surrender`; see [Team surrender, votes to end, boots](#team-surrender-votes-to-end-boots) |
 | 72 [69] | **VoteToEndGame** | params: int32 gameId, bool vote (false takes it back) — read from the bundle, UNVERIFIED live; sent by `warapp_vote_to_end`; see [Team surrender, votes to end, boots](#team-surrender-votes-to-end-boots) |
@@ -2058,7 +2059,21 @@ client asks it only for the distribution standing (`[-1]`).
   (6.10 bundle, 2026-12-15): `AttackPower` and `DefensePower` 10, `AttackPowerPercentage` and `DefensePowerPercentage` 1
   (a multiplier on its side's power), `DamageToKill` 10 (a unit with health dies when that runs out instead),
   `DamageAbsorbedWhenAttacked` 10, `CombatOrder` 3000 (after the armies). 6.10's Starting Tank is such a unit. They are
-  shown (`combat` on the full live board and on `customUnits`); no estimate counts them (#128).
+  shown (`combat` on the full live board and on `customUnits`); the plan and the checks count such a unit by them, save one with a percentage other than 1. A move carries
+  one in its army block as it arrived, tag and metadata included (read from the bundle's writer, UNVERIFIED live).
+- **Custom messages and orders.** A mod's client code talks to its server code with `GameCustomMessage` (51): the payload is
+  a table in the same XML. Its order is `GameOrderCustom` (tag 23): the cost (a bool, then a dict of
+  resource type → int32; gold is 1), the message shown (string), its metadata (`{"ModID":n}`), the phase (a bool, then the
+  phase's byte), the payload (string), then the order base. It runs in the phase it names; without one it sorts after every
+  built-in phase. Diplomacy 2 (191) takes `{Message: Propose, TargetPlayerID}`, `{Message: AcceptProposal | DeclineProposal,
+  ProposalID}` and the order `Diplomacy2_BreakAlliance_<in-game id>`. Read from the bundle and the mod's source, UNVERIFIED live.
+- **Custom cards.** A mod's cards are in the game's settings as `warlight.shared.CardGameCustom`: the int32 active duration, the
+  description, an int32 expire behaviour, the image, the int32 mod id, the name, then the card base (the int32 card id, from
+  1,000,001, three counts, a float weight). A hand holds them as any card, by that id. A play is
+  `GameOrderPlayCardCustom` (tag 25): the int32 card id, the line shown, its metadata (a string or none), the payload, the
+  phase's byte (always there), the card's GUID, then the order base. Read from the bundle, UNVERIFIED live (hands: seen live).
+- **Custom structures.** A territory standing's structures dict (string → int32) keys a mod's structure `c|<mod id>|<name>`; `1`
+  is a city. Read from the bundle, UNVERIFIED live.
 - **The previous standing.** `LatestGameInfo` fills two `GameStanding` fields, the current one first (#20); the other is
   taken as the previous turn's (the start of the turn just resolved) and read only when the bundle names the current
   field. UNVERIFIED live which turn it shows.

@@ -138,8 +138,13 @@ export interface BoardCtx {
   incomeAfter: (after: ReadonlySet<number>) => number;
   armiesOf: (id: number) => number;
   unitsAt: (id: number) => number;
+  /** A commander stands there (mine on its way out this turn left out, as in `unitsAt`): no ordinary capture is sized on it. */
+  commanderOn: (id: number) => boolean;
   uncounted: (id: number) => boolean;
-  uncountedKind: (id: number) => string;
+  /** What an uncounted territory holds, and why that stops an attack. */
+  uncountedWhy: (id: number) => string;
+  /** The units there whose strength the board does not carry, in words; empty for none. */
+  strangeKind: (id: number) => string;
   defenceAt: (id: number) => number;
   /** The territories of each bonus. */
   bonusTs: Map<number, readonly number[]>;

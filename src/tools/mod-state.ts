@@ -7,8 +7,9 @@
 // unreadable read is said (`settingsRead`/`publicDataRead` false with the reason), never an error.
 
 import type { Game, Player } from '../normalize.js';
-import { KNOWN_MODS } from '../known-mods.js';
-import { modTableView, parseModTable } from '../mod-data.js';
+import { modPlugin } from '../mod-host/registry.js';
+import { modTableView, parseModTable, type ModTable } from '../mod-data.js';
+import type { ModPlugin } from '../mod-sdk.js';
 import {
   MAX_EVENT_SHAPES,
   MAX_MOD_EVENTS,
@@ -18,6 +19,7 @@ import {
   readModData,
   readModSettings,
   TERRITORY_PLACEHOLDER,
+  type GameModSettings,
   type ModDataRead,
   type ModEvent,
   type UnitBefore,
@@ -40,7 +42,9 @@ export const MODS_NOTE =
   "Each mod's settings (the host's configuration, the client's Mod.Settings: read with GetGameSettings) and public data " +
   "(Mod.PublicGameData: the game details) as the mod's own keys and values, bounded (a `…` entry says what was left out); " +
   'text is the mod author\'s or the host\'s. UNVERIFIED live: read from the client bundle, not yet checked against a live ' +
-  "game. A mod's private data is not visible. `known` is this server's note on a mod whose source was read.";
+  "game. A mod's private data is not visible. `known` is this server's note on a mod whose source was read; " +
+  '`actions` is what you can do with it, sent as a `mod` order of warapp_submit_turn (a card needs that card in your hand: ' +
+  '`cards` names the card types it added).';
 
 /** The mods a game runs (GameFeed: ids and names), ascending by id. */
 function modsOf(game: Pick<Game, 'settings'>): { id: number; name: string | null }[] {
@@ -62,8 +66,8 @@ export async function fetchModData(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gam
   return readModData(await ctx.bundle(), env.body);
 }
 
-/** Every mod's settings text: one GetGameSettings. Throws on a failed request; `undefined` when unreadable. */
-export async function fetchModSettings(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gameId: number): Promise<Map<number, string> | undefined> {
+/** Every mod's settings text and added cards: one GetGameSettings. Throws on a failed request; `undefined` when unreadable. */
+export async function fetchModSettings(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gameId: number): Promise<GameModSettings | undefined> {
   const env = await ctx.rpc.call('GetGameSettings', Method.GetGameSettings, (w) => writeGetGameSettingsParams(w, gameId));
   return readModSettings(await ctx.bundle(), env.body);
 }
@@ -72,13 +76,26 @@ export async function fetchModSettings(ctx: Pick<LiveContext, 'rpc' | 'bundle'>,
  * {@link fetchModSettings}, remembered per game once the game has started (its settings are fixed then): asked once per
  * process for a game in play or finished, every time for a lobby or a picking game. A failed or unreadable read is not kept.
  */
-async function modSettingsOf(ctx: Pick<LiveContext, 'rpc' | 'bundle' | 'gameFacts'>, game: Pick<Game, 'id' | 'state'>): Promise<ReadonlyMap<number, string> | undefined> {
+export async function modSettingsOf(ctx: Pick<LiveContext, 'rpc' | 'bundle' | 'gameFacts'>, game: Pick<Game, 'id' | 'state'>): Promise<GameModSettings | undefined> {
   const facts = gameStarted(game.state) ? ctx.gameFacts : undefined;
   const kept = facts?.modSettings.get(game.id);
   if (kept) return kept;
   const read = await fetchModSettings(ctx, game.id);
   if (read && facts) facts.modSettings.set(game.id, read);
   return read;
+}
+
+/** Sets `splash` on the units whose mod says they do extra damage; its settings unread, they go without. No request when no such unit is on the board. */
+export async function readSplash(ctx: Pick<LiveContext, 'rpc' | 'bundle' | 'gameFacts'>, game: Pick<Game, 'id' | 'state'>, territories: readonly LiveTerritory[]): Promise<void> {
+  const units = territories.flatMap((t) => (t.specialUnits ?? []).filter((u) => u.name !== undefined && u.mod !== undefined && modPlugin(u.mod)?.splash));
+  if (!units.length) return;
+  const read = await attempt(() => modSettingsOf(ctx, game), 'game settings');
+  if (!read.ok) return;
+  for (const u of units) {
+    const table = settingsTable(read.value, u.mod!);
+    const splash = table ? modPlugin(u.mod!)!.splash!(table, u.name!) : 0;
+    if (splash > 0) u.splash = splash;
+  }
 }
 
 type Read<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -89,6 +106,27 @@ async function attempt<T>(f: () => Promise<T | undefined>, what: string): Promis
   } catch (e) {
     return { ok: false, reason: failureText(e) };
   }
+}
+
+/** A mod's settings as its plugin reads them: empty when it stored none, `undefined` when they do not parse. */
+export function settingsTable(read: GameModSettings, mod: number): ModTable | undefined {
+  const xml = read.xml.get(mod);
+  return xml === undefined ? new Map() : parseModTable(xml, { anyRoot: true });
+}
+
+/** What I can do with a mod in this game, as a `mod` order names it. */
+function actionsView(plugin: ModPlugin, read: GameModSettings) {
+  const table = settingsTable(read, plugin.id);
+  if (!table) return [];
+  return (plugin.actions ?? [])
+    .filter((a) => a.enabled?.(table) ?? true)
+    .map((a) => ({
+      action: a.name,
+      what: a.description,
+      target: a.target,
+      ...(a.options ? { options: a.options(table).map((o) => ({ option: o.id, name: text(o.name), detail: o.detail })) } : {}),
+      ...(a.takesGold ? { gold: 'you name how much' } : {}),
+    }));
 }
 
 /** One mod table's text as a view: `{}` for none stored, `null` when the text does not parse. */
@@ -115,12 +153,16 @@ export async function readModsView(
   ]);
   return {
     mods: mods.map((m) => {
-      const known = KNOWN_MODS.get(m.id);
+      const known = modPlugin(m.id);
+      const cards = settings.ok ? settings.value.cards.filter((c) => c.mod === m.id) : [];
+      const actions = known && settings.ok ? actionsView(known, settings.value) : [];
       return {
         id: m.id,
         name: m.name === null ? null : untrustedText(m.name),
         ...(known ? { known: { name: known.name, changesTurnRules: known.turnRules, note: known.note } } : {}),
-        settings: settings.ok ? tableView(settings.value.get(m.id), true) : null,
+        ...(cards.length ? { cards: cards.map((c) => ({ cardType: c.id, name: untrustedText(c.name) })) } : {}),
+        ...(actions.length ? { actions } : {}),
+        settings: settings.ok ? tableView(settings.value.xml.get(m.id), true) : null,
         publicData: data.ok ? tableView(data.value.public.get(m.id), false) : null,
       };
     }),

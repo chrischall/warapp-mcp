@@ -3,20 +3,23 @@ import { WarappBundle } from '../src/protocol/bundle.js';
 import { Reader, Writer } from '../src/protocol/codec.js';
 import { luaArray, parseModTable } from '../src/mod-data.js';
 import {
+  allianceStateOf,
   allyAttacksIn,
   breakAlerts,
   breaksInOrders,
-  diplomacy2From,
-  DIPLOMACY2_MOD_ID,
   modPairs,
   myAllies,
   othersAlliances,
   readModData,
-  runsDiplomacy2,
 } from '../src/mod-alliances.js';
+import { allianceModOf } from '../src/mod-host/registry.js';
 import { modPacts } from '../src/tools/mod-alliances.js';
 import { CHAT_BUNDLE, writeGameDetailsAndChat } from './protocol/chat-bundle.js';
 
+const DIPLOMACY2_MOD_ID = 191;
+const mod = allianceModOf([DIPLOMACY2_MOD_ID])!;
+const diplomacy2From = (r: Parameters<typeof allianceStateOf>[1]) => allianceStateOf(mod, r);
+const runsMod = (ids: number[] | undefined) => allianceModOf(ids) !== undefined;
 const bundle = new WarappBundle(CHAT_BUNDLE, 'test');
 const bytes = (fill: (w: Writer) => void) => {
   const w = new Writer();
@@ -73,7 +76,7 @@ describe('readModData + diplomacy2From', () => {
       { id: 4, proposer: 33, accepter: 44 },
     ]);
     expect(st.proposalsToMe).toEqual([{ id: 3, from: 33 }]);
-    expect(breakAlerts(st)).toEqual([{ id: 5, message: 'Somebody has broken their alliance with you' }]);
+    expect(breakAlerts(mod, st)).toEqual([{ id: 5, message: 'Somebody has broken their alliance with you' }]);
     expect(myAllies(st, 11)).toEqual([22]);
     expect(myAllies(st, 22)).toEqual([11]);
     expect(myAllies(st, 99)).toEqual([]);
@@ -114,9 +117,9 @@ describe('modPairs and my breaks', () => {
 
   it('reads the break payload from a custom order, whatever its field layout', () => {
     const orders = [
-      { $type: 'warlight.shared.orders.GameOrderCustom', a: 11, b: 'Breaking alliance with x', c: 'Diplomacy2_BreakAlliance_33' },
-      { $type: 'warlight.shared.orders.GameOrderDeploy', a: 'Diplomacy2_BreakAlliance_44' },
-      { $type: 'warlight.shared.orders.GameOrderCustom', c: 'Diplomacy2_BreakAlliance_x' },
+      { $type: 'warlight.shared.GameOrderCustom', a: 11, b: 'Breaking alliance with x', c: 'Diplomacy2_BreakAlliance_33' },
+      { $type: 'warlight.shared.GameOrderDeploy', a: 'Diplomacy2_BreakAlliance_44' },
+      { $type: 'warlight.shared.GameOrderCustom', c: 'Diplomacy2_BreakAlliance_x' },
     ];
     expect(breaksInOrders(orders)).toEqual([33]);
   });
@@ -129,9 +132,9 @@ describe('modPairs and my breaks', () => {
   });
 
   it('knows whether a game runs the mod', () => {
-    expect(runsDiplomacy2([336, 191])).toBe(true);
-    expect(runsDiplomacy2([336])).toBe(false);
-    expect(runsDiplomacy2(undefined)).toBe(false);
+    expect(runsMod([336, 191])).toBe(true);
+    expect(runsMod([336])).toBe(false);
+    expect(runsMod(undefined)).toBe(false);
   });
 });
 
@@ -144,7 +147,7 @@ describe('game 45736172 settings (fixture, names replaced)', async () => {
   it('reads the mod ids: Local Deployment Helper (336) and Diplomacy 2 (191)', () => {
     expect(game.settings?.mods).toBe(2);
     expect(game.settings?.modIds).toEqual([191, 336]);
-    expect(runsDiplomacy2(game.settings?.modIds)).toBe(true);
+    expect(runsMod(game.settings?.modIds)).toBe(true);
     expect(game.settings?.localDeployments).toBe(true);
     expect(game.players.length).toBe(97);
   });
@@ -172,11 +175,11 @@ describe('modPacts (#680)', () => {
   const state = { alliances: [{ id: 2, proposer: 11, accepter: 22 }, { id: 4, proposer: 44, accepter: 33 }, { id: 6, proposer: 33, accepter: 77 }], proposalsToMe: [], alerts: [] };
   const feed = new Map([[11, 1011], [22, 1022], [33, 1033], [44, 1044]]);
   it('gives the alliances between other players by GameFeed id, leaving out one it cannot map', () => {
-    const read = { status: 'read' as const, state, me: 11, allies: [1022], unmapped: 0, feedOf: (x: number) => feed.get(x) ?? null };
+    const read = { status: 'read' as const, mod, state, me: 11, allies: [1022], unmapped: 0, feedOf: (x: number) => feed.get(x) ?? null };
     expect(modPacts(read)).toEqual([[1033, 1044]]);
   });
   it('gives none without a read', () => {
     expect(modPacts({ status: 'no-mod' })).toEqual([]);
-    expect(modPacts({ status: 'unreadable', reason: 'x' })).toEqual([]);
+    expect(modPacts({ status: 'unreadable', mod, reason: 'x' })).toEqual([]);
   });
 });

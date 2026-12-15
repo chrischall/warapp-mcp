@@ -1071,12 +1071,12 @@ export interface PlanRelationsInput {
    */
   diplomacy?: readonly { player: number; untilTurn: number }[];
   /**
-   * T9 too: my allies in the Diplomacy 2 mod (GameFeed ids; src/mod-alliances.ts). The game skips every attack
+   * T9 too: my allies in a mod the game runs (GameFeed ids; src/mod-alliances.ts), and that mod's name. The game skips every attack
    * between us this turn, but either side may enter a break this turn that no one else can see and that applies
    * at its end, so the alliance is enforced until next turn only (`enforcedUntil` = turn + 1): its player still
    * counts for next turn's look-ahead.
    */
-  modAllies?: readonly number[];
+  modAllies?: { mod: string; players: readonly number[] };
   /** #665: the cards in play, for {@link breachWatch} (absent: unread, any card may be). */
   cards?: readonly string[] | undefined;
 }
@@ -1209,14 +1209,14 @@ export function planRelationsFrom(input: PlanRelationsInput): { relations: PlanR
         : {}),
     });
   }
-  // T9: the Diplomacy 2 mod's alliances, a game rule like a card: enforced this turn whatever the ledger says.
-  for (const player of [...new Set(input.modAllies ?? [])].sort((x, y) => x - y)) {
+  // T9: a mod's alliances, a game rule like a card: enforced this turn whatever the ledger says.
+  for (const player of [...new Set(input.modAllies?.players ?? [])].sort((x, y) => x - y)) {
     if (player === me) continue;
     const bound = relations.filter((r) => r.player === player && (r.state === 'active' || r.state === 'notice'));
     for (const r of bound) {
       r.enforced = true;
       r.enforcedUntil = turn + 1;
-      r.mod = 'Diplomacy 2';
+      r.mod = input.modAllies!.mod;
     }
     if (bound.length) continue;
     relations.push({
@@ -1227,7 +1227,7 @@ export function planRelationsFrom(input: PlanRelationsInput): { relations: PlanR
       trust: 'clear',
       enforced: true,
       enforcedUntil: turn + 1,
-      mod: 'Diplomacy 2',
+      mod: input.modAllies!.mod,
     });
   }
   // D3 (T9): the Diplomacy cards in effect. A card is a game rule, not a promise: it binds whatever the ledger says.

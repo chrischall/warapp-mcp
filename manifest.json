@@ -4,7 +4,7 @@
   "name": "warapp-mcp",
   "display_name": "war.app (Warzone)",
   "version": "0.45.0",
-  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Creating, joining, leaving or surrendering a game, accepting game invitations, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, joining or leaving a ladder, answering a clan invite, joining or leaving a clan, changing quickmatch settings, voting on quickmatch templates, joining or declining a tournament, showing a tournament among your favourites, mail (new threads, replies, adding players, marking a thread unread, deleting threads), forum posts (new threads, replies, votes, watching a thread), chat reactions, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated. Marking notifications and chat read changes only your own read marks and sends in one call.",
+  "description": "war.app (Warzone) game advisor for Claude — your games, maps, bonuses, board analysis and routes via the GameFeed API, plus your games list (waiting on you first), opponent scouting with your head-to-head, the live board, territory picks, cards, turn planning and submission, turn notifications, and chat through your signed-in war.app tab (ContextMint Bridge). Creating, joining, leaving or surrendering a game, accepting game invitations, closing out a finished game, accepting another player's surrender, a team surrender, a vote to end a game, booting a stalled player, Begin on a speed first turn, picks, turn orders, withdrawing them, chat sends, nudging a player, proposing or answering a mod alliance, giving gold through a mod, joining or leaving a ladder, answering a clan invite, joining or leaving a clan, changing quickmatch settings, voting on quickmatch templates, joining or declining a tournament, showing a tournament among your favourites, mail (new threads, replies, adding players, marking a thread unread, deleting threads), forum posts (new threads, replies, votes, watching a thread), chat reactions, deleting notifications, importing local history into a hosted server and linking a session (local only) are confirm-gated. Marking notifications and chat read changes only your own read marks and sends in one call.",
   "author": {
     "name": "Chris Hall",
     "email": "chris.c.hall@gmail.com",
@@ -43,6 +43,7 @@
         "WARAPP_DECISION_LOG": "${user_config.decision_log}",
         "WARAPP_CHAT_AUTOMATION": "${user_config.chat_automation}",
         "WARAPP_CHAT_BLOCKS_TURN": "${user_config.chat_blocks_turn}",
+        "WARAPP_MODS_DIR": "${user_config.mods_dir}",
         "WARAPP_TIMEZONE": "${user_config.timezone}",
         "WARAPP_CALL_LOG": "${user_config.call_log}",
         "WARAPP_PLAN_MAX_HEAP_MB": "${user_config.plan_max_heap_mb}",
@@ -122,6 +123,12 @@
       "type": "string",
       "title": "Chat can block a turn (optional)",
       "description": "Whether unread chat that may change the turn (a truce message from a partner, a threat aimed at you from a neighbour, a surrender waiting on your acceptance, a teammate asking about this turn) stops a turn submission until it is read. Off by default: the submit preview only warns. 'on' refuses until the messages are marked seen or the submit says chat_reviewed.",
+      "required": false
+    },
+    "mods_dir": {
+      "type": "string",
+      "title": "Mod plugins folder (optional)",
+      "description": "Folder of your own war.app mod plugins (*.mjs). They run as code in this server, so add only files you trust. Default: the mods folder in the server's data folder.",
       "required": false
     },
     "timezone": {
@@ -427,6 +434,14 @@
     {
       "name": "warapp_set_favorite_tournament",
       "description": "Show or hide a past war.app tournament among your profile's favourites (confirm-gated)"
+    },
+    {
+      "name": "warapp_mod_diplomacy",
+      "description": "Propose, accept or decline a Diplomacy 2 mod alliance in a war.app game (confirm-gated)"
+    },
+    {
+      "name": "warapp_mod_gift_gold",
+      "description": "Give gold to a player, once or every turn, in a war.app game whose mod allows it (confirm-gated)"
     },
     {
       "name": "warapp_nudge_player",

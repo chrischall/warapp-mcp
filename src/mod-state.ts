@@ -1,5 +1,5 @@
 // Every mod's state in a game, read the same way for any mod (#860): its settings, the data it stores, the events it
-// posts in a turn. Nothing here branches on a mod id; what one mod means is src/known-mods.ts (data) and, for the one
+// posts in a turn. Nothing here branches on a mod id; what one mod means is its plugin (src/mods/) and, for the one
 // mod whose rules the planner models, src/mod-alliances.ts.
 //
 // Where each piece lives (read from the client bundle, protocol 244; unchanged in 245):
@@ -92,11 +92,11 @@ export function readModData(bundle: ClassReader, body: Reader): ModDataRead | un
 }
 
 /**
- * Each mod's settings text (`SettingsSerialized`) in a GetGameSettings reply (the body at the result-present flag): mod
- * id → XML; no mods sent is an empty map, a mod sent without its record is left out. `undefined` without a result or in a
+ * Each mod's settings text (`SettingsSerialized`) and added cards in a GetGameSettings reply (the body at the
+ * result-present flag): mod id → XML; no mods sent is an empty map, a mod sent without its record is left out. `undefined` without a result or in a
  * shape this server does not know (a field count or type that does not match). Never throws.
  */
-export function readModSettings(bundle: ClassReader, body: Reader): Map<number, string> | undefined {
+export function readModSettings(bundle: ClassReader, body: Reader): GameModSettings | undefined {
   try {
     if (!body.bool()) return undefined;
     const s = bundle.readClass(GAME_SETTINGS, body);
@@ -104,7 +104,7 @@ export function readModSettings(bundle: ClassReader, body: Reader): Map<number, 
     const f = fields(s);
     if (f.length !== GAME_SETTINGS_FIELDS) return undefined;
     const mods = f[GS_MODS];
-    if (mods === null) return new Map();
+    if (mods === null) return { xml: new Map(), cards: [] };
     if (!Array.isArray(mods)) return undefined;
     const out = new Map<number, string>();
     for (const pair of mods) {
@@ -116,10 +116,45 @@ export function readModSettings(bundle: ClassReader, body: Reader): Map<number, 
       if (id !== pair[0] || (xml !== null && typeof xml !== 'string')) return undefined;
       if (typeof xml === 'string') out.set(pair[0], xml);
     }
-    return out;
+    return { xml: out, cards: customCardsOf(s) };
   } catch {
     return undefined;
   }
+}
+
+/** A card a mod added to a game: its type id in hands and orders, and the mod that reads its plays. */
+export interface CustomCard {
+  id: number;
+  mod: number;
+  /** The mod's text: untrusted. */
+  name: string;
+}
+
+/** Every mod's settings text, and the cards the mods added. */
+export interface GameModSettings {
+  xml: ReadonlyMap<number, string>;
+  cards: readonly CustomCard[];
+}
+
+const CUSTOM_CARD = 'warlight.shared.CardGameCustom';
+/** CardGameCustom: where its mod, name and card id are (0-based, read order). */
+const CC_MOD = 4;
+const CC_NAME = 5;
+const CC_ID = 6;
+
+/**
+ * The cards mods added, from a decoded GameSettings: the cards are a dict of card id → card, found by the cards' class
+ * rather than its place. One that does not read is left out.
+ */
+function customCardsOf(settings: DecodedRecord): CustomCard[] {
+  const isPair = (p: unknown): p is [number, DecodedRecord] => Array.isArray(p) && p.length === 2 && isObj(p[1]) && p[1].$type === CUSTOM_CARD;
+  return fields(settings)
+    .flatMap((v) => (Array.isArray(v) ? v.filter(isPair) : []))
+    .flatMap(([key, card]) => {
+      const f = fields(card);
+      const [mod, name, id] = [f[CC_MOD], f[CC_NAME], f[CC_ID]];
+      return isInt(mod) && typeof name === 'string' && id === key ? [{ id: key, mod, name }] : [];
+    });
 }
 
 /** The most events one view shows, and changes per event shown (all are read: a storm can post a thousand). */

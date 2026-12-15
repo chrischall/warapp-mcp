@@ -23,6 +23,7 @@ import { BRIDGE_DOMAINS } from '../transport-bridge.js';
 import { hostedSession } from '../direct/session.js';
 import { isHosted } from '../hosted.js';
 import { createGameFacts, type GameFacts } from './game-facts.js';
+import { readSplash } from './mod-state.js';
 import { currentWriteCall } from './write-call.js';
 
 export interface LiveContext {
@@ -534,6 +535,7 @@ export async function loadLiveGame(ctx: LiveContext, game: Game): Promise<{ terr
       hint: 'A lobby has no board until territories are distributed. warapp_get_map works without one.',
     });
   }
+  await readSplash(ctx, game, territories);
   return { territories, info };
 }
 

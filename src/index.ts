@@ -20,6 +20,8 @@
 import { loadDotenvSafely, runMcp } from '@chrischall/mcp-utils';
 import { callLogEnabled, startLagMonitor } from './call-timing.js';
 import { envFilePath } from './config.js';
+import { loadMods } from './mod-host/loader.js';
+import { activateMods } from './mod-host/registry.js';
 import { startMainWatchdog } from './main-watchdog.js';
 import { runExportCli } from './state-cli.js';
 import { registerAllTools } from './tools/index.js';
@@ -32,6 +34,8 @@ if (process.argv[2] === 'export-state') {
 }
 
 await loadDotenvSafely({ path: envFilePath() });
+// The mods this server knows: the built-ins and, locally, the mods folder's (docs/MODS.md).
+activateMods(await loadMods());
 
 const bridge = createWarappBridge();
 // A failed start (e.g. an unwritable identity dir) is not a boot failure: the
@@ -56,6 +60,6 @@ await runMcp({
   instructions: SERVER_INSTRUCTIONS,
   shutdown: { onSignal: () => bridge.transport().close() },
   banner:
-    `[warapp-mcp] v${VERSION} — war.app (Warzone) advisor; creating, joining, leaving or surrendering a game, accepting invitations, closing out a finished game, accepting a surrender, a team surrender, a vote to end, booting a stalled player, Begin, picks, turn orders, withdrawing them, chat, nudging a player, joining or leaving a ladder, answering a clan invite, joining or leaving a clan, changing quickmatch settings, voting on quickmatch templates, joining or declining a tournament, showing a tournament among your favourites, mail (new threads, replies, adding players, marking a thread unread, deleting threads), forum posts (new threads, replies, votes, watching a thread), chat reactions, deleting notifications, importing local history and linking a session are confirm-gated; marking notifications and chat read is not (your own read marks only). Set WARAPP_EMAIL and WARAPP_API_TOKEN. ` +
+    `[warapp-mcp] v${VERSION} — war.app (Warzone) advisor; creating, joining, leaving or surrendering a game, accepting invitations, closing out a finished game, accepting a surrender, a team surrender, a vote to end, booting a stalled player, Begin, picks, turn orders, withdrawing them, chat, nudging a player, proposing or answering a mod alliance, giving gold through a mod, joining or leaving a ladder, answering a clan invite, joining or leaving a clan, changing quickmatch settings, voting on quickmatch templates, joining or declining a tournament, showing a tournament among your favourites, mail (new threads, replies, adding players, marking a thread unread, deleting threads), forum posts (new threads, replies, votes, watching a thread), chat reactions, deleting notifications, importing local history and linking a session are confirm-gated; marking notifications and chat read is not (your own read marks only). Set WARAPP_EMAIL and WARAPP_API_TOKEN. ` +
     'This project was developed and is maintained by AI (Claude). Use at your own discretion.',
 });

@@ -394,7 +394,7 @@ export function neverStandStill(
 ): { saveStep: SaveStep | undefined; standStill: StandStillNote | undefined } {
   const {
     g, s, opts, income, foe, profile, auto, goal, deployOf, territories: state, label, bonusName, mine, mineSet,
-    armiesOf, unitsAt, uncounted, defenceAt, bonusTs, guard, toTake, leadLever, clearLeader,
+    armiesOf, commanderOn, unitsAt, uncounted, defenceAt, bonusTs, guard, toTake, leadLever, clearLeader,
   } = pc;
   const { warnings, rationale, spared, captured } = ps;
   const { gainWith } = book;
@@ -451,7 +451,7 @@ export function neverStandStill(
           // #298: nor a missing member of a bonus dropped after repeated failed attempts.
           if (tgt.droppedMembers.has(t)) continue;
           // An enemy commander is rule 1s's, sized for its owner's full deploy: never a fallback.
-          if (unitsAt(t) > 0) continue;
+          if (commanderOn(t)) continue;
           const sources = neighborsOf(g, t).filter((n) => mineSet.has(n));
           if (!sources.length || gainWith([t]) < 0) continue;
           if (!targets.has(t)) {

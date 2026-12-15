@@ -36,7 +36,7 @@ export function captureInsteadOfHold(
   tgt: Targets,
   caps: Captures,
 ): void {
-  const { g, foe, territories: state, label, mineSet, unitsAt, uncounted, defenceAt, costAt, myCommanders, noSplit } = pc;
+  const { g, foe, territories: state, label, mineSet, commanderOn, uncounted, defenceAt, costAt, myCommanders, noSplit } = pc;
   const { avail, captured, spared, rationale } = ps;
   const { units, heldBorders, conceded, keepFor, twoStepKeep } = hd;
   const { borderAt, reinforcementAt } = threats;
@@ -72,7 +72,7 @@ export function captureInsteadOfHold(
       const player = foeOf(s);
       const st = state.get(s);
       if (player === undefined || !st || st.armies === null) continue;
-      if (tried.has(s) || captured.has(s) || spared.has(s) || pc.truce.noTarget(s) || uncounted(s) || unitsAt(s) > 0) continue;
+      if (tried.has(s) || captured.has(s) || spared.has(s) || pc.truce.noTarget(s) || uncounted(s) || commanderOn(s)) continue;
       const gone = (n: number) => n === s;
       const set = members.filter(
         (m) => neighborsOf(g, m.id).includes(s) && closedBut(m.id, s) && !borderAt(m.id, (n) => captured.has(n) || gone(n)),

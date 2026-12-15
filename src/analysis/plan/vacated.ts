@@ -293,7 +293,7 @@ export function emptyEnemiesOf(
   skip: (t: number) => boolean,
   weak?: WeakCleanup,
 ): Map<number, EmptyEnemy> {
-  const { g, territories: state, mineSet, foe, allies, guard, noSplit, guarded, unitsAt, uncounted, costAt, me } = pc;
+  const { g, territories: state, mineSet, foe, allies, guard, noSplit, guarded, commanderOn, uncounted, costAt, me } = pc;
   const out = new Map<number, EmptyEnemy>();
   /** #281's own entries: only with the guard off. */
   const empties = !(guard || noSplit || !guarded);
@@ -313,7 +313,7 @@ export function emptyEnemiesOf(
   for (const t of [...state.keys()].sort((a, b) => a - b)) {
     const st = state.get(t)!;
     const player = enemyOf(t);
-    if (player === undefined || st.specialUnits?.length || unitsAt(t) > 0 || uncounted(t)) continue;
+    if (player === undefined || st.specialUnits?.length || commanderOn(t) || uncounted(t)) continue;
     // #870: a weak opponent's thin territory (research only).
     const thin = weak !== undefined && weak.players.has(player) && st.armies !== null && st.armies <= CLEANUP_MAX_ARMIES;
     if (!thin && (!empties || st.armies !== 0)) continue;

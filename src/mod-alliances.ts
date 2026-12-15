@@ -1,132 +1,52 @@
-// The "Diplomacy 2" mod's alliances (mod 191), read from the game details. UNVERIFIED live: no game this
-// account plays had an alliance to read on 2026-11-23 (the one mod-191 game was a lobby, where the mod
-// had written nothing yet).
+// Alliances kept by a mod the game runs (Diplomacy 2 and any other whose plugin sets `alliances`, src/mod-sdk.ts):
+// what the tools ask of them, whichever mod it is. The plugin reads the mod's tables and says what to send; which mods
+// there are is src/mod-host/registry.ts. Nothing here names a mod.
 //
 // Where the data lives: every mod's public data and my own, read by the shared reader (src/mod-state.ts,
-// `readModData`; the location VERIFIED live 2026-11-23 on a lobby, with another mod's table in it). The XML is
-// the client's mod-table format (src/mod-data.ts).
-//
-// What the mod keeps (its published source, FizzerWL/ExampleMods `Diplomacy2Mod`; that the mod running
-// as 191 is that source is UNVERIFIED):
-//   - public `Alliances`: a Lua array of { ID, PlayerOne (the proposer), PlayerTwo (who accepted) }, in-game
-//     player ids. No turn is kept: `ID` (from the mod's one counter, shared with proposals) orders them.
-//   - my `PendingProposals`: proposals TO me only ({ ID, PlayerOne = from, PlayerTwo = me }); a proposal I
-//     sent sits in the other player's private data, which I cannot read.
-//   - my `Alerts`: { ID, Message } — "<name> has broken their alliance with you", until the web client shows them.
-// Its rules: an attack (GameOrderAttackTransfer) between two players allied at the START of the turn is
-// skipped by the game, both ways; a break is a custom order in the breaker's own orders
-// ("Diplomacy2_BreakAlliance_<other in-game id>"), applied at the END of that turn — so the alliance holds
-// through the turn the break is entered, and either side can attack from the next. Nobody but the breaker
-// can see a break before it applies. Bombs and other cards are not stopped by it.
+// `readModData`; the location VERIFIED live 2026-11-23 on a lobby, with another mod's table in it). The XML is the
+// client's mod-table format (src/mod-data.ts). No live game with an alliance in it has been read yet: UNVERIFIED.
 //
 // Pure. Never throws: a shape this server does not understand is `undefined` (unknown).
 
 import { fields, isObj } from './protocol/decoded.js';
-import { intField, luaArray, parseModTable, type ModTable, type ModValue } from './mod-data.js';
+import { parseModTable, type ModTable } from './mod-data.js';
+import { breakTargetOf, type AllianceMod } from './mod-host/registry.js';
+import type { ModAlert, ModAllianceState } from './mod-sdk.js';
 import type { ModDataRead } from './mod-state.js';
 
 export { readModData, type ModDataRead } from './mod-state.js';
 
-/** The "Diplomacy 2" mod's id (GameFeed settings `Mods[].ModID`, VERIFIED live on game 45736172's settings). */
-export const DIPLOMACY2_MOD_ID = 191;
-/** The custom-order payload of a break, before the other player's in-game id. */
-export const BREAK_PAYLOAD_PREFIX = 'Diplomacy2_BreakAlliance_';
-
-
-/** One alliance as the mod keeps it (in-game ids). */
-export interface ModAlliance {
-  /** The mod's id: alliances and proposals share one counter, so it orders them. */
-  id: number;
-  /** Who proposed it. */
-  proposer: number;
-  /** Who accepted it. */
-  accepter: number;
-}
-
-/** A proposal waiting for my answer (in-game ids). */
-export interface ModProposal {
-  id: number;
-  from: number;
-}
-
-/** An alert the mod left for me (its text: other players' names, untrusted). */
-export interface ModAlert {
-  id: number;
-  message: string;
-}
-
-/** What Diplomacy 2 holds that I can read. */
-export interface Diplomacy2State {
-  alliances: ModAlliance[];
-  proposalsToMe: ModProposal[];
-  alerts: ModAlert[];
-}
-
 const tableOrEmpty = (xml: string | undefined): ModTable | undefined => (xml === undefined ? new Map() : parseModTable(xml));
 
-/** The entries of an optional Lua array field; `undefined` when it is there but not an array of tables. */
-function records(t: ModTable, key: string): ModTable[] | undefined {
-  const v: ModValue | undefined = t.get(key);
-  if (v === undefined || v === null) return [];
-  const list = luaArray(v);
-  if (!list?.every((x): x is ModTable => x instanceof Map)) return undefined;
-  return list;
-}
-
 /**
- * Diplomacy 2's state from one read (`undefined`: a table this server does not understand). No data for
- * the mod means it stored nothing yet: no alliance, proposal or alert.
+ * The mod's alliances from one read (`undefined`: a table the plugin does not understand, or a plugin that threw). No
+ * data for the mod means it stored nothing yet: no alliance, proposal or alert.
  */
-export function diplomacy2From(read: ModDataRead): Diplomacy2State | undefined {
-  const pub = tableOrEmpty(read.public.get(DIPLOMACY2_MOD_ID));
-  const mine = tableOrEmpty(read.mine.get(DIPLOMACY2_MOD_ID));
+export function allianceStateOf(mod: AllianceMod, read: ModDataRead): ModAllianceState | undefined {
+  const pub = tableOrEmpty(read.public.get(mod.id));
+  const mine = tableOrEmpty(read.mine.get(mod.id));
   if (!pub || !mine) return undefined;
-  const a = records(pub, 'Alliances');
-  const p = records(mine, 'PendingProposals');
-  const al = records(mine, 'Alerts');
-  if (!a || !p || !al) return undefined;
-  const alliances: ModAlliance[] = [];
-  for (const r of a) {
-    const id = intField(r, 'ID');
-    const proposer = intField(r, 'PlayerOne');
-    const accepter = intField(r, 'PlayerTwo');
-    if (id === undefined || proposer === undefined || accepter === undefined) return undefined;
-    alliances.push({ id, proposer, accepter });
+  try {
+    return mod.alliances.read({ public: pub, mine });
+  } catch {
+    return undefined;
   }
-  const proposalsToMe: ModProposal[] = [];
-  for (const r of p) {
-    const id = intField(r, 'ID');
-    const from = intField(r, 'PlayerOne');
-    if (id === undefined || from === undefined) return undefined;
-    proposalsToMe.push({ id, from });
-  }
-  const alerts: ModAlert[] = [];
-  for (const r of al) {
-    const id = intField(r, 'ID');
-    const message = r.get('Message');
-    if (id === undefined || typeof message !== 'string') return undefined;
-    alerts.push({ id, message });
-  }
-  return { alliances, proposalsToMe, alerts };
 }
 
-/**
- * The players my own orders this turn break an alliance with (in-game ids): every `GameOrderCustom` in the
- * decoded order list carrying the mod's break payload. Its field layout is not read: any string field with
- * the payload counts. `[]` for none.
- */
-export function breaksInOrders(orders: readonly unknown[]): number[] {
-  const out = new Set<number>();
-  for (const o of orders) {
-    if (!isObj(o) || typeof o.$type !== 'string' || !o.$type.endsWith('GameOrderCustom')) continue;
-    for (const v of fields(o)) {
-      if (typeof v !== 'string' || !v.startsWith(BREAK_PAYLOAD_PREFIX)) continue;
-      const id = Number(v.slice(BREAK_PAYLOAD_PREFIX.length));
-      if (Number.isInteger(id) && id > 0) out.add(id);
-    }
+/** Whose alliance one decoded order of mine breaks (an in-game id): a `GameOrderCustom` whose payload a mod reads so. */
+export function breakOfOrder(o: unknown): number | undefined {
+  if (!isObj(o) || typeof o.$type !== 'string' || !o.$type.endsWith('GameOrderCustom')) return undefined;
+  // Its field layout is not relied on: the payload is whichever string a plugin recognises.
+  for (const v of fields(o)) {
+    const id = typeof v === 'string' ? breakTargetOf(v) : undefined;
+    if (id !== undefined) return id;
   }
-  return [...out].sort((x, y) => x - y);
+  return undefined;
 }
+
+/** The players my orders this turn break an alliance with (in-game ids), ascending; `[]` for none. */
+export const breaksInOrders = (orders: readonly unknown[]): number[] =>
+  [...new Set(orders.map(breakOfOrder).filter((x): x is number => x !== undefined))].sort((x, y) => x - y);
 
 /** One pair as `warapp_get_mod_alliances` reports it (in-game ids). */
 export interface ModPair {
@@ -144,7 +64,7 @@ export interface ModPair {
 }
 
 /** Every pair, alliances first (by id), then proposals to me. `turn`: this turn; `breaksByMe`: in-game ids. */
-export function modPairs(state: Diplomacy2State, me: number | undefined, turn: number | null, breaksByMe: readonly number[] = []): ModPair[] {
+export function modPairs(state: ModAllianceState, me: number | undefined, turn: number | null, breaksByMe: readonly number[] = []): ModPair[] {
   const out: ModPair[] = [];
   for (const a of [...state.alliances].sort((x, y) => x.id - y.id)) {
     const other = a.proposer === me ? a.accepter : a.accepter === me ? a.proposer : undefined;
@@ -165,7 +85,7 @@ export function modPairs(state: Diplomacy2State, me: number | undefined, turn: n
 }
 
 /** My allies (in-game ids), ascending. */
-export function myAllies(state: Diplomacy2State, me: number): number[] {
+export function myAllies(state: ModAllianceState, me: number): number[] {
   const out = new Set<number>();
   for (const a of state.alliances) {
     if (a.proposer === me && a.accepter !== me) out.add(a.accepter);
@@ -178,7 +98,7 @@ export function myAllies(state: Diplomacy2State, me: number): number[] {
  * #680: the alliances between two other players (in-game ids, each pair ascending, once), by pair — a pact
  * between them, report only. Never a pair with `me` in it, nor a player with itself.
  */
-export function othersAlliances(state: Diplomacy2State, me: number | undefined): [number, number][] {
+export function othersAlliances(state: ModAllianceState, me: number | undefined): [number, number][] {
   const out = new Map<string, [number, number]>();
   for (const a of state.alliances) {
     if (a.proposer === a.accepter || a.proposer === me || a.accepter === me) continue;
@@ -189,11 +109,7 @@ export function othersAlliances(state: Diplomacy2State, me: number | undefined):
 }
 
 /** The alerts that report a break of an alliance with me (the mod's own wording). */
-export const breakAlerts = (state: Diplomacy2State): ModAlert[] =>
-  state.alerts.filter((a) => / has broken their alliance with you$/.test(a.message));
-
-/** Whether a game's mods (GameFeed settings, `modIds`) include Diplomacy 2. */
-export const runsDiplomacy2 = (modIds: readonly number[] | undefined): boolean => (modIds ?? []).includes(DIPLOMACY2_MOD_ID);
+export const breakAlerts = (mod: AllianceMod, state: ModAllianceState): ModAlert[] => state.alerts.filter((a) => mod.alliances.isBreakAlert(a.message));
 
 /** One attack of mine on an ally (the game skips it). */
 export interface AllyAttack {

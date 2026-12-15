@@ -1,7 +1,7 @@
-// The Diplomacy 2 mod's alliances (mod 191) for the turn and diplomacy tools, and the read-only
-// warapp_get_mod_alliances. Where the data lives and what the mod does: src/mod-alliances.ts. UNVERIFIED live.
+// Alliances kept by a mod the game runs (Diplomacy 2, mod 191: src/mods/diplomacy-2.ts) for the turn and diplomacy
+// tools, and the read-only warapp_get_mod_alliances. Where the data lives: src/mod-alliances.ts. UNVERIFIED live.
 //
-// A game that does not run the mod (its GameFeed settings' mod ids, src/normalize.ts) costs nothing: no
+// A game that does not run such a mod (its GameFeed settings' mod ids, src/normalize.ts) costs nothing: no
 // request, no change to any plan. In a game that does, one GameRefresh (details, no chat) per read.
 // Never throws: a failed or unreadable read is `unreadable`, never "no alliance".
 
@@ -15,24 +15,25 @@ import { fetchModData } from './mod-state.js';
 import {
   allianceMismatches,
   allyAttacksIn,
+  allianceStateOf,
   breakAlerts,
   breaksInOrders,
-  diplomacy2From,
   modPairs,
   myAllies,
   othersAlliances,
-  runsDiplomacy2,
   type AllyAttack,
-  type Diplomacy2State,
 } from '../mod-alliances.js';
+import { allianceModOf, type AllianceMod } from '../mod-host/registry.js';
+import type { ModAllianceState } from '../mod-sdk.js';
 import { currentTurn, gameIdArg, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { lookupMeta } from './hints.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
 import { resolveMe } from './live.js';
+import { resolvePlayer } from './resolve.js';
 
 /** How every result that carries mod alliances says where they come from. */
-export const MOD_ALLIANCES_NOTE =
-  "Diplomacy 2 (mod 191) alliances, read from the game details (the web client's GameRefresh: the mod's public " +
+export const modAlliancesNote = (mod: AllianceMod): string =>
+  `${mod.name} (mod ${mod.id}) alliances, ` + "read from the game details (the web client's GameRefresh: the mod's public " +
   'data and your own), UNVERIFIED live: the format is the mod\'s published source and the client bundle, not yet ' +
   'checked against a game with an alliance in it. The game skips every attack between allies (owners at the start ' +
   'of the turn), both ways; a break is an order in the breaker\'s own turn that applies at its end, so an ally can ' +
@@ -42,10 +43,11 @@ export const MOD_ALLIANCES_NOTE =
 /** What one read of the mod's alliances gave. */
 export type ModAlliancesRead =
   | { status: 'no-mod' }
-  | { status: 'unreadable'; reason: string }
+  | { status: 'unreadable'; mod: AllianceMod; reason: string }
   | {
       status: 'read';
-      state: Diplomacy2State;
+      mod: AllianceMod;
+      state: ModAllianceState;
       /** My in-game id (undefined: my seat has none). */
       me: number | undefined;
       /** My allies, by GameFeed id (an ally whose id cannot be mapped is left out and counted). */
@@ -56,39 +58,35 @@ export type ModAlliancesRead =
       feedOf: (inGame: number) => number | null;
     };
 
-/** One read of every mod's data (the shared reader, #860); `undefined` when unreadable. Throws on a failed request. */
-async function fetchDiplomacy2(ctx: Pick<LiveContext, 'rpc' | 'bundle'>, gameId: number): Promise<Diplomacy2State | undefined> {
-  const data = await fetchModData(ctx, gameId);
-  return data ? diplomacy2From(data) : undefined;
-}
-
 /**
- * Diplomacy 2's alliances in `game` as `me` sees them. `no-mod` (no request) when the game's settings do not
- * list the mod; `unreadable` when the request failed or the reply was not understood. Never throws.
+ * The alliances in `game` as `me` sees them. `no-mod` (no request) when the game's settings list no mod that keeps
+ * alliances; `unreadable` when the request failed or the reply was not understood. Never throws.
  */
 export async function readModAlliances(
   ctx: Pick<LiveContext, 'rpc' | 'bundle'>,
   game: Pick<Game, 'id' | 'players' | 'settings'>,
   me: Pick<Player, 'id' | 'feedId'>,
 ): Promise<ModAlliancesRead> {
-  if (!runsDiplomacy2(game.settings?.modIds)) return { status: 'no-mod' };
-  let state: Diplomacy2State | undefined;
+  const mod = allianceModOf(game.settings?.modIds);
+  if (!mod) return { status: 'no-mod' };
+  let state: ModAllianceState | undefined;
   try {
-    state = await fetchDiplomacy2(ctx, game.id);
+    const data = await fetchModData(ctx, game.id);
+    state = data && allianceStateOf(mod, data);
   } catch (e) {
-    return { status: 'unreadable', reason: e instanceof Error ? e.message : String(e) };
+    return { status: 'unreadable', mod, reason: e instanceof Error ? e.message : String(e) };
   }
-  if (!state) return { status: 'unreadable', reason: 'the game details carried no Diplomacy 2 data this server understands' };
+  if (!state) return { status: 'unreadable', mod, reason: `the game details carried no ${mod.name} data this server understands` };
   const byInGame = playersByInGameId(game.players);
   const feedOf = (inGame: number): number | null => byInGame.get(inGame)?.id ?? null;
   const mine = inGameOf(me);
   const ids = mine === undefined ? [] : myAllies(state, mine);
   const allies = ids.map(feedOf).filter((x): x is number => x !== null);
-  return { status: 'read', state, me: mine, allies, unmapped: ids.length - allies.length, feedOf };
+  return { status: 'read', mod, state, me: mine, allies, unmapped: ids.length - allies.length, feedOf };
 }
 
 /**
- * #680: the Diplomacy 2 alliances between two other players, by GameFeed id (each pair ascending): pacts between
+ * #680: the mod's alliances between two other players, by GameFeed id (each pair ascending): pacts between
  * them, report only. Only a read that worked; a player whose in-game id maps to no GameFeed player is left out.
  */
 export function modPacts(read: ModAlliancesRead): [number, number][] {
@@ -99,36 +97,90 @@ export function modPacts(read: ModAlliancesRead): [number, number][] {
   });
 }
 
-/** The warnings a turn tool adds for a mod-191 game (none for `no-mod`). */
+/** The warnings a turn tool adds in a game whose mod keeps alliances (none for `no-mod`). */
 export function modAllianceWarnings(read: ModAlliancesRead): string[] {
   if (read.status === 'no-mod') return [];
   if (read.status === 'unreadable')
     return [
-      `This game runs the Diplomacy 2 mod, but its alliances could not be read (${read.reason}): no alliance is honoured ` +
+      `This game runs the ${read.mod.name} mod, but its alliances could not be read (${read.reason}): no alliance is honoured ` +
         'here. An attack on an ally is skipped by the game and its armies sit idle — check the mod\'s menu in the web client.',
     ];
   const out: string[] = [];
-  if (read.unmapped) out.push(`${read.unmapped} Diplomacy 2 ${read.unmapped === 1 ? 'ally' : 'allies'} could not be matched to a player in this game: not honoured.`);
-  const breaks = breakAlerts(read.state);
+  if (read.unmapped) out.push(`${read.unmapped} ${read.mod.name} ${read.unmapped === 1 ? 'ally' : 'allies'} could not be matched to a player in this game: not honoured.`);
+  const breaks = breakAlerts(read.mod, read.state);
   if (breaks.length)
     out.push(
-      `Notice: the Diplomacy 2 mod reports ${breaks.length === 1 ? 'a broken alliance' : `${breaks.length} broken alliances`} with you ` +
+      `Notice: the ${read.mod.name} mod reports ${breaks.length === 1 ? 'a broken alliance' : `${breaks.length} broken alliances`} with you ` +
         `(${breaks.map((b) => untrustedText(b.message)).join('; ')}). That player is an ordinary opponent now.`,
     );
   return out;
 }
 
+/** One of my alliances, broken by these orders: the other player, and the mod's own order for it. */
+export interface AllianceBreak {
+  player: { id: number; name: string };
+  order: { kind: 'custom'; message: string; payload: string; modId: number };
+}
+
+/**
+ * The `break_alliance` orders of a turn, checked against the mod's alliances as just read: refused in a game whose mods
+ * keep none, when they cannot be read, for a player I am not allied with, and for the same player twice.
+ */
+export function alliancesBroken(
+  read: ModAlliancesRead,
+  game: Pick<Game, 'id' | 'players'>,
+  named: readonly (string | number)[],
+): AllianceBreak[] {
+  if (!named.length) return [];
+  if (read.status === 'no-mod') throw noAllianceMod(game.id, ', so nothing was sent');
+  if (read.status === 'unreadable') {
+    throw new McpToolError(`The ${read.mod.name} alliances of game ${game.id} could not be read (${read.reason}), so no break can be checked and nothing was sent.`, {
+      hint: 'Retry in a moment, or leave the break_alliance order out.',
+    });
+  }
+  const out: AllianceBreak[] = [];
+  for (const ref of named) {
+    const p = resolvePlayer(game.players, ref);
+    const inGame = inGameOf(p);
+    if (inGame === undefined || !read.allies.includes(p.id)) {
+      throw new McpToolError(`You have no ${read.mod.name} alliance with player ${p.id}, so there is nothing to break and nothing was sent.`, {
+        hint: 'warapp_get_mod_alliances lists your allies.',
+      });
+    }
+    if (out.some((b) => b.player.id === p.id)) {
+      throw new McpToolError(`The orders break the alliance with player ${p.id} twice: nothing was sent.`, { hint: 'Give one break_alliance order per player.' });
+    }
+    out.push({ player: { id: p.id, name: p.name }, order: { kind: 'custom', ...read.mod.alliances.breakOrder({ id: inGame, name: p.name }), modId: read.mod.id } });
+  }
+  return out;
+}
+
+/** What each break does and when, for a preview (players by id). `active`: the players a recorded agreement still binds. */
+export function allianceBreakWarnings(read: ModAlliancesRead, breaks: readonly AllianceBreak[], active: ReadonlySet<number> = new Set()): string[] {
+  if (read.status !== 'read') return [];
+  return breaks.flatMap(({ player: { id } }) => [
+    `This breaks your ${read.mod.name} alliance with player ${id}: it applies at the end of this turn (attacks between you are ` +
+      'still skipped this turn), either of you can attack from the next turn, and the game then tells them and shows it to everyone. UNVERIFIED live.',
+    ...(active.has(id)
+      ? [`Your recorded agreement with player ${id} is still active: breaking the alliance gives no notice of it. If you agreed to give notice, give it first (warapp_record_agreement status notice-by-me).`]
+      : []),
+  ]);
+}
+
+/** An attack on an ally, and the mod that allies us. */
+export type ModAllyAttack = AllyAttack & { mod: string };
+
 /** Each ally attack named for a person, by territory and player id. */
-export const allyAttackLine = (a: AllyAttack, name: (t: number) => string): string =>
-  `move ${a.index + 1} attacks ${name(a.to)} from ${name(a.from)}, held by player ${a.ally} (a Diplomacy 2 ally)`;
+export const allyAttackLine = (a: ModAllyAttack, name: (t: number) => string): string =>
+  `move ${a.index + 1} attacks ${name(a.to)} from ${name(a.from)}, held by player ${a.ally} (a ${a.mod} ally)`;
 
 /** The attacks of `moves` on my allies at the start of this turn (owners by GameFeed id on `ownerAt`). */
 export function attacksOnAllies(
   read: ModAlliancesRead,
   moves: readonly { from: number; to: number; mode?: string }[],
   ownerAt: (territory: number) => number | undefined,
-): AllyAttack[] {
-  return read.status === 'read' ? allyAttacksIn(moves, new Set(read.allies), ownerAt) : [];
+): ModAllyAttack[] {
+  return read.status === 'read' ? allyAttacksIn(moves, new Set(read.allies), ownerAt).map((a) => ({ ...a, mod: read.mod.name })) : [];
 }
 
 /**
@@ -137,7 +189,7 @@ export function attacksOnAllies(
  */
 export function modRelationsView<P>(read: ModAlliancesRead, live: readonly { id: string; with: number }[], who: (id: number) => P) {
   if (read.status === 'no-mod') return undefined;
-  if (read.status === 'unreadable') return { source: 'mod' as const, read: false, reason: read.reason, alliances: null, note: MOD_ALLIANCES_NOTE };
+  if (read.status === 'unreadable') return { source: 'mod' as const, read: false, reason: read.reason, alliances: null, note: modAlliancesNote(read.mod) };
   const mine = read.me;
   const alliances = read.state.alliances
     .filter((a) => mine !== undefined && (a.proposer === mine || a.accepter === mine))
@@ -152,10 +204,10 @@ export function modRelationsView<P>(read: ModAlliancesRead, live: readonly { id:
     ...(m.agreement ? { agreement: m.agreement } : {}),
     line:
       m.kind === 'mod-only'
-        ? 'allied in the Diplomacy 2 mod with no agreement recorded: the game enforces it, but its terms (notice, until) are not in the ledger'
+        ? `allied in the ${read.mod.name} mod with no agreement recorded: the game enforces it, but its terms (notice, until) are not in the ledger`
         : 'an agreement is active or in notice but the mod shows no alliance: the game does not enforce it — the player may have broken the alliance, or it was never made in the mod',
   }));
-  const notices = breakAlerts(read.state).map((a) => ({ id: a.id, message: untrustedText(a.message) }));
+  const notices = breakAlerts(read.mod, read.state).map((a) => ({ id: a.id, message: untrustedText(a.message) }));
   return {
     source: 'mod' as const,
     read: true,
@@ -171,9 +223,15 @@ export function modRelationsView<P>(read: ModAlliancesRead, live: readonly { id:
     mismatches,
     // An ally's break shows only once it applied: the mod's alert to me, kept until the web client shows it.
     ...(notices.length ? { notices } : {}),
-    note: MOD_ALLIANCES_NOTE,
+    note: modAlliancesNote(read.mod),
   };
 }
+
+/** The refusal for a game whose mods keep no alliances. */
+export const noAllianceMod = (gameId: number, consequence = ''): McpToolError =>
+  new McpToolError(`Game ${gameId} runs no mod that keeps alliances (as Diplomacy 2, mod 191, does)${consequence}.`, {
+    hint: 'warapp_get_relations shows the agreements recorded with warapp_record_agreement.',
+  });
 
 /** warapp_get_mod_alliances. */
 export function registerModAlliancesTool(server: McpServer, ctx: LiveContext): void {
@@ -188,8 +246,8 @@ export function registerModAlliancesTool(server: McpServer, ctx: LiveContext): v
           'proposal to you, not yet answered) — who `proposer` was, and `id`, the mod\'s counter (the order they were ' +
           'made in: the mod keeps no turn). Also `allies` (yours) and `alerts` (the mod\'s notices to you, such as a ' +
           'player who broke an alliance with you). UNVERIFIED live. Proposals you sent and an ally\'s break before it ' +
-          'applies are not visible. Proposing, accepting, declining and breaking are manual only (the mod\'s menu in the ' +
-          `web client): no tool sends them. A game without the mod is refused. Read-only.`,
+          'applies are not visible. Propose, accept or decline with warapp_mod_diplomacy; break with a `break_alliance` order in ' +
+          'warapp_submit_turn. A game without the mod is refused. Read-only.',
       ),
       _meta: lookupMeta(['mod alliances', 'diplomacy 2', 'who is allied', 'alliance mod', 'my allies']),
       annotations: readAnnotations('Read Diplomacy 2 alliances'),
@@ -197,11 +255,8 @@ export function registerModAlliancesTool(server: McpServer, ctx: LiveContext): v
     },
     async ({ game_id }) => {
       const game = await ctx.client.getGame(game_id, { settings: true, map: false });
-      if (!runsDiplomacy2(game.settings?.modIds)) {
-        throw new McpToolError(`Game ${game.id} does not run the Diplomacy 2 mod (mod 191).`, {
-          hint: 'warapp_get_relations shows the agreements recorded with warapp_record_agreement.',
-        });
-      }
+      const mod = allianceModOf(game.settings?.modIds);
+      if (!mod) throw noAllianceMod(game.id);
       const me = await resolveMe(ctx, game.players, undefined);
       const read = await readModAlliances(ctx, game, me);
       if (read.status !== 'read') {
@@ -209,7 +264,7 @@ export function registerModAlliancesTool(server: McpServer, ctx: LiveContext): v
           game: { id: game.id, name: game.name === undefined ? null : untrustedText(game.name), state: game.state },
           alliances: null,
           warnings: modAllianceWarnings(read),
-          readNote: MOD_ALLIANCES_NOTE,
+          readNote: modAlliancesNote(mod),
         }));
       }
       const turn = currentTurn(game);
@@ -245,8 +300,8 @@ export function registerModAlliancesTool(server: McpServer, ctx: LiveContext): v
         }),
         alerts: read.state.alerts.map((a) => ({ id: a.id, message: untrustedText(a.message) })),
         ...(warnings.length ? { warnings } : {}),
-        modDiplomacy: 'manual only: propose, accept, decline and break in the mod\'s menu in the web client.',
-        readNote: MOD_ALLIANCES_NOTE,
+        modDiplomacy: 'propose, accept or decline with warapp_mod_diplomacy; break with a break_alliance order in warapp_submit_turn (UNVERIFIED live).',
+        readNote: modAlliancesNote(read.mod),
       }));
     },
   );

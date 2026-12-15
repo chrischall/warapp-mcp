@@ -79,6 +79,12 @@
           "format": "string"
         },
         {
+          "name": "WARAPP_MODS_DIR",
+          "description": "Folder of your own war.app mod plugins (*.mjs), run as code in this server (default the mods folder in the data folder). Ignored when hosted.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "WARAPP_TIMEZONE",
           "description": "An IANA time zone name (e.g. America/New_York). When set, every timestamp in a tool's answer gains a sibling in that zone (time -> localTime, e.g. \"Tue 24 Nov, 6:14 am EST\"); the UTC fields are unchanged. Unset or invalid: UTC only.",
           "isRequired": false,

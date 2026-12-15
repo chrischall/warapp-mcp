@@ -86,6 +86,12 @@ function playerLabel(id: number, byInGame: ReadonlyMap<number, Player>): string 
   return byInGame.get(id)?.name ?? `player ${id}`;
 }
 
+/** The cities and mods' structures (by name, untrusted) on a territory; nothing where there are none. */
+const builtOn = (t: LiveTerritory): { cities?: number; structures?: Record<string, number> } => ({
+  ...(t.cities ? { cities: t.cities } : {}),
+  ...(t.structures ? { structures: Object.fromEntries(Object.entries(t.structures).map(([k, n]) => [untrustedText(k), n])) } : {}),
+});
+
 /** The commander(s) on a territory, by owner name; `undefined` when there is none. */
 function commanderOn(t: LiveTerritory, byInGame: ReadonlyMap<number, Player>): string | undefined {
   const owners = (t.specialUnits ?? []).filter((u) => u.kind === 'commander').map((u) => playerLabel(u.owner, byInGame));
@@ -188,6 +194,7 @@ function liveBoardView(game: Game, territories: LiveTerritory[], rung: string, s
           ...(u.health !== undefined ? { health: u.health } : {}),
           ...(u.combat ? { combat: u.combat } : {}),
         })),
+        ...builtOn(t),
       })),
     };
   }
@@ -205,6 +212,7 @@ function liveBoardView(game: Game, territories: LiveTerritory[], rung: string, s
         owner: ownerLabel(t, byInGame),
         armies: t.armies,
         ...(commander ? { commander } : {}),
+        ...builtOn(t),
       };
     }),
     counts: { territories: territories.length, visible: visible.length, fogged: territories.length - visible.length, pickable },
@@ -304,7 +312,7 @@ export function registerLiveTools(server: McpServer, ctx: LiveContext): void {
           'compact (default) lists the territories you can see (owner by name, armies, `commander` naming the owner of ' +
             'a commander standing there) with counts of fogged and pickable ones; "full" lists every territory with raw ' +
             'owner ids, fog flags and fog levels, its special units (commanders, bosses, a mod\'s custom units) with owners — a custom unit also with its `name`, ' +
-            '`mod`, `health` and `combat` numbers (attack and defence power; the planner does not count them) — and in-game player ids.',
+            '`mod`, `health` and `combat` numbers (attack and defence power) — and in-game player ids.',
         ),
         owner: z
           .union([z.string(), z.number()])

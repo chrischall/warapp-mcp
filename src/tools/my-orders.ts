@@ -9,7 +9,9 @@ import { parseGameId } from '../client.js';
 import { myOrdersOf, type MyOrder, type MyOrders } from '../my-orders.js';
 import type { Game } from '../normalize.js';
 import { bonusNamer, gameIdArg, namer, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
+import { modPlugin } from '../mod-host/registry.js';
 import { lookupMeta } from './hints.js';
+import { modOrderLine } from './mod-orders.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
 import { mapOf } from './map.js';
 import { currentTurn, requireTurnPhase } from './turn.js';
@@ -45,8 +47,13 @@ export function shownOrders(orders: readonly MyOrder[], game: Game): string[] {
   return orders.map((o) => {
     if (o.kind === 'deploy') return `Deploy ${o.armies} on ${t(o.territory)}`;
     if (o.kind === 'discard') return `Discard card ${o.card}`;
+    if (o.kind === 'break_alliance') return `Break the mod alliance with ${p(o.player)}`;
+    if (o.kind === 'mod') {
+      const bonus = modPlugin(o.mod)?.actions?.find((a) => a.name === o.action)?.target === 'bonus';
+      return `Mod order: ${modOrderLine(o, bonus ? b(o.target) : t(o.target))}`;
+    }
     if (o.kind === 'move') {
-      const opts = [o.mode, o.percent ? 'percent' : undefined, o.commander ? 'with commander' : undefined, o.attack_teammates ? 'attack teammates' : undefined]
+      const opts = [o.mode, o.percent ? 'percent' : undefined, o.commander ? 'with commander' : undefined, o.units ? `with ${o.units.length} mod unit${o.units.length > 1 ? 's' : ''}` : undefined, o.attack_teammates ? 'attack teammates' : undefined]
         .filter((x): x is string => x !== undefined);
       return `Move ${o.armies}${o.percent ? '%' : ''} ${t(o.from)} → ${t(o.to)}${opts.length ? ` (${opts.join(', ')})` : ''}`;
     }
@@ -82,7 +89,7 @@ export function registerMyOrdersTool(server: McpServer, ctx: LiveContext): void 
         'Your own orders for the current turn of a war.app (Warzone) game, read back from war.app — the orders the ' +
           'web client shows again in "Modify orders": whether they are committed, and the deploys, moves (with ' +
           'their options), card plays (card GUID and targets: territory, player, bonus, Airlift from/to/armies, ' +
-          'Order Delay `before`) and discards in exactly the shape warapp_submit_turn takes (ids; players by GameFeed ' +
+          'Order Delay `before`), discards and mod alliance breaks in exactly the shape warapp_submit_turn takes (ids; players by GameFeed ' +
           'id), plus `shown`, one readable line per order with names. Use it before warapp_uncommit_turn, or after, to ' +
           'resubmit a committed turn unchanged or with one order added — hand-made orders included. `orders` is null ' +
           'when war.app sent none or the board could not be read: unknown, never "none". Committed orders are verified ' +

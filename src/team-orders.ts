@@ -15,6 +15,7 @@
 // GUID, the base); Discard (the GUID, the base). Tolerant throughout: absent means unknown, an entry it
 // cannot read is listed as unread, nothing throws.
 
+import { specialUnitFrom } from './live.js';
 import type { BoardState } from './board.js';
 import { cardTypeByName, cardTypeName, normalizeGuid } from './cards.js';
 import { playersByInGameId } from './live.js';
@@ -52,6 +53,8 @@ export interface TeamMove {
   attackTeammates?: true;
   /** The mover's commander goes with it. */
   commander?: true;
+  /** GUIDs of the mods' units that go with it. */
+  units?: string[];
 }
 
 export interface TeamCardPlay {
@@ -127,14 +130,21 @@ export type DecodedOrder =
 /** The short class name of a decoded order (`GameOrderDeploy`), `unknown` when it has none. */
 export const orderClass = (o: unknown): string => (isObj(o) ? shortName(o.$type) : 'unknown');
 
-/** An Armies record's count and whether my commander rides in it; `undefined` when it is not one. */
-export function armiesOf(a: unknown): { count: number; commander: boolean } | undefined {
+/** An Armies record's count, whether my commander rides in it and the mods' units that do (GUIDs); `undefined` when it is not one. */
+export function armiesOf(a: unknown): { count: number; commander: boolean; units: string[] } | undefined {
   if (!isObj(a) || a.$type !== ARMIES) return undefined;
   const f = fields(a);
   const numbers = f.filter(isInt);
   if (numbers.length !== 1) return undefined;
   const units = f.find((x): x is unknown[] => Array.isArray(x)) ?? [];
-  return { count: numbers[0]!, commander: units.some((u) => isObj(u) && u.$type === COMMANDER) };
+  return {
+    count: numbers[0]!,
+    commander: units.some((u) => isObj(u) && u.$type === COMMANDER),
+    units: units.flatMap((u) => {
+      const unit = specialUnitFrom(u);
+      return unit?.kind === 'custom' ? [unit.id] : [];
+    }),
+  };
 }
 
 /** Decodes one GameOrder record by class and read order; `undefined` when its shape is not understood. */
@@ -165,6 +175,7 @@ export function decodeOrder(o: unknown): DecodedOrder | undefined {
       ...(percent ? { percent: true as const } : {}),
       ...(attackTeammates ? { attackTeammates: true as const } : {}),
       ...(army.commander ? { commander: true as const } : {}),
+      ...(army.units.length ? { units: army.units } : {}),
     };
   }
   const at = f.findIndex((v) => normalizeGuid(v) !== undefined);

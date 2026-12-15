@@ -83,7 +83,7 @@
 import type { BoardState } from '../board.js';
 import { bonusTerritories } from './bonuses.js';
 import { breaksLuckFree, searchChains } from './chains.js';
-import { COMMANDER_STRENGTH, DEFAULT_DEFENSIVE_KILL_RATE, DEFAULT_OFFENSIVE_KILL_RATE, straightKills } from './combat.js';
+import { DEFAULT_DEFENSIVE_KILL_RATE, DEFAULT_OFFENSIVE_KILL_RATE, straightKills } from './combat.js';
 import type { MapGraph } from './graph.js';
 import { neighborsOf } from './graph.js';
 import { couldHoldBonusPools, enemyDeployReaching, freeIncome } from './local-deploy.js';
@@ -94,6 +94,7 @@ import {
   prepareTurn,
   roundHalfDown,
   simTerritories,
+  unitsWorth,
   withOthers,
   type SimDeploy,
   type SimEvent,
@@ -101,6 +102,7 @@ import {
   type SimResult,
   type SimSettings,
   type SimTerritory,
+  type SimUnit,
   type TurnPatch,
 } from './turn-sim.js';
 
@@ -464,8 +466,8 @@ export function stressPlan(input: StressInput): StressReport {
   };
 
   /** Luck-free: `sent` armies (and a commander, when it goes along) take `t` as it stands. */
-  const breaks = (sent: number, withCommander: boolean, t: SimTerritory | undefined): boolean =>
-    breaksLuckFree(sent, withCommander, t, { offensiveKillRate: off, defensiveKillRate: def });
+  const breaks = (sent: number, withCommander: boolean, t: SimTerritory | undefined, units: readonly SimUnit[] = []): boolean =>
+    breaksLuckFree(sent, withCommander, t, { offensiveKillRate: off, defensiveKillRate: def }, units);
   /** The board after my deploys: what dodges and chains are searched on. */
   const afterMyDeploys = new Map([...start].map(([id, t]) => [id, { ...t }]));
   for (const d of myDeploys) {
@@ -557,7 +559,7 @@ export function stressPlan(input: StressInput): StressReport {
     for (const [s, ts] of reach) {
       const dep = deployOn(opp, s);
       for (const t of ts) {
-        const c: Candidate = { player: opp.id, kind: 'attack', deployTo: s, deploy: dep, orders: [{ from: s, to: t, armies: allOf(s, dep), withCommander: true }] };
+        const c: Candidate = { player: opp.id, kind: 'attack', deployTo: s, deploy: dep, orders: [{ from: s, to: t, armies: allOf(s, dep), withCommander: true, withUnits: true }] };
         attacks.set(`${s}>${t}`, c);
         candidates.push(c);
       }
@@ -586,6 +588,7 @@ export function stressPlan(input: StressInput): StressReport {
           to: choice.get(st)!,
           armies: allOf(st, st === largest ? dep : 0),
           withCommander: true,
+          withUnits: true,
         }));
       // Spread: largest stack first, each taking its most valuable target no other stack has
       // taken yet, so two stacks that reach the same two territories hit both.
@@ -614,7 +617,7 @@ export function stressPlan(input: StressInput): StressReport {
       const bySize = [...beside].sort((a, b) => (start.get(b)?.armies ?? 0) - (start.get(a)?.armies ?? 0) || a - b);
       for (const d of bySize) {
         const dep = deployOn(opp, d);
-        const orders = [d, ...bySize.filter((x) => x !== d)].map((st) => ({ from: st, to: t, armies: allOf(st, st === d ? dep : 0), withCommander: true }));
+        const orders = [d, ...bySize.filter((x) => x !== d)].map((st) => ({ from: st, to: t, armies: allOf(st, st === d ? dep : 0), withCommander: true, withUnits: true }));
         const key = JSON.stringify([d, orders]);
         if (candidates.some((c) => c.kind === 'all-attack' && c.player === opp.id && JSON.stringify([c.deployTo, c.orders]) === key)) continue;
         candidates.push({ player: opp.id, kind: 'all-attack', deployTo: d, deploy: dep, orders });
@@ -625,20 +628,21 @@ export function stressPlan(input: StressInput): StressReport {
       for (const s of stacks.filter((x) => myTargets.has(x))) {
         const dep = deployOn(opp, s);
         const withCommander = start.get(s)?.commander === opp.id;
-        // Nothing of its own to move (the guard aside) and no commander: nothing gets away.
-        if (!withCommander && (start.get(s)?.armies ?? 0) - guard <= 0) continue;
+        const units = start.get(s)?.units?.filter((u) => u.owner === opp.id) ?? [];
+        // Nothing of its own to move (the guard aside), no commander and no unit: nothing gets away.
+        if (!withCommander && !units.length && (start.get(s)?.armies ?? 0) - guard <= 0) continue;
         for (const exit of [...neighborsOf(graph, s)].sort(byNum)) {
           const t = afterMyDeploys.get(exit);
           if (!t || t.owner === 'unknown') continue;
           const exitOwner: StressDodge['exitOwner'] | undefined =
             t.owner === opp.id ? 'own' : t.owner === 'neutral' ? 'neutral' : t.owner === me ? 'mine' : undefined;
           if (exitOwner === undefined) continue;
-          if (exitOwner !== 'own' && !breaks(Math.max(0, allOf(s, dep) - guard), withCommander, t)) continue;
+          if (exitOwner !== 'own' && !breaks(Math.max(0, allOf(s, dep) - guard), withCommander, t, units)) continue;
           const dodge = { stack: s, exit, exitOwner };
           // Into my territory it is the attack reply, moving first: read the dodge from that run.
           const same = attacks.get(`${s}>${exit}`);
           if (same) same.dodge = dodge;
-          else candidates.push({ player: opp.id, kind: 'dodge', deployTo: s, deploy: dep, orders: [{ from: s, to: exit, armies: allOf(s, dep), withCommander: true }], dodge });
+          else candidates.push({ player: opp.id, kind: 'dodge', deployTo: s, deploy: dep, orders: [{ from: s, to: exit, armies: allOf(s, dep), withCommander: true, withUnits: true }], dodge });
         }
       }
     }
@@ -681,7 +685,7 @@ export function stressPlan(input: StressInput): StressReport {
         if (sa === undefined || sb === undefined) continue;
         const side = (o: StressOpponent, s: number): Side => {
           const dep = deployOn(o, s);
-          return { player: o.id, deployTo: s, deploy: dep, orders: [{ from: s, to: t, armies: allOf(s, dep), withCommander: true }] };
+          return { player: o.id, deployTo: s, deploy: dep, orders: [{ from: s, to: t, armies: allOf(s, dep), withCommander: true, withUnits: true }] };
         };
         candidates.push({ ...side(a, sa), kind: 'joint', partner: side(b, sb), ...(atPeace ? { pact: true as const } : {}) });
       }
@@ -876,7 +880,7 @@ export function stressPlan(input: StressInput): StressReport {
       const t = c.orders[0]!.to;
       const strength = (x: Side) => {
         const armies = Math.max(0, allOf(x.deployTo, x.deploy) - guard);
-        return { armies, power: armies + (start.get(x.deployTo)?.commander === x.player ? COMMANDER_STRENGTH : 0) };
+        return { armies, power: armies + unitsWorth(start.get(x.deployTo), x.player, true) };
       };
       const [pa, pb] = [strength(c), strength(c.partner)];
       const bonusesLost = bonusesWith([t]).map((id) => ({ id, value: bonusValue(id) }));
