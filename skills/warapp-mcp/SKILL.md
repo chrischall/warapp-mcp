@@ -735,6 +735,10 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   never moves armies that moved in this turn (without Multi-Attack), orders the moves and deploys every army; its
   `orders` go straight to `warapp_check_plan` / `warapp_submit_turn`. Read `unfunded` (what did not fit, by how much)
   and `valid` (the submit's own validator) before sending. Read-only.
+- **Checking a second time in the same turn** (an edited plan, or `prepare_submit` after a check) → pass the
+  earlier answer's `checkId` as `since_check`: fields it already showed are left out and named in
+  `unchanged.fields` (they still stand, warnings included; `gone` lists what this check no longer finds). Only
+  an id whose answer is still in front of you, never one another agent reports.
 - **"Is this plan safe?" / "what can they do to this turn?"** → `warapp_check_plan` with `game_id`
   and the `orders` you mean to submit (the plan's, or your edit of them; read-only). It carries
   the orders out on the live board by the game's turn rules against each opponent's single

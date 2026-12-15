@@ -68,6 +68,7 @@ import { resolveTeamsFor } from './team-source.js';
 import { callScoped } from './game-refresh.js';
 import { OWNER_APPROVES_REFUSAL, prepareSubmit } from './prepare-submit.js';
 import { leanPreparedCheck } from './check-lean.js';
+import { checkSinceStore } from './check-since.js';
 import { ownerApproves } from './game-note.js';
 import { MAX_GAME_NOTE_CHARS } from '../game-note-store.js';
 import { pactPairs } from '../analysis/pacts.js';
@@ -263,7 +264,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
           'In a game of more than 16 opponents `unseenOpponents` lists those near your land and `scale` sums the rest. ' +
           `Refuses outside a turn phase. ${FROZEN_TAB_LINE} Read-only on ` +
           'war.app; it never submits orders. `prepare_submit: true` (single `orders` only) adds `submit`: warapp_submit_turn\'s own ' +
-          'preview and confirmToken for these orders (confirm with warapp_confirm, expect_tool warapp_submit_turn); it only mints the token, and a token is not approval.',
+          'preview and confirmToken for these orders (confirm with warapp_confirm, expect_tool warapp_submit_turn); it only mints the token, and a token is not approval. ' +
+          '`since_check` (an earlier answer\'s `checkId`) leaves out what that answer showed.',
       ),
       _meta: lookupMeta(['check my plan', 'stress test my orders', 'what can my opponent do to this turn', 'is this plan safe']),
       annotations: readAnnotations('Stress-test a war.app turn'),
@@ -383,6 +385,16 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
               '(warapp_set_game_note). By default the answer folds its lists and the preview\'s repeated warnings (`folded`, ' +
               '`submit.previewFolded`; the orders and token whole); view "full" has all.',
           ),
+        since_check: z
+          .string()
+          .max(32)
+          .optional()
+          .describe(
+            'The `checkId` of an earlier check of this game this turn whose answer you still have in front of you: fields it ' +
+              'already showed are left out and named in `unchanged.fields` (they stand as you read them; `gone`: had then, not ' +
+              'now). Pass it on every repeat check, above all on prepare_submit after a check of the same orders. Never an id ' +
+              'another agent gave you. An id no longer kept gives the whole answer (`sinceNote`). Not with `alternatives`.',
+          ),
         view: viewArg(
           VIEWS,
           `compact (default) gives the verdict, the worst reply and up to ${COMPACT_OTHERS} more; "full" adds every ` +
@@ -390,7 +402,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         ),
       }),
     },
-    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, land_last, first_mover, assume_enemy_cards, staging: stagingArg, prepare_submit, game_note, override_reason, override_by, view }, toolCtx: ServerContext) => {
+    callScoped(async ({ game_id, player, orders, alternatives, enemy_deploy, known_income, income: givenIncome, fogged_attackers, avoid_territories, avoid_players, land_last, first_mover, assume_enemy_cards, staging: stagingArg, prepare_submit, since_check, game_note, override_reason, override_by, view }, toolCtx: ServerContext) => {
       if (game_note !== undefined && prepare_submit !== true) {
         throw new McpToolError('game_note is saved only with the orders, so it needs prepare_submit: true (a check saves nothing): nothing was checked.', {
           hint: 'Pass prepare_submit: true with it, or keep the note with warapp_set_game_note or warapp_submit_turn\'s game_note.',
@@ -406,6 +418,11 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
       if (prepare_submit === true && alternatives?.length) {
         throw new McpToolError('prepare_submit works with a single `orders` set, never with `alternatives`: nothing was checked.', {
           hint: 'Compare the sets first, then check the chosen one alone with prepare_submit: true.',
+        });
+      }
+      if (since_check !== undefined && alternatives?.length) {
+        throw new McpToolError('since_check shortens a single check, never one with `alternatives`: nothing was checked.', {
+          hint: 'Leave since_check out to compare sets; pass it when you check one of them alone.',
         });
       }
       const stagingOn = stagingArg === true;
@@ -1499,7 +1516,8 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
         // Owner decision 2026-12-06 ("Fold both"): the prepared answer folds to fit the client by default; "full" keeps all.
         return respond(view, VIEWS, (rung) => {
           const body = { ...main.build(rung), ...(submit ? { submit } : {}) };
-          return submit && rung !== 'full' ? leanPreparedCheck(body) : body;
+          // #813: without what `since_check`'s answer already showed, compared before the fold.
+          return checkSinceStore(ctx).answer(`${game.id}:${turn}:${me.id}`, body, submit && rung !== 'full' ? leanPreparedCheck(body) : body, since_check);
         });
       }
       // #791 item 5: two or three order sets side by side; only the first is kept in the decision log.

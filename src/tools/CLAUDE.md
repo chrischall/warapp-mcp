@@ -944,6 +944,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   them among the arguments a full-argument confirm must repeat (the token binds them). When the pending
   store will not keep the submit (`put` false), `submit` still carries the token, no `confirmTool`, and `confirmWith`
   (`FULL_CONFIRM_ONLY`: the full-argument warapp_submit_turn confirm only); tests/check-plan-hardening.test.ts.
+- **`warapp_check_plan`'s `since_check` (#813, `src/tools/check-since.ts`): a repeat check shows only what changed.**
+  Measured on the local session logs of 2026-12-08 to 12-15 (396 calls, 5.2M characters): 54% of the text is a second or
+  later check of the same game and turn. 82 of the single checks follow only an `alternatives` comparison, so their stress
+  test is new; 66 follow a single check, and leaving out the fields that one showed would save up to 0.4M of their 1.3M
+  characters (up to 41% on a check of the same orders). Every single check carries `checkId`; `since_check` with it
+  drops each top-level field the earlier answer showed, named in `unchanged.fields`; `gone` names what this check no longer
+  finds. Never dropped: `game`, `player`, `summary`, `submit` (token, preview) and any field under 40 characters. A field
+  counts as shown only when its value before the fold is equal AND the reader had the same rows or all of them, so a list
+  whose cut tail changed comes back. Asked for, never guessed: the server cannot tell two readers apart (3 of 107 repeats of
+  the same orders came from another session), and a warning must not be withheld from one who never saw it. Hashes only, in
+  memory, `MAX_KEPT_CHECKS` (50) per connection, keyed by game, turn and player; an id not kept gives the whole answer and
+  `sinceNote`. Refused with `alternatives` before any read. tests/check-since.test.ts.
 - **Orders that complete a bonus worth 0 or less are warned of (#952, after #950's `paidCompletions`; report only, never
   a refusal).** `src/tools/bonus-cost.ts`, pure and shared: `bonusCosts` reads my orders run alone (check_plan: the
   stress test's `baseline`; submit_turn's preview: `simulateMyOrders` on the headroom input, Airlifts before the moves)
