@@ -91,7 +91,7 @@ import {
 import { SERVER_ERROR_MESSAGES, type WarappServerError } from '../protocol/rpc.js';
 import { inferFirstMover } from '../move-order.js';
 import { modPlugin } from '../mod-host/registry.js';
-import { readModsView } from './mod-state.js';
+import { nameModCards, readModsView } from './mod-state.js';
 import { assumedWarning, awardView, firstMoverFor, loadAward, openingThreat } from './award.js';
 import { compactTurnOrder, turnOrderFor } from './turn-order.js';
 import type { TurnOrderRead } from '../analysis/turn-order.js';
@@ -116,7 +116,7 @@ import { baitAttackWarning, staticInGameOwners } from './bait.js';
 import { breaksInOrders } from '../mod-alliances.js';
 import { buildModOrders, modCheckWarnings, modOrderArg, modOrderLine, modOrdersGold, withModEffects, modOrderWarnings, type ModOrder, type ModOrderInput } from './mod-orders.js';
 import { modAdviceView } from './mod-advice.js';
-import { allianceBreakWarnings, alliancesBroken, allyAttackLine, attacksOnAllies, modAlliancesNote, modAllianceWarnings, modPacts, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
+import { allianceBreakWarnings, alliancesBroken, allyAttackLine, attacksOnAllies, modAlliancesNote, modAllianceWarnings, modPacts, modProposalWarnings, readModAlliances, type ModAlliancesRead } from './mod-alliances.js';
 import { adviseCards, cardGame, cardPieceOption, giftInOrders, intelOrders, handOwners, opponentCanHold, TEAM_HAND } from './card-advice.js';
 import {
   currentTurn,
@@ -3874,11 +3874,16 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
               ...(handUnknown ? {} : { held: [...new Set(myCards.map((c) => c.name))] }),
             })
           : [];
+      const shownHand = await nameModCards(ctx, game, hand);
       // #860: every mod's settings and public data, shown beside its note (no request in a game without mods). Report
       // only: the planner reads none of it.
       const modsBlock = structured || lean ? {} : await readModsView(ctx, game);
       // #275 (b): an untrusted estimate is the first thing said.
       const myIncome = income - cards.extraArmies;
+      const ownerAtStart = (id: number) => {
+        const o = board.territories.find((t) => t.territoryId === id)?.owner;
+        return o?.kind === 'player' ? o.playerId : undefined;
+      };
       const warnings = [
         // The figure the planner used (the board's income, before Sanctions on me), never recomputed.
         ...tripwireWarnings(
@@ -3891,6 +3896,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         ...intel.warnings,
         // The Diplomacy 2 mod (none in a game without it): an unreadable read, a break reported to me.
         ...(truces ? modAllianceWarnings(truces.mod) : []),
+        ...(truces ? modProposalWarnings(truces.mod, game, plan.moves.map((m) => ({ from: m.from, to: m.to })), ownerAtStart, (t) => name(t).name) : []),
         ...(me.hasCommittedOrders
           ? [
               'You have already committed orders this turn; warapp_submit_turn will refuse until you withdraw them ' +
@@ -4707,7 +4713,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             }
           : {}),
         cards: {
-          hand: hand.map(cardView),
+          hand: shownHand.map(cardView),
           ...(handUnknown ? { handReadable: false } : {}),
           // No entry for me, read as empty by the game's card rules (no whole card can exist yet): full view only.
           ...(rung === 'full' && handEmpty ? { handBasis: 'none-earned-yet' } : {}),

@@ -142,7 +142,7 @@ export async function buildModOrders(
       throw nothingSent(`You hold no card (type ${type.id}) ${at.hand.some((c) => c.type === type.id) ? 'left ' : ''}for ${where}.`, 'warapp_get_live_board shows your hand (`cards.held`).');
     }
     taken.add(card.id);
-    return { ...said, card, order: { kind: 'custom-card', cardId: card.id, cardType: type.id, message, payload, phase } };
+    return { ...said, card: { ...card, name: untrustedText(type.name) }, order: { kind: 'custom-card', cardId: card.id, cardType: type.id, message, payload, phase } };
   });
 }
 

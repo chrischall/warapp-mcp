@@ -159,3 +159,34 @@ describe('the checks', () => {
     expect(orders.filter((o) => (o as { to?: number }).to === 158)).toEqual([]);
   });
 });
+
+describe('the cards a mod added, by name', () => {
+  const PLAY = { kind: 'mod', mod: UTILITY, action: 'play-shield', target: 159 };
+  const names = (held: { name: string }[]) => held.map((c) => c.name).sort();
+
+  it('warapp_get_game names them in my hand', async () => {
+    await start(board());
+    const g = payload<{ cards: { held: { name: string }[] } }>(await h!.call('warapp_get_game', { game_id: GAME }));
+    expect(names(g.cards.held)).toEqual(['⟦Fort Card⟧', '⟦Shield⟧']);
+  });
+
+  it('warapp_plan_turn names them in my hand', async () => {
+    await start(board());
+    const p = textOf(await h!.call('warapp_plan_turn', { game_id: GAME, view: 'full' }));
+    expect(p).toContain('⟦Fort Card⟧');
+    expect(p).not.toContain('Card 1000003');
+  });
+
+  it('the submit preview names the card played', async () => {
+    await start(board());
+    const r = await h!.call('warapp_submit_turn', { game_id: GAME, orders: [PLAY, { kind: 'deploy', territory: 159, armies: 5 }] });
+    expect(textOf(r)).toContain('⟦Shield⟧');
+    expect(textOf(r)).not.toContain('Card 1000001');
+  });
+
+  it('keeps the number when the settings cannot be read, and fails nothing', async () => {
+    await start(board(), { settings: 'unreadable' });
+    const g = payload<{ cards: { held: { name: string }[] } }>(await h!.call('warapp_get_game', { game_id: GAME }));
+    expect(names(g.cards.held)).toEqual(['Card 1000001', 'Card 1000003']);
+  });
+});

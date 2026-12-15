@@ -35,7 +35,7 @@ import { assumedWarning, awardView, loadAward, openingThreat } from './award.js'
 import { readLedger } from '../relations-store.js';
 import { resolveIntel } from '../analysis/intel.js';
 import { buildModOrders, modCheckWarnings, modOrdersGold, withModEffects, modOrderWarnings } from './mod-orders.js';
-import { allianceBreakWarnings, alliancesBroken, allyAttackLine, attacksOnAllies, modAllianceWarnings, readModAlliances } from './mod-alliances.js';
+import { allianceBreakWarnings, alliancesBroken, allyAttackLine, attacksOnAllies, modAllianceWarnings, modProposalWarnings, readModAlliances } from './mod-alliances.js';
 import { avoidPlayersArg, avoidTerritoriesArg, checkLandLast, landLastArg, gameIdArg, graphOf, knownIncomeArg, namer, playerNamer, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { HEADROOM_COMPACT, headroomView, readTripwires, headroomOffThread, teamsOf, tripwireWarnings, untrustedDeploy } from './survival.js';
@@ -1198,6 +1198,7 @@ export function registerCheckPlanTool(server: McpServer, ctx: LiveContext, opts:
               ]
             : []),
           ...(modRead ? modAllianceWarnings(modRead) : []),
+          ...(modRead ? modProposalWarnings(modRead, game, moves, ownerOf, (t) => name(t).name) : []),
           ...(breakRead ? allianceBreakWarnings(breakRead, allianceBreaks) : []),
           ...modOrderWarnings(modOrders),
           ...modChecked,

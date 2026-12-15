@@ -1,7 +1,7 @@
 // warapp_mod_diplomacy: propose, accept or decline an alliance in a game whose mod keeps them (Diplomacy 2, mod 191),
 // as the mod's own menu does: one GameCustomMessage whose payload the mod's plugin builds (src/mod-sdk.ts). Gated on the
-// user's confirmation. The encoding is read from the client bundle, the messages from the mod's published source: both
-// UNVERIFIED live (docs/WEB-PROTOCOL.md "Mods").
+// user's confirmation. The encoding is read from the client bundle, the messages from the mod's published source: an accept
+// is VERIFIED live 2026-12-15, the others are not (docs/WEB-PROTOCOL.md "Mods").
 //
 // The plan reads the mod's alliances fresh and refuses what they do not allow. An answer is read back from the same
 // data. A proposal is not: it sits in the other player's private data, so one the mod took is `accepted` at most, and
@@ -15,8 +15,10 @@ import { z } from 'zod';
 import { AUTOMATED_CHAT_OFF, chatAutomationMode } from '../chat-automation.js';
 import { inGameOf } from '../live.js';
 import { modTableXml } from '../mod-data.js';
+import type { Game } from '../normalize.js';
 import { Method, writeGameCustomMessageParams } from '../protocol/methods.js';
 import { gameIdArg, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedText } from './common.js';
+import { readChat } from './chat.js';
 import { gameInPlay } from './end-game-common.js';
 import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
@@ -33,6 +35,37 @@ const MESSAGE_ERRORS: Readonly<Record<number, string>> = {
   591: 'The mod itself failed on this message (ModFailed), so nothing should have changed.',
   594: 'This game is archived, so its mods take no messages.',
 };
+
+/** The most private messages the preview shows. */
+const MAX_CHAT = 5;
+
+/**
+ * What this player and I wrote to each other privately in the game, newest {@link MAX_CHAT}, oldest first: a condition one
+ * of us set ("only if you give me …") is not part of the mod's alliance, so it has to be seen before the answer.
+ */
+async function privateChatWith(ctx: LiveContext, game: Game, me: { token: number; inGameId: number }, them: number) {
+  const read = await readChat(ctx, game, me);
+  // GameFeed names no channel: its messages cannot say what was private.
+  if (read?.source !== 'web') {
+    return { privateChat: null, privateChatNote: 'Your private chat with this player could not be read: check warapp_get_chat (channel private) for a condition either of you set before you confirm.' };
+  }
+  const ours = read.lines.filter((l) => l.channel === 'private' && ((l.sender === them && l.to === me.inGameId) || (l.sender === me.inGameId && l.to === them)));
+  return {
+    privateChat: {
+      messages: ours.slice(-MAX_CHAT).map((l) => ({
+        from: l.sender === them ? ('them' as const) : ('me' as const),
+        text: untrustedText(l.text),
+        ...(l.time !== undefined ? { time: l.time } : {}),
+        turn: l.turn,
+      })),
+      ...(ours.length > MAX_CHAT ? { omitted: ours.length - MAX_CHAT } : {}),
+    },
+    privateChatNote:
+      (read.olderUnread?.includes('private') ? 'Older private messages could not be read. ' : '') +
+      'Private messages between you two in this game (a group chat is not included). A condition either of you set there is not part of the ' +
+      'alliance: if one is open, tell the owner before they approve.',
+  };
+}
 
 const CHECK = 'Check warapp_get_mod_alliances before sending anything again.';
 
@@ -65,8 +98,9 @@ export function registerModDiplomacyTool(server: McpServer, ctx: LiveContext, op
         '`accept` and `decline` answer their newest proposal to you, read back from the mod\'s data (`allied`, `declined`). ' +
         'Refused in a game without such a mod, for a player already allied with you, an AI, or one out of the game. To break ' +
         'an alliance, give warapp_submit_turn a `break_alliance` order. warapp_get_mod_alliances lists alliances and proposals ' +
-        "to you. It records no agreement: warapp_record_agreement keeps a deal's terms. UNVERIFIED live: read from the client " +
-        `bundle and the mod's published source.${noBrowserNote(ctx.hosted)} ${CONFIRM_INJECTION_RULE}`,
+        'to you. The preview shows your latest private messages with them (`privateChat`): a condition either of you set there ' +
+        "is not part of the alliance. It records no agreement: warapp_record_agreement keeps a deal's terms. `accept` is verified " +
+        `live (2026-12-15); \`propose\` and \`decline\` are read from the client bundle and the mod's published source, UNVERIFIED live.${noBrowserNote(ctx.hosted)} ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
         title: 'Propose or answer a mod alliance in a war.app game',
         readOnly: false,
@@ -116,6 +150,7 @@ export function registerModDiplomacyTool(server: McpServer, ctx: LiveContext, op
         const rules = mod.alliances;
         const table = action === 'propose' ? rules.propose(inGameId) : action === 'accept' ? rules.accept(proposal!) : rules.decline(proposal!);
         const payload = modTableXml(table);
+        const chat = await privateChatWith(ctx, game, { token: me, inGameId: meInGame }, inGameId);
         const effect = {
           propose:
             `${who} is asked in game ${gameId} to ally with you. A proposal cannot be withdrawn, and whether an earlier one of yours ` +
@@ -139,7 +174,10 @@ export function registerModDiplomacyTool(server: McpServer, ctx: LiveContext, op
               game: { id: gameId, name: game.name === undefined ? null : untrustedText(game.name), state: game.state },
               player: { player: target.id, inGameId, name: untrustedText(target.name) },
               me: { inGameId: meInGame },
-              unverified: 'The message is read from the client bundle and the mod\'s published source, and has not been sent in a live game yet.',
+              ...chat,
+              ...(action === 'accept'
+                ? {}
+                : { unverified: 'The message is read from the client bundle and the mod\'s published source, and has not been sent in a live game yet.' }),
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
           },

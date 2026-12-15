@@ -5,7 +5,7 @@ import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { parseModTable } from '../src/mod-data.js';
 import { Method } from '../src/protocol/methods.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
-import { writeGameDetailsAndChat } from './protocol/chat-bundle.js';
+import { writeGameDetailsAndChat, type SyntheticMessage } from './protocol/chat-bundle.js';
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -35,6 +35,7 @@ const PROPOSED = rows('PendingProposals', [{ ID: 4, PlayerOne: BOB.inGame, Playe
 interface Data {
   pub?: string;
   mine?: string;
+  chat?: SyntheticMessage[] | 'refused';
 }
 /** The fake war.app: the mod's data before and after a message went, and the messages it took. */
 function server(before: Data, after: Data = before, reply?: () => Partial<ReplyFrame>) {
@@ -42,8 +43,11 @@ function server(before: Data, after: Data = before, reply?: () => Partial<ReplyF
   const warapp = (req: DecodedRequest): Partial<ReplyFrame> => {
     if (req.method === Method.GameRefresh) {
       const d = sent.length ? after : before;
+      // Only a chat read asks for the chat (the second flag off); the mod data come with the details.
+      const details = (req.body.int32(), req.body.bool(), req.body.bool());
+      if (!details && d.chat === 'refused') return { error: { code: 5 } as ReplyFrame['error'] };
       return {
-        body: (w) => writeGameDetailsAndChat(w, null, null, { public: d.pub ? new Map([[MOD, d.pub]]) : null, mine: d.mine ? new Map([[MOD, d.mine]]) : null }),
+        body: (w) => writeGameDetailsAndChat(w, details ? null : ((d.chat as SyntheticMessage[] | undefined) ?? []), null, { public: d.pub ? new Map([[MOD, d.pub]]) : null, mine: d.mine ? new Map([[MOD, d.mine]]) : null }),
       };
     }
     if (req.method === Method.GameCustomMessage) {
@@ -135,6 +139,59 @@ describe('warapp_mod_diplomacy', () => {
     expect(textOf(r)).toMatch(message);
     expect(textOf(r)).toMatch(/othing was sent/);
     expect(s.sent).toEqual([]);
+  });
+
+  describe('what we wrote to each other', () => {
+    const CAT = 555555;
+    interface PrivateChat { privateChat: { messages: { from: string; text: string; turn: number | null }[]; omitted?: number } | null; privateChatNote: string }
+    const preview = async (data: Data, action = 'accept') => {
+      await start(server({ mine: PROPOSED, ...data }));
+      const r = await h!.call('warapp_mod_diplomacy', { game_id: GAME, action, player: 'Bob' });
+      expect(r.isError, textOf(r)).toBeFalsy();
+      return payload<{ preview: PrivateChat }>(r).preview;
+    };
+
+    it('is in the preview, oldest first: a condition I set is seen before I answer', async () => {
+      const p = await preview({
+        chat: [
+          { id: 1, from: BOB.inGame, text: 'Ally?', privateTo: ANN.inGame, turn: 1 },
+          { id: 2, from: ANN.inGame, text: 'Only if you give me Bolton Moors', privateTo: BOB.inGame, turn: 1 },
+          { id: 3, from: BOB.inGame, text: 'hello all', turn: 1 },
+          { id: 4, from: CAT, text: 'psst', privateTo: ANN.inGame, turn: 1 },
+        ],
+      });
+      expect(p.privateChat!.messages).toEqual([
+        expect.objectContaining({ from: 'them', text: '⟦Ally?⟧', turn: 1 }),
+        expect.objectContaining({ from: 'me', text: '⟦Only if you give me Bolton Moors⟧', turn: 1 }),
+      ]);
+      expect(p.privateChatNote).toMatch(/condition/);
+    });
+
+    it('keeps the newest five and counts the rest', async () => {
+      const chat = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, from: BOB.inGame, text: `m${i + 1}`, privateTo: ANN.inGame }));
+      const p = await preview({ chat }, 'decline');
+      expect(p.privateChat!.messages.map((m) => m.text)).toEqual(['⟦m3⟧', '⟦m4⟧', '⟦m5⟧', '⟦m6⟧', '⟦m7⟧']);
+      expect(p.privateChat!.omitted).toBe(2);
+    });
+
+    it('says when there is none, and when it could not be read (never "none")', async () => {
+      expect((await preview({ chat: [] })).privateChat).toEqual({ messages: [] });
+      await h!.harness.close();
+      const p = await preview({ chat: 'refused' });
+      expect(p.privateChat).toBeNull();
+      expect(p.privateChatNote).toMatch(/could not be read/);
+    });
+
+    it('a message that arrives after the preview stops the confirmation', async () => {
+      const data: Data = { mine: PROPOSED, chat: [] };
+      const s = server(data);
+      await start(s);
+      const args = { game_id: GAME, action: 'accept', player: 'Bob' };
+      const { confirmToken } = payload<Preview>(await h!.call('warapp_mod_diplomacy', args));
+      data.chat = [{ id: 1, from: BOB.inGame, text: 'wait', privateTo: ANN.inGame }];
+      await h!.call('warapp_mod_diplomacy', { ...args, confirmToken });
+      expect(s.sent).toEqual([]);
+    });
   });
 
   it('refuses an automated send while automated chat is off', async () => {

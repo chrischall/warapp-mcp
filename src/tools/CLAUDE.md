@@ -814,13 +814,16 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   unchanged). `truceRelations` passes allies as `modAllies` → enforced T9 relations (`mod: 'Diplomacy 2'`, `ruleOnly` when no
   agreement) with `enforcedUntil` turn + 1 (an unseen break this turn frees the ally next turn); check_plan warns and
   submit_turn refuses an attack on an ally unless `attack_ally`; get_relations / advise_diplomacy carry `modAlliances`
-  (mismatches, notices). Propose/accept/decline are `warapp_mod_diplomacy` (`GameCustomMessage`, 51; the payload is `modTableXml` of
-  the plugin's table; answers read back, a proposal cannot be) and a break is the `break_alliance` order (`alliancesBroken` →
+  (mismatches, notices). A proposal to me, unanswered, is a warning of plan_turn and check_plan naming the orders that attack the
+  proposer (`modProposalWarnings`): the planner still treats them as an opponent. Propose/accept/decline are `warapp_mod_diplomacy` (`GameCustomMessage`, 51; the payload is `modTableXml` of
+  the plugin's table; answers read back, a proposal cannot be; the preview carries the newest private messages with that player, `privateChat`,
+  `null` when the web chat could not be read: a condition set there is not part of the alliance, and a message that arrives after the preview
+  voids its token) and a break is the `break_alliance` order (`alliancesBroken` →
   `TurnOrder` `custom`, tag 23), sent last, read back after the commit (`allianceBreakReadBack`; a missing one throws) and given back by
   `myOrdersOf`; a resend without an entered break warns that it drops it. What an alliance mod's data, messages and orders
   mean is its plugin's `alliances` (`src/mods/diplomacy-2.ts`); core never names the mod. #680: the alliances between two other players
   (`othersAlliances`, by GameFeed id `modPacts`, both mapped) are `mod` pacts, report only (`truceRelations`' `pacts`).
-- **What a mod lets a player do (`src/tools/mod-orders.ts`, the plugins' `actions` and `check`; UNVERIFIED live).** One order kind,
+- **What a mod lets a player do (`src/tools/mod-orders.ts`, the plugins' `actions` and `check`; custom cards verified live 2026-12-15, purchases UNVERIFIED live).** One order kind,
   `mod`, for submit_turn, check_plan and get_my_orders: `buildModOrders` checks it as the mod's own menu does (enabled by the
   host, my territory, the card in my hand by its settings' type, the unit limit) and `modOrdersGold` takes its gold out before
   cities and deploys (`commerceAfter`). Purchases go as `custom` orders (tag 23 with a cost), cards as `custom-card` (tag 25), each in
@@ -830,6 +833,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   purchase that appears at the turn's end is not. Core
   never names a mod id (`tests/mod-plugins.test.ts`). Gold gifts are a message, not an order: `warapp_mod_gift_gold`
   (`src/tools/mod-gift-gold.ts`), whose proof is the mod's own answer (`realGold`).
+- **A mod's card is named from the settings (`nameModCards`, `src/tools/mod-state.ts`)**, delimited, in the hand of get_game, plan_turn
+  and get_team, and by `buildModOrders` on a card played; elsewhere, or with the settings unread, it is `Card 1000001`. No request in a game without mods or with none in hand.
 - **`modAdvice` (`src/tools/mod-advice.ts`; warapp_plan_turn, every view; UNVERIFIED live).** The plugins' `advise`, given the plan's own
   result (`ModAdviceFacts`: sites with what falls by the headroom table, gold, cards, turns to save with `keepsOf` counted), each put
   through `buildModOrders` first, so what the submit would refuse is never shown; and the attacks my mod units can join. Report only:

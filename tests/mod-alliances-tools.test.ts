@@ -109,6 +109,36 @@ describe('warapp_plan_turn: a Diplomacy 2 alliance is an enforced truce (T9)', (
   });
 });
 
+describe('a proposal to me, not yet answered', () => {
+  const PROPOSED = doc(arr('PendingProposals', [{ ID: 4, PlayerOne: BOB.inGame, PlayerTwo: ANN.inGame }, { ID: 7, PlayerOne: BOB.inGame, PlayerTwo: ANN.inGame }]));
+  const LINE = /Player 7176543229 has proposed a Diplomacy 2 alliance to you/g;
+
+  it('warapp_plan_turn says it once, in the default answer, and points at the private chat', async () => {
+    h = await harness(null, { mine: PROPOSED });
+    const all = payload<Plan>(await h.call('warapp_plan_turn', { game_id: GAME })).warnings.join('\n');
+    expect(all.match(LINE)).toHaveLength(1);
+    expect(all).toMatch(/warapp_get_chat.*channel private/);
+  });
+
+  it('warapp_check_plan names the moves that attack the proposer, and only those', async () => {
+    h = await harness(null, { mine: PROPOSED });
+    const check = async (orders: unknown[]) => payload<{ warnings: string[] }>(await h!.call('warapp_check_plan', { game_id: GAME, orders })).warnings.join('\n');
+    const deploy = { kind: 'deploy', territory: 159, armies: 5 };
+    expect(await check([deploy, { kind: 'move', from: 159, to: 158, armies: 10 }])).toMatch(/has proposed .*these orders attack them at Bolton Moors/);
+    const quiet = await check([deploy]);
+    expect(quiet.match(LINE)).toHaveLength(1);
+    expect(quiet).not.toMatch(/these orders attack them/);
+  });
+
+  it('is silent once we are allied, or with no proposal', async () => {
+    h = await harness(ALLIED, { mine: PROPOSED });
+    expect(payload<Plan>(await h.call('warapp_plan_turn', { game_id: GAME })).warnings.join('\n')).not.toMatch(LINE);
+    await h.harness.close();
+    h = await harness(doc());
+    expect(payload<Plan>(await h.call('warapp_plan_turn', { game_id: GAME })).warnings.join('\n')).not.toMatch(LINE);
+  });
+});
+
 describe('warapp_check_plan and warapp_submit_turn on an attack on an ally', () => {
   const ATTACK = [{ kind: 'deploy', territory: 159, armies: 5 }, { kind: 'move', from: 159, to: 158, armies: 10 }];
 

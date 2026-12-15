@@ -7,6 +7,7 @@ import { handOwners } from './card-advice.js';
 import { activeCardsView, type ActiveCardsView } from './card-effects.js';
 import { currentTurn } from './common.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
+import { nameModCards } from './mod-state.js';
 
 export interface CardStateRead {
   cards?: CardState;
@@ -31,7 +32,7 @@ export async function readCardState(ctx: LiveContext, game: Game, info?: unknown
     const read = info ?? (await readLatestBoard(ctx, game.id)).info;
     const cards = cardState(read, handOwners(game, me), game.settings, currentTurn(game));
     const activeCards = activeCardsView(game, me, currentTurn(game), read);
-    return { ...(cards ? { cards } : {}), ...(activeCards ? { activeCards } : {}) };
+    return { ...(cards ? { cards: { ...cards, held: await nameModCards(ctx, game, cards.held) } } : {}), ...(activeCards ? { activeCards } : {}) };
   } catch (e) {
     return { cardsUnread: e instanceof Error ? e.message : String(e) };
   }
