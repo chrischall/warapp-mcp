@@ -181,6 +181,13 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `unknown`), at most `MAX_KNOWN_PRIVATE` (24) — then the lowest seats up to `MAX_PRIVATE_HISTORY`; `private_sweep: true`
   asks every seat (at most `MAX_PRIVATE_SWEEP`). Seats left out are counted in `privateNotAsked` (with `privateNote`) on
   warapp_get_chat, and on an inbox entry when war.app flags unread private chat the read does not show.
+  **Cheaper reads where war.app says nothing is new:** the game list's unread flags (`UnreadChatFlags`) feed
+  `quietReads` (`src/tools/chat-inbox.ts`): with the private flag clear, warapp_chat_inbox asks only the known
+  conversations (`fill: false`, no lowest-seat fill); with the group flag clear it makes no details read to find groups
+  (`groupLookup: false`; groups the lines name are still asked). GameRefresh brings every unread message itself (live
+  2026-12-15), so a clear flag means the history reads could only return what was already seen. warapp_get_chat reads
+  fully. A groups list that does not decode (`readGameGroupsOrWhy` says `unreadable`, or the details read throws) names
+  `unknown` in `olderUnread` rather than reading as "no groups"; a game with no groups list (`absent`) says nothing.
   **Game groups (#697):** GameRefresh leaves out a group's seen messages too (live 2026-12-01), so the read also asks
   `RetrieveGameGroupMessageHistory` (48) per group I am in (at most `MAX_GROUP_HISTORY`, 8): the groups the lines name,
   else the chat reply's groups list, else one details GameRefresh (chat off). Not asked with private messaging off or

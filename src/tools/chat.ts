@@ -16,6 +16,7 @@ import {
   oldestId,
   readCreateGameGroupReply,
   readGameGroups,
+  readGameGroupsOrWhy,
   readGameRefreshChat,
   readGameRefreshChatOrWhy,
   applyReactionsDict,
@@ -348,6 +349,17 @@ export interface PrivateReadOptions {
   with?: readonly number[];
   /** Ask every other human seat (at most {@link MAX_PRIVATE_SWEEP}). */
   sweep?: boolean;
+  /**
+   * #1109 (chat improvements): `false` asks only the known conversations, no lowest-seat fill. The inbox passes it when
+   * war.app's game list flags no unread private chat: the history is then only for messages already read, and the known
+   * conversations (mine, or ones read here) are the ones worth it.
+   */
+  fill?: false;
+  /**
+   * `false` skips the one details read that looks up my game groups when the chat names none. The inbox passes it when
+   * the game list flags no unread group chat: in a game of hundreds of seats that read is the heaviest of the chat read.
+   */
+  groupLookup?: false;
 }
 
 /** The additive fields a result carries for a read GameFeed filled (#313, #321), else none. */
@@ -493,11 +505,16 @@ export const MAX_PRIVATE_SWEEP = 300;
  * seats until {@link MAX_PRIVATE_HISTORY} are asked; with `sweep`, every seat (at most {@link MAX_PRIVATE_SWEEP}). Before
  * #1109 only the eight lowest seats were asked: in a game of 232 seats, every real conversation was missed.
  */
-export function privateCounterpartsToAsk(others: readonly number[], known: readonly number[], sweep = false): { ask: number[]; notAsked: number } {
+export function privateCounterpartsToAsk(
+  others: readonly number[],
+  known: readonly number[],
+  sweep = false,
+  fill = true,
+): { ask: number[]; notAsked: number } {
   const seats = [...new Set(others)].sort((a, b) => a - b);
   const here = new Set(seats);
   const first = [...new Set(known.filter((id) => here.has(id)))].slice(0, sweep ? MAX_PRIVATE_SWEEP : MAX_KNOWN_PRIVATE);
-  const room = sweep ? MAX_PRIVATE_SWEEP : Math.max(MAX_PRIVATE_HISTORY, first.length);
+  const room = sweep ? MAX_PRIVATE_SWEEP : fill ? Math.max(MAX_PRIVATE_HISTORY, first.length) : first.length;
   const chosen = new Set(first);
   const ask = [...first];
   for (const id of seats) {
@@ -597,7 +614,7 @@ async function withOlder(
     // #1109: the conversations known first — the lines read, the ones kept on this machine, the caller's.
     const kept = ctx.dataDir ? await readPrivateCounterparts(ctx.dataDir, game.id, me.token) : [];
     const known = [...(privateOpts.with ?? []), ...privateCounterpartsOf(refreshed, me.inGameId), ...kept];
-    const { ask: counterparts, notAsked } = privateCounterpartsToAsk(others, known, privateOpts.sweep === true);
+    const { ask: counterparts, notAsked } = privateCounterpartsToAsk(others, known, privateOpts.sweep === true, privateOpts.fill !== false);
     if (notAsked) privateNotAsked = notAsked;
     let failed = false;
     const got = await inBatches(counterparts, (counterpart) => {
@@ -622,16 +639,20 @@ async function withOlder(
   if (game.settings?.privateMessaging !== false && others >= 2) {
     let groups = groupsRead;
     let ids = myGroupIds(lines, groups, game.id, me.inGameId);
-    if (!ids.length && groups === undefined) {
+    let failed = false;
+    if (!ids.length && groups === undefined && privateOpts.groupLookup !== false) {
       try {
         const env = await requestGameDetails(ctx, game.id, { lobby: game.state === 'WaitingForPlayers' });
-        groups = readGameGroups(await ctx.bundle(), env.body);
+        const read = readGameGroupsOrWhy(await ctx.bundle(), env.body);
+        if (read === 'unreadable') failed = true;
+        else if (read !== 'absent') groups = read;
       } catch {
-        // No groups read: none asked.
+        // #1109: the groups list did not read: a group I am in may be missing, so the group channel is named unread
+        // (before, this was silent and a game's group chat could vanish without a word).
+        failed = true;
       }
       ids = myGroupIds(lines, groups, game.id, me.inGameId);
     }
-    let failed = false;
     const asked = ids.slice(0, MAX_GROUP_HISTORY);
     const before = lines;
     const got = await inBatches(asked, (group) =>

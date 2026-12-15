@@ -19,6 +19,8 @@ import {
 import { MAX_KEPT_COUNTERPARTS, privateCounterpartsPath, readPrivateCounterparts, rememberPrivateCounterparts } from '../src/private-counterparts.js';
 import type { ChatLine } from '../src/chat.js';
 import type { Game } from '../src/normalize.js';
+import { quietReads } from '../src/tools/chat-inbox.js';
+import { writeMyGamesReturn, type SyntheticGame } from './protocol/my-games-bundle.js';
 import { liveHarness, lobbyFixture, payload, type Harness } from './helpers.js';
 import { writeGameDetailsAndChat, writeSendChatReply } from './protocol/chat-bundle.js';
 
@@ -172,5 +174,89 @@ describe('warapp_get_chat in a game of many seats (#1109)', () => {
     expect(asked.sort((a, b) => a - b)).toEqual(SEATS.slice(1).map((s) => s.inGame));
     expect(p.messages).toHaveLength(1);
     expect(p).not.toHaveProperty('privateNotAsked');
+  });
+});
+
+describe('cheaper and louder chat reads (#1109, chat improvements)', () => {
+  let h: Harness | undefined;
+  afterEach(async () => {
+    await h?.harness.close();
+    h = undefined;
+  });
+
+  it('quietReads: a channel war.app flags as read is read cheaply', () => {
+    expect(quietReads(undefined)).toEqual({});
+    expect(quietReads({ public: true, team: true, private: true, group: true })).toEqual({});
+    expect(quietReads({ public: false, team: false, private: false, group: false })).toEqual({ fill: false, groupLookup: false });
+    expect(privateCounterpartsToAsk([1, 2, 3], [], false, false)).toEqual({ ask: [], notAsked: 3 });
+    expect(privateCounterpartsToAsk([1, 2, 3], [3], false, false)).toEqual({ ask: [3], notAsked: 2 });
+  });
+
+  const GAME = 12345678;
+  const SEATS = Array.from({ length: 12 }, (_, i) => ({ feed: `11${100001 + i}22`, inGame: 100001 + i }));
+  const ME = SEATS[0]!;
+  const SIGNED_IN = { 'https://war.app/InviteToken': `<p>Your invite token is ${ME.feed}</p>` };
+  function feedGame(): Record<string, unknown> {
+    const f = lobbyFixture();
+    const base = (f.players as Array<Record<string, string>>)[1]!;
+    const players = SEATS.map((s, i) => ({ ...base, id: s.feed, name: `P${i}`, isAI: 'False' }));
+    return { ...f, id: String(GAME), name: 'G', state: 'Playing', numberOfTurns: '2', players };
+  }
+  function server(opts: { unread: { public?: boolean; private?: boolean; group?: boolean }; details?: 'garbage' | 'none' }) {
+    const calls = { privateHistory: 0, details: 0 };
+    const handler = async (req: DecodedRequest): Promise<Partial<ReplyFrame>> => {
+      if (req.method === Method.GameRefresh) {
+        const r = req.body;
+        r.int32();
+        r.bool();
+        const nonChat = r.bool();
+        if (nonChat) {
+          calls.details++;
+          if (opts.details === 'garbage') return { body: (w) => w.bool(true).int32(7) };
+          return { body: (w) => writeGameDetailsAndChat(w, null) };
+        }
+        return { body: (w) => writeGameDetailsAndChat(w, [{ id: 1, from: SEATS[3]!.inGame, text: 'hi all', turn: 1 }]) };
+      }
+      if (req.method === Method.RetrieveChat || req.method === Method.RetrieveGameGroupMessageHistory) return { body: (w) => writeSendChatReply(w, []) };
+      if (req.method === Method.RetrievePrivateMessageHistory) {
+        calls.privateHistory++;
+        return { body: (w) => writeSendChatReply(w, []) };
+      }
+      if (req.method === Method.GetMyGames) {
+        const g: SyntheticGame = { id: GAME, name: 'G', lastTurn: 1, state: 3, players: [], unread: opts.unread };
+        return { body: (w) => writeMyGamesReturn(w, [g]) };
+      }
+      throw new Error(`unexpected method ${req.method}`);
+    };
+    return { calls, handler };
+  }
+
+  it('the inbox asks no private history and no group lookup in a game war.app flags as read there', async () => {
+    const s = server({ unread: { public: true } });
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN, warapp: s.handler });
+    const p = payload<Record<string, any>>(await h.call('warapp_chat_inbox'));
+    expect(p.games.map((g: { id: number }) => g.id)).toEqual([GAME]);
+    expect(s.calls).toEqual({ privateHistory: 0, details: 0 });
+  });
+
+  it('the inbox reads fully where war.app flags unread private and group chat', async () => {
+    const s = server({ unread: { public: true, private: true, group: true } });
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN, warapp: s.handler });
+    payload(await h.call('warapp_chat_inbox'));
+    expect(s.calls).toEqual({ privateHistory: MAX_PRIVATE_HISTORY, details: 1 });
+  });
+
+  it('a groups list that does not read names the group channel unread; a game with none does not', async () => {
+    const bad = server({ unread: {}, details: 'garbage' });
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN, warapp: bad.handler });
+    const p = payload<Record<string, any>>(await h.call('warapp_get_chat', { game_id: GAME }));
+    expect(bad.calls.details).toBe(1);
+    expect(p.olderUnread).toEqual(['unknown']);
+    await h.harness.close();
+    const none = server({ unread: {}, details: 'none' });
+    h = await liveHarness({ feed: [feedGame()], pages: SIGNED_IN, warapp: none.handler });
+    const q = payload<Record<string, any>>(await h.call('warapp_get_chat', { game_id: GAME }));
+    expect(none.calls.details).toBe(1);
+    expect(q).not.toHaveProperty('olderUnread');
   });
 });
