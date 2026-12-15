@@ -2,7 +2,10 @@
 // Synthetic shapes in the live-verified layout (field names minified, made-up ids), as tests/cards.test.ts builds.
 import { describe, expect, it } from 'vitest';
 import type { Player } from '../src/normalize.js';
-import { MAX_SEEN_ORDERS, readSeenTurn } from '../src/turn-orders.js';
+import { WarappBundle } from '../src/protocol/bundle.js';
+import { Reader, Writer } from '../src/protocol/codec.js';
+import { MAX_SEEN_ORDERS, readSeenTurn, seenOrderOf } from '../src/turn-orders.js';
+import { LIVE_BUNDLE, writeOrder, type SyntheticOrder } from './protocol/live-bundle.js';
 
 const ANN = 4412345677; // in-game 123456
 const BOB = 7176543229; // in-game 765432
@@ -56,6 +59,14 @@ describe('readSeenTurn (#570)', () => {
     ]);
     // A result without its armies says nothing.
     expect(readSeenTurn(info(turn([move(7, 8, 4, 123456)])), players)!.orders[0]).not.toHaveProperty('actual');
+  });
+
+  it('reads a result whose fields the client\'s constructor set first, in an order of its own (#860)', () => {
+    const order: SyntheticOrder = { kind: 'move', from: 7, to: 8, armies: 9, mode: 3, result: { attack: true, success: true, actual: 9, killed: [4, 6] } };
+    const w = new Writer();
+    writeOrder(w, order, 123456);
+    const o = new WarappBundle(LIVE_BUNDLE, 'test').readClass('warlight.shared.GameOrder', new Reader(w.bytes())) as Record<string, unknown>;
+    expect(seenOrderOf(o, new Map([[123456, players.find((p) => p.id === ANN)!]]))).toMatchObject({ player: ANN, actual: 9, result: { attack: true, success: true, killed: [4, 6] } });
   });
 
   it("keeps a card play's targets, players as GameFeed ids", () => {

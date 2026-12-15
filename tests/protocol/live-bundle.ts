@@ -45,8 +45,9 @@ export const LIVE_BUNDLE = [
     'case 15:return Gz.r(a,b,d);case 11:return Gl.r(a,b,d);case 12:return Gf.r(a,b,d);case 13:return Gg.r(a,b,d);' +
     'case 18:return Gb.r(a,b,d);case 20:return Gm.r(a,b,d);case 8:return Gn.r(a,b,d);case 22:return Ge.r(a,b,d);case 23:return Gu.r(a,b,d);case 25:return Gv.r(a,b,d);' +
     'default:throw Y.sa(new Pa("unknown order "+e))}};',
-  'function Rs(){}W["warlight.shared.GameOrderAttackTransferResult"]=Rs;' +
-    'Rs.Ha=function(a,b,d){var e=new Rs;e.r1=Am.Ha(a,e,d);e.r2=Am.Ha(a,e,d);e.r3=Am.Ha(a,e,d);e.r4=P.Yc(a);e.r5=P.Yc(a);return e};',
+  // As the client's: the constructor sets every field first, in an order that is not the reader's, behind a flag of its own.
+  'function Rs(a){this.r0=!1;this.r5=!1;this.r1=new Am;this.r3=new Am;this.r2=new Am;this.r4=!1;this.r9=a}W["warlight.shared.GameOrderAttackTransferResult"]=Rs;' +
+    'Rs.mc=function(a){return new Rs(a)};Rs.Ha=function(a,b,d){var e=Rs.mc(b);e.r1=Am.Ha(a,e,d);e.r2=Am.Ha(a,e,d);e.r3=Am.Ha(a,e,d);e.r4=P.Yc(a);e.r5=P.Yc(a);return e};',
   'Go.base=function(a,b,d){b.o9=P.Ya(a);b.oa=a.Ua()?Rs.Ha(a,b,d):null;b.ob=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null};',
   'W["warlight.shared.GameOrderDeploy"]=Gd;',
   'Gd.r=function(a,b,d){b=new Gd;b.o1=P.Ya(a);b.o2=P.Yc(a);b.o3=P.Ya(a);Go.base(a,b,d);return b};',
@@ -212,7 +213,7 @@ export type SyntheticOrder =
       attackTeammates?: boolean;
       units?: readonly SyntheticUnit[];
       /** The move's result, as the resolved turn carries it: whether it attacked and succeeded, the armies it moved. */
-      result?: { attack: boolean; success: boolean; actual?: number };
+      result?: { attack: boolean; success: boolean; actual?: number; killed?: [attackers: number, defenders: number] };
     }
   | { kind: 'card'; tag: 5 | 10 | 11; card: string }
   /** Gift (13): the recipient's in-game id, then the territory. Sanctions (15): the sanctioned player's in-game id. Blockade (18), Bomb (20), Emergency Blockade (8): the territory. */
@@ -252,7 +253,7 @@ export interface SyntheticTeammateOrders {
   picks?: readonly number[] | null;
 }
 
-function writeOrder(w: Writer, o: SyntheticOrder, player: number): void {
+export function writeOrder(w: Writer, o: SyntheticOrder, player: number): void {
   if (o.kind === 'event') {
     w.u8(22).bool(false).bool(false).string(o.message ?? null).string(null);
     optInt(w, o.mod).bool(false).bool(false);
@@ -306,8 +307,7 @@ function writeOrder(w: Writer, o: SyntheticOrder, player: number): void {
     const armies = (n: number) => w.bool(false).int32(n).u8(0);
     w.bool(true);
     armies(result.actual ?? (o.kind === 'move' ? o.armies : 0));
-    armies(1);
-    armies(1);
+    for (const n of result.killed ?? [1, 1]) armies(n);
     w.bool(result.attack).bool(result.success);
   }
   w.bool(false);
