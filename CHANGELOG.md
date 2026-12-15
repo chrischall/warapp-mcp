@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.46.0](https://github.com/chrischall/warapp-mcp/compare/v0.45.0...v0.46.0) (2026-12-15)
+
+
+### Features
+
+* **check:** return only what changed when a plan is checked again in the same turn ([#1106](https://github.com/chrischall/warapp-mcp/issues/1106)) ([af94457](https://github.com/chrischall/warapp-mcp/commit/af94457b253404392f82a78db8c45ec3c95b2fd8))
+* **mods:** support war.app mods through plugins, in orders, checks and the plan ([#1102](https://github.com/chrischall/warapp-mcp/issues/1102)) ([793dadd](https://github.com/chrischall/warapp-mcp/commit/793daddfb8b1fd1b03843ad7192a3cf7af52867f))
+* **planner:** go on the offensive from any army lead in a free-for-all, not only at 3x ([#1105](https://github.com/chrischall/warapp-mcp/issues/1105)) ([e120401](https://github.com/chrischall/warapp-mcp/commit/e120401685aaa35d9fd3ce368fd88d75707285aa))
+
+
+### Bug Fixes
+
+* **mods:** read which attacks won, so recent events count the land I captured ([#1104](https://github.com/chrischall/warapp-mcp/issues/1104)) ([e19ede2](https://github.com/chrischall/warapp-mcp/commit/e19ede2c171f967cc5982ccd01bb1b2671df5962))
+
 ## [0.45.0](https://github.com/chrischall/warapp-mcp/compare/v0.44.0...v0.45.0) (2026-12-15)
 
 
