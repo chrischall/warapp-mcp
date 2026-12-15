@@ -12,7 +12,6 @@ import {
   CONCEDE_FACTOR,
   guaranteedFallsReaching,
 
-  SECOND_FRONT_LEAD,
 
 
 
@@ -1007,7 +1006,7 @@ export function leadStrikes(
   const { worstCase } = cap;
   // ---- #167: lead strikes ----
   // Adapting in a free-for-all with two or more opponents, under `balanced`, when my visible armies
-  // are more than SECOND_FRONT_LEAD × the largest opponent's in view: rule 0p.2 is off, and every
+  // are more than `pc.leadFrom` × (#813: FFA_LEAD_FROM) the largest opponent's in view: rule 0p.2 is off, and every
   // enemy territory next to mine (no special unit on it, never one whose capture lowers income) is
   // attacked from the territory of mine beside it with the most to spare — armies beyond what holds
   // it once the target falls (rule 1's arithmetic, #172's two-step keep too; never a hold, a conceded
@@ -1025,7 +1024,7 @@ export function leadStrikes(
   if ((auto || pc.siege) && balanced && profile.format === 'ffa' && profile.opponents >= 2) {
     if (leadLever)
       rationale.push(
-        `FFA army lead: my ${armyLead.my} armies in view are ${Number.isFinite(armyLead.ratio) ? `${leadText()} player ${armyLead.rival}'s ${armyLead.theirs}, the most of any opponent` : `against no opposing army in view`} (more than ${SECOND_FRONT_LEAD}×): no second-front rule — idle stacks beside weak enemy territories attack them, a lever, not a risk.`,
+        `FFA army lead: my ${armyLead.my} armies in view are ${Number.isFinite(armyLead.ratio) ? `${leadText()} player ${armyLead.rival}'s ${armyLead.theirs}, the most of any opponent` : `against no opposing army in view`} (more than ${pc.leadFrom}×): no second-front rule — idle stacks beside weak enemy territories attack them, a lever, not a risk.`,
       );
     if (leadLever && !noSplit) {
       const candidates = [...new Set(mine.flatMap((x) => neighborsOf(g, x)))]

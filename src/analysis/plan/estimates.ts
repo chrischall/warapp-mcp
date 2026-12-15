@@ -44,6 +44,7 @@ import {
   PAYBACK_TURNS,
   PRESSURE_FACTOR,
   pressureMargin,
+  FFA_LEAD_FROM,
   SECOND_FRONT_LEAD,
   visibleState,
   type EnemyDeployEstimate,
@@ -891,6 +892,20 @@ function combatCtx(o: OpponentsCtx, b: BoardCtx): CombatCtx {
   };
 }
 
+/**
+ * #813 (research): `full-offence-<N>` in `PlanOptions.experiments` starts the free-for-all lead lever above an army lead
+ * of N× instead of {@link FFA_LEAD_FROM}× (`full-offence-3`: the rule before #813).
+ */
+export const FULL_OFFENCE_PREFIX = 'full-offence-';
+
+/** #813: the full offence's N from `PlanOptions.experiments`, or null when none is named. */
+export function fullOffenceLead(experiments: readonly string[] | undefined): number | null {
+  const e = experiments?.find((x) => x.startsWith(FULL_OFFENCE_PREFIX));
+  if (!e) return null;
+  const n = Number(e.slice(FULL_OFFENCE_PREFIX.length));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /** Where I stand on armies (#167, #201, rule 0p.3), and the rules that switches. */
 function standingCtx(o: OpponentsCtx, b: BoardCtx): StandingCtx {
   const { me, opts, foe, profile, auto } = o;
@@ -898,7 +913,7 @@ function standingCtx(o: OpponentsCtx, b: BoardCtx): StandingCtx {
   /**
    * #167: my army lead over the largest opponent in view — my visible armies and special units over
    * theirs (Infinity with no opponent in view). Rule 0p.2 scales with it, and above
-   * SECOND_FRONT_LEAD× it is off.
+   * `leadFrom`× it is off (FFA_LEAD_FROM in a free-for-all since #813).
    */
   const armyLead = (() => {
     const by = new Map<number, number>();
@@ -915,11 +930,14 @@ function standingCtx(o: OpponentsCtx, b: BoardCtx): StandingCtx {
    */
   // #772: an adapting siege keeps the lead lever (its lead strikes take the target first, plan/strike.ts).
   const leadGoal = opts.goal === undefined || opts.goal === 'siege';
+  // #813: full offence from any army lead in a free-for-all; an explicit siege and every other format keep the old one.
+  const leadFrom =
+    profile.format === 'ffa' && profile.opponents >= 2 && opts.goal !== 'siege' ? (fullOffenceLead(opts.experiments) ?? FFA_LEAD_FROM) : SECOND_FRONT_LEAD;
   const leadLever =
     opts.adapt === true &&
     leadGoal &&
     armyLead.rival !== undefined &&
-    armyLead.ratio > SECOND_FRONT_LEAD &&
+    armyLead.ratio > leadFrom &&
     (profile.ranking === undefined || profile.ranking.myRank === 1);
   /**
    * #167: a clear FFA leader that is not me (strength at least AHEAD_RATIO × the next player's): the
@@ -992,6 +1010,7 @@ function standingCtx(o: OpponentsCtx, b: BoardCtx): StandingCtx {
   return {
     armyLead,
     leadLever,
+    leadFrom,
     clearLeader,
     ffaLeader,
     holdPasses,

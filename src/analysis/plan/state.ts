@@ -188,6 +188,8 @@ export interface CombatCtx {
 export interface StandingCtx {
   armyLead: { my: number; rival: number | undefined; theirs: number; ratio: number };
   leadLever: boolean;
+  /** The army lead {@link leadLever} starts above: FFA_LEAD_FROM in a free-for-all (#813), else SECOND_FRONT_LEAD. */
+  leadFrom: number;
   clearLeader: number | undefined;
   ffaLeader: boolean;
   holdPasses: 'worst' | 'expected' | undefined;

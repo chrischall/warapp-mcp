@@ -1257,9 +1257,10 @@ do not send a backlog of turns unread. Override it when one of these shows up:
    and read the warnings for assumed settings (luck, rounding, Local Deployment, No-Split,
    overridden bonuses, commanders).
 5. **The overall shape.** It plans no campaign over several turns, and in an FFA it never
-   concentrates on one front and avoids second fronts — scaled by the army lead: with more than
-   3× the visible armies and special units of the largest opponent in view, and first in the
-   profile's FFA `ranking` (when there is one), the rule is off and idle stacks take the weak
+   concentrates on one front and avoids second fronts — scaled by the army lead: with more
+   visible armies and special units than the largest opponent in view (any lead since #813; more
+   than 3× under an explicit `siege`), and first in the profile's FFA `ranking` (when there is
+   one), the rule is off and idle stacks take the weak
    enemy territories beside them ("army lead: …") — one in a bonus is a step into it, funded
    from the deploy in closest-bonus order, even out of a border that must keep its hold (the
    deploy covers both) or a conceded one (the deploy covers the attack alone, and it goes first only

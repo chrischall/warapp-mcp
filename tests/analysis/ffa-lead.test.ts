@@ -124,8 +124,9 @@ describe('#167: a big army lead in a free-for-all', () => {
   });
 
   it('below the lead the stack stands, and the rationale says why T5 is not attacked', () => {
-    // 30 + 25 + 20 = 75 against 60: 1.25×.
-    const p = planTurn(input([30, 25, 20]));
+    // 30 + 25 + 20 = 75 against 60: 1.25×, below the lever's old 3× (#813: any lead starts it by default).
+    const i = input([30, 25, 20]);
+    const p = planTurn({ ...i, options: { ...i.options, experiments: ['full-offence-3'] } });
     expect(attacks(p).map((m) => m.to)).not.toContain(5);
     expect(why(p)).toMatch(/Not attacking .*T5 \(#5\) \(player 20, 17 armies\): /);
   });
@@ -225,9 +226,9 @@ describe('#167: the reason an enemy territory next to mine is left alone stays a
     expect(why(p)).toMatch(/FFA army lead: my 32 armies in view are 4\.0×/);
     expect(attacks(p).map((x) => x.to)).not.toContain(2);
     expect(why(p)).toMatch(
-      /T2 \(#2\) \(player 20, 5 armies\): a lead strike \(my army lead is 4\.0×, over 3×\) needs \d+ — sized for its 5 defenders plus player 20's ~16 deploy — and the most a neighbour of mine can spare for it is \d+ \(T1 \(#1\)\)/,
+      /T2 \(#2\) \(player 20, 5 armies\): a lead strike \(my army lead is 4\.0×, over 1×\) needs \d+ — sized for its 5 defenders plus player 20's ~16 deploy — and the most a neighbour of mine can spare for it is \d+ \(T1 \(#1\)\)/,
     );
-    expect(why(p)).not.toMatch(/a lead strike takes one only with an army lead over 3×; mine is 4\.0×/);
+    expect(why(p)).not.toMatch(/a lead strike takes one only with an army lead over 1×; mine is 4\.0×/);
   });
 });
 

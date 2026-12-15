@@ -150,7 +150,9 @@ describe('#593: the planner breaks a fogged bonus in a 1v1', () => {
   });
 
   it('not in a game of three players', () => {
-    const p = planTurn(input({ players: 3 }));
+    // The lead lever at its old 3× (#813): its lead strike takes T2 for another reason.
+    const i = input({ players: 3 });
+    const p = planTurn({ ...i, options: { ...i.options, experiments: ['full-offence-3'] } });
     expect(why(p)).not.toMatch(/#593/);
     expect(p.moves.some((m) => m.to === 2 && m.kind === 'attack')).toBe(false);
   });

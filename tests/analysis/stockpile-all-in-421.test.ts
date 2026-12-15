@@ -46,7 +46,8 @@ const input = (o: { history?: boolean; t11?: number } = {}): PlanInput => ({
   turn: 8,
   ...(o.history === false ? {} : { incomeHistory: flat }),
   // #954 off: T11 completes B907 for 3 (a cheap completion), and these test #421's all-in sizing and its trigger.
-  options: { adapt: true, sureStrikes: false, cheapCompletions: false },
+  // The lead lever at its old 3× (#813), whose lead steps would take T11 without the stockpile.
+  options: { adapt: true, sureStrikes: false, cheapCompletions: false, experiments: ['full-offence-3'] },
 });
 const why = (p: ReturnType<typeof planTurn>) => p.rationale.join('\n');
 

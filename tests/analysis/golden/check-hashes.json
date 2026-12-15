@@ -2688,17 +2688,17 @@
   "submit": "96a80373943d"
  },
  "bench mid no fog": {
-  "stress": "43609d8b7f80",
-  "stressLeader": "19eba1e2cf8c",
-  "stressMeFirst": "3d254ee01388",
+  "stress": "aa5d22b9e12a",
+  "stressLeader": "8e3e3c2e6c0d",
+  "stressMeFirst": "e82fb45e529c",
   "stressOther": "797b323fbcd6",
-  "headroom": "82146414f408",
+  "headroom": "9c0dfb2d055f",
   "headroomOther": "442347c1c778",
   "below": "0f4a3ae6a47d",
   "belowDeploys": "2dd6555eb4f8",
   "commander": "eb045d78d273",
   "commanderOther": "eb045d78d273",
-  "strategy": "4a98f6fb01a3",
+  "strategy": "b4925c11d287",
   "submit": "698a98e7ba66"
  },
  "bench large": {

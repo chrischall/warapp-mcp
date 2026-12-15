@@ -62,17 +62,18 @@ function input(sc: Scenario): PlanInput {
 }
 const attacks = (p: TurnPlan) => p.moves.filter((m) => m.kind === 'attack').map((m) => m.to).sort((a, b) => a - b);
 const why = (p: TurnPlan) => p.rationale.join('\n');
-const withFlags = (sc: Scenario, experiments: string[]): Scenario => ({ ...sc, options: { ...(sc.options ?? {}), experiments } });
+const withFlags = (sc: Scenario, experiments: string[]): Scenario => ({ ...sc, options: { ...(sc.options ?? {}), experiments: [...(sc.options?.experiments ?? []), ...experiments] } });
 
 // A 3-player FFA under fog, the 14-kingdoms shape of #870: my stacks on T1 and T2 face player 20's thin
 // territories T4 (1) and T5 (1); player 20's land runs on into the fog. Player 30 is strong but far off.
 // My land is a bonus B100 (T1, T2, T3) held in full; a neutral T7 beside T3 is ordinary expansion.
+// The lead lever at its old 3× (#813): these test the clean-up rule alone.
 const thin: Scenario = {
   edges: '1-2 2-3 1-3 1-4 2-5 4-5 4-6 5-6 6-8 3-7 7-9 9-10 10-11',
   bonuses: [[100, 3, [1, 2, 3]]],
   cells: { 1: 'M30', 2: 'M30', 3: 'M3', 4: 'E1', 5: 'E1', 6: 'E2', 7: 'n2', 8: 'f', 9: 'f', 10: 'f', 11: 'F60' },
   income: 12,
-  options: { enemyDeploy: 4 },
+  options: { enemyDeploy: 4, experiments: ['full-offence-3'] },
 };
 
 describe('#870 (a) weak-cleanup: a weak opponent thin territories beside my stacks', () => {

@@ -93,8 +93,8 @@
 //          Finishing off (rule 1e) and strikes (rule 1s) are untouched.
 //          #167, scaled by my army lead (my visible armies and special units over the largest
 //          opponent's in view): the neutral needs SECOND_FRONT_SIMILAR × the lead (at least 1×, at
-//          most SECOND_FRONT_LEAD×) of the break's score; above SECOND_FRONT_LEAD× the rule is off,
-//          here and in rule 4e. Visible armies only, so the lead counts only when I also lead the
+//          most SECOND_FRONT_LEAD×) of the break's score; above FFA_LEAD_FROM× (#813; SECOND_FRONT_LEAD×
+//          under an explicit siege) the rule is off, here and in rule 4e. Visible armies only, so the lead counts only when I also lead the
 //          profile's FFA ranking on strength (fog can hide a strong player behind one small stack).
 //          A clear leader that is not me (the profile's FFA ranking: strength = armies +
 //          STRENGTH_INCOME_TURNS × income, at least AHEAD_RATIO × the next player's) is never

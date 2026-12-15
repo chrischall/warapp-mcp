@@ -141,9 +141,10 @@ const SIGNED_IN = { 'https://war.app/InviteToken': `<p>Your invite token is ${AN
 
 /**
  * The default answer's size bounds, set from the measurements (2026-12-04: small 9,066, large 11,517 characters; after
- * the out-of-sight lines were folded one per player, small 6,815, large 11,569).
+ * the out-of-sight lines were folded one per player, small 6,815, large 11,569; small 7,928 once the free-for-all lead
+ * lever runs from any army lead, #813, whose plan and reasons are longer).
  */
-const SMALL_BOUND = 7_500;
+const SMALL_BOUND = 8_000;
 const LARGE_BOUND = 13_000;
 /**
  * The 12-seat, 864-territory game over four turns (2026-12-05: at most 15,823 characters before the folds, 14,674 after;
