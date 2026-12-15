@@ -624,8 +624,9 @@ describe('warapp_plan_turn', () => {
   });
 
   it('#298: a contested bonus attempt is kept per game; a running drop leaves it unfunded; a what-if keeps nothing', async () => {
-    // Bob holds Widow's Watch (157), the one member of bonus 118 Ann lacks: taking it is a contested attempt.
-    const contested = BOARD.map((t) => (t.id === 157 ? { ...t, owner: BOB.inGame, armies: 1 } : t));
+    // Bob holds Widow's Watch (157), the one member of bonus 118 Ann lacks: taking it is a contested attempt. His 8 on
+    // 158 leave Ann no army lead in view, so the lead lever (#813) stays off.
+    const contested = BOARD.map((t) => (t.id === 157 ? { ...t, owner: BOB.inGame, armies: 1 } : t.id === 158 ? { ...t, armies: 8 } : t));
     h = await liveHarness({ feed: [game('Playing', { numberOfTurns: '3' })], warapp: routes({ [Method.GetLatestGameInfo]: board(contested) }) });
     const dir = h.dataDir;
     const file = join(dir, 'bonus-attempts', `${GAME}-${ANN.feed}.json`);

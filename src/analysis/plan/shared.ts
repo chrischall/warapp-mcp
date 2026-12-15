@@ -170,6 +170,12 @@ export const SECOND_FRONT_SIMILAR = 0.5;
  * enemy territories are a lever, not a risk, and (adapting) they attack them (the lead strikes).
  */
 export const SECOND_FRONT_LEAD = 3;
+/**
+ * #813 (owner-approved 2026-12-15): adapting in a free-for-all with two or more opponents left, the lead lever starts
+ * above this army lead instead of {@link SECOND_FRONT_LEAD} (me first on strength): full offence from any lead. In the
+ * FFA arena it won and eliminated more than the 3× threshold. Not under an explicit siege, which was not measured.
+ */
+export const FFA_LEAD_FROM = 1;
 
 /** Denying +V to the opponent is worth this many times gaining +V yourself (per opponent: divided among them). */
 export const BREAK_WEIGHT = 1.0;

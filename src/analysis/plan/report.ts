@@ -20,7 +20,6 @@ import {
   CITE_RE,
   ETA_HORIZON,
   NOT_ATTACKING_REASONS,
-  SECOND_FRONT_LEAD,
   SLOT_NAMES,
   type BonusAtRisk,
   type EliminateEta,
@@ -648,7 +647,7 @@ export function reportOffence(
           .map((x) => ({ x, spare: leadSpareFor(x, n) }))
           .sort((a, b) => b.spare - a.spare || a.x - b.x)[0]!;
         if (lead.spare < leadSure)
-          return `a lead strike (my army lead is ${leadText()}, over ${SECOND_FRONT_LEAD}×) needs ${leadSure} — sized for its ${defenceAt(n)} defenders plus player ${p}'s ~${share.extra}${share.extra < share.full ? ` share of its ~${share.full} deploy (split over its ${share.fronts} territories beside mine)` : ' deploy'} — and the most a neighbour of mine can spare for it is ${lead.spare}${lead.spare > 0 ? ` (${label(lead.x)})` : ''}${deployText}`;
+          return `a lead strike (my army lead is ${leadText()}, over ${pc.leadFrom}×) needs ${leadSure} — sized for its ${defenceAt(n)} defenders plus player ${p}'s ~${share.extra}${share.extra < share.full ? ` share of its ~${share.full} deploy (split over its ${share.fronts} territories beside mine)` : ' deploy'} — and the most a neighbour of mine can spare for it is ${lead.spare}${lead.spare > 0 ? ` (${label(lead.x)})` : ''}${deployText}`;
       }
       // #593: a member of a bonus probably held behind the fog is a break candidate that was not funded.
       if (tgt.foggedMember.has(n))
@@ -657,7 +656,7 @@ export function reportOffence(
         !ffaLead
           ? ''
           : !leadLever
-            ? ` (a lead strike takes one only with an army lead over ${SECOND_FRONT_LEAD}×; mine is ${leadText()})`
+            ? ` (a lead strike takes one only with an army lead over ${pc.leadFrom}×; mine is ${leadText()})`
             : noSplit
               ? ` (no lead strike under No-Split: an order carries the whole stack)`
               : ''

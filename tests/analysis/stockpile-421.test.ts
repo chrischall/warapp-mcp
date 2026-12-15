@@ -44,7 +44,8 @@ const input = (o: { history?: { turn: number; income: number }[]; t1?: number; t
   game: { players: [{ id: ME }, { id: 20 }, { id: 30 }], turn: 8 },
   turn: 8,
   ...(o.history ? { incomeHistory: o.history } : {}),
-  options: { adapt: true, sureStrikes: false, enemyDeploy: 5 },
+  // The lead lever at its old 3× (#813): these test the stockpile rule alone.
+  options: { adapt: true, sureStrikes: false, enemyDeploy: 5, experiments: ['full-offence-3'] },
 });
 const why = (p: ReturnType<typeof planTurn>) => p.rationale.join('\n');
 

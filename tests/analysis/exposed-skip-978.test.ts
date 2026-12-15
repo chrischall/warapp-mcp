@@ -196,10 +196,18 @@ describe("#978, the live shape (Train FFA, 2026-12-06): one-army steps into a bi
   });
 
   it('takes none: each says why, and the income stays on the front', () => {
-    const p = planTurn(input(live));
+    // The lead lever at its old 3× (#813): below it nothing strikes the stacks beside the steps.
+    const p = planTurn(input(live, { experiments: ['full-offence-3'] }));
     expect(steps.filter((t) => attacked(p, t))).toEqual([]);
     expect(p.rationale.filter((l) => l.includes('(#978)')).length).toBeGreaterThanOrEqual(3);
     expect(p.deploys.reduce((n, d) => n + d.armies, 0)).toBe(30);
     expect(p.deploys.every((d) => [1, 2, 3].includes(d.territoryId))).toBe(true);
+  });
+
+  it('by default (#813) the income strikes the stack on T22, breaking B200, so T13 and T14 beside it are no free kill', () => {
+    const p = planTurn(input(live));
+    expect(attacked(p, 22)).toBe(true);
+    expect(p.rationale.join('\n')).toMatch(/army lead: breaks enemy bonus B200/);
+    expect([15, 16].filter((t) => attacked(p, t))).toEqual([]);
   });
 });

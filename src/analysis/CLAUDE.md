@@ -1730,7 +1730,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     (saying so) when the bare one leaves a border it holds without its hold.
   - **With a big FFA lead, lead attacks are sized for a share of the deploy (#774, owner-approved 2026-12-02;
     `leadDeployAt` in `plan/threats.ts`).** Under the lead lever (`pc.leadLever`: adapting, a free-for-all with 2+
-    opponents, my army lead above `SECOND_FRONT_LEAD` and me first) a lead step (#203, `plan/targets.ts`) and a lead
+    opponents, my army lead above `pc.leadFrom` (#813) and me first) a lead step (#203, `plan/targets.ts`) and a lead
     strike (`plan/strike.ts`) are sized for the target's defenders plus its owner's deploy divided by the number of that
     owner's territories bordering mine (at least 1, rounded up), not the whole deploy on every target: one deploy cannot
     land in full on each of them. The reason, the "Not attacking" line and #214's bare-cost note say "its ~N share of its
@@ -1744,6 +1744,20 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     10 → 11, 13 → 14); against planner opponents (30 seeds, all won either way) median 12 → 8, 25 faster, 2 slower
     (8 → 13, 5 → 10); on smaller leads (30 seeds, the lever on in few) wins 8 → 11, though 2 seeds main won at turn 26
     went unwon by the turn limit and 1 finished a turn later (15 → 16). Golden: 5 of 6253 plans changed (s605, s709, u1001 rationale only, u2578, u3376).
+  - **Full offence from any lead (#813, owner-approved 2026-12-15).** In a free-for-all with 2+ opponents the lead lever
+    starts above an army lead of `FFA_LEAD_FROM` (1×, `pc.leadFrom`) instead of `SECOND_FRONT_LEAD` (3×), me still first in
+    the ranking on strength; an explicit `goal: 'siege'` keeps 3× (not measured). `experiments: ['full-offence-<N>']`
+    sets another N (`full-offence-3`: the rule before, for paired runs). Drawn from
+    replayed overrides (#813). FFA arena (fog, 40 turns, paired with today's planner on every seat; outcome = won, then
+    alive, then others eliminated). Screening, 3 players, seeds 1–60 × 3 seats: N = 2 better/worse 27/9, N = 1.5 31/13,
+    N = 1 35/13 (wins 60 → 68 / 68 / 71). Confirmed at N = 1 on fresh seeds: 3 players, seeds 61–160, 53/23 (p 0.0008),
+    wins 100 → 116, by elimination 20 → 32, my eliminations 52 → 75, times out 52 → 56; `--big-bonuses`, seeds 161–200,
+    12/10, wins 40 → 43; 4 players, seeds 201–230, 16/5 (p 0.03), wins 30 → 37, times out 8 → 6. 6 players, seeds 301–320,
+    10/5 (p 0.30), wins 20 → 25. It is knocked out a little more often with 3 players. Every opponent is the planner: no
+    measurement against people, nor in games of 7+ players, where a lead over the few in view says least. Golden: 104 of
+    6253 plans changed, 14 in their orders (more captures in 11, fewer in 2).
+    **Measured and dropped:** #789's write-off of holds that fall anyway, in a free-for-all: 3 players 9/13 then 22/28
+    (wins 100 → 99), big bonuses 6/3, 4 players 1/7 (wins 30 → 26).
   - **Writing off a costly lead step (#777, research only, off by default).** `experiments: ['write-off-<N>']`
     (`writeOffTurns`, `plan/targets.ts`) skips a #203 lead step whose capture loses (its defenders plus the deploy share
     it is sized for: their kills plus the one left, #125's charge) more than N × the best positive bonus it is in, with a
@@ -2278,7 +2292,7 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
   (rule 4d's total sums every border's full need) and `legacy-contact-holds` (#789: a 1v1 in contact spreads what is
   left over floored borders even when that saves nothing), `legacy-no-sure-strikes` (#813: no sure strikes) and
   `legacy-leftover` (#953: no sure captures from the leftover) and `legacy-completions` (#954: no cheap completions
-  through an opponent's territory). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
+  through an opponent's territory) and `full-offence-<N>` (#813: the FFA lead lever from an army lead of N×). Results and the smaller rule set: `docs/PLAN-STREAMLINE.md`.
   **The FFA arena (#870, `playArenaFfa`, `scripts/arena-ffa.mjs`):** 3 to 6 seats on a map of ~50 territories a seat,
   the move order rotating; an elimination is credited to the seat that took the most of the loser's last land. One seat
   plays a variant, the others today's planner, paired against the same seed with today's planner on every seat.

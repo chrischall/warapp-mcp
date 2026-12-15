@@ -45,7 +45,8 @@ function inputsPool() {
 }
 
 // Bob holds Widow's Watch (157), the one member of bonus 118 Ann lacks: taking it is a contested attempt, which is kept.
-const CONTESTED = BOARD.map((t) => (t.id === 157 ? { ...t, owner: BOB.inGame, armies: 1 } : t));
+// His 8 on 158 leave Ann no army lead in view, so the lead lever (#813) stays off.
+const CONTESTED = BOARD.map((t) => (t.id === 157 ? { ...t, owner: BOB.inGame, armies: 1 } : t.id === 158 ? { ...t, armies: 8 } : t));
 const warapp = (req: DecodedRequest): Partial<ReplyFrame> => {
   if (req.method === Method.GetLatestGameInfo) return { body: (w) => writeLatestGameInfo(w, CONTESTED, [ANN.inGame]) };
   throw new Error(`unexpected method ${req.method}`);
