@@ -45,13 +45,13 @@ export const TOURNAMENTS_BUNDLE = [
     'e.c3=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.Ya(a)}):null;e.c4=a.Ua()?new Z(P.Z5(a)):new Z;return e};',
   // TournamentInfo: 22 fields.
   'W["warlight.shared.TournamentInfo"]=Tti;',
-  'Tti.Ha=function(a,b,d){null==d&&(d=244);var e=new Tti;e.t0=P.uy(a);e.t1=P.Yc(a);e.t2=a.Ua()?Tcc.Ha(a,e,d):null;' +
+  'Tti.Ha=function(a,b,d){null==d&&(d=245);var e=new Tti;e.t0=P.uy(a);e.t1=P.Yc(a);e.t2=a.Ua()?Tcc.Ha(a,e,d):null;' +
     'e.t3=a.Ua()?new Z(P.Ya(a)):new Z;e.t4=a.Ua()?Mpi.Ha(a,e,d):null;e.t5=P.uy(a);e.t6=P.uq(a);e.t7=P.Yc(a);e.t8=P.Ya(a);' +
     'e.t9=P.Ya(a);e.u0=P.wc(a);e.u1=P.Ya(a);e.u2=P.Ya(a);e.u3=a.Ua()?new Z(P.Ya(a)):new Z;e.u4=P.Yc(a);' +
     'e.u5=a.Ua()?new Z(P.Td(a)):new Z;e.u6=a.Ua()?Sx.Ha(a,e,d):null;e.u7=P.uq(a);e.u8=P.Ya(a);e.u9=a.Ua()?new Z(P.Ya(a)):new Z;' +
     'e.v0=P.Ya(a);e.v1=P.uq(a);return e};',
   'W["warlight.shared.MyTournamentsReturn"]=Tmy;',
-  'Tmy.Ha=function(a,b,d){null==d&&(d=244);var e=new Tmy;e.m0=P.Ya(a);' +
+  'Tmy.Ha=function(a,b,d){null==d&&(d=245);var e=new Tmy;e.m0=P.Ya(a);' +
     'e.m1=a.Ua()?P.Sd(a,function(){return a.Ua()?Tti.Ha(a,e,d):null}):null;e.m2=P.Td(a);' +
     'e.m3=a.Ua()?P.Sd(a,function(){return a.Ua()?Tti.Ha(a,e,d):null}):null;return e};',
   'W["warlight.shared.Toasts"]=Tto;',
@@ -72,13 +72,13 @@ export const TOURNAMENTS_BUNDLE = [
   `Tts.Ha=function(a,c,d){if(4!=P.uq(a))throw Error("type");var b=new Tts;b.s0=P.Td(a);b.s1=P.Ya(a);b.s2=P.wc(a);b.s3=a.Ua()?Mpi.Ha(a,b,d):null;b.s4=a.Ua()?new Z(P.Ya(a)):new Z;b.s5=P.wc(a);${base59};return b};`,
   // Tournament: 24 fields.
   'W["warlight.shared.Tournament"]=Ttn;',
-  'Ttn.Ha=function(a,b,d){null==d&&(d=244);var e=new Ttn;e.a0=P.wc(a);e.a1=P.wc(a);e.a2=P.Yc(a);e.a3=P.Ya(a);' +
+  'Ttn.Ha=function(a,b,d){null==d&&(d=245);var e=new Ttn;e.a0=P.wc(a);e.a1=P.wc(a);e.a2=P.Yc(a);e.a3=P.Ya(a);' +
     'e.a4=a.Ua()?P.Sd(a,function(){return a.Ua()?Ttg.Ha(a,e,d):null}):null;e.a5=P.Ya(a);e.a6=P.wc(a);e.a7=P.Ya(a);e.a8=P.Yc(a);' +
     'e.a9=P.uq(a);e.b0=P.Ya(a);e.b1=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Ttp.Ha(a,e,d):null}):null;' +
     'e.b2=P.wc(a);e.b3=P.wc(a);e.b4=P.Ya(a);e.b5=P.Td(a);e.b6=a.Ua()?Tts.Ha(a,e,d):null;e.b7=a.Ua()?new Z(P.Td(a)):new Z;' +
     'e.b8=P.uq(a);e.b9=P.Ya(a);e.c0=a.Ua()?new Z(P.Ya(a)):new Z;e.c1=P.uq(a);e.c2=P.Ya(a);e.c3=a.Ua()?new Z(P.Z5(a)):new Z;return e};',
   'W["warlight.shared.GetTournamentDetailsReturn"]=Tdr;',
-  'Tdr.Ha=function(a,b,d){null==d&&(d=244);var e=new Tdr;e.d0=a.Ua()?P.Sd(a,function(){return a.Ua()?Gmg.Ha(a,e,d):null}):null;' +
+  'Tdr.Ha=function(a,b,d){null==d&&(d=245);var e=new Tdr;e.d0=a.Ua()?P.Sd(a,function(){return a.Ua()?Gmg.Ha(a,e,d):null}):null;' +
     'e.d1=a.Ua()?Tto.Ha(a,e,d):null;e.d2=a.Ua()?Ttn.Ha(a,e,d):null;return e};',
   'W["warlight.shared.GetFavoriteTournamentsReturn"]=Tfv;',
   'Tfv.Ha=function(a){var e=new Tfv;e.f0=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.wc(a)}):null;' +

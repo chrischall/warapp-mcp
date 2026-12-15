@@ -297,7 +297,7 @@ describe('warapp_join_ladder', () => {
     expect(text).toMatch(/one game every 3 days until you have played 20 games/);
   });
 
-  it('sends JoinLadder (160) with the ladder id and games at once, read back as joined', async () => {
+  it('sends JoinLadder (161) with the ladder id and games at once, read back as joined', async () => {
     const s = joinServer();
     h = await harness(s.warapp);
     const p = payload(await confirmed('warapp_join_ladder', { ladder: '3v3' }));
@@ -397,7 +397,7 @@ describe('warapp_leave_ladder', () => {
     expect(tool.description).toMatch(/not a loss/);
   });
 
-  it('previews the effects (no loss, games kept, the week\'s reward), then sends LeaveLadder (161), read back as left', async () => {
+  it('previews the effects (no loss, games kept, the week\'s reward), then sends LeaveLadder (162), read back as left', async () => {
     const s = leaveServer();
     h = await harness(s.warapp);
     const preview = payload(await h.call('warapp_leave_ladder', { ladder: '2v2' }));

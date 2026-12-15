@@ -59,14 +59,14 @@ export const TEMPLATES_BUNDLE = [
   'function Tx(){}function Tm(){}function To(){}function Tn(){}',
   'W["warlight.shared.EnumSerialization_Small"]=Tq;Tq.Ha=function(a){return P.uq(a)};',
   'W["warlight.shared.GameSettingsBase"]=Tb;',
-  'Tb.Ha=function(a,b,d){null==d&&(d=244);var e=P.uq(a);switch(e){case 2:return Tg.rd(a,b,d);case 3:return Tt.rd(a,b,d);' +
+  'Tb.Ha=function(a,b,d){null==d&&(d=245);var e=P.uq(a);switch(e){case 2:return Tg.rd(a,b,d);case 3:return Tt.rd(a,b,d);' +
     'default:throw Y.sa(new Pa("Unexpected token"))}};',
   `Tb.base=function(a,e,d){${SETTINGS_READ}};`,
   'W["warlight.shared.GameTemplate"]=Tt;',
-  'Tt.Ha=function(a,b,d){null==d&&(d=244);return Tb.Ha(a,b,d)};',
+  'Tt.Ha=function(a,b,d){null==d&&(d=245);return Tb.Ha(a,b,d)};',
   `Tt.rd=function(a,b,d){var e=new Tt;${TEMPLATE_READ}Tb.base(a,e,d);return e};`,
   'W["warlight.shared.GameStartSettings"]=Tg;',
-  'Tg.Ha=function(a,b,d){null==d&&(d=244);return Tb.Ha(a,b,d)};',
+  'Tg.Ha=function(a,b,d){null==d&&(d=245);return Tb.Ha(a,b,d)};',
   'Tg.rd=function(a,b,d){var e=new Tg;e.g0=P.wc(a);e.g1=a.Ua()?Tp.Ha(a,e,d):null;e.g2=a.Ua()?new Z(P.Ya(a)):new Z;' +
     'e.g3=P.wc(a);Tb.base(a,e,d);return e};',
   'W["warlight.shared.PlayerInvite"]=Ti;Ti.Ha=function(a){var b=new Ti;b.i0=P.wc(a);b.i1=a.Ua()?new Z(P.Ya(a)):new Z;b.i2=P.Ya(a);return b};',
@@ -78,7 +78,7 @@ export const TEMPLATES_BUNDLE = [
   'W["warlight.shared.mods.ModGame"]=Tm;Tm.Ha=function(a){var b=new Tm;b.m0=P.Ya(a);b.m1=P.wc(a);return b};',
   'W["warlight.shared.OpenSeatPrerequisite"]=To;To.Ha=function(a){var b=new To;b.o0=P.uq(a);b.o1=P.Ya(a);return b};',
   'W["warlight.shared.GameTemplateInfo"]=Tn;',
-  'Tn.Ha=function(a,b,d){null==d&&(d=244);var e=new Tn;e.n0=Tq.Ha(a,d);e.n1=P.wc(a);e.n2=Tq.Ha(a,d);e.n3=P.Yc(a);e.n4=P.Ya(a);' +
+  'Tn.Ha=function(a,b,d){null==d&&(d=245);var e=new Tn;e.n0=Tq.Ha(a,d);e.n1=P.wc(a);e.n2=Tq.Ha(a,d);e.n3=P.Yc(a);e.n4=P.Ya(a);' +
     'e.n5=P.Yc(a);e.n6=P.Ya(a);e.n7=P.Ya(a);e.n8=P.wc(a);e.n9=a.Ua()?new Z(P.Ya(a)):new Z;e.n10=a.Ua()?Tp.Ha(a,e,d):null;' +
     'e.n11=a.Ua()?new Z(P.Ya(a)):new Z;e.n12=a.Ua()?Ts.Ha(a,e,d):null;e.n13=a.Ua()?new Z(Tq.Ha(a,d)):new Z;return e};',
 ].join('\n');

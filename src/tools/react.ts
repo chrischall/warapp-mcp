@@ -1,5 +1,5 @@
 // warapp_react_to_message: add or remove the signed-in account's reaction on one game chat message (#634) with the web
-// client's SetReaction (287) — the message's React menu: thumbs up, thumbs down, heart, laugh, angry. Other players
+// client's SetReaction (289) — the message's React menu: thumbs up, thumbs down, heart, laugh, angry. Other players
 // see a reaction, so it is confirm-gated like a chat send, and an automated one (the owner did not ask for it) is
 // behind WARAPP_CHAT_AUTOMATION as warapp_send_chat's is. The message is found in the web chat read (GameFeed's
 // messages carry no id); the effect is read from the reply, the message's reactions after it. The encoding and the

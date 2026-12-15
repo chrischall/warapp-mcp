@@ -68,6 +68,31 @@ describe('parseBundle', () => {
     expect(b.typeNameOf.get('Sp')).toBe('a.Spaced');
   });
 
+  it('finds the registry table whatever the minifier called it (client 6.10 renamed `W` to `X`)', () => {
+    for (const table of ['W', 'X', '$a']) {
+      const b = parseBundle(`var x={};x["some key"]=q;x["a.b"]=q;${table}["a.First"]=Fa;${table}["Plain"]=Pl;${table}["a.Second"]=Sb;`);
+      expect(Object.fromEntries(b.varOf), table).toEqual({ 'a.First': 'Fa', Plain: 'Pl', 'a.Second': 'Sb' });
+      expect(Object.fromEntries(b.typeNameOf), table).toEqual({ Fa: 'a.First', Pl: 'Plain', Sb: 'a.Second' });
+    }
+    const src = MINI_BUNDLE.replace(/(?<![\w$.])W\["/g, 'X["');
+    expect(src).not.toBe(MINI_BUNDLE);
+    expect(Object.fromEntries(parseBundle(src).varOf)).toEqual(Object.fromEntries(parseBundle(MINI_BUNDLE).varOf));
+  });
+
+  it('a member or a longer name ending like the table is not the table', () => {
+    const b = parseBundle('W["a.First"]=Fa;W["a.Second"]=Sb;aW["a.Third"]=Tc;q.W["a.Fourth"]=Fd;');
+    expect([...b.varOf.keys()]).toEqual(['a.First', 'a.Second']);
+  });
+
+  it("a class's constructor is the one defined last before its registration, not a library function of the same name", () => {
+    // The client bundles its libraries ahead of its own code, and the minifier reuses names across the two.
+    const b = parseBundle(
+      'function lib(){function Cc(a){this.wrong=a}}function Cc(a){this.n=a}W["a.C"]=Cc;' +
+        'Cc.Ha=function(a,b,d){return new Cc(P.Ya(a))};function later(){function Cc(a){this.after=a}}',
+    );
+    expect(new BundleInterpreter(b).readClass('a.C', new Reader(new Writer().int32(5).bytes()))).toEqual({ $type: 'a.C', n: 5 });
+  });
+
   it('a wrapped registration reads by its type name', () => {
     const src = 'var P={};P.Ya=function(a){return a.Og()};function Wr(){}W["a.Wrapped"]=\r\nWr;' +
       'Wr.Ha=function(a){var b=new Wr;b.v=P.Ya(a);return b};';
@@ -115,7 +140,7 @@ describe('BundleInterpreter', () => {
 
   it('accepts a var name and passes the protocol version', () => {
     const r = new Reader(new Writer().int32(4).bytes());
-    expect(interp().readClass('NE', r)).toEqual({ $type: 'warlight.shared.LatestGameInfo', turn: 4, ver: 244 });
+    expect(interp().readClass('NE', r)).toEqual({ $type: 'warlight.shared.LatestGameInfo', turn: 4, ver: 245 });
   });
 
   it('switches on a type tag with fall-through, break and instanceof', () => {

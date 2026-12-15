@@ -2,8 +2,8 @@
 // templates I play and how many multi-day games war.app may start for me, and vote for templates — the last two
 // confirm-gated. Read from the 6.09 client bundle, UNVERIFIED live (docs/WEB-PROTOCOL.md, "Quickmatch").
 //
-// The real-time queue (QuickmatchRTRequest 275, StillWaiting 278, Cancel 279) is left out: the owner plays
-// multi-day only. CheckQuickmatchMD (270) has no writer in the client, so it is never sent.
+// The real-time queue (QuickmatchRTRequest 277, StillWaiting 278, Cancel 279) is left out: the owner plays
+// multi-day only. CheckQuickmatchMD (272) has no writer in the client, so it is never sent.
 //
 // Multi-day quickmatch is a standing commitment: with a game count above 0, war.app starts multi-day games for me
 // on its own, on the templates I marked, with no further confirmation. The settings write's preview says how many

@@ -1,6 +1,6 @@
 // Invitations (#633). `warapp_accept_invite` accepts a game the signed-in account is invited to with the web
-// client's AcceptGame (61), gated on the user's confirmation; `warapp_get_game_by_invite_code` reads a game by its
-// invite code with GetGameByInviteCode (295), read-only. Both read from the client bundle, UNVERIFIED live
+// client's AcceptGame (62), gated on the user's confirmation; `warapp_get_game_by_invite_code` reads a game by its
+// invite code with GetGameByInviteCode (297), read-only. Both read from the client bundle, UNVERIFIED live
 // (docs/WEB-PROTOCOL.md "Invitations and invite codes").
 //
 // An invited game is in GetMyGames' list (my seat `Invited`), as a GameInfo — the record the open-games page

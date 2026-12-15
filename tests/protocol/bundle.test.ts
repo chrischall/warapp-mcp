@@ -115,7 +115,7 @@ describe('loadBundle', () => {
     expect(b.readClass('warlight.shared.LatestGameInfo', r)).toEqual({
       $type: 'warlight.shared.LatestGameInfo',
       turn: 12,
-      ver: 244,
+      ver: 245,
     });
     expect(b.has('warlight.shared.LatestGameInfo')).toBe(true);
     expect(b.has('warlight.shared.Nope')).toBe(false);
@@ -658,6 +658,15 @@ describe('a known-good bundle stands in when the current one is refused (2026-11
     expect(b.standInFor).toBeUndefined();
   });
 
+  it('a client whose registry table the minifier renamed still looks like a bundle (6.10: `W` became `X`)', async () => {
+    const renamed = MINI_BUNDLE.replace(/(?<![\w$.])W\["/g, 'X["');
+    expect(renamed).not.toBe(MINI_BUNDLE);
+    const f = fakeFetch({ [PAGE]: html(CDN), [CDN]: renamed });
+    const b = await loadBundle({ dataDir: tempDir(), fetchText: f.fetchText, pageUrl: PAGE, knownGood: null });
+    expect(b.version).toBe('987');
+    expect(b.standInFor).toBeUndefined();
+  });
+
   it('a current client that does not look like a bundle, with no build to stand in, is still refused', async () => {
     const dataDir = tempDir();
     const f = fakeFetch({ [PAGE]: html(CDN), [CDN]: '<html>error</html>' });
@@ -703,11 +712,11 @@ describe('a known-good bundle stands in when the current one is refused (2026-11
     expect(f.calls).toEqual([PAGE, CDN, GOOD_URL, PAGE]);
   });
 
-  it('pins the client release every encoder is written for (v6.09.0, protocol 244)', async () => {
+  it('pins the client release every encoder is written for (v6.10.0.2, protocol 245)', async () => {
     const { KNOWN_GOOD_BUNDLE } = await import('../../src/protocol/bundle.js');
     expect(KNOWN_GOOD_BUNDLE).toEqual({
-      version: '639313901457980872',
-      digest: '4ddcf1ff18284064991568d496c924dcc055efd18a24075b0b570b7fca2dce92',
+      version: '639328884270996375',
+      digest: '88f7054197c5e469176544c352d2c0ff60466f956be43648757662806f6d8c4b',
     });
   });
 });

@@ -30,6 +30,7 @@ import {
   BundleInterpreter,
   InterpError,
   parseBundle,
+  registersClasses,
   type DialectCheck,
   type InterpOptions,
   type ReadBudget,
@@ -198,6 +199,15 @@ export class WarappBundle {
           "server's built-in readers; the client changed and this server needs an update to read it.",
       );
     }
+    // Every name this server uses can verify while the classes' own reader is called something else (6.10
+    // renamed it): the build would load and then decode no board, and nothing would stand in for it.
+    if (this.has(BOARD_TYPE) && !this.interp.hasReader(BOARD_TYPE)) {
+      throw new BundleError(
+        'dialect-mismatch',
+        `war.app's client bundle ${version} has no reader this server can find for the game board; the client changed ` +
+          'and this server needs an update to read it.',
+      );
+    }
     // The count, flag and byte helpers decode every army count, fog flag and unit count: one this
     // check cannot verify could be a swapped same-width read, which no later check catches (#148).
     const unverifiedRequired = this.interp.requiredHelpers.map((n) => `${this.interp.helperClass}.${n}`).filter((k) =>
@@ -277,6 +287,9 @@ interface BundleLoaderOptions {
   knownGood?: KnownGoodBundle | null;
 }
 
+/** The class a live board is decoded as: a build that cannot read it is refused at load. */
+const BOARD_TYPE = 'warlight.shared.LatestGameInfo';
+
 /** A client release pinned by version and the SHA-256 of its bytes. */
 export interface KnownGoodBundle {
   version: string;
@@ -284,15 +297,15 @@ export interface KnownGoodBundle {
 }
 
 /**
- * The pinned known-good client: v6.09.0, protocol 244, the release every hand-written encoder and
- * reader of this server is written for (#626; before it v6.08.0.2, protocol 243, #340). It stands in for a current client refused at load when
+ * The pinned known-good client: v6.10.0.2, protocol 245, the release every hand-written encoder and
+ * reader of this server is written for (before it v6.09.0, protocol 244, #626). It stands in for a current client refused at load when
  * no recorded build does, only with this digest. war.app's CDN ignores `?v=` and serves the current
  * build, so it can be downloaded by version only while Cloudflare still caches that URL
  * (docs/CLIENT-RELEASES.md): the copy kept in the data dir is what a stand-in really rests on.
  */
 export const KNOWN_GOOD_BUNDLE: KnownGoodBundle = {
-  version: '639313901457980872',
-  digest: '4ddcf1ff18284064991568d496c924dcc055efd18a24075b0b570b7fca2dce92',
+  version: '639328884270996375',
+  digest: '88f7054197c5e469176544c352d2c0ff60466f956be43648757662806f6d8c4b',
 };
 
 /** The CDN URL of a client release, by version (the location {@link discoverBundleUrl} pins). */
@@ -398,12 +411,6 @@ async function newestVerified(dir: string, version?: string): Promise<{ version:
   return undefined;
 }
 
-/**
- * The content check: a client bundle registers its classes as `W["<type name>"]=<var>;`. Whitespace around the `=`
- * and before the `;` is allowed, as the interpreter's own registration scan allows it (a wrapped line), so a build the
- * interpreter can read is never refused here first.
- */
-const looksLikeBundle = (src: string) => /W\["[\w.$]+"\]\s*=\s*[\w$]+\s*;/.test(src);
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 /**
@@ -453,7 +460,7 @@ async function readVerified(file: string, digest: string): Promise<string | null
     return null;
   }
   const src = bytes.toString('utf8');
-  if (sha256(bytes) === digest && looksLikeBundle(src)) return src;
+  if (sha256(bytes) === digest && registersClasses(src)) return src;
   await rm(file, { force: true });
   return null;
 }
@@ -622,7 +629,7 @@ async function loadPinned(
     } catch {
       return undefined;
     }
-    if (sha256(Buffer.from(fetched, 'utf8')) !== kg.digest || !looksLikeBundle(fetched)) return undefined;
+    if (sha256(Buffer.from(fetched, 'utf8')) !== kg.digest || !registersClasses(fetched)) return undefined;
     try {
       await cacheBundle(opts.dataDir, dir, name, fetched);
     } catch {
@@ -722,7 +729,7 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
     ({ src, name } = cached);
   } else {
     src = await opts.fetchText(url);
-    if (!looksLikeBundle(src)) {
+    if (!registersClasses(src)) {
       const refusal = new BundleError('bad-bundle', `${url} does not look like the war.app client bundle`);
       // A client this server cannot even recognise is refused like one it cannot read (2026-12-15: a new build
       // failed this check and every live tool failed with it): the last build that worked stands in, never cached

@@ -13,7 +13,7 @@ export const MODS_BUNDLE = [
   REQUIRED_HELPER_DEFS,
   'function Sgs(){}function Smg(){}',
   'W["warlight.shared.mods.ModGame"]=Smg;Smg.Ha=function(a){var b=new Smg;b.k1=P.Ya(a);b.k2=P.wc(a);return b};',
-  'W["warlight.shared.GameSettings"]=Sgs;Sgs.Ha=function(a,b,d){null==d&&(d=244);var t=P.uq(a);var e=new Sgs;' +
+  'W["warlight.shared.GameSettings"]=Sgs;Sgs.Ha=function(a,b,d){null==d&&(d=245);var t=P.uq(a);var e=new Sgs;' +
     Array.from({ length: BEFORE_MODS }, (_, i) => `e.s${i}=P.Ya(a);`).join('') +
     'e.s58=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Smg.Ha(a):null}):null;' +
     Array.from({ length: AFTER_MODS }, (_, i) => `e.s${i + BEFORE_MODS + 1}=P.Ya(a);`).join('') +

@@ -20,19 +20,19 @@ const hex = (write: (w: Writer) => void) => {
   return toHex(w.bytes()).toUpperCase();
 };
 
-describe('tournament methods (protocol 244)', () => {
-  it('have the 6.09 method-table ids and take the auth block', () => {
+describe('tournament methods (protocol 245)', () => {
+  it('have the 6.10 method-table ids and take the auth block', () => {
     expect(Method).toMatchObject({
-      GetMyTournaments: 90,
-      GetOpenTournaments: 95,
-      JoinTournament: 97,
-      GetTournamentChat: 99,
-      DeclineTournament: 100,
-      GetTournamentDetails: 104,
-      GetFavoriteTournaments: 331,
-      SetFavoriteTournament: 332,
+      GetMyTournaments: 91,
+      GetOpenTournaments: 96,
+      JoinTournament: 98,
+      GetTournamentChat: 100,
+      DeclineTournament: 101,
+      GetTournamentDetails: 105,
+      GetFavoriteTournaments: 333,
+      SetFavoriteTournament: 334,
     });
-    for (const id of [90, 95, 97, 99, 100, 104, 331, 332]) {
+    for (const id of [91, 96, 98, 100, 101, 105, 333, 334]) {
       expect(methodName(id)).toBeDefined();
       expect(methodTakesAuth(id)).toBe(true);
     }

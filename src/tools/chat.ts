@@ -471,9 +471,9 @@ export function myGroupIds(lines: readonly ChatLine[], groups: readonly GameGrou
 /**
  * GameRefresh's chat with the messages it leaves out added (#363, #387). Sent `-1` markers (as the client
  * sends on a first load), GameRefresh leaves out messages war.app counts as seen — live, an own team message
- * showed in the official app only after "Show older messages". The client's button sends RetrieveChat (45)
+ * showed in the official app only after "Show older messages". The client's button sends RetrieveChat (46)
  * with, per channel, the oldest message id received (9999E14 when none), and a private conversation's history
- * button RetrievePrivateMessageHistory (46) the same per counterpart: both are asked here, once each, the
+ * button RetrievePrivateMessageHistory (47) the same per counterpart: both are asked here, once each, the
  * private one per other human seat with an in-game id (at most {@link MAX_PRIVATE_HISTORY}) unless the game
  * turns private messaging off. A read that fails or does not decode adds nothing and names its channels.
  */
@@ -525,7 +525,7 @@ async function withOlder(
     if (failed) olderUnread.push('private');
   }
   // #697: GameRefresh leaves out a game group's messages once war.app counts them as seen (live 2026-12-01: a group
-  // message the client showed was missing). The group's history button sends RetrieveGameGroupMessageHistory (47),
+  // message the client showed was missing). The group's history button sends RetrieveGameGroupMessageHistory (48),
   // per group I am in. The chat read names a group only by its lines, so when it names none and no groups list came
   // with it, one details read (GameRefresh, chat off) gives the game's groups. Groups are private conversations of
   // several players, so a game that turns private messaging off, or with fewer than two other human seats, is not asked.

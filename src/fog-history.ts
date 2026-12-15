@@ -1,5 +1,5 @@
 // #568 (owner decision 2026-12-01): my fogged view of every turn of a game, captured while it is played. war.app's
-// history slider (`GetTurns`, method 83) answers, for a game in play, the starting board as I saw it and each resolved
+// history slider (`GetTurns`, method 84) answers, for a game in play, the starting board as I saw it and each resolved
 // turn's visible orders, every one carrying the territory standings it changed or revealed for me (the base order's
 // standing updates), which the client replays to show any past turn. Once the game ends war.app lifts the fog (a
 // finished game's GetTurns shows every territory `Visible`), so this view can only be kept while the game is played.

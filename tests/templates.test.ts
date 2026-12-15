@@ -239,7 +239,7 @@ describe('templates at their edges', () => {
   });
 
   it('refuses a listed template of another type, and one with no id', () => {
-    const other = variant('Tn.Ha=function(a,b,d){null==d&&(d=244);var e=new Tn;', 'Tn.Ha=function(a,b,d){return Tp.Ha(a,b,d)};Tn.rd=function(a,b,d){var e=new Tn;');
+    const other = variant('Tn.Ha=function(a,b,d){null==d&&(d=245);var e=new Tn;', 'Tn.Ha=function(a,b,d){return Tp.Ha(a,b,d)};Tn.rd=function(a,b,d){var e=new Tn;');
     const w = new Writer().bool(true).int32(1).bool(true).bool(false).int32(0).string('x');
     expect(() => readTemplateInfos(other, new Reader(w.bytes()))).toThrow(/not a GameTemplateInfo/);
     const noId = variant('e.n4=P.Ya(a);', 'e.n4=P.Yc(a);');

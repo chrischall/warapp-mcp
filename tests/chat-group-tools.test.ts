@@ -1,6 +1,6 @@
 // warapp_send_chat to several players at once: a war.app game group (the client's "Game Groups", one private
 // conversation of several players in one game). A group of exactly me and the players named is reused; otherwise one
-// is created first (CreateGameGroup, 356), its id read back from the chat (live 2026-11-30 the reply's id was refused
+// is created first (CreateGameGroup, 358), its id read back from the chat (live 2026-11-30 the reply's id was refused
 // with 752), then the message goes to it (SendChat with the group id). Every send is confirmed by token, never by an
 // elicitation prompt. Every id and name here is made up.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';

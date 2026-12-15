@@ -103,6 +103,7 @@ const EXPECTED_INTENT: Record<string, string> = {
   warapp_create_mail: 'send',
   warapp_add_mail_players: 'send',
   warapp_delete_mail: 'change',
+  warapp_mark_mail_unread: 'change',
   warapp_list_forums: 'lookup',
   warapp_forum_threads: 'lookup',
   warapp_get_forum_thread: 'lookup',

@@ -1,10 +1,8 @@
 // war.app web-client method ids (the int32 in every frame header) and the
-// parameter writers this server uses. The ids are protocol 244's: 244 inserted two methods
-// (AddPlayersToPrivateDiscussion 192, GetFreeModGameStatus 266), which moved Subscribe, GameUpdated and the
-// notification calls (#626); 243 had inserted six (ChangeCommitConfirmation 26, TeamSurrender 70,
-// TournamentGroup 94, UploadSharedImage 129, ChatRoomReactionsChanged 247, SetReaction 285) and renumbered
-// everything after each. The name is also the `m=` query value of
-// https://war.app/Services?m=<name>&js=1.
+// parameter writers this server uses. The ids are protocol 245's (client 6.10): 245 inserted two methods
+// (SetLanguage 27, MarkPrivateDiscussionUnread 195), so an id from 27 on moved by one, from 195 on by two. Earlier bumps
+// moved them too (docs/WEB-PROTOCOL.md, "Protocol 243", "Protocol 244", "Protocol 245"). The name is also the `m=`
+// query value of https://war.app/Services?m=<name>&js=1.
 
 import type { Reader, Writer } from './codec.js';
 
@@ -16,134 +14,136 @@ export const Method = {
   /** Exists in the client's method table, but the web client never calls it (open games come from a page). */
   GetOpenGames: 10,
   /** #635: create a game (the bundle's writer; UNVERIFIED live). */
-  CreateGame: 33,
-  GetGameDetails: 39,
-  GameRefresh: 40,
-  GetLatestGameInfo: 41,
-  SendChat: 43,
-  RegisterChatView: 44,
-  RetrieveChat: 45,
-  RetrievePrivateMessageHistory: 46,
-  RetrieveGameGroupMessageHistory: 47,
-  GetGameSettings: 49,
-  GetMyGames: 51,
-  AcceptGame: 61,
-  AcceptOpenSeat: 62,
-  AcceptOpenAutoGame: 63,
-  GetOpenAutoGame: 64,
-  DeclineGame: 65,
-  Surrender: 68,
-  AcceptSurrender: 69,
+  CreateGame: 34,
+  GetGameDetails: 40,
+  GameRefresh: 41,
+  GetLatestGameInfo: 42,
+  SendChat: 44,
+  RegisterChatView: 45,
+  RetrieveChat: 46,
+  RetrievePrivateMessageHistory: 47,
+  RetrieveGameGroupMessageHistory: 48,
+  GetGameSettings: 50,
+  GetMyGames: 52,
+  AcceptGame: 62,
+  AcceptOpenSeat: 63,
+  AcceptOpenAutoGame: 64,
+  GetOpenAutoGame: 65,
+  DeclineGame: 66,
+  Surrender: 69,
+  AcceptSurrender: 70,
   /** #630: propose, accept, decline or withdraw a team surrender (read from the bundle's writer, UNVERIFIED live). */
-  TeamSurrender: 70,
+  TeamSurrender: 71,
   /** #631: vote to end the game, or take the vote back (read from the bundle's writer, UNVERIFIED live). */
-  VoteToEndGame: 71,
+  VoteToEndGame: 72,
   /** #632: boot a player who has run past the direct-boot time (read from the bundle's writer, UNVERIFIED live). */
-  BootPlayer: 72,
-  GetMapDetails: 75,
-  SendOrders: 76,
-  SendInProgressOrders: 77,
-  SendTerritoryPicks: 78,
-  SendInProgressPicks: 79,
-  BeginFirstTurn: 80,
-  GetTerritoryPicks: 81,
-  UnCommit: 82,
-  GetTurns: 83,
+  BootPlayer: 73,
+  GetMapDetails: 76,
+  SendOrders: 77,
+  SendInProgressOrders: 78,
+  SendTerritoryPicks: 79,
+  SendInProgressPicks: 80,
+  BeginFirstTurn: 81,
+  GetTerritoryPicks: 82,
+  UnCommit: 83,
+  GetTurns: 84,
   /**
    * #523: the end-of-game window's data, which the client asks for when it shows that window (`EndGameWindowVM`) and
    * which sets my seat's SeenEndGameWindow — the flag the app's My Games (the Default list) drops a finished game on.
    * Parameters as UnCommit's (auth, int32 game id), read from the bundle's writer; UNVERIFIED live.
    */
-  GetEndGameWindowData: 85,
+  GetEndGameWindowData: 86,
   /**
    * #637, ladders: read from the 6.09 bundle's writers and readers, UNVERIFIED live. GetLadderSeasons, GetLadderPlayers
    * and GetLadderGames take no auth block (`methodTakesAuth`); the rest do.
    */
-  JoinLadder: 160,
-  LeaveLadder: 161,
-  GetLadderSeasons: 162,
-  GetLadderSeason: 163,
-  GetLadderPlayers: 164,
-  GetLadderGames: 165,
-  GetLadderPlayer: 166,
+  JoinLadder: 161,
+  LeaveLadder: 162,
+  GetLadderSeasons: 163,
+  GetLadderSeason: 164,
+  GetLadderPlayers: 165,
+  GetLadderGames: 166,
+  GetLadderPlayer: 167,
   /** #636, tournaments: read from the 6.09 bundle's writers, UNVERIFIED live. */
-  GetMyTournaments: 90,
-  GetOpenTournaments: 95,
-  JoinTournament: 97,
-  GetTournamentChat: 99,
-  DeclineTournament: 100,
-  GetTournamentDetails: 104,
+  GetMyTournaments: 91,
+  GetOpenTournaments: 96,
+  JoinTournament: 98,
+  GetTournamentChat: 100,
+  DeclineTournament: 101,
+  GetTournamentDetails: 105,
   /** #629, private mail (Discussions): read from the 6.09 bundle's writers, UNVERIFIED live. */
-  CreatePrivateDiscussion: 191,
-  AddPlayersToPrivateDiscussion: 192,
-  DeletePrivateDiscussion: 193,
-  SearchPrivateDiscussions: 194,
+  CreatePrivateDiscussion: 192,
+  AddPlayersToPrivateDiscussion: 193,
+  DeletePrivateDiscussion: 194,
+  /** New in protocol 245 (client 6.10): the mail thread's "Mark as Unread" (the bundle's writer; UNVERIFIED live). */
+  MarkPrivateDiscussionUnread: 195,
+  SearchPrivateDiscussions: 196,
   /** A post to a thread: a mail reply is one (the client's Reply button on a mail thread). */
-  CreatePost: 196,
-  GetDiscussion: 198,
+  CreatePost: 198,
+  GetDiscussion: 200,
   /** #635: the account's own saved templates (the bundle's writer; UNVERIFIED live). */
-  GetTemplates: 134,
+  GetTemplates: 135,
   /** #635: templates by id (the bundle's writer; UNVERIFIED live). */
-  GetTemplatesByID: 135,
+  GetTemplatesByID: 136,
   /** #635: one template with its settings; takes no auth block (the bundle's writer; UNVERIFIED live). */
-  GetTemplate: 138,
+  GetTemplate: 139,
   /**
    * #639, clans: read from the 6.09 bundle's writers, UNVERIFIED live. GetClans and GetOpenClans take no auth
    * block (the client writes nothing after the header); the rest take auth, then the int32s `writeClanIdParams`
    * and `writeRemoveFromClanParams` write. RemoveFromClan with my own id is the client's Leave button.
    */
-  GetClans: 208,
-  GetClan: 211,
-  AcceptClanInvite: 216,
-  RejectClanInvite: 217,
-  RemoveFromClan: 219,
-  GetOpenClans: 226,
-  JoinOpenClan: 227,
+  GetClans: 210,
+  GetClan: 213,
+  AcceptClanInvite: 218,
+  RejectClanInvite: 219,
+  RemoveFromClan: 221,
+  GetOpenClans: 228,
+  JoinOpenClan: 229,
   /** #640, forums (Discussions of the forum types): read from the 6.09 bundle's writers, UNVERIFIED live. */
-  GetForums: 189,
-  CreateForumThread: 190,
-  GetForumThreads: 199,
-  SearchForum: 201,
-  ForumVote: 204,
-  WatchForumThread: 328,
-  GetGroupForumThreads: 354,
+  GetForums: 190,
+  CreateForumThread: 191,
+  GetForumThreads: 201,
+  SearchForum: 203,
+  ForumVote: 206,
+  WatchForumThread: 330,
+  GetGroupForumThreads: 356,
   /** A game group: a private conversation of several players in one game (the bundle's writer; UNVERIFIED live). */
-  CreateGameGroup: 356,
-  Subscribe: 243,
+  CreateGameGroup: 358,
+  Subscribe: 245,
   /** #633: the client's "Game Invite Code" screen (`GameInviteCode` reply); read from the bundle, UNVERIFIED live. */
-  GetGameByInviteCode: 295,
+  GetGameByInviteCode: 297,
   /** #635, new in protocol 244: the member free-mod-game status (the bundle's writer; UNVERIFIED live). */
-  GetFreeModGameStatus: 266,
+  GetFreeModGameStatus: 268,
   /** #635: a code a game can be joined by (the bundle's writer; UNVERIFIED live). */
-  CreateGameInviteCode: 294,
-  GameUpdated: 246,
+  CreateGameInviteCode: 296,
+  GameUpdated: 248,
   /** #639, clan wars: GetClanWars takes no auth block; GetClanWar and GetClanWarGames do. UNVERIFIED live. */
-  GetClanWar: 313,
-  GetClanWarGames: 316,
-  GetClanWars: 324,
+  GetClanWar: 315,
+  GetClanWarGames: 318,
+  GetClanWars: 326,
   /**
    * #638, quickmatch: read from the 6.09 bundle's writers, UNVERIFIED live. 270 (CheckQuickmatchMD) has no writer
    * in the client and is never sent; the real-time queue (275, 278, 279) is out of scope.
    */
-  GetQuickmatchSettings: 268,
-  SetQuickmatchSettings: 269,
-  GetQuickmatchTemplates: 271,
-  GetQuickmatchTemplateVotes: 272,
-  SetQuickmatchTemplateVotes: 274,
+  GetQuickmatchSettings: 270,
+  SetQuickmatchSettings: 271,
+  GetQuickmatchTemplates: 273,
+  GetQuickmatchTemplateVotes: 274,
+  SetQuickmatchTemplateVotes: 276,
   /** No auth block: a list of template ids. */
-  GetTemplateLengths: 276,
+  GetTemplateLengths: 278,
   /** No auth block: a category, a start index and a count. */
-  GetQuickmatchLeaderboards: 280,
-  GetInAppNotifications: 325,
-  DeleteInAppNotification: 326,
-  AcknowledgeInAppNotifications: 327,
+  GetQuickmatchLeaderboards: 282,
+  GetInAppNotifications: 327,
+  DeleteInAppNotification: 328,
+  AcknowledgeInAppNotifications: 329,
   /** #634: add or remove my reaction on a message (the bundle's writer; UNVERIFIED live). */
-  SetReaction: 287,
+  SetReaction: 289,
   /** #637: the signed-in account's standing on each ladder it has played (auth only; a list of LadderStat). */
-  GetLadderStats: 333,
+  GetLadderStats: 335,
   /** #636: the tournaments I may show on my profile, and which I do (auth only). */
-  GetFavoriteTournaments: 331,
-  SetFavoriteTournament: 332,
+  GetFavoriteTournaments: 333,
+  SetFavoriteTournament: 334,
 } as const;
 
 type MethodName = keyof typeof Method;
@@ -685,6 +685,15 @@ export function writeAddPlayersToPrivateDiscussionParams(w: Writer, discussionId
 export function writeDeletePrivateDiscussionParams(w: Writer, discussionId: number, restoreOnReply: boolean): void {
   checkIds([discussionId], 'thread id');
   w.int32(discussionId).bool(restoreOnReply);
+}
+
+/**
+ * MarkPrivateDiscussionUnread(auth, …) — new in 6.10: the int32 thread id. No result payload. The client offers it on
+ * private mail to a player in the thread, then closes the thread.
+ */
+export function writeMarkPrivateDiscussionUnreadParams(w: Writer, discussionId: number): void {
+  checkIds([discussionId], 'thread id');
+  w.int32(discussionId);
 }
 
 /**

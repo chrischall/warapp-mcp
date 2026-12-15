@@ -1,6 +1,6 @@
 // warapp_close_finished_game (#523): close out a finished game so the app's My Games stops listing it, gated on the
 // user's confirmation. The client has no hide or remove call: when it shows a finished game's end-of-game window
-// (Victory / Defeat, `EndGameWindowVM`) it sets my seat's SeenEndGameWindow and asks GetEndGameWindowData (85) — the
+// (Victory / Defeat, `EndGameWindowVM`) it sets my seat's SeenEndGameWindow and asks GetEndGameWindowData (86) — the
 // only server call there, so the one that records the flag. The app's My Games is GetMyGames' Default list, which
 // (read live 2026-11-23, read-only) holds finished games only while that flag is clear: of 37 finished games in the
 // All list, the 18 unseen were all in Default and the 19 seen none. Parameters as UnCommit's (auth, int32 game id),

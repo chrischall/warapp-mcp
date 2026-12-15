@@ -1,11 +1,11 @@
 // War.app tournaments (#636), through the web-client protocol (docs/WEB-PROTOCOL.md, "Tournaments"). Every call and
 // layout is read from the 6.09 bundle, UNVERIFIED live.
 //
-// Reads (read-only, hosted too): warapp_list_tournaments (GetMyTournaments 90, GetOpenTournaments 95 and
-// GetFavoriteTournaments 331), warapp_get_tournament (GetTournamentDetails 104: the format, players, games — whose
+// Reads (read-only, hosted too): warapp_list_tournaments (GetMyTournaments 91, GetOpenTournaments 96 and
+// GetFavoriteTournaments 333), warapp_get_tournament (GetTournamentDetails 105: the format, players, games — whose
 // war.app game ids warapp_get_game and warapp_my_games take — and the template's settings) and
-// warapp_get_tournament_chat (GetTournamentChat 99). Writes (confirm-gated): warapp_join_tournament (JoinTournament 97),
-// warapp_decline_tournament (DeclineTournament 100) and warapp_set_favorite_tournament (SetFavoriteTournament 332: which
+// warapp_get_tournament_chat (GetTournamentChat 100). Writes (confirm-gated): warapp_join_tournament (JoinTournament 98),
+// warapp_decline_tournament (DeclineTournament 101) and warapp_set_favorite_tournament (SetFavoriteTournament 334: which
 // past tournaments my profile shows; reaches no other player). Each binds the signed-in account, names the tournament by
 // id in its preview, and is read back. Creating, hosting, starting or inviting is out of scope, and so is sending
 // tournament chat (it would fall under warapp_send_chat's automated-chat rule).

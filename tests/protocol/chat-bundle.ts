@@ -15,10 +15,10 @@ export const CHAT_BUNDLE = [
   // The reaction kind: an enum written as one byte, read through its own serialization class.
   'W["warlight.shared.EnumSerialization_ReactionType"]=Grt;Grt.Ha=function(a){return P.uq(a)};',
   // MessageReaction (243): who reacted (an int id), their name (a string), the reaction kind (the enum above).
-  'W["warlight.shared.MessageReaction"]=Grx;Grx.Ha=function(a,b,d){null==d&&(d=244);var e=new Grx;' +
+  'W["warlight.shared.MessageReaction"]=Grx;Grx.Ha=function(a,b,d){null==d&&(d=245);var e=new Grx;' +
     'e.x0=P.Ya(a);e.x1=P.wc(a);e.x2=Grt.Ha(a,d);return e};',
   'W["warlight.shared.GameDetailsAndChat"]=Gdc;',
-  'Gdc.Ha=function(a,b,d){null==d&&(d=244);return Gdc.rd(a,d)};',
+  'Gdc.Ha=function(a,b,d){null==d&&(d=245);return Gdc.rd(a,d)};',
   'Gdc.rd=function(a,b){var d=new Gdc;' +
     'd.c1=a.Ua()?P.Sd(a,function(){return a.Ua()?Gmg.Ha(a,d,b):null}):null;' +
     'd.c2=a.Ua()?Gwl.Ha(a,d,b):null;var e=P.wc(a);d.c3=O.fA(e);' +
@@ -35,7 +35,7 @@ export const CHAT_BUNDLE = [
     'b.q2=P.Ya(a);b.q3=P.Ya(a);b.q4=P.Ya(a);b.q5=P.wc(a);b.q6=P.wc(a);b.q7=P.wc(a);return b};',
   // GameWL: 14 fields, the players (a dict of in-game id → GamePlayer) eighth (docs/WEB-PROTOCOL.md,
   // "Accepting a surrender"). The other fields are placeholders of this file's own choosing.
-  'W["warlight.shared.GameWL"]=Gwl;Gwl.Ha=function(a,b,d){null==d&&(d=244);return Gwl.rd(a,d)};',
+  'W["warlight.shared.GameWL"]=Gwl;Gwl.Ha=function(a,b,d){null==d&&(d=245);return Gwl.rd(a,d)};',
   'Gwl.rd=function(a,b){var e=new Gwl;e.g0=P.Ya(a);e.g1=P.Ya(a);e.g2=P.Td(a);e.g3=a.Ua()?new Z(P.Ya(a)):new Z;' +
     'e.g4=P.Ya(a);e.g5=P.Td(a);e.g6=a.Ua()?new Z(P.Ya(a)):new Z;' +
     'e.g7=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Gpl.Ha(a,e,b):null}):null;' +
@@ -62,7 +62,7 @@ export const CHAT_BUNDLE = [
     'b.p28=P.uq(a);b.p29=P.Yc(a);b.p30=P.Ya(a);b.p31=P.Ya(a);b.p32=P.uy(a);b.p33=P.Ya(a);b.p34=P.Ya(a);b.p35=P.Td(a);b.p36=P.Ya(a);' +
     'return b};',
   'W["warlight.shared.GameMessage"]=Gmg;',
-  'Gmg.Ha=function(a,b,d){null==d&&(d=244);return Gmg.rd(a,d)};',
+  'Gmg.Ha=function(a,b,d){null==d&&(d=245);return Gmg.rd(a,d)};',
   'Gmg.rd=function(a,b){var d=new Gmg;d.m0=P.Td(a);var e=a.Ua()?new Z(P.Ya(a)):new Z;d.m1=e;' +
     'e=a.Ua()?new Z(P.Ya(a)):new Z;d.m2=e;e=a.Ua()?new Z(P.Ya(a)):new Z;d.m3=e;e=P.wc(a);d.m4=O.fA(e);' +
     'e=a.Ua()?P.Sd(a,function(){return P.wc(a)}):null;d.m5=e;d.m6=P.wc(a);' +

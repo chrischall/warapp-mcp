@@ -1,4 +1,4 @@
-// #523 close-out: warapp_close_finished_game sends GetEndGameWindowData (85) — what the client sends when it shows a
+// #523 close-out: warapp_close_finished_game sends GetEndGameWindowData (86) — what the client sends when it shows a
 // finished game's end-of-game window, and what sets SeenEndGameWindow, which drops the game from the app's My Games
 // (the Default list). Synthetic answers only (the call itself was verified live 2026-11-23).
 import { afterEach, describe, expect, it } from 'vitest';
@@ -80,7 +80,7 @@ describe('warapp_close_finished_game (#523)', () => {
     expect(s.sent).toEqual([]);
   });
 
-  it('sends GetEndGameWindowData (85) with the game id only, and reports closed once the list shows it seen', async () => {
+  it('sends GetEndGameWindowData (86) with the game id only, and reports closed once the list shows it seen', async () => {
     const s = server([[listed(false)], [listed(false)], [listed(true)]]);
     h = await liveHarness({ pages: SIGNED_IN, feed: [FINISHED], warapp: s.warapp });
     const p = payload(await confirmed({ game_id: GAME_ID }));

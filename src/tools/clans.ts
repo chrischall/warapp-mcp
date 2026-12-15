@@ -1,9 +1,9 @@
-// The clan reads (#639): warapp_list_clans (GetClans 208 / GetOpenClans 226), warapp_get_clan (GetClan 211),
-// warapp_get_clan_wars (GetClanWars 324 / GetClanWar 313) and warapp_get_clan_war_games (GetClanWarGames 316).
+// The clan reads (#639): warapp_list_clans (GetClans 210 / GetOpenClans 228), warapp_get_clan (GetClan 213),
+// warapp_get_clan_wars (GetClanWars 326 / GetClanWar 315) and warapp_get_clan_war_games (GetClanWarGames 318).
 // Read-only; read from the 6.09 client bundle, UNVERIFIED live (docs/WEB-PROTOCOL.md, "Clans").
 //
-// The parsers (src/clans.ts) project an allowlist: a member is an id, a name, a level, a clan title and a manager
-// flag, never a last-seen time or anything else the record carries. Names, titles, taglines, bios and links are the
+// The parsers (src/clans.ts) project an allowlist: a member is an id, a name, a level, a clan title, a manager
+// flag and an online flag, never a last-seen time or anything else the record carries. Names, titles, taglines, bios and links are the
 // clans' and players' own words, cleaned through untrustedText / untrustedBody.
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -103,7 +103,7 @@ export function registerClanTools(server: McpServer, ctx: LiveContext): void {
       description: untrustedDescription(
         "One war.app (Warzone) clan's page (war.app's GetClan): its name, creator, creation time, whether it is open to " +
           'join, its tagline, bio and link (the clan\'s own words, delimited), its members — each `playerId` (the in-game ' +
-          'id), `name`, `level`, `title` (the clan\'s title for them) and `manager`, nothing else about them — its final ' +
+          'id), `name`, `level`, `title` (the clan\'s title for them), `manager` and `online` (seen in the last 5 minutes, the client\'s green dot), nothing else about them — its final ' +
           'rank per clan-war season, and `me` (whether the signed-in account is a member, a manager or invited: answer an ' +
           `invite with warapp_answer_clan_invite). Read-only. ${CLANS_UNVERIFIED}`,
       ),
@@ -125,7 +125,7 @@ export function registerClanTools(server: McpServer, ctx: LiveContext): void {
         bio: text(clan.bio),
         link: text(clan.link),
         memberCount: clan.members.length,
-        members: clan.members.map((m) => ({ playerId: m.playerId, name: name(m.name), level: m.level, title: m.title === null ? null : untrustedText(m.title), manager: m.manager })),
+        members: clan.members.map((m) => ({ playerId: m.playerId, name: name(m.name), level: m.level, title: m.title === null ? null : untrustedText(m.title), manager: m.manager, online: m.online })),
         warRanks: clan.warRanks,
         me: standing && { member: standing.member, manager: standing.manager, invited: standing.invited },
         ...(standing ? {} : { meNote: 'The signed-in war.app account could not be read, so `me` is unknown.' }),

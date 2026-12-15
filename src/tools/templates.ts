@@ -1,7 +1,7 @@
 // warapp_list_templates, warapp_get_template and warapp_create_game (#635): war.app's game templates
-// (GetTemplates 134, GetTemplatesByID 135, GetTemplate 138), the member free-mod-game status
-// (GetFreeModGameStatus 266, new in 6.09) and creating a game from a template (CreateGame 33, with
-// CreateGameInviteCode 294 for a game joined by an invite link). Every layout is read from the client bundle
+// (GetTemplates 135, GetTemplatesByID 136, GetTemplate 139), the member free-mod-game status
+// (GetFreeModGameStatus 268, new in 6.09) and creating a game from a template (CreateGame 34, with
+// CreateGameInviteCode 296 for a game joined by an invite link). Every layout is read from the client bundle
 // and golden-pinned, UNVERIFIED live (docs/WEB-PROTOCOL.md "Templates and creating games").
 //
 // A game is created only from a template, with only its name changed: the template's settings are sent as the
