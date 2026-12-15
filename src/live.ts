@@ -17,6 +17,7 @@ import type { Player } from './normalize.js';
 import type { DecoderReport } from './protocol/bundle.js';
 import type { Reader } from './protocol/codec.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
+import { finiteNum } from './scalars.js';
 import type { ReadBudget } from './protocol/interp.js';
 
 const LATEST_GAME_INFO = 'warlight.shared.LatestGameInfo';
@@ -54,6 +55,22 @@ export interface LiveSpecialUnit {
   name?: string;
   mod?: number;
   health?: number;
+  /** A custom unit's combat numbers; absent when its metadata does not read. */
+  combat?: CustomUnitCombat;
+}
+
+/**
+ * What a custom unit fights as, from its metadata, with the client's defaults for a value left out (read from the 6.10
+ * bundle, UNVERIFIED live). Shown only: no estimate or plan counts a custom unit (#128).
+ */
+export interface CustomUnitCombat {
+  attackPower: number;
+  defensePower: number;
+  /** What it multiplies its side's power by (`AttackPowerPercentage` / `DefensePowerPercentage`); absent at 1. */
+  attackMultiplier?: number;
+  defenseMultiplier?: number;
+  /** The damage that kills it; absent for a unit with `health`, which that damage wears down instead. */
+  damageToKill?: number;
 }
 
 /** The longest custom unit name kept (#860). */
@@ -65,8 +82,8 @@ export const MAX_UNIT_NAME = 200;
  * decoded offline through it; UNVERIFIED live. The optional int is the unit's health: the client's mod API answers
  * `Health` from that field and `ModID` from the metadata (#861 read the int as the mod id).
  */
-function customUnitInfo(values: readonly unknown[]): Pick<LiveSpecialUnit, 'name' | 'mod' | 'health'> {
-  const out: Pick<LiveSpecialUnit, 'name' | 'mod' | 'health'> = {};
+function customUnitInfo(values: readonly unknown[]): Pick<LiveSpecialUnit, 'name' | 'mod' | 'health' | 'combat'> {
+  const out: Pick<LiveSpecialUnit, 'name' | 'mod' | 'health' | 'combat'> = {};
   const [health, meta] = values;
   if (Number.isInteger(health)) out.health = health as number;
   if (typeof meta === 'string' && meta.length <= 100_000) {
@@ -75,11 +92,40 @@ function customUnitInfo(values: readonly unknown[]): Pick<LiveSpecialUnit, 'name
       const m = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
       if (typeof m?.Name === 'string' && m.Name) out.name = m.Name.slice(0, MAX_UNIT_NAME);
       if (Number.isInteger(m?.ModID)) out.mod = m!.ModID as number;
+      const combat = m && customUnitCombat(m, out.health !== undefined);
+      if (combat) out.combat = combat;
     } catch {
       // Not JSON: no name or mod.
     }
   }
   return out;
+}
+
+/** The client's values for a custom unit whose metadata leaves one out. */
+const UNIT_POWER = 10;
+const UNIT_DAMAGE_TO_KILL = 10;
+
+/** A custom unit's combat numbers; `undefined` when one is present and not a number (better none than a wrong one). */
+function customUnitCombat(m: Record<string, unknown>, hasHealth: boolean): CustomUnitCombat | undefined {
+  const read = (key: string, absent: number) => (Object.hasOwn(m, key) ? finiteNum(m[key]) : absent);
+  const attackPower = read('AttackPower', UNIT_POWER);
+  const defensePower = read('DefensePower', UNIT_POWER);
+  const attackMultiplier = read('AttackPowerPercentage', 1);
+  const defenseMultiplier = read('DefensePowerPercentage', 1);
+  const damageToKill = read('DamageToKill', UNIT_DAMAGE_TO_KILL);
+  if (
+    attackPower === undefined || defensePower === undefined || attackMultiplier === undefined ||
+    defenseMultiplier === undefined || damageToKill === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    attackPower,
+    defensePower,
+    ...(attackMultiplier !== 1 ? { attackMultiplier } : {}),
+    ...(defenseMultiplier !== 1 ? { defenseMultiplier } : {}),
+    ...(hasHealth ? {} : { damageToKill }),
+  };
 }
 
 /** TerritoryStanding owner values that are not players. */

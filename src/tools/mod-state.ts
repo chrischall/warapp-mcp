@@ -302,7 +302,7 @@ export function modsUnknown(gameId: number, e: unknown): { unread: string; note:
 }
 
 /**
- * The custom units on a board: name, owner (GameFeed id, `neutral` or null), territory, mod, health — at most
+ * The custom units on a board: name, owner (GameFeed id, `neutral` or null), territory, mod, health, combat numbers — at most
  * {@link MAX_CUSTOM_UNITS}, `omitted` counting the rest. With `near`, those on a territory in `near.mine` or next to one
  * (by `near.neighbours`, when given) come first, flagged `nearMe`; within each group the units whose health reads go
  * first, highest first, then the rest in board order.
@@ -328,6 +328,7 @@ export function customUnitsOn(
     territoryId,
     ...(u.mod !== undefined ? { mod: u.mod } : {}),
     ...(u.health !== undefined ? { health: u.health } : {}),
+    ...(u.combat ? { combat: u.combat } : {}),
     ...(isNear ? { nearMe: true as const } : {}),
   }));
   return { units, omitted: all.length - units.length, nearBasis: near?.neighbours ? ('map' as const) : ('on-my-territories' as const) };

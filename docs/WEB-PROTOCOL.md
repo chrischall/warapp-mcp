@@ -2054,7 +2054,11 @@ client asks it only for the distribution standing (`[-1]`).
 - **Custom units.** `warlight.shared.CustomSpecialUnit` (unit tag 6): the unit's optional health (an int32; the
   client's mod API answers `Health` from it), a JSON metadata string (`Name`, `AttackPower`, `DefensePower`, `ModID` —
   the mod that made it —, …), then the unit base (GUID, owner). Read from the bundle 2026-12-04 (#860; #861 had taken
-  the int for the mod id); UNVERIFIED live.
+  the int for the mod id); UNVERIFIED live. Its combat numbers are metadata too, with the client's defaults when absent
+  (6.10 bundle, 2026-12-15): `AttackPower` and `DefensePower` 10, `AttackPowerPercentage` and `DefensePowerPercentage` 1
+  (a multiplier on its side's power), `DamageToKill` 10 (a unit with health dies when that runs out instead),
+  `DamageAbsorbedWhenAttacked` 10, `CombatOrder` 3000 (after the armies). 6.10's Starting Tank is such a unit. They are
+  shown (`combat` on the full live board and on `customUnits`); no estimate counts them (#128).
 - **The previous standing.** `LatestGameInfo` fills two `GameStanding` fields, the current one first (#20); the other is
   taken as the previous turn's (the start of the turn just resolved) and read only when the bundle names the current
   field. UNVERIFIED live which turn it shows.

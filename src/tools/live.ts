@@ -183,6 +183,10 @@ function liveBoardView(game: Game, territories: LiveTerritory[], rung: string, s
           id: u.id,
           owner: playerLabel(u.owner, byInGame),
           ownerId: u.owner,
+          ...(u.name !== undefined ? { name: untrustedText(u.name) } : {}),
+          ...(u.mod !== undefined ? { mod: u.mod } : {}),
+          ...(u.health !== undefined ? { health: u.health } : {}),
+          ...(u.combat ? { combat: u.combat } : {}),
         })),
       })),
     };
@@ -299,7 +303,8 @@ export function registerLiveTools(server: McpServer, ctx: LiveContext): void {
           VIEWS,
           'compact (default) lists the territories you can see (owner by name, armies, `commander` naming the owner of ' +
             'a commander standing there) with counts of fogged and pickable ones; "full" lists every territory with raw ' +
-            'owner ids, fog flags and fog levels, its special units (commanders, bosses) with owners, and in-game player ids.',
+            'owner ids, fog flags and fog levels, its special units (commanders, bosses, a mod\'s custom units) with owners — a custom unit also with its `name`, ' +
+            '`mod`, `health` and `combat` numbers (attack and defence power; the planner does not count them) — and in-game player ids.',
         ),
         owner: z
           .union([z.string(), z.number()])
