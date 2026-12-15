@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.45.0](https://github.com/chrischall/warapp-mcp/compare/v0.44.0...v0.45.0) (2026-12-15)
+
+
+### Features
+
+* **board:** show what a mod's custom unit fights as, like 6.10's Starting Tank ([#1099](https://github.com/chrischall/warapp-mcp/issues/1099)) ([2c0bb80](https://github.com/chrischall/warapp-mcp/commit/2c0bb80d663c5777de33df4b1f3efa50a6077fac))
+* speak war.app's 6.10 client, mark mail unread, and show who is online in a clan ([#1097](https://github.com/chrischall/warapp-mcp/issues/1097)) ([447887e](https://github.com/chrischall/warapp-mcp/commit/447887e84a8a136b97c36c610aaa135593d63b6c))
+
+
+### Bug Fixes
+
+* **bundle:** a client that fails the content check is stood in for by the last build that worked ([#1095](https://github.com/chrischall/warapp-mcp/issues/1095)) ([524739b](https://github.com/chrischall/warapp-mcp/commit/524739b7d827ec73fd8af325c167e4a4fd7118ae))
+* **deps:** take mcp-utils 3.14.0, so an action that never reached war.app says so plainly ([#1100](https://github.com/chrischall/warapp-mcp/issues/1100)) ([535dcbd](https://github.com/chrischall/warapp-mcp/commit/535dcbdb386277c381781068de89664491748dd1))
+
 ## [0.44.0](https://github.com/chrischall/warapp-mcp/compare/v0.43.1...v0.44.0) (2026-12-14)
 
 
