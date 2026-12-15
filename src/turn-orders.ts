@@ -56,7 +56,8 @@ export interface SeenOrder {
    * A move's result (data audit 2026-12-01; the bundle's GameOrderAttackTransferResult, read order: ActualArmies,
    * AttackingArmiesKilled, an optional damage dict, DefendingArmiesKilled, an optional luck figure, IsAttack,
    * IsSuccessful): whether it attacked, whether it succeeded (captured, or a transfer ran), and the attackers and
-   * defenders killed. Absent when the result did not read. UNVERIFIED live.
+   * defenders killed. Absent when the result did not read. Decision logs kept by 0.45.0 and earlier hold it misread:
+   * never an attack, and the two killed figures swapped (#860). UNVERIFIED live.
    */
   result?: { attack: boolean; success: boolean; killed: [attackers: number, defenders: number] };
 }
@@ -93,7 +94,8 @@ function resultOf(o: DecodedRecord): SeenOrder['result'] {
   if (!result) return undefined;
   const own = fields(result);
   const counts = own.map((v) => armiesOf(v)).filter((a) => a !== undefined);
-  const flags = own.filter((v): v is boolean => typeof v === 'boolean');
+  // The last two: the client's constructor puts a flag of its own ahead of the fields it reads (#860).
+  const flags = own.filter((v): v is boolean => typeof v === 'boolean').slice(-2);
   if (counts.length < 3 || flags.length < 2) return undefined;
   return { attack: flags[0]!, success: flags[1]!, killed: [counts[1]!.count, counts[2]!.count] };
 }

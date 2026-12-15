@@ -1768,6 +1768,8 @@ export class BundleInterpreter {
           } else if (SHADOWING_KEYS.has(k)) {
             throw new InterpError('forbidden', `cannot set ${k}: it would shadow a built-in method`, where, t.start);
           } else if (!Object.hasOwn(o, k)) this.allocate(1, where, t.start);
+          // A field its constructor set first takes its place in read order when the reader fills it.
+          else if (this.ctorFields.get(o)?.delete(k)) delete o[k];
           o[k] = v;
           return v;
         }
@@ -1926,6 +1928,13 @@ export class BundleInterpreter {
     return v;
   }
 
+  /**
+   * The fields a constructor run with arguments set on an object, while the reader has not filled them: the order a
+   * constructor sets them in is not the order they are read in, and a decoded record's fields are in read order
+   * (src/protocol/decoded.ts). Those the reader never fills stay ahead of the rest.
+   */
+  private readonly ctorFields = new WeakMap<object, Set<string>>();
+
   private construct(callee: Expression, argNodes: Expression[], scope: Scope, where: string, n: AcornNode): unknown {
     if (callee.type !== 'Identifier') throw this.unsupported(`new of ${callee.type}`, n, where);
     const args = argNodes.map((a) => this.eval(a, scope, where));
@@ -1941,6 +1950,7 @@ export class BundleInterpreter {
       if (ctor) {
         try {
           this.invoke(ctor.node, args, new Scope(), ctor.where, obj);
+          this.ctorFields.set(obj, new Set(Object.keys(obj)));
         } catch (e) {
           // A budget or containment failure is never swallowed into the object.
           if (e instanceof InterpError && (e.kind === 'budget' || e.kind === 'forbidden')) throw e;

@@ -4,7 +4,7 @@
 
 import { isRecord } from '../scalars.js';
 
-/** A decoded record: its fields in read order, plus the interpreter's `$type`. */
+/** A decoded record: its fields in read order (any a constructor set and the reader did not fill come first), plus the interpreter's `$type`. */
 export type DecodedRecord = Record<string, unknown> & { $type?: unknown };
 
 /** A decoded record: {@link isRecord} under the decoded record's type. */
