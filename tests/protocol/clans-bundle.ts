@@ -28,11 +28,11 @@ export const CLANS_BUNDLE = [
   'W["warlight.shared.PlayerMetadataForClan"]=Kpm;',
   'Kpm.Ha=function(a){var b=new Kpm;b.m0=P.Yc(a);b.m1=P.uy(a);b.m2=P.Yc(a);b.m3=P.Ya(a);b.m4=P.wc(a);b.m5=P.Ya(a);b.m6=P.Ya(a);return b};',
   'W["warlight.shared.ClanForClient"]=Kcf;',
-  'Kcf.Ha=function(a,b,d){null==d&&(d=244);var e=new Kcf;e.f0=a.Ua()?Kcl.Ha(a,e,d):null;e.f1=a.Ua()?Kcd.Ha(a,e,d):null;' +
+  'Kcf.Ha=function(a,b,d){null==d&&(d=245);var e=new Kcf;e.f0=a.Ua()?Kcl.Ha(a,e,d):null;e.f1=a.Ua()?Kcd.Ha(a,e,d):null;' +
     `e.f2=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.Ya(a)}):null;e.f3=${OPT_INTS};e.f4=${OPT_INTS};` +
     'e.f5=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Kpm.Ha(a,e,d):null}):null;return e};',
   'W["warlight.shared.ClanInfo"]=Kci;',
-  'Kci.Ha=function(a,b,d){null==d&&(d=244);var e=new Kci;e.i0=a.Ua()?Kcl.Ha(a,e,d):null;e.i1=P.Ya(a);return e};',
+  'Kci.Ha=function(a,b,d){null==d&&(d=245);var e=new Kci;e.i0=a.Ua()?Kcl.Ha(a,e,d):null;e.i1=P.Ya(a);return e};',
   'W["warlight.shared.clanwars.ClanWarInfo"]=Kwi;',
   `Kwi.Ha=function(a){var b=new Kwi;b.w0=P.Td(a);b.w1=P.Ya(a);b.w2=P.Ya(a);b.w3=${OPT_INT};b.w4=P.wc(a);b.w5=${OPT_INT};return b};`,
   stub('warlight.shared.ClanTestColor', 'Kco'),
@@ -47,7 +47,7 @@ export const CLANS_BUNDLE = [
   stub('warlight.shared.clanwars.ClanWarUnclaimedInSeasonReward', 'Kun'),
   stub('warlight.shared.clanwars.ClanWarDay', 'Kdy'),
   'W["warlight.shared.clanwars.GetClanWarReturn"]=Kwr;',
-  'Kwr.Ha=function(a,b,d){null==d&&(d=244);return Kwr.rd(a,d)};',
+  'Kwr.Ha=function(a,b,d){null==d&&(d=245);return Kwr.rd(a,d)};',
   'Kwr.rd=function(a,b){var d=new Kwr;d.r0=a.Ua()?Kts.Ha(a,d,b):null;' +
     optList('d.r1', 'Kwc') +
     optList('d.r2', 'Kcl') +
@@ -59,7 +59,7 @@ export const CLANS_BUNDLE = [
   `Kgm.Ha=function(a){var b=new Kgm;b.g0=${OPT_INT};b.g1=P.Ya(a);b.g2=P.wc(a);b.g3=${OPT_INT};b.g4=P.Ya(a);b.g5=P.Ya(a);` +
     `b.g6=P.Ya(a);b.g7=${OPT_INT};return b};`,
   'W["warlight.shared.clanwars.GetClanWarGamesReturn"]=Kgr;',
-  'Kgr.Ha=function(a,b,d){null==d&&(d=244);return Kgr.rd(a,d)};',
+  'Kgr.Ha=function(a,b,d){null==d&&(d=245);return Kgr.rd(a,d)};',
   'Kgr.rd=function(a,b){var d=new Kgr;' +
     optList('d.q0', 'Kdy') +
     optList('d.q1', 'Kgm') +

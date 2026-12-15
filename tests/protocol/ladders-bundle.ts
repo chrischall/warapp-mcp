@@ -19,39 +19,39 @@ export const LADDERS_BUNDLE = [
   'W["warlight.shared.EnumSerialization_LadderEnum"]=Len;Len.Ha=function(a){return P.Ya(a)};',
   'W["warlight.shared.EnumSerialization_LadderLeague"]=Llg;Llg.Ha=function(a){return P.uq(a)};',
   'W["warlight.shared.EnumSerialization_LadderSeasonState"]=Lss;Lss.Ha=function(a){return P.Ya(a)};',
-  'W["warlight.shared.LadderSeason"]=Lse;Lse.Ha=function(a,b,d){null==d&&(d=244);return Lse.rd(a,d)};',
+  'W["warlight.shared.LadderSeason"]=Lse;Lse.Ha=function(a,b,d){null==d&&(d=245);return Lse.rd(a,d)};',
   'Lse.rd=function(a,b){var d=new Lse;d.s0=P.Ya(a);d.s1=Len.Ha(a,b);d.s2=P.wc(a);d.s3=P.Ya(a);d.s4=Lss.Ha(a,b);d.s5=P.Ya(a);return d};',
-  'W["warlight.shared.LadderPlayer"]=Lp;Lp.Ha=function(a,b,d){null==d&&(d=244);return Lp.rd(a,d)};',
+  'W["warlight.shared.LadderPlayer"]=Lp;Lp.Ha=function(a,b,d){null==d&&(d=245);return Lp.rd(a,d)};',
   'Lp.rd=function(a,b){var d=new Lp;d.p0=Llg.Ha(a,b);d.p1=P.Ya(a);d.p2=P.ak(a);d.p3=P.Ya(a);d.p4=Llg.Ha(a,b);' +
     'd.p5=P.Ya(a);d.p6=P.ak(a);d.p7=a.Ua()?new Z(P.Td(a)):new Z;d.p8=P.Td(a);d.p9=P.Ya(a);d.q0=P.Ya(a);' +
     'd.q1=P.wc(a);d.q2=P.Ya(a);d.q3=P.Yc(a);d.q4=a.Ua()?new Z(P.Ya(a)):new Z;return d};',
-  'W["warlight.shared.LadderStat"]=Lst;Lst.Ha=function(a,b,d){null==d&&(d=244);return Lst.rd(a,d)};',
+  'W["warlight.shared.LadderStat"]=Lst;Lst.Ha=function(a,b,d){null==d&&(d=245);return Lst.rd(a,d)};',
   `Lst.rd=function(a,b){var d=new Lst;d.t0=Len.Ha(a,b);d.t1=${LP};d.t2=P.Ya(a);return d};`,
-  'W["warlight.shared.PlayerInfo2"]=Lq2;Lq2.Ha=function(a,b,d){null==d&&(d=244);return Lq2.rd(a,d)};',
+  'W["warlight.shared.PlayerInfo2"]=Lq2;Lq2.Ha=function(a,b,d){null==d&&(d=245);return Lq2.rd(a,d)};',
   // The same byte layout as the mail mini-bundle's PlayerInfo2, which shares the harness's bundle.
   'Lq2.rd=function(a,b){var d=new Lq2;d.i0=a.Ua()?P.Ya(a):null;d.i1=a.Ua()?Lqc.Ha(a,d,b):null;d.i2=P.Yc(a);' +
     'd.i3=P.Ya(a);d.i4=P.wc(a);d.i5=P.Ya(a);d.i6=P.Ya(a);d.i7=P.Ya(a);return d};',
   'W["warlight.shared.LadderTestClan"]=Lqc;Lqc.Ha=function(a,b,d){var e=new Lqc;e.c2=P.wc(a);return e};',
-  'W["warlight.shared.LadderGameInfo"]=Lgi;Lgi.Ha=function(a,b,d){null==d&&(d=244);return Lgi.rd(a,d)};',
+  'W["warlight.shared.LadderGameInfo"]=Lgi;Lgi.Ha=function(a,b,d){null==d&&(d=245);return Lgi.rd(a,d)};',
   'Lgi.rd=function(a,b){var d=new Lgi;d.g0=a.Ua()?Lgm.Ha(a,d,b):null;d.g1=a.Ua()?P.Sd(a,function(){return a.Ua()?Lgp.Ha(a,d,b):null}):null;return d};',
   'W["warlight.shared.LadderGame"]=Lgm;Lgm.Ha=function(a){var b=new Lgm;b.e0=a.Ua()?new Z(P.Td(a)):new Z;b.e1=P.Ya(a);b.e2=P.Ya(a);return b};',
   'W["warlight.shared.LadderGamePlayer"]=Lgp;Lgp.Ha=function(a){var b=new Lgp;b.r0=P.Ya(a);b.r1=P.wc(a);b.r2=P.Ya(a);' +
     'b.r3=P.Ya(a);b.r4=a.Ua()?new Yb(P.Yc(a)):new Yb;return b};',
-  'W["warlight.shared.GetLadderSeasonsReturn"]=Lsr;Lsr.Ha=function(a,b,d){null==d&&(d=244);return Lsr.rd(a,d)};',
+  'W["warlight.shared.GetLadderSeasonsReturn"]=Lsr;Lsr.Ha=function(a,b,d){null==d&&(d=245);return Lsr.rd(a,d)};',
   `Lsr.rd=function(a,b){var d=new Lsr;d.a0=${PLAYERS};d.a1=a.Ua()?P.Sd(a,function(){return ${SEASON}}):null;` +
     'd.a2=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return P.wc(a)}):null;' +
     'd.a3=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null}):null;return d};',
-  'W["warlight.shared.GetLadderSeasonReturn"]=L1r;L1r.Ha=function(a,b,d){null==d&&(d=244);return L1r.rd(a,d)};',
+  'W["warlight.shared.GetLadderSeasonReturn"]=L1r;L1r.Ha=function(a,b,d){null==d&&(d=245);return L1r.rd(a,d)};',
   `L1r.rd=function(a,b){var d=new L1r;d.b0=${LP_LIST};d.b1=${LP_LIST};d.b2=${PLAYERS};d.b3=${LP_LIST};d.b4=P.Ya(a);` +
     `d.b5=${GAMES};d.b6=${SEASON};d.b7=P.Td(a);d.b8=P.wc(a);d.b9=${LP};return d};`,
-  'W["warlight.shared.GetLadderPlayersReturn"]=Lpr;Lpr.Ha=function(a,b,d){null==d&&(d=244);return Lpr.rd(a,d)};',
+  'W["warlight.shared.GetLadderPlayersReturn"]=Lpr;Lpr.Ha=function(a,b,d){null==d&&(d=245);return Lpr.rd(a,d)};',
   `Lpr.rd=function(a,b){var d=new Lpr;d.c0=${PLAYERS};d.c1=${LP_LIST};d.c2=P.Ya(a);return d};`,
-  'W["warlight.shared.GetLadderGamesReturn"]=Lgr;Lgr.Ha=function(a,b,d){null==d&&(d=244);return Lgr.rd(a,d)};',
+  'W["warlight.shared.GetLadderGamesReturn"]=Lgr;Lgr.Ha=function(a,b,d){null==d&&(d=245);return Lgr.rd(a,d)};',
   `Lgr.rd=function(a,b){var d=new Lgr;d.f0=${GAMES};d.f1=${PLAYERS};d.f2=${LP_LIST};d.f3=P.Ya(a);return d};`,
   'W["warlight.shared.LadderHistoryReturnItem"]=Lhi;Lhi.Ha=function(a){var b=new Lhi;b.h0=P.Ya(a);b.h1=P.Ya(a);b.h2=P.ak(a);return b};',
-  'W["warlight.shared.GetLadderPlayerNotableWin"]=Lnw;Lnw.Ha=function(a,b,d){null==d&&(d=244);return Lnw.rd(a,d)};',
+  'W["warlight.shared.GetLadderPlayerNotableWin"]=Lnw;Lnw.Ha=function(a,b,d){null==d&&(d=245);return Lnw.rd(a,d)};',
   `Lnw.rd=function(a,b){var d=new Lnw;d.n0=P.Td(a);d.n1=P.Ya(a);d.n2=${LP};return d};`,
-  'W["warlight.shared.GetLadderPlayerReturn"]=Lyr;Lyr.Ha=function(a,b,d){null==d&&(d=244);return Lyr.rd(a,d)};',
+  'W["warlight.shared.GetLadderPlayerReturn"]=Lyr;Lyr.Ha=function(a,b,d){null==d&&(d=245);return Lyr.rd(a,d)};',
   'Lyr.rd=function(a,b){var d=new Lyr;d.y0=a.Ua()?P.Sd(a,function(){return Lhi.Ha(a,d,b)}):null;d.y1=P.Td(a);' +
     `d.y2=${LP_LIST};d.y3=a.Ua()?P.Sd(a,function(){return Lnw.Ha(a,d,b)}):null;d.y4=${PLAYERS};d.y5=${GAMES};` +
     `d.y6=${SEASON};d.y7=P.Td(a);d.y8=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;return d};`,

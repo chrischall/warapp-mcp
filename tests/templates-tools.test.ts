@@ -227,7 +227,7 @@ describe('warapp_create_game', () => {
     expect(text).toMatch(/offensiveKillRate/);
   });
 
-  it("sends CreateGame (33) with me, the invitees and the open seats, the template's team size and its settings, and reports created", async () => {
+  it("sends CreateGame (34) with me, the invitees and the open seats, the template's team size and its settings, and reports created", async () => {
     const s = server({ template: { AtStartDivideIntoTeamsOf: 2 } });
     h = await harness(s, [newGame()]);
     const p = payload(await confirmed({ template_id: TEMPLATE, name: '  A new game ', invite: [{ player: BOB.feed, team: 1 }], open_seats: 1, ai_seats: 1, my_team: 0 }));

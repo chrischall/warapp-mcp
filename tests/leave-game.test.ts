@@ -98,7 +98,7 @@ describe('warapp_leave_game (#217)', () => {
     expect(s.sent).toEqual([]);
   });
 
-  it('sends DeclineGame (65) with the game id and the mod-hook flag false, and reports left once GameFeed shows the seat declined', async () => {
+  it('sends DeclineGame (66) with the game id and the mod-hook flag false, and reports left once GameFeed shows the seat declined', async () => {
     const s = leaveServer();
     h = await harness([SEATED, SEATED, LEFT], s.warapp);
     const p = payload(await confirmed({ game_id: GAME_ID }));

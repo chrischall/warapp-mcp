@@ -24,23 +24,23 @@ export const QUICKMATCH_BUNDLE = [
     `e.s6=P.Ya(a);e.s7=${OPT_INT};e.s8=${OPT_STR};e.s9=${OPT_STR};e.s10=P.uq(a);e.s11=P.Ya(a);e.s12=${OPT_STR};` +
     `e.s13=${OPT_STR};e.s14=P.Ya(a);return e};`,
   'W["warlight.shared.quickmatch.GetQuickmatchSettingsReturn"]=Qsr;',
-  `Qsr.Ha=function(a,b,d){null==d&&(d=244);var e=new Qsr;e.r0=P.Yc(a);e.r1=a.Ua()?Qps.Ha(a,e,d):null;e.r2=${listOf('Qti')};return e};`,
+  `Qsr.Ha=function(a,b,d){null==d&&(d=245);var e=new Qsr;e.r0=P.Yc(a);e.r1=a.Ua()?Qps.Ha(a,e,d):null;e.r2=${listOf('Qti')};return e};`,
   'W["warlight.shared.quickmatch.QuickmatchTemplate"]=Qtm;',
   `Qtm.Ha=function(a){var e=new Qtm;e.t0=P.Ya(a);e.t1=P.Ya(a);e.t2=P.Td(a);e.t3=${OPT_DATE};e.t4=${OPT_DATE};e.t5=P.Yc(a);` +
     `e.t6=P.Ya(a);e.t7=${OPT_INT};e.t8=P.Yc(a);e.t9=${OPT_DATE};e.t10=P.Ya(a);return e};`,
   'W["warlight.shared.quickmatch.QuickmatchTemplateVote"]=Qvo;',
   'Qvo.Ha=function(a){var e=new Qvo;e.v0=P.Ya(a);e.v1=P.Ya(a);e.v2=P.Ya(a);return e};',
   'W["warlight.shared.quickmatch.GetQuickmatchTemplatesReturn"]=Qtr;',
-  `Qtr.Ha=function(a,b,d){null==d&&(d=244);var e=new Qtr;e.u0=${listOf('Qti')};e.u1=${listOf('Qtm')};` +
+  `Qtr.Ha=function(a,b,d){null==d&&(d=245);var e=new Qtr;e.u0=${listOf('Qti')};e.u1=${listOf('Qtm')};` +
     `e.u2=a.Ua()?Qps.Ha(a,e,d):null;e.u3=${listOf('Qvo')};return e};`,
   'W["warlight.shared.quickmatch.GetQuickmatchTemplateVotesReturn"]=Qvr;',
-  'Qvr.Ha=function(a,b,d){null==d&&(d=244);var e=new Qvr;' +
+  'Qvr.Ha=function(a,b,d){null==d&&(d=245);var e=new Qvr;' +
     'e.w0=a.Ua()?P.ef(a,function(){return P.Ya(a)},function(){return a.Ua()?Mpi.Ha(a,e,d):null}):null;' +
     `e.w1=${listOf('Qvo')};return e};`,
   'W["warlight.shared.quickmatch.QuickmatchLeaderboardPlayer"]=Qlp;',
   'Qlp.Ha=function(a,b,d){var e=new Qlp;e.l0=a.Ua()?Mpi.Ha(a,e,d):null;e.l1=P.Ya(a);e.l2=P.ak(a);return e};',
   'W["warlight.shared.quickmatch.QuickmatchLeaderboard"]=Qlb;',
-  `Qlb.Ha=function(a,b,d){null==d&&(d=244);var e=new Qlb;e.b0=P.Ya(a);e.b1=${listOf('Qlp')};e.b2=P.Ya(a);return e};`,
+  `Qlb.Ha=function(a,b,d){null==d&&(d=245);var e=new Qlb;e.b0=P.Ya(a);e.b1=${listOf('Qlp')};e.b2=P.Ya(a);return e};`,
 ].join('\n');
 
 const DAY = new Date(Date.UTC(2026, 10, 20, 12, 0, 0));

@@ -2,15 +2,16 @@
 //
 // Reads (read-only, hosted too): warapp_mail_inbox — the unread-mail signal war.app piggybacks on its replies, the mail
 // threads its in-app notifications link to, and (with a player) the threads shared with that player
-// (SearchPrivateDiscussions 194) — and warapp_get_mail_thread (GetDiscussion 198: the thread, its players and a page of
-// posts). The 6.09 web client has no inbox list of its own (it never calls GetPrivateMessages, 202: the bundle holds no
+// (SearchPrivateDiscussions 196) — and warapp_get_mail_thread (GetDiscussion 200: the thread, its players and a page of
+// posts). The 6.09 web client has no inbox list of its own (it never calls GetPrivateMessages, 204: the bundle holds no
 // request writer for it, so its parameters cannot be read and this server does not send it).
 //
-// Writes (confirm-gated): warapp_reply_mail (CreatePost 196), warapp_create_mail (CreatePrivateDiscussion 191, with
-// 6.09's allow-additions choice), warapp_add_mail_players (AddPlayersToPrivateDiscussion 192, new in 6.09) and
-// warapp_delete_mail (DeletePrivateDiscussion 193). The three that reach other players follow warapp_send_chat's
+// Writes (confirm-gated): warapp_reply_mail (CreatePost 198), warapp_create_mail (CreatePrivateDiscussion 192, with
+// 6.09's allow-additions choice), warapp_add_mail_players (AddPlayersToPrivateDiscussion 193, new in 6.09),
+// warapp_delete_mail (DeletePrivateDiscussion 194) and warapp_mark_mail_unread (MarkPrivateDiscussionUnread 195, new in
+// 6.10). The three that reach other players follow warapp_send_chat's
 // automated-chat rule: `automated: true` is refused unless WARAPP_CHAT_AUTOMATION is on (src/chat-automation.ts).
-// Deleting reaches no other player. Every layout is read from the 6.09 bundle, UNVERIFIED live.
+// Deleting and marking unread reach no other player. Every layout is read from the 6.09 and 6.10 bundles, UNVERIFIED live.
 //
 // Ids: threads by war.app's discussion id; players by in-game id (a GameFeed id less its two check digits each end:
 // war.app's account ids in mail are that id space). Subjects, texts and names are other players' words: shown only
@@ -41,6 +42,7 @@ import {
   writeDeletePrivateDiscussionParams,
   writeGetDiscussionParams,
   writeGetInAppNotificationsParams,
+  writeMarkPrivateDiscussionUnreadParams,
   writeSearchPrivateDiscussionsParams,
   type GetDiscussionParams,
 } from '../protocol/methods.js';
@@ -52,7 +54,7 @@ import { defineGatedWrite, refuse, requireMe, sendAndVerify, worded } from './wr
 
 /** Every mail answer says so. */
 export const MAIL_UNVERIFIED =
-  "Read from war.app's 6.09 client code, UNVERIFIED live: the mail calls, their parameters and their replies have not " +
+  "Read from war.app's client code, UNVERIFIED live: the mail calls, their parameters and their replies have not " +
   'been checked against war.app yet.';
 
 /** The longest subject shown (other players' words). */
@@ -687,6 +689,74 @@ export function registerMailTools(server: McpServer, ctx: LiveContext, opts: { e
               ? { status: 'deleted' as const, outcome: 'accepted' as const, thread, restoreOnReply, why: 'war.app still lets you read the thread, as it may to bring it back on a reply: whether it left your inbox cannot be read back.' }
               : { status: 'unconfirmed' as const, outcome: 'unconfirmed' as const, thread, restoreOnReply, warning: `war.app accepted the request, but still lists you in the thread. ${check}` };
           },
+        });
+      },
+    },
+  );
+
+  interface UnreadState {
+    account: string;
+    discussionId: number;
+  }
+
+  defineGatedWrite(
+    server,
+    {
+      title: 'Mark a war.app mail thread unread',
+      _meta: mintMeta('change', ['mark mail unread', 'mark as unread']),
+    },
+    {
+      name: 'warapp_mark_mail_unread',
+      description:
+        "Mark a war.app (Warzone) mail thread unread again (war.app's MarkPrivateDiscussionUnread, the client's \"Mark as " +
+        'Unread", new in 6.10), so it shows as unread in your mail. Reaches no other player and posts nothing. Not read back, ' +
+        'because opening the thread may mark it read again: `marked_unread` (`accepted`) means war.app took the request; ' +
+        `\`unknown\` when war.app did not answer (sending it again is harmless). ${MAIL_UNVERIFIED} ${CONFIRM_INJECTION_RULE}`,
+      annotations: toolAnnotations({ title: 'Mark war.app mail unread', readOnly: false, destructive: false, idempotent: true, openWorld: true }),
+      inputSchema: z.object({ discussion_id: threadIdArg }),
+      async plan({ discussion_id }) {
+        const me = await meOf(ctx);
+        const t = await threadHeader(ctx, discussion_id);
+        requireMine(t, me.inGame);
+        const account = writeAccount(me.feed)!;
+        return {
+          gate: {
+            action: 'warapp.mark_mail_unread',
+            summary: `Mark war.app mail thread ${t.id} unread`,
+            account,
+            target: t.id,
+            payload: { method: 'MarkPrivateDiscussionUnread', discussionId: t.id },
+            willSend: { thread: t.id },
+            preview: {
+              account,
+              thread: shownThread(t, me.inGame),
+              note: 'Reaches no other player. Reading the thread afterwards may mark it read again.',
+              untrusted: UNTRUSTED_PREVIEW_NOTE,
+              verification: MAIL_UNVERIFIED,
+            },
+          },
+          state: { account, discussionId: t.id } satisfies UnreadState,
+        };
+      },
+      async execute({ account, discussionId }: UnreadState) {
+        await requireApprovedAccount(ctx, account);
+        const thread = { id: discussionId };
+        const marked = { status: 'marked_unread' as const, outcome: 'accepted' as const, thread };
+        return sendAndVerify({
+          send: async () => {
+            await ctx.rpc.call('MarkPrivateDiscussionUnread', Method.MarkPrivateDiscussionUnread, (w) => writeMarkPrivateDiscussionUnreadParams(w, discussionId));
+          },
+          refused: worded(MAIL_REFUSALS),
+          unanswered: (failure) => ({
+            status: 'unknown' as const,
+            outcome: 'unknown' as const,
+            thread,
+            warning: `war.app did not answer (${failure}), so whether the thread is marked unread is not known. Sending it again is harmless.`,
+          }),
+          // Never read back: GetDiscussion is how the client opens a thread, which may mark it read again.
+          readBack: async () => undefined,
+          unreadable: () => marked,
+          classify: () => marked,
         });
       },
     },

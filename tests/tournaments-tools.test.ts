@@ -282,7 +282,7 @@ describe('warapp_join_tournament (#636)', () => {
     expect(s.sent).toEqual([]);
   });
 
-  it('sends JoinTournament (97) alone (team -1, no mod hook) and reads back joined', async () => {
+  it('sends JoinTournament (98) alone (team -1, no mod hook) and reads back joined', async () => {
     const s = server({ tournament: BASE, myState: null, onJoin: 1 });
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
     const p = payload(await confirmed('warapp_join_tournament', { tournament_id: TID }));
@@ -337,7 +337,7 @@ describe('warapp_join_tournament (#636)', () => {
 });
 
 describe('warapp_decline_tournament (#636)', () => {
-  it('sends DeclineTournament (100) and reads back declined', async () => {
+  it('sends DeclineTournament (101) and reads back declined', async () => {
     const s = server({ tournament: BASE, myState: 0, onDecline: 2 });
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
     const preview = payload(await h.call('warapp_decline_tournament', { tournament_id: TID }));
@@ -405,7 +405,7 @@ describe('warapp_set_favorite_tournament (#636)', () => {
     expect(t.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
   });
 
-  it('sends SetFavoriteTournament (332) and reads it back', async () => {
+  it('sends SetFavoriteTournament (334) and reads it back', async () => {
     const s = server({ tournament: BASE, myState: 1, favorites: { names: [[3, 'Won it']], favs: [] } });
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
     const p = payload(await confirmed('warapp_set_favorite_tournament', { tournament_id: 3, favorite: true }));

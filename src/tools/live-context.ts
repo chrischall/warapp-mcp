@@ -449,8 +449,8 @@ export async function loadLiveTerritories(ctx: LiveContext, game: Game): Promise
   return (await loadLiveGame(ctx, game)).territories;
 }
 
-/** The issue tracking the move to the client war.app now serves (protocol 244), named in the window-closed error. */
-export const PROTOCOL_UPDATE_ISSUE = 'https://github.com/chrischall/warapp-mcp/issues/626';
+/** Where a build of this server that speaks war.app's newer client is published, named while a stand-in decodes and once its window closes. */
+const SERVER_RELEASES = 'https://github.com/chrischall/warapp-mcp/releases';
 
 /**
  * One line for a tool's warnings while a stand-in decodes: war.app ships a client this server cannot read
@@ -461,7 +461,7 @@ export function standInLine(w: StandInWindow | undefined): string | undefined {
   return (
     `war.app ships a client this server cannot read yet (${w.refusedVersion}), so the client build ${w.version}, ` +
     `which war.app still answers, stands in and decodes the board (since ${w.since}). Boards still decode exactly; ` +
-    `war.app may stop answering the old build at any time, and this server then needs its update (#340, ${PROTOCOL_UPDATE_ISSUE}).`
+    `war.app may stop answering the old build at any time, and this server then needs its update (#340, ${SERVER_RELEASES}).`
   );
 }
 
@@ -487,7 +487,7 @@ export class StandInClosedError extends McpToolError {
         'the old client is no longer accepted, so this server needs the protocol update (#340).',
       {
         kind: 'unknown',
-        hint: `The old client is no longer accepted: this server needs the protocol update (${PROTOCOL_UPDATE_ISSUE}). Play in the war.app web client until then.`,
+        hint: `The old client is no longer accepted: this server needs the protocol update (${SERVER_RELEASES}). Play in the war.app web client until then.`,
         cause,
       },
     );

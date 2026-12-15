@@ -12,11 +12,11 @@ export const FRIENDS_BUNDLE = [
   REQUIRED_HELPER_DEFS,
   'function Ffr(){}function Fpi(){}function Fcp(){}function Fco(){}',
   'W["warlight.shared.GetFriendsReturn"]=Ffr;',
-  'Ffr.Ha=function(a,b,d){null==d&&(d=244);return Ffr.rd(a,d)};',
+  'Ffr.Ha=function(a,b,d){null==d&&(d=245);return Ffr.rd(a,d)};',
   'Ffr.rd=function(a,b){var d=new Ffr,e=a.Ua()?P.Sd(a,function(){return a.Ua()?Fpi.Ha(a,d,b):null}):null;' +
     'd.l1=e;d.l2=P.Td(a);return d};',
   'W["warlight.shared.PlayerInfo"]=Fpi;',
-  'Fpi.Ha=function(a,b,d){null==d&&(d=244);return Fpi.rd(a,d)};',
+  'Fpi.Ha=function(a,b,d){null==d&&(d=245);return Fpi.rd(a,d)};',
   'Fpi.rd=function(a,b){var d=new Fpi;d.g0=P.Ya(a);d.g1=P.Ya(a);d.g2=a.Ua()?Fcp.Ha(a,d,b):null;' +
     'd.g3=a.Ua()?Fco.Ha(a,d,b):null;d.g4=a.Ua()?P.Ya(a):null;d.g5=P.Yc(a);d.g6=P.Yc(a);' +
     'd.g7=a.Ua()?P.Td(a):null;d.g8=P.Ya(a);d.g9=P.wc(a);d.h0=P.Td(a);d.h1=P.Ya(a);d.h2=P.Ya(a);' +

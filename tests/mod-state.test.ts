@@ -70,9 +70,9 @@ describe('modTableView', () => {
   });
 });
 
-describe('GetGameSettings (49) request', () => {
+describe('GetGameSettings (50) request', () => {
   it('takes no auth block and writes only the game id', () => {
-    expect(Method.GetGameSettings).toBe(49);
+    expect(Method.GetGameSettings).toBe(50);
     expect(methodTakesAuth(Method.GetGameSettings)).toBe(false);
     const w = new Writer();
     writeGetGameSettingsParams(w, 12345678);

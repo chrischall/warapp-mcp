@@ -1,4 +1,4 @@
-// The web client's GameRefresh (40) as the tools ask it: the details only (`requestGameDetails`) or the chat only
+// The web client's GameRefresh (41) as the tools ask it: the details only (`requestGameDetails`) or the chat only
 // (`requestGameChat`). One read-only tool
 // call can need the details several times (a mod game's plan: the pending-surrender check, Diplomacy 2 and the mods
 // view), so within a call scope (`inCallScope`) the details of a game are asked once and every reader decodes its own

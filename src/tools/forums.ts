@@ -1,11 +1,11 @@
 // War.app forums (#640): the public forums, group forums and their threads, through the web-client protocol.
 //
-// Reads (read-only, hosted too): warapp_list_forums (GetForums 189), warapp_forum_threads (GetForumThreads 199, SearchForum
-// 201 with a query, GetGroupForumThreads 354 with a group) and warapp_get_forum_thread (GetDiscussion 198 — a forum
+// Reads (read-only, hosted too): warapp_list_forums (GetForums 190), warapp_forum_threads (GetForumThreads 201, SearchForum
+// 201 with a query, GetGroupForumThreads 356 with a group) and warapp_get_forum_thread (GetDiscussion 200 — a forum
 // thread is a Discussion, read by src/mail.ts's reader — with each post's votes).
 //
-// Writes (confirm-gated): warapp_create_forum_thread (CreateForumThread 190), warapp_reply_forum_thread (CreatePost 196,
-// the mail reply's writer), warapp_vote_forum_post (ForumVote 204) and warapp_watch_forum_thread (WatchForumThread 328).
+// Writes (confirm-gated): warapp_create_forum_thread (CreateForumThread 191), warapp_reply_forum_thread (CreatePost 198,
+// the mail reply's writer), warapp_vote_forum_post (ForumVote 206) and warapp_watch_forum_thread (WatchForumThread 330).
 // The two that post text follow warapp_send_chat's automated-chat rule (WARAPP_CHAT_AUTOMATION, src/chat-automation.ts).
 // A vote posts no text (others see its count); watching reaches no other player. Every layout is read from the 6.09
 // bundle, UNVERIFIED live.

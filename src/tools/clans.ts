@@ -1,5 +1,5 @@
-// The clan reads (#639): warapp_list_clans (GetClans 208 / GetOpenClans 226), warapp_get_clan (GetClan 211),
-// warapp_get_clan_wars (GetClanWars 324 / GetClanWar 313) and warapp_get_clan_war_games (GetClanWarGames 316).
+// The clan reads (#639): warapp_list_clans (GetClans 210 / GetOpenClans 228), warapp_get_clan (GetClan 213),
+// warapp_get_clan_wars (GetClanWars 326 / GetClanWar 315) and warapp_get_clan_war_games (GetClanWarGames 318).
 // Read-only; read from the 6.09 client bundle, UNVERIFIED live (docs/WEB-PROTOCOL.md, "Clans").
 //
 // The parsers (src/clans.ts) project an allowlist: a member is an id, a name, a level, a clan title and a manager

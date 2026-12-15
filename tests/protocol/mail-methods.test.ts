@@ -10,6 +10,7 @@ import {
   writeCreatePrivateDiscussionParams,
   writeDeletePrivateDiscussionParams,
   writeGetDiscussionParams,
+  writeMarkPrivateDiscussionUnreadParams,
   writeSearchPrivateDiscussionsParams,
 } from '../../src/protocol/methods.js';
 import { methodTakesAuth } from '../../src/protocol/rpc.js';
@@ -20,17 +21,18 @@ const hex = (write: (w: Writer) => void) => {
   return toHex(w.bytes()).toUpperCase();
 };
 
-describe('private mail methods (protocol 244)', () => {
-  it('have the 6.09 method-table ids and take the auth block', () => {
+describe('private mail methods (protocol 245)', () => {
+  it('have the 6.10 method-table ids and take the auth block', () => {
     expect(Method).toMatchObject({
-      CreatePrivateDiscussion: 191,
-      AddPlayersToPrivateDiscussion: 192,
-      DeletePrivateDiscussion: 193,
-      SearchPrivateDiscussions: 194,
-      CreatePost: 196,
-      GetDiscussion: 198,
+      CreatePrivateDiscussion: 192,
+      AddPlayersToPrivateDiscussion: 193,
+      DeletePrivateDiscussion: 194,
+      MarkPrivateDiscussionUnread: 195,
+      SearchPrivateDiscussions: 196,
+      CreatePost: 198,
+      GetDiscussion: 200,
     });
-    for (const id of [191, 192, 193, 194, 196, 198]) {
+    for (const id of [192, 193, 194, 195, 196, 198, 200]) {
       expect(methodName(id)).toBeDefined();
       expect(methodTakesAuth(id)).toBe(true);
     }
@@ -68,6 +70,11 @@ describe('private mail methods (protocol 244)', () => {
   it('DeletePrivateDiscussion: the thread id, then the restore-on-reply bool (golden)', () => {
     expect(hex((w) => writeDeletePrivateDiscussionParams(w, 3, true))).toBe('03000000' + '01');
     expect(hex((w) => writeDeletePrivateDiscussionParams(w, 3, false))).toBe('03000000' + '00');
+  });
+
+  it('MarkPrivateDiscussionUnread (6.10): the thread id alone (golden)', () => {
+    expect(hex((w) => writeMarkPrivateDiscussionUnreadParams(w, 9100))).toBe('8C230000');
+    expect(() => hex((w) => writeMarkPrivateDiscussionUnreadParams(w, 0))).toThrow(RangeError);
   });
 
   it('SearchPrivateDiscussions: one player id (golden)', () => {

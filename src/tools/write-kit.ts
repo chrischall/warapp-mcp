@@ -39,6 +39,7 @@
 //   warapp_dismiss_notification  dismissed → confirmed; unconfirmed; unknown (no confirm step: defineUngatedWrite)
 //   warapp_delete_notification   deleted → confirmed; unconfirmed (also after a refusal past the
 //                         first id); unknown
+//   warapp_mark_mail_unread marked_unread → accepted (never read back); unknown
 //   warapp_mark_chat_read read → confirmed; unconfirmed; unknown (no confirm step: defineUngatedWrite)
 //   warapp_nudge_player   nudged → accepted (nothing to read back); unknown
 //   warapp_join_ladder    joined → confirmed; unconfirmed; unknown

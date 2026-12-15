@@ -1,5 +1,5 @@
 // #630–#632: the end-of-game calls beside Surrender and AcceptSurrender. Each layout is read from the
-// client bundle's writer (protocol 244), UNVERIFIED live; the vectors use synthetic ids.
+// client bundle's writer (protocol 245), UNVERIFIED live; the vectors use synthetic ids.
 import { describe, expect, it } from 'vitest';
 import { toHex, Writer } from '../../src/protocol/codec.js';
 import {
@@ -18,11 +18,11 @@ const hex = (write: (w: Writer) => void) => {
   return toHex(w.bytes());
 };
 
-describe('TeamSurrender, VoteToEndGame and BootPlayer (methods 70–72)', () => {
+describe('TeamSurrender, VoteToEndGame and BootPlayer (methods 71–73)', () => {
   it('have the client method-table ids and take the auth block', () => {
-    expect([Method.TeamSurrender, Method.VoteToEndGame, Method.BootPlayer]).toEqual([70, 71, 72]);
-    expect([methodName(70), methodName(71), methodName(72)]).toEqual(['TeamSurrender', 'VoteToEndGame', 'BootPlayer']);
-    for (const m of [70, 71, 72]) expect(methodTakesAuth(m)).toBe(true);
+    expect([Method.TeamSurrender, Method.VoteToEndGame, Method.BootPlayer]).toEqual([71, 72, 73]);
+    expect([methodName(71), methodName(72), methodName(73)]).toEqual(['TeamSurrender', 'VoteToEndGame', 'BootPlayer']);
+    for (const m of [71, 72, 73]) expect(methodTakesAuth(m)).toBe(true);
   });
 
   // TeamSurrender: the int32 game id, then the action as a one-byte enum (0 propose, 1 accept, 2 decline,

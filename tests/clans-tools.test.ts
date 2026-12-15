@@ -372,7 +372,7 @@ describe('warapp_leave_clan (#639)', () => {
     expect((await tool('warapp_leave_clan')).annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
   });
 
-  it('sends RemoveFromClan (219) with my own in-game id, confirmed once off the members', async () => {
+  it('sends RemoveFromClan (221) with my own in-game id, confirmed once off the members', async () => {
     const s = server([mine, mine, page()]);
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
     const p = payload(await confirmed('warapp_leave_clan', { clan_id: 21 }));

@@ -305,7 +305,7 @@ describe('malformed input', () => {
 });
 
 describe('encodeRequest golden vectors', () => {
-  // header: uint16 244 | int32 preamble 1514664249 | int32 msgNum | int32 method
+  // header: uint16 245 | int32 preamble 1514664249 | int32 msgNum | int32 method
   // extras up: dict present (01) + count 0 | "v6.07.0.1" | ZR 0 | YL 0 | fDb no-date | kFa no-date | platform 0
   const EXTRAS_HEX =
     '01' +
@@ -327,7 +327,7 @@ describe('encodeRequest golden vectors', () => {
       email: null,
       params: (w) => writeGetMapDetailsParams(w, 39905),
     });
-    const expected = 'f400' + '39f1475a' + '01000000' + '4b000000' + EXTRAS_HEX + 'e19b0000';
+    const expected = 'f500' + '39f1475a' + '01000000' + '4c000000' + EXTRAS_HEX + 'e19b0000';
     expect(toHex(bytes)).toBe(expected.toUpperCase());
   });
 
@@ -340,10 +340,10 @@ describe('encodeRequest golden vectors', () => {
       params: (w) => writeGetTerritoryPicksParams(w, 1234, 1000),
     });
     const expected =
-      'f400' +
+      'f500' +
       '39f1475a' +
       '07000000' +
-      '51000000' +
+      '52000000' +
       EXTRAS_HEX +
       '01' + // auth present
       '04' + // auth tag
@@ -374,7 +374,7 @@ describe('encodeRequest golden vectors', () => {
       version: 243,
     });
     const req = decodeRequest(bytes, { hasAuth: true });
-    expect(req).toMatchObject({ version: 243, reply: false, msgNum: 9, method: 81, extras, email: 'test@example.com' });
+    expect(req).toMatchObject({ version: 243, reply: false, msgNum: 9, method: 82, extras, email: 'test@example.com' });
     expect([req.body.int32(), req.body.int32(), req.body.remaining]).toEqual([5, 6, 0]);
 
     const noAuth = decodeRequest(encodeRequest({ method: 73, msgNum: 1, extras: { ...extras, dict: null }, email: null }), {
@@ -430,7 +430,7 @@ const EXTRAS_DOWN: ExtrasDown = {
 describe('decodeReplyEnvelope', () => {
   it('decodes a hand-built picks reply without extras', () => {
     // header (reply bit set) | 00 no extras | 00 kind | 01 present | list [3, 9]
-    const h = 'f380' + '39f1475a' + '07000000' + '51000000' + '00' + '00' + '01' + '02000000' + '03000000' + '09000000';
+    const h = 'f380' + '39f1475a' + '07000000' + '52000000' + '00' + '00' + '01' + '02000000' + '03000000' + '09000000';
     const env = decodeReplyEnvelope(fromHex(h));
     expect(env).toMatchObject({ version: 243, method: Method.GetTerritoryPicks, msgNum: 7 });
     expect(env.extrasDown).toBeUndefined();
@@ -486,99 +486,100 @@ describe('methods', () => {
       GetFriends: 0,
       Nudge: 8,
       GetOpenGames: 10,
-      CreateGame: 33,
-      GetGameDetails: 39,
-      GameRefresh: 40,
-      GetLatestGameInfo: 41,
-      SendChat: 43,
-      RegisterChatView: 44,
-      RetrieveChat: 45,
-      RetrievePrivateMessageHistory: 46,
-      RetrieveGameGroupMessageHistory: 47,
-      GetGameSettings: 49,
-      GetMyGames: 51,
-      AcceptGame: 61,
-      AcceptOpenSeat: 62,
-      AcceptOpenAutoGame: 63,
-      GetOpenAutoGame: 64,
-      DeclineGame: 65,
-      Surrender: 68,
-      AcceptSurrender: 69,
-      TeamSurrender: 70,
-      VoteToEndGame: 71,
-      BootPlayer: 72,
-      GetMapDetails: 75,
-      SendOrders: 76,
-      SendInProgressOrders: 77,
-      SendTerritoryPicks: 78,
-      SendInProgressPicks: 79,
-      BeginFirstTurn: 80,
-      GetTerritoryPicks: 81,
-      UnCommit: 82,
-      GetTurns: 83,
-      GetEndGameWindowData: 85,
-      JoinLadder: 160,
-      LeaveLadder: 161,
-      GetLadderSeasons: 162,
-      GetLadderSeason: 163,
-      GetLadderPlayers: 164,
-      GetLadderGames: 165,
-      GetLadderPlayer: 166,
-      GetMyTournaments: 90,
-      GetOpenTournaments: 95,
-      JoinTournament: 97,
-      GetTournamentChat: 99,
-      DeclineTournament: 100,
-      GetTournamentDetails: 104,
-      CreatePrivateDiscussion: 191,
-      AddPlayersToPrivateDiscussion: 192,
-      DeletePrivateDiscussion: 193,
-      SearchPrivateDiscussions: 194,
-      CreatePost: 196,
-      GetDiscussion: 198,
-      GetTemplates: 134,
-      GetTemplatesByID: 135,
-      GetTemplate: 138,
-      GetClans: 208,
-      GetClan: 211,
-      AcceptClanInvite: 216,
-      RejectClanInvite: 217,
-      RemoveFromClan: 219,
-      GetOpenClans: 226,
-      JoinOpenClan: 227,
-      GetForums: 189,
-      CreateForumThread: 190,
-      GetForumThreads: 199,
-      SearchForum: 201,
-      ForumVote: 204,
-      WatchForumThread: 328,
-      GetGroupForumThreads: 354,
-      CreateGameGroup: 356,
-      Subscribe: 243,
-      GetGameByInviteCode: 295,
-      GetFreeModGameStatus: 266,
-      CreateGameInviteCode: 294,
-      GameUpdated: 246,
-      GetClanWar: 313,
-      GetClanWarGames: 316,
-      GetClanWars: 324,
-      GetQuickmatchSettings: 268,
-      SetQuickmatchSettings: 269,
-      GetQuickmatchTemplates: 271,
-      GetQuickmatchTemplateVotes: 272,
-      SetQuickmatchTemplateVotes: 274,
-      GetTemplateLengths: 276,
-      GetQuickmatchLeaderboards: 280,
-      GetInAppNotifications: 325,
-      DeleteInAppNotification: 326,
-      AcknowledgeInAppNotifications: 327,
-      SetReaction: 287,
-      GetLadderStats: 333,
-      GetFavoriteTournaments: 331,
-      SetFavoriteTournament: 332,
+      CreateGame: 34,
+      GetGameDetails: 40,
+      GameRefresh: 41,
+      GetLatestGameInfo: 42,
+      SendChat: 44,
+      RegisterChatView: 45,
+      RetrieveChat: 46,
+      RetrievePrivateMessageHistory: 47,
+      RetrieveGameGroupMessageHistory: 48,
+      GetGameSettings: 50,
+      GetMyGames: 52,
+      AcceptGame: 62,
+      AcceptOpenSeat: 63,
+      AcceptOpenAutoGame: 64,
+      GetOpenAutoGame: 65,
+      DeclineGame: 66,
+      Surrender: 69,
+      AcceptSurrender: 70,
+      TeamSurrender: 71,
+      VoteToEndGame: 72,
+      BootPlayer: 73,
+      GetMapDetails: 76,
+      SendOrders: 77,
+      SendInProgressOrders: 78,
+      SendTerritoryPicks: 79,
+      SendInProgressPicks: 80,
+      BeginFirstTurn: 81,
+      GetTerritoryPicks: 82,
+      UnCommit: 83,
+      GetTurns: 84,
+      GetEndGameWindowData: 86,
+      JoinLadder: 161,
+      LeaveLadder: 162,
+      GetLadderSeasons: 163,
+      GetLadderSeason: 164,
+      GetLadderPlayers: 165,
+      GetLadderGames: 166,
+      GetLadderPlayer: 167,
+      GetMyTournaments: 91,
+      GetOpenTournaments: 96,
+      JoinTournament: 98,
+      GetTournamentChat: 100,
+      DeclineTournament: 101,
+      GetTournamentDetails: 105,
+      CreatePrivateDiscussion: 192,
+      AddPlayersToPrivateDiscussion: 193,
+      DeletePrivateDiscussion: 194,
+      MarkPrivateDiscussionUnread: 195,
+      SearchPrivateDiscussions: 196,
+      CreatePost: 198,
+      GetDiscussion: 200,
+      GetTemplates: 135,
+      GetTemplatesByID: 136,
+      GetTemplate: 139,
+      GetClans: 210,
+      GetClan: 213,
+      AcceptClanInvite: 218,
+      RejectClanInvite: 219,
+      RemoveFromClan: 221,
+      GetOpenClans: 228,
+      JoinOpenClan: 229,
+      GetForums: 190,
+      CreateForumThread: 191,
+      GetForumThreads: 201,
+      SearchForum: 203,
+      ForumVote: 206,
+      WatchForumThread: 330,
+      GetGroupForumThreads: 356,
+      CreateGameGroup: 358,
+      Subscribe: 245,
+      GetGameByInviteCode: 297,
+      GetFreeModGameStatus: 268,
+      CreateGameInviteCode: 296,
+      GameUpdated: 248,
+      GetClanWar: 315,
+      GetClanWarGames: 318,
+      GetClanWars: 326,
+      GetQuickmatchSettings: 270,
+      SetQuickmatchSettings: 271,
+      GetQuickmatchTemplates: 273,
+      GetQuickmatchTemplateVotes: 274,
+      SetQuickmatchTemplateVotes: 276,
+      GetTemplateLengths: 278,
+      GetQuickmatchLeaderboards: 282,
+      GetInAppNotifications: 327,
+      DeleteInAppNotification: 328,
+      AcknowledgeInAppNotifications: 329,
+      SetReaction: 289,
+      GetLadderStats: 335,
+      GetFavoriteTournaments: 333,
+      SetFavoriteTournament: 334,
     });
-    expect(methodName(41)).toBe('GetLatestGameInfo');
-    expect(methodName(42)).toBeUndefined();
+    expect(methodName(42)).toBe('GetLatestGameInfo');
+    expect(methodName(43)).toBeUndefined();
   });
 
   it('encodes a Deploy order (unverified)', () => {

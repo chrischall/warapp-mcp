@@ -1,6 +1,6 @@
 // Chat reactions and shared images (#634): warapp_get_chat and warapp_chat_inbox report each message's images and
 // reactions (other players' words, delimited), and warapp_react_to_message adds or removes my reaction with
-// SetReaction (287), confirm-gated. Synthetic ids, names and messages only; nothing reaches war.app.
+// SetReaction (289), confirm-gated. Synthetic ids, names and messages only; nothing reaches war.app.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';

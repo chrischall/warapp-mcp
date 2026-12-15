@@ -1,5 +1,5 @@
 // warapp_boot_player (#632): boot a player who has run past the game's direct-boot time with the web
-// client's BootPlayer (72), gated on the user's confirmation. The encoder is read from the client bundle
+// client's BootPlayer (73), gated on the user's confirmation. The encoder is read from the client bundle
 // and golden-pinned, UNVERIFIED live (docs/WEB-PROTOCOL.md "Booting a player").
 //
 // The plan refuses until the boot time has passed: GameFeed's `DirectBoot` minutes against how long the

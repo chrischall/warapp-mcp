@@ -1,5 +1,5 @@
 // warapp_team_surrender (#630): propose that my whole team surrenders, accept or decline a teammate's
-// proposal, or withdraw my own, with the web client's TeamSurrender (70), gated on the user's
+// proposal, or withdraw my own, with the web client's TeamSurrender (71), gated on the user's
 // confirmation. The encoder is read from the client bundle and golden-pinned, UNVERIFIED live
 // (docs/WEB-PROTOCOL.md "Team surrender").
 //

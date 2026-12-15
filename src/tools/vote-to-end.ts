@@ -1,5 +1,5 @@
 // warapp_vote_to_end (#631): vote to end a war.app game, or take the vote back, with the web client's
-// VoteToEndGame (71), gated on the user's confirmation. The encoder is read from the client bundle and
+// VoteToEndGame (72), gated on the user's confirmation. The encoder is read from the client bundle and
 // golden-pinned, UNVERIFIED live (docs/WEB-PROTOCOL.md "Votes to end the game").
 //
 // The votes live only in the game details: GameWL's last field, a dict of in-game id → the time each voted.

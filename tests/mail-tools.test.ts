@@ -136,6 +136,10 @@ function mailServer(
         if (t && opts.addWorks !== false) t = { ...t, players: [...t.players, ...players] };
         return { body: () => {} };
       }
+      case Method.MarkPrivateDiscussionUnread: {
+        sent.push({ method: req.method, detail: { id: r.int32(), left: r.remaining } });
+        return opts.reply ?? { body: () => {} };
+      }
       case Method.DeletePrivateDiscussion: {
         const id = r.int32();
         const restore = r.bool();
@@ -162,7 +166,7 @@ describe('mail tools are registered as reads and gated writes', () => {
     const tools = (await h.harness.client.listTools()).tools;
     const get = (n: string) => tools.find((t) => t.name === n)!;
     for (const n of ['warapp_mail_inbox', 'warapp_get_mail_thread']) expect(get(n).annotations?.readOnlyHint, n).toBe(true);
-    for (const n of ['warapp_reply_mail', 'warapp_create_mail', 'warapp_add_mail_players', 'warapp_delete_mail']) {
+    for (const n of ['warapp_reply_mail', 'warapp_create_mail', 'warapp_add_mail_players', 'warapp_delete_mail', 'warapp_mark_mail_unread']) {
       expect(get(n).annotations?.readOnlyHint, n).toBe(false);
       expect(get(n).description, n).toMatch(/UNVERIFIED live/);
     }
@@ -392,6 +396,39 @@ describe('warapp_delete_mail', () => {
     const r = await confirmed('warapp_delete_mail', { discussion_id: 9100 });
     expect(s.writes()[0]!.detail).toEqual({ id: 9100, restore: true });
     expect(r).toMatchObject({ status: 'deleted', outcome: 'accepted' });
+  });
+});
+
+describe('warapp_mark_mail_unread (client 6.10)', () => {
+  it('marks the thread unread after the confirm, and never reads it again (that could mark it read)', async () => {
+    const s = mailServer();
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const r = await confirmed('warapp_mark_mail_unread', { discussion_id: 9100 });
+    expect(s.writes()).toEqual([{ method: Method.MarkPrivateDiscussionUnread, detail: { id: 9100, left: 0 } }]);
+    expect(s.sent.at(-1)!.method).toBe(Method.MarkPrivateDiscussionUnread);
+    expect(r).toMatchObject({ status: 'marked_unread', outcome: 'accepted', thread: { id: 9100 } });
+  });
+
+  it('refuses a thread I am not in, or a forum thread, before any write', async () => {
+    for (const over of [{ players: [BOB] }, { type: 2 }] as Partial<SyntheticThread>[]) {
+      const s = mailServer({ thread: thread(over) });
+      h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+      const res = await h.call('warapp_mark_mail_unread', { discussion_id: 9100 });
+      expect(res.isError).toBe(true);
+      expect(s.writes()).toEqual([]);
+      await h.harness.close();
+      h = undefined;
+    }
+  });
+
+  it('a refusal throws in the client words', async () => {
+    const s = mailServer({ reply: { error: { code: 428, message: null } } });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const args = { discussion_id: 9100 };
+    const preview = payload(await h.call('warapp_mark_mail_unread', args));
+    const res = await h.call('warapp_mark_mail_unread', { ...args, confirmToken: preview.confirmToken });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res)).toMatch(/does not exist/);
   });
 });
 

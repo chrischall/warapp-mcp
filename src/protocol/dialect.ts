@@ -417,6 +417,24 @@ export function bundleProtocol(src: string): number | undefined {
   return n >= 3 ? best : undefined;
 }
 
+/**
+ * The static every class's reader is called (`Lg.Ha=function(a,b,d){null==d&&(d=244);…}`): the name
+ * most three-argument statics that default a protocol version have. It was `Ha` in every build until
+ * 6.10, which calls it `Ka`. `undefined` when too few definitions say (a synthetic bundle). A build
+ * that names it after a prototype key is refused (`DialectError`).
+ */
+export function bundleReader(src: string): string | undefined {
+  const counts = new Map<string, number>();
+  for (const m of src.matchAll(
+    /(?<![\w$.])[\w$]+\.([\w$]+)\s*=\s*function\([\w$]+,[\w$]+,([\w$]+)\)\s*\{\s*null==\2&&\(\2=\d{3}\)/g,
+  )) {
+    counts.set(m[1]!, (counts.get(m[1]!) ?? 0) + 1);
+  }
+  let best: string | undefined;
+  for (const [name, n] of counts) if (n >= 3 && (best === undefined || n > counts.get(best)!)) best = name;
+  return best === undefined ? undefined : allowed(best, "its classes' reader");
+}
+
 /** `name`, refused when it is one of {@link FORBIDDEN_NAMES}. */
 function allowed(name: string, what: string): string {
   if (FORBIDDEN_NAMES.has(name)) throw new DialectError('forbidden', `the bundle names ${what} ${JSON.stringify(name)}`);

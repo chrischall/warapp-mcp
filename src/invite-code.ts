@@ -1,4 +1,4 @@
-// Game invite codes (#633): the reply of GetGameByInviteCode (295), a `warlight.shared.GameInviteCode`, decoded by
+// Game invite codes (#633): the reply of GetGameByInviteCode (297), a `warlight.shared.GameInviteCode`, decoded by
 // the client bundle's own reader by type name and its fields by read order (docs/WEB-PROTOCOL.md "Invitations and
 // invite codes"). READ FROM THE BUNDLE, UNVERIFIED live.
 //

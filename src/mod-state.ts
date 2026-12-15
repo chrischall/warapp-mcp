@@ -2,15 +2,15 @@
 // posts in a turn. Nothing here branches on a mod id; what one mod means is src/known-mods.ts (data) and, for the one
 // mod whose rules the planner models, src/mod-alliances.ts.
 //
-// Where each piece lives (read from the client bundle, protocol 244):
-//   - The stored data (`Mod.PublicGameData`, my `Mod.PlayerGameData`): GameRefresh (40) asked with `nonChat` answers
+// Where each piece lives (read from the client bundle, protocol 244; unchanged in 245):
+//   - The stored data (`Mod.PublicGameData`, my `Mod.PlayerGameData`): GameRefresh (41) asked with `nonChat` answers
 //     `GameDetailsAndChat`, whose fourth field (0-based 3) is MY player data of each mod and whose game (`GameWL`,
 //     field 1) carries every mod's public data at field 8 — each a dict of mod id → the client's mod-table XML
 //     (src/mod-data.ts). Location and format VERIFIED live 2026-11-23 on a lobby (mod 336's table).
 //   - The settings (`Mod.Settings`, the host's configuration): NOT in the game details. The client builds a mod's
 //     `Mod.Settings` from the game's settings (`warlight.shared.GameSettings`), whose mods are a dict of mod id →
 //     `warlight.shared.mods.ModGame` { ModID, SettingsSerialized }; `SettingsSerialized` is the same mod-table XML
-//     (`<Root/>` when the host saved none). GetGameSettings (49) answers that record for a game id and, as the client
+//     (`<Root/>` when the host saved none). GetGameSettings (50) answers that record for a game id and, as the client
 //     writes it, takes no auth block. The GameSettings reader reads a type byte, then 80 fields: its own 17, the start
 //     settings' 4, then the 59 settings every template shares (src/templates.ts SETTINGS_FIELDS), the mods 38th of those
 //     — 58 in all. Checked OFFLINE ONLY: a synthetic reply in that layout decodes to the last byte through the cached

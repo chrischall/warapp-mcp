@@ -1,5 +1,5 @@
-// War.app tournaments (#636), through the web-client protocol: the replies of GetOpenTournaments (95), GetMyTournaments
-// (90), GetTournamentDetails (104) and GetFavoriteTournaments (331), decoded by the client bundle's own readers by
+// War.app tournaments (#636), through the web-client protocol: the replies of GetOpenTournaments (96), GetMyTournaments
+// (90), GetTournamentDetails (105) and GetFavoriteTournaments (333), decoded by the client bundle's own readers by
 // registered type name, fields by read order and checked by type and count — never by their minified names
 // (docs/WEB-PROTOCOL.md, "Tournaments"). Every layout is read from the 6.09 bundle, UNVERIFIED live.
 //

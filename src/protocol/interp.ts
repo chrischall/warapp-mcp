@@ -97,6 +97,7 @@ import {
 import { PROTOCOL_VERSION, ProtocolError, Reader } from './codec.js';
 import {
   bundleProtocol,
+  bundleReader,
   DialectError,
   deriveDialect,
   FORBIDDEN_NAMES,
@@ -139,24 +140,46 @@ interface ParsedBundle {
   typeNameOf: Map<string, string>;
   /** Registered type name → minified class var. */
   varOf: Map<string, string>;
+  /** Minified class var → where its first registration sits in `src`. */
+  registeredAt: Map<string, number>;
 }
 
 /**
- * A `W["<type name>"]=<var>;` registration. The minifier wraps long lines, and a wrap can fall right
- * after the `=` (the real bundle has CRLF there, e.g. for `GameMessage`), so whitespace is allowed
- * around it.
+ * A `W["<type name>"]=<var>;` registration: table, type name, class var. The table's own name is the
+ * minifier's and changes with a build (`W` until 6.09, `X` in 6.10), so it is found, not assumed. The
+ * minifier wraps long lines, and a wrap can fall right after the `=` (the real bundle has CRLF there,
+ * e.g. for `GameMessage`), so whitespace is allowed around it.
  */
-const REGISTRATION = /W\["([\w.$]+)"\]\s*=\s*([\w$]+)\s*;/g;
+const REGISTRATION = /(?<![\w$.])([\w$]+)\["([\w.$]+)"\]\s*=\s*([\w$]+)\s*;/g;
 
-/** Index the `W["<type name>"]=<var>;` registrations of a bundle. */
+/** A registration of a class in a package (`a.b.C`): what tells the registry table from any other keyed object. */
+const PACKAGED_REGISTRATION = /(?<![\w$.])[\w$]+\["[\w$]+(?:\.[\w$]+)+"\]\s*=\s*[\w$]+\s*;/;
+
+/** Whether `src` registers any class the way a client bundle does: the content check of a download. */
+export const registersClasses = (src: string): boolean => PACKAGED_REGISTRATION.test(src);
+
+/**
+ * Index the registrations of a bundle (`W["<type name>"]=<var>;`). The registry table is the object
+ * given the most packaged type names; a tie goes to the one seen first.
+ */
 export function parseBundle(src: string): ParsedBundle {
+  const all = [...src.matchAll(REGISTRATION)];
+  const packaged = new Map<string, number>();
+  for (const m of all) if (m[2]!.includes('.')) packaged.set(m[1]!, (packaged.get(m[1]!) ?? 0) + 1);
+  let table: string | undefined;
+  for (const [name, n] of packaged) if (table === undefined || n > packaged.get(table)!) table = name;
   const typeNameOf = new Map<string, string>();
   const varOf = new Map<string, string>();
-  for (const m of src.matchAll(REGISTRATION)) {
-    if (!typeNameOf.has(m[2]!)) typeNameOf.set(m[2]!, m[1]!);
-    if (!varOf.has(m[1]!)) varOf.set(m[1]!, m[2]!);
+  const registeredAt = new Map<string, number>();
+  for (const m of all) {
+    if (m[1] !== table) continue;
+    if (!typeNameOf.has(m[3]!)) {
+      typeNameOf.set(m[3]!, m[2]!);
+      registeredAt.set(m[3]!, m.index);
+    }
+    if (!varOf.has(m[2]!)) varOf.set(m[2]!, m[3]!);
   }
-  return { src, typeNameOf, varOf };
+  return { src, typeNameOf, varOf, registeredAt };
 }
 
 /** A decoded object: its fields plus the registered type name. */
@@ -358,6 +381,9 @@ export const DEFAULT_DIALECT: Dialect = dialectFrom(V607_NAMES);
 
 /** The Serializer roles every board count, flag and unit count is read through (see {@link REQUIRED_HELPERS}). */
 const REQUIRED_ROLES: readonly StaticRole[] = ['int32', 'bool', 'u8'];
+
+/** Every class's reader static when a bundle does not say (the tests' mini-bundles): its name in every build to 6.09. */
+const DEFAULT_READER = 'Ha';
 
 /** The class whose statics are the reader helpers (`P.Ya(a)`) in the built-in dialect, checked by `verifyDialect`. */
 export const READER_HELPERS = 'P';
@@ -711,7 +737,7 @@ interface ResolvedFn {
 interface Definitions {
   /** `Cls.fn` → offsets of each `function` assigned to it, in source order. */
   statics: Map<string, number[]>;
-  /** `Cls` → offset of its first `function Cls(`. */
+  /** `Cls` → offset of its constructor: the last `function Cls(` before its registration, else the first. */
   ctors: Map<string, number>;
   /** `Cls` → offset of its first registration. */
   registrations: Map<string, number>;
@@ -785,6 +811,8 @@ export class BundleInterpreter {
   readonly derived: boolean;
   /** The protocol version the bundle's readers default to, when clear (`null==d&&(d=243)`). */
   readonly bundleProtocol: number | undefined;
+  /** The static each class's reader is (`Ha` until 6.09, `Ka` in 6.10): {@link bundleReader}. */
+  private readonly reader: string;
   private readonly wrappers: Set<string>;
   /** Resolved functions by `Cls.fn` / `new Cls`: a hit, `null` (no constructor) or the cached failure. */
   private readonly fnCache = new Map<string, ResolvedFn | InterpError | null>();
@@ -829,8 +857,10 @@ export class BundleInterpreter {
     // built-in v6.07 names when they cannot be, or when the caller gives a dialect (the tests' mini-bundles).
     // A bundle that names a dialect class or member after a prototype key is refused outright.
     let derived: ReturnType<typeof deriveDialect> = null;
+    let reader: string | undefined;
     try {
       derived = opts.dialect ? null : deriveDialect(bundle, { checkpoint: () => this.checkLoad() });
+      reader = bundleReader(bundle.src);
     } catch (e) {
       if (e instanceof DialectError) throw new InterpError('forbidden', e.message);
       throw e;
@@ -854,6 +884,7 @@ export class BundleInterpreter {
       this.requiredHelpers = REQUIRED_HELPERS;
       this.derived = false;
     }
+    this.reader = reader ?? DEFAULT_READER;
     this.bundleProtocol = derived ? derived.protocol : bundleProtocol(bundle.src);
     this.wrappers = new Set(this.dialect.wrappers);
   }
@@ -866,13 +897,19 @@ export class BundleInterpreter {
     throw new InterpError('unknown-class', `no class registered as ${typeNameOrVar}`);
   }
 
+  /** Whether a registered class has a reader of its own in this bundle (nothing is run or parsed). */
+  hasReader(typeName: string): boolean {
+    const cls = this.bundle.varOf.get(typeName);
+    return cls !== undefined && this.definitions().statics.has(`${cls}.${this.reader}`);
+  }
+
   /**
-   * Read one instance of a class (`<Var>.Ha(reader, null, version)`). With `budget`, the read draws on
+   * Read one instance of a class (`<Var>.Ha(reader, null, version)`, under this build's name for `Ha`). With `budget`, the read draws on
    * that shared step count (and records what it spent there) instead of a fresh one.
    */
   readClass(typeNameOrVar: string, reader: Reader, budget?: ReadBudget): unknown {
     const cls = this.resolveVar(typeNameOrVar);
-    return this.budgeted(budget, () => this.callStatic(cls, 'Ha', [reader, null, this.version]));
+    return this.budgeted(budget, () => this.callStatic(cls, this.reader, [reader, null, this.version]));
   }
 
   /**
@@ -1129,7 +1166,7 @@ export class BundleInterpreter {
     if (!fieldVar) return [];
     const out = new Set<string>();
     const seen = new Set<string>();
-    const where = `${ownerVar}.Ha`;
+    const where = `${ownerVar}.${this.reader}`;
     const visit = (fn: string, depth: number): void => {
       if (seen.has(fn) || depth > 3) return;
       seen.add(fn);
@@ -1140,12 +1177,12 @@ export class BundleInterpreter {
         return;
       }
       const charge = (n: number) => this.spend(n, where, node.start);
-      const found = fieldAssignments(node, fieldVar, charge);
+      const found = fieldAssignments(node, fieldVar, this.reader, charge);
       for (const f of found) out.add(f);
       if (!found.length) for (const next of ownStaticCalls(node, ownerVar, charge)) visit(next, depth + 1);
     };
     // Parsing a reader, and walking it, is charged to a step budget like any other entry into the bundle.
-    this.budgeted(undefined, () => visit('Ha', 0));
+    this.budgeted(undefined, () => visit(this.reader, 0));
     return [...out];
   }
 
@@ -1191,7 +1228,7 @@ export class BundleInterpreter {
    */
   private definitions(): Definitions {
     if (this.defs) return this.defs;
-    const { src, typeNameOf } = this.bundle;
+    const { src } = this.bundle;
     const statics = new Map<string, number[]>();
     // `Cls.fn = function`: the lookahead leaves `function` unconsumed, so no definition hides another.
     for (const m of src.matchAll(/(?<![\w$.])([\w$]+)\.([\w$]+)\s*=\s*(?=function\b)/g)) {
@@ -1201,12 +1238,12 @@ export class BundleInterpreter {
       if (list) list.push(at);
       else statics.set(key, [at]);
     }
+    const registrations = this.bundle.registeredAt;
     const ctors = new Map<string, number>();
-    for (const m of src.matchAll(/function ([\w$]+)\(/g)) if (!ctors.has(m[1]!)) ctors.set(m[1]!, m.index);
-    // Where each class's first registration (`W["<type name>"]=<var>;`) sits.
-    const registrations = new Map<string, number>();
-    for (const m of src.matchAll(REGISTRATION)) {
-      if (!registrations.has(m[2]!) && typeNameOf.get(m[2]!) === m[1]) registrations.set(m[2]!, m.index);
+    // The client's libraries come ahead of its own code, under names the minifier gives its classes too (some 250
+    // classes a build): a class is declared after them and before its registration.
+    for (const m of src.matchAll(/function ([\w$]+)\(/g)) {
+      if (!ctors.has(m[1]!) || m.index < (registrations.get(m[1]!) ?? 0)) ctors.set(m[1]!, m.index);
     }
     this.defs = { statics, ctors, registrations };
     return this.defs;
@@ -2019,29 +2056,29 @@ function childrenOf(n: AstNode): AstNode[] {
   return out.sort((a, b) => a.start - b.start);
 }
 
-/** Whether a node is itself a call `<cls>.Ha(…)`. */
-function isReaderCall(n: AstNode, cls: string): boolean {
+/** Whether a node is itself a call `<cls>.<reader>(…)`. */
+function isReaderCall(n: AstNode, cls: string, reader: string): boolean {
   if (n.type !== 'CallExpression') return false;
   const c = n.callee as AstNode;
   const o = c.object as AstNode | undefined;
   const p = c.property as AstNode | undefined;
-  return c.type === 'MemberExpression' && o?.type === 'Identifier' && o.name === cls && p?.name === 'Ha';
+  return c.type === 'MemberExpression' && o?.type === 'Identifier' && o.name === cls && p?.name === reader;
 }
 
 /**
- * The `this`-free member assignments (`d.f = …`) of a reader whose value comes from `<cls>.Ha`,
+ * The `this`-free member assignments (`d.f = …`) of a reader whose value comes from `<cls>.<reader>`,
  * directly or through a local (`e = a.Ua() ? Cls.Ha(a, d, b) : null; d.f = e`), in source order.
  * Whether an expression calls the reader (not counting nested functions) is worked out once per
  * node, bottom-up, so a long assignment chain is not re-walked for each of its assignments.
  */
-function fieldAssignments(fn: FunctionExpression, cls: string, charge: Charge): string[] {
+function fieldAssignments(fn: FunctionExpression, cls: string, reader: string, charge: Charge): string[] {
   const root = fn as unknown as AstNode;
   const calls = new Set<AstNode>();
   walkAst(root, charge, {
     enter: (n) => n === root || n.type !== 'FunctionExpression',
     leave: (n) => {
       if (n !== root && n.type === 'FunctionExpression') return;
-      if (isReaderCall(n, cls) || childrenOf(n).some((c) => calls.has(c))) calls.add(n);
+      if (isReaderCall(n, cls, reader) || childrenOf(n).some((c) => calls.has(c))) calls.add(n);
     },
   });
   const holds = new Set<string>();
