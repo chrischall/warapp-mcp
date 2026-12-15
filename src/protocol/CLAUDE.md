@@ -23,7 +23,10 @@ What is true of the client protocol, the bundle reader and its dialect. The repo
   path-locked; a file that does not parse is never overwritten) once a live board decodes with it, every byte read and the
   standing read (`readLatestBoard` in `src/tools/live-context.ts` → `markDecoded`, once per loaded bundle). A refused current
   client is stood in for by the recorded builds, newest first, then the pin — each only with its digest, from the cache or
-  downloaded by version; every recorded build's copy is kept on disk. The window is `<dataDir>/bundle/stand-in.json`
+  downloaded by version; every recorded build's copy is kept on disk. A current client that fails the content check
+  (`looksLikeBundle`: no `W["<type>"] = <var>;` registration, whitespace allowed as the interpreter's scan allows it) is
+  refused the same way (2026-12-15: a new build failed it and every live tool failed with it), but never cached, so it is
+  downloaded and checked again when the stand-in's window ends. The window is `<dataDir>/bundle/stand-in.json`
   (`refusedVersion`, `since`: when that client was first refused here; a newer refused client restarts it, a client that loads
   closes it) and `report().standIn` (`version`, `refusedVersion`, `since`, `reason`): `warapp_session_status` and
   `warapp_healthcheck` report it, and `warapp_plan_turn`, `warapp_check_plan` and the `warapp_submit_turn` preview lead their

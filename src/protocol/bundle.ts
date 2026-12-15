@@ -398,8 +398,12 @@ async function newestVerified(dir: string, version?: string): Promise<{ version:
   return undefined;
 }
 
-/** The content check: a client bundle registers its classes as `W["<type name>"]=<var>;`. */
-const looksLikeBundle = (src: string) => /W\["[\w.$]+"\]=[\w$]+;/.test(src);
+/**
+ * The content check: a client bundle registers its classes as `W["<type name>"]=<var>;`. Whitespace around the `=`
+ * and before the `;` is allowed, as the interpreter's own registration scan allows it (a wrapped line), so a build the
+ * interpreter can read is never refused here first.
+ */
+const looksLikeBundle = (src: string) => /W\["[\w.$]+"\]\s*=\s*[\w$]+\s*;/.test(src);
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 /**
@@ -651,6 +655,37 @@ async function recordedNames(dir: string): Promise<string[]> {
   return builds === 'unreadable' ? [] : builds.map((b) => bundleName(b.version, b.digest));
 }
 
+/**
+ * The build that stands in for a refused client `version`, best first: every build that decoded a live board here
+ * (newest first), then the pin; `undefined` when none loads. It opens the stand-in window and prunes the cache down to
+ * `keep` (the refused copy, when it is kept), the stand-in in use and every recorded build.
+ */
+async function standInFor(
+  opts: BundleLoaderOptions,
+  dir: string,
+  version: string,
+  refusal: Error,
+  now: () => number,
+  kg: KnownGoodBundle | null | undefined,
+  keep: readonly string[],
+): Promise<WarappBundle | undefined> {
+  const recorded = await readKnownGood(dir);
+  const candidates: KnownGoodBundle[] = [
+    ...(recorded === 'unreadable' ? [] : recorded.map(({ version: v, digest }) => ({ version: v, digest }))),
+    ...(kg ? [kg] : []),
+  ].filter((c, i, all) => c.version !== version && all.findIndex((o) => o.version === c.version && o.digest === c.digest) === i);
+  for (const c of candidates) {
+    const standIn = await loadPinned(opts, dir, c);
+    if (!standIn) continue;
+    const since = await openWindow(opts.dataDir, dir, version, refusal.message, now());
+    standIn.bundle.standInFor = { version, reason: refusal.message };
+    standIn.bundle.standIn = { version: c.version, refusedVersion: version, since, reason: refusal.message };
+    await pruneBundles(dir, [...keep, standIn.name, ...(kg ? [bundleName(kg.version, kg.digest)] : []), ...(await recordedNames(dir))]);
+    return withRecorder(opts, standIn.bundle);
+  }
+  return undefined;
+}
+
 /** Discover, fetch (or reuse the verified cached copy of) and load the current client bundle. */
 export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundle> {
   const pageUrl = opts.pageUrl ?? DEFAULT_PAGE_URL;
@@ -688,7 +723,13 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
   } else {
     src = await opts.fetchText(url);
     if (!looksLikeBundle(src)) {
-      throw new BundleError('bad-bundle', `${url} does not look like the war.app client bundle`);
+      const refusal = new BundleError('bad-bundle', `${url} does not look like the war.app client bundle`);
+      // A client this server cannot even recognise is refused like one it cannot read (2026-12-15: a new build
+      // failed this check and every live tool failed with it): the last build that worked stands in, never cached
+      // over, and the current one is looked up again when the stand-in's window ends.
+      const standIn = await standInFor(opts, dir, version, refusal, now, kg, []);
+      if (standIn) return standIn;
+      throw refusal;
     }
     // One file, its digest in its name, made visible by one rename: never a bundle without its digest.
     name = bundleName(version, sha256(Buffer.from(src, 'utf8')));
@@ -701,23 +742,9 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
     bundle = new WarappBundle(src, version, opts.interp);
   } catch (e) {
     if (!isDialectRefusal(e)) throw e;
-    // Stand-ins, best first: every build that decoded a live board here (newest first), then the pin.
-    const recorded = await readKnownGood(dir);
-    const candidates: KnownGoodBundle[] = [
-      ...(recorded === 'unreadable' ? [] : recorded.map(({ version: v, digest }) => ({ version: v, digest }))),
-      ...(kg ? [kg] : []),
-    ].filter((c, i, all) => c.version !== version && all.findIndex((o) => o.version === c.version && o.digest === c.digest) === i);
-    for (const c of candidates) {
-      const standIn = await loadPinned(opts, dir, c);
-      if (!standIn) continue;
-      const since = await openWindow(opts.dataDir, dir, version, e.message, now());
-      standIn.bundle.standInFor = { version, reason: e.message };
-      standIn.bundle.standIn = { version: c.version, refusedVersion: version, since, reason: e.message };
-      // All stay: the refused copy so the next lookup does not download it again, the stand-in in use,
-      // and every recorded build.
-      await pruneBundles(dir, [name, standIn.name, ...keepKnownGood, ...keepRecorded]);
-      return withRecorder(opts, standIn.bundle);
-    }
+    // The refused copy stays, so the next lookup does not download it again.
+    const standIn = await standInFor(opts, dir, version, e, now, kg, [name]);
+    if (standIn) return standIn;
     throw e;
   }
   bundle.digest = name.slice(version.length + 1, -'.js'.length);

@@ -630,6 +630,41 @@ describe('a known-good bundle stands in when the current one is refused (2026-11
     });
   });
 
+  // 2026-12-15: war.app's CDN served a client that failed the content check, and every live tool failed with it.
+  it('a current client that does not look like a bundle is stood in for too, and never cached', async () => {
+    const dataDir = tempDir();
+    const notABundle = 'var $jscomp=$jscomp||{};// no class registrations';
+    const f = fakeFetch({ [PAGE]: html(CDN), [CDN]: notABundle, [GOOD_URL]: MINI_BUNDLE });
+    const b = await loadBundle({ dataDir, fetchText: f.fetchText, pageUrl: PAGE, knownGood });
+    expect(b.version).toBe(GOOD_V);
+    expect(b.standInFor).toEqual({ version: '987', reason: expect.stringMatching(/does not look like the war\.app client bundle/) });
+    expect(b.standIn).toMatchObject({ version: GOOD_V, refusedVersion: '987' });
+    expect(f.calls).toEqual([PAGE, CDN, GOOD_URL]);
+    // Only the stand-in is kept: the unrecognised download is looked up again when the stand-in's window ends.
+    expect(listCache(dataDir)).toEqual([cacheName(GOOD_V)]);
+    // A recorded build that decoded a live board stands in first; the stand-in window is open.
+    const again = fakeFetch({ [PAGE]: html(CDN), [CDN]: notABundle });
+    const b2 = await loadBundle({ dataDir, fetchText: again.fetchText, pageUrl: PAGE, knownGood });
+    expect(b2.version).toBe(GOOD_V);
+    expect(again.calls).toEqual([PAGE, CDN]);
+  });
+
+  it('a registration wrapped with whitespace still looks like a bundle, as the interpreter reads it', async () => {
+    const wrapped = MINI_BUNDLE.replace(/W\["([\w.$]+)"\]=([\w$]+);/g, 'W["$1"] =\n$2 ;');
+    expect(wrapped).not.toBe(MINI_BUNDLE);
+    const f = fakeFetch({ [PAGE]: html(CDN), [CDN]: wrapped });
+    const b = await loadBundle({ dataDir: tempDir(), fetchText: f.fetchText, pageUrl: PAGE, knownGood: null });
+    expect(b.version).toBe('987');
+    expect(b.standInFor).toBeUndefined();
+  });
+
+  it('a current client that does not look like a bundle, with no build to stand in, is still refused', async () => {
+    const dataDir = tempDir();
+    const f = fakeFetch({ [PAGE]: html(CDN), [CDN]: '<html>error</html>' });
+    await expect(loadBundle({ dataDir, fetchText: f.fetchText, pageUrl: PAGE, knownGood: null })).rejects.toMatchObject({ kind: 'bad-bundle' });
+    expect(listCache(dataDir)).toEqual([]);
+  });
+
   it('a current bundle that loads keeps the known-good copy on disk, and is the one used', async () => {
     const dataDir = tempDir();
     mkdirSync(join(dataDir, 'bundle'), { recursive: true });
