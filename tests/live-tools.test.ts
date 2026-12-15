@@ -236,6 +236,23 @@ describe('warapp_get_live_board', () => {
     ]);
   });
 
+  it("full: a mod's custom unit with its name (delimited), mod, health and combat numbers", async () => {
+    const id = 'c'.repeat(32);
+    h = await liveHarness({
+      feed: [game('Playing')],
+      warapp: routes({
+        [Method.GetLatestGameInfo]: board([
+          { id: 159, fogLevel: 1, owner: ANN.inGame, armies: 15 },
+          { id: 158, fogLevel: 1, owner: BOB.inGame, armies: 2, units: [{ kind: 'custom', id, owner: BOB.inGame, health: 25, name: '{"Name":"Tank","ModID":4242,"AttackPower":40,"DefensePower":30}' }] },
+        ]),
+      }),
+    });
+    const p = payload(await h.call('warapp_get_live_board', { game_id: GAME, view: 'full' }));
+    expect((p.territories as Array<Record<string, unknown>>)[1]!.specialUnits).toEqual([
+      { kind: 'custom', id, owner: 'Bob', ownerId: BOB.inGame, name: '⟦Tank⟧', mod: 4242, health: 25, combat: { attackPower: 40, defensePower: 30 } },
+    ]);
+  });
+
   it('labels an unlisted owner and an unknown negative owner', async () => {
     h = await liveHarness({
       feed: [game('Playing')],

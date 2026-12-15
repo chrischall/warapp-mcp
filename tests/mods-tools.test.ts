@@ -152,7 +152,7 @@ describe('warapp_recent_events: mod events and custom units (#860)', () => {
       { player: null, message: '⟦Meteor landed on 157⟧', mod: 677, changes: [{ territoryId: 157, setArmiesTo: 0 }] },
     ]);
     // 157 borders Ann's 161: a unit near me, its health read.
-    expect(p.modActivity?.customUnits).toEqual([{ name: '⟦Alien⟧', owner: 'neutral', territoryId: 157, mod: 677, health: 5, nearMe: true }]);
+    expect(p.modActivity?.customUnits).toEqual([{ name: '⟦Alien⟧', owner: 'neutral', territoryId: 157, mod: 677, health: 5, combat: { attackPower: 10, defensePower: 10 }, nearMe: true }]);
     expect(p.modActivity?.eventCounts).toEqual([{ shape: '⟦Meteor landed on <n>⟧', count: 1 }]);
   });
 

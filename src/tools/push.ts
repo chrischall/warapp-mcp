@@ -650,7 +650,7 @@ export function registerPushTools(server: McpServer, ctx: LiveContext, push: Pus
         'is never a loss), units removed and whether your Commander was, units damaged (removed and re-added as a copy) ' +
         'apart from units lost, and units that came with a loss apart from units added; `mineBasis` and `capturesBasis` say how your territories were judged, from a board warapp_plan_turn ' +
         'cached when the board carries no previous standing) and the custom ' +
-        'units on the live board (a mod\'s special unit: name, owner, territory, mod, health; at most 100, those on or next ' +
+        'units on the live board (a mod\'s special unit: name, owner, territory, mod, health, `combat` numbers; at most 100, those on or next ' +
         'to your territories first with `nearMe`, then by health). A game without mods gets no `modActivity`. A failed ' +
         'GameFeed read is `modActivity.unread` saying whether the game runs mods could not be read; a failed board read is ' +
         '`modActivity.unread` too — never an error (UNVERIFIED live). When the push socket did not cover what was asked (not ' +

@@ -207,6 +207,32 @@ describe('modEventsIn and custom units on the live board', () => {
     expect(units[1]!.health).toBeUndefined();
     // A ModID that is not an integer is no mod.
     expect(units[2]!.mod).toBeUndefined();
+    // Its combat numbers: the metadata's, else the client's defaults; damageToKill only for a unit without health.
+    expect(units[0]!.combat).toEqual({ attackPower: 11, defensePower: 10 });
+    expect(units[1]!.combat).toBeUndefined();
+    expect(units[2]!.combat).toEqual({ attackPower: 10, defensePower: 10, damageToKill: 10 });
+  });
+
+  it("reads a custom unit's combat numbers (a tank, client 6.10), none when one is not a number", () => {
+    const read = (meta: string, health: number | null = null) =>
+      standingFromInfo(
+        readLatestGameInfo(
+          bundle,
+          bytes((w) =>
+            writeLatestGameInfo(w, [{ id: 5, fogLevel: 2, owner: 0, armies: 0, units: [{ kind: 'custom', id: 'a'.repeat(32), owner: annIn, health, name: meta }] }], [annIn]),
+          ),
+        ),
+      )![0]!.specialUnits![0]!.combat;
+    expect(read('{"Name":"Tank","AttackPower":40,"DefensePower":30,"AttackPowerPercentage":1.5,"DefensePowerPercentage":0.5,"DamageToKill":35}')).toEqual({
+      attackPower: 40,
+      defensePower: 30,
+      attackMultiplier: 1.5,
+      defenseMultiplier: 0.5,
+      damageToKill: 35,
+    });
+    expect(read('{"AttackPower":40,"AttackPowerPercentage":1,"DamageToKill":35}', 50)).toEqual({ attackPower: 40, defensePower: 10 });
+    expect(read('{"AttackPower":"40"}')).toBeUndefined();
+    expect(read('[]')).toBeUndefined();
   });
 });
 
