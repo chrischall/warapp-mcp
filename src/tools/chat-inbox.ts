@@ -21,7 +21,7 @@ import { z } from 'zod';
 import { CHAT_CHANNELS, chatViewMarks, type ChatChannel, type ChatLine, type ChatViewMarks } from '../chat.js';
 import { anyUnreadChat, CHANNEL_FLAG, chatGameIds, GAME_FINISHED, unflaggedFinished, unreadChatOf, type RawMyGame, type UnreadChatFlags } from '../my-games.js';
 import { playersByInGameId } from '../live.js';
-import {
+import { type PrivateReadOptions, PRIVATE_NOT_ASKED_NOTE,
   CHAT_SOURCE_NOTES,
   type ChatMe,
   chatMe,
@@ -47,6 +47,15 @@ import { fetchMyGames } from './my-games.js';
 import { mentionsOf, type MentionTargets } from '../analysis/chat-mentions.js';
 import { readBoardHistory } from '../trend.js';
 import type { Game } from '../normalize.js';
+
+/**
+ * #1109: the chat read's options for a game whose list flags are `flags`: a channel war.app flags as read is read
+ * cheaply (private: the known conversations only; group: no details read to find the groups). No flags: a full read.
+ */
+export function quietReads(flags: UnreadChatFlags | undefined): PrivateReadOptions {
+  if (!flags) return {};
+  return { ...(flags.private ? {} : { fill: false as const }), ...(flags.group ? {} : { groupLookup: false as const }) };
+}
 
 /**
  * #322: a finished game whose chat flags read clear is still read when it is among this many newest finished games
@@ -394,7 +403,9 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
         }
         try {
           const game = await ctx.client.getGame(id, { chat: true, map: false, settings: true });
-          const { read, webUnread } = await readChatWithReason(ctx, game, me);
+          // #1109: war.app's own flags say where nothing is unread: there the per-player private histories ask only the
+          // known conversations, and no details read looks up the game groups (the inbox is about what is new).
+          const { read, webUnread } = await readChatWithReason(ctx, game, me, quietReads(listFlags));
           // A read that missed part of the chat never calls the game quiet (nor filtered): a new message may be there.
           const missed = incompleteRead(read, me, webUnread);
           // #957: war.app gives no web chat for this game; GameFeed's copy is read, and said once, not as a failure.
@@ -492,6 +503,10 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
             source: read.source,
             ...feedFillFields(read),
             ...(read.olderUnread ? { olderUnread: read.olderUnread } : {}),
+            // #1109: war.app flags unread private chat this read may not show: not every seat's history was asked.
+            ...(read.privateNotAsked && flags?.private && !read.lines.some((l, i) => fresh[i] && l.channel === 'private')
+              ? { privateNotAsked: read.privateNotAsked, privateNote: PRIVATE_NOT_ASKED_NOTE }
+              : {}),
             unread,
             newCount: fresh_.length,
             ...(toMe ? { toMe } : {}),

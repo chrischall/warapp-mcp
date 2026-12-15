@@ -1,3 +1,4 @@
+import { readPrivateCounterparts } from '../src/private-counterparts.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame, Writer } from '../src/protocol/codec.js';
 import { FetchproxyTimeoutError } from '@fetchproxy/server';
@@ -1441,6 +1442,8 @@ describe('warapp_send_chat', () => {
     const p = payload(await confirmed('warapp_send_chat', { game_id: GAME, message: 'truce?', to: 'Bob' }));
     expect(p).toMatchObject({ status: 'sent', to: '⟦Bob⟧' });
     expect(s.sent[0]).toMatchObject({ text: 'truce?', channel: -1, recipient: BOB.inGame });
+    // #1109: the conversation is kept, so later chat reads ask its history first.
+    expect(await readPrivateCounterparts(h.dataDir, GAME, Number(ANN.feed))).toEqual([BOB.inGame]);
   });
 
   it('a recipient whose name carries instructions is named delimited in the result, never raw', async () => {

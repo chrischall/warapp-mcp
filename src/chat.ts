@@ -290,25 +290,35 @@ function groupMembers(text: unknown): number[] | null {
  * empty, `undefined` when it is absent, there is no result, or the shape is not understood. Never throws.
  */
 export function readGameGroups(bundle: ClassReader, body: Reader): GameGroupInfo[] | undefined {
+  const r = readGameGroupsOrWhy(bundle, body);
+  return Array.isArray(r) ? r : undefined;
+}
+
+/**
+ * {@link readGameGroups}, telling apart a reply that carries no groups list (`absent`: no result, or the list sent
+ * null — a game with no groups, or a chat-only read) from one this server cannot read (`unreadable`). Never throws.
+ */
+export function readGameGroupsOrWhy(bundle: ClassReader, body: Reader): GameGroupInfo[] | 'absent' | 'unreadable' {
   try {
-    if (!body.bool()) return undefined;
+    if (!body.bool()) return 'absent';
     const ret = bundle.readClass(GAME_DETAILS_AND_CHAT, body);
-    if (!isObj(ret) || ret.$type !== GAME_DETAILS_AND_CHAT) return undefined;
+    if (!isObj(ret) || ret.$type !== GAME_DETAILS_AND_CHAT) return 'unreadable';
     const list = fields(ret)[GDC_GROUPS];
-    if (!Array.isArray(list)) return undefined;
+    if (list === null || list === undefined) return 'absent';
+    if (!Array.isArray(list)) return 'unreadable';
     const out: GameGroupInfo[] = [];
     for (const g of list) {
       if (g === null) continue;
-      if (!isObj(g) || g.$type !== GAME_GROUP) return undefined;
+      if (!isObj(g) || g.$type !== GAME_GROUP) return 'unreadable';
       const f = fields(g);
-      if (f.length !== GAME_GROUP_FIELDS) return undefined;
+      if (f.length !== GAME_GROUP_FIELDS) return 'unreadable';
       const [id, gameId, creator, name] = [f[GG.id], f[GG.gameId], f[GG.creator], f[GG.name]];
-      if (!isInt(id) || !isInt(gameId) || !isInt(creator) || typeof name !== 'string') return undefined;
+      if (!isInt(id) || !isInt(gameId) || !isInt(creator) || typeof name !== 'string') return 'unreadable';
       out.push({ id, gameId, creator, name, members: groupMembers(f[GG.members]) });
     }
     return out;
   } catch {
-    return undefined;
+    return 'unreadable';
   }
 }
 
