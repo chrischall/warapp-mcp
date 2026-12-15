@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.2](https://github.com/chrischall/warapp-mcp/compare/v0.46.1...v0.46.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **chat:** read the private conversations I have, not the eight lowest seats, in a big game ([#1109](https://github.com/chrischall/warapp-mcp/issues/1109)) ([64f8c22](https://github.com/chrischall/warapp-mcp/commit/64f8c22627c5cd99839083fdc5d967851fd72048))
+
 ## [0.46.1](https://github.com/chrischall/warapp-mcp/compare/v0.46.0...v0.46.1) (2026-12-15)
 
 
