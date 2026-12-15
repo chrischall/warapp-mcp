@@ -133,8 +133,8 @@ describe('clan reads (#639)', () => {
       me: { member: false, manager: false, invited: true },
     });
     expect(p.members).toEqual([
-      { playerId: 5001, name: '⟦Lead⟧', level: 60, title: '⟦Founder⟧', manager: true },
-      { playerId: 5002, name: '⟦Member⟧', level: 12, title: null, manager: false },
+      { playerId: 5001, name: '⟦Lead⟧', level: 60, title: '⟦Founder⟧', manager: true, online: false },
+      { playerId: 5002, name: '⟦Member⟧', level: 12, title: null, manager: false, online: false },
     ]);
     const text = textOf(res);
     expect(text).not.toContain('987654321');
@@ -412,7 +412,7 @@ describe('clan edges (#639)', () => {
   const UNNAMED = { id: 31, name: null as unknown as string };
 
   it('myClanStanding: an account id that is not a GameFeed id stands nowhere', () => {
-    const clan = { clanId: 1, name: null, createdBy: null, createdAt: null, openUntil: null, tagline: null, bio: null, link: null, members: [{ playerId: 1, name: null, level: null, title: null, manager: true }], managers: [1], invited: [1], warRanks: [] };
+    const clan = { clanId: 1, name: null, createdBy: null, createdAt: null, openUntil: null, tagline: null, bio: null, link: null, members: [{ playerId: 1, name: null, level: null, title: null, manager: true, online: null }], managers: [1], invited: [1], warRanks: [] };
     expect(myClanStanding(clan, 12)).toEqual({ inGameId: null, member: false, manager: false, invited: false });
     expect(myClanStanding(clan, 3300000144)).toEqual({ inGameId: 1, member: true, manager: true, invited: true });
   });

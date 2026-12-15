@@ -4,8 +4,9 @@
 // minified names). The parsers project an ALLOWLIST and nothing else leaves them:
 //   - a clan: its id, name, creator's id, creation time, whether (and until when) it is open to join, and from a
 //     clan's own page its tagline, bio and link (the clan's words: third-party text, cleaned by the tool);
-//   - a member: the player id, name, level, clan title (the clan's words) and whether a manager. A member's
-//     last-seen time, membership flag, colour and the record's other fields are never read out;
+//   - a member: the player id, name, level, clan title (the clan's words), whether a manager, and whether
+//     online now (owner decision 2026-12-15: the yes/no of the client's 6.10 green dot). A member's
+//     last-seen time itself, membership flag, colour and the record's other fields are never read out;
 //   - a clan war: its id, whether it has ended, the standings (clan id, name, points, wins and participants today,
 //     final rank) and its games (game id, day, template, the clans and players in it, the winning clan).
 // The invited players' ids are read only to say whether the signed-in account is invited (a tool reports that flag,
@@ -48,7 +49,9 @@ const COUNT = {
 const C = { creator: 1, created: 2, id: 4, name: 7, openUntil: 8 } as const;
 const CD = { bio: 0, link: 3, managers: 4, titles: 5, tagline: 6 } as const;
 const CFC = { clan: 0, data: 1, warRanks: 2, invited: 3, members: 4, meta: 5 } as const;
-const PMC = { level: 3, name: 4 } as const;
+const PMC = { sinceSeen: 1, level: 3, name: 4 } as const;
+/** The client's green dot (6.10): last seen under this long ago, in ms. */
+const ONLINE_WITHIN_MS = 5 * 60_000;
 const CI = { clan: 0, members: 1 } as const;
 const CWI = { season: 2, winnerName: 4, winnerClan: 5 } as const;
 const CWR = { standings: 1, clans: 2, war: 7 } as const;
@@ -169,6 +172,8 @@ export interface ClanMember {
   /** The clan's title for the player (the clan's words); `null` when none. */
   title: string | null;
   manager: boolean;
+  /** Online now, as the client's green dot shows it; `null` when the record does not say. */
+  online: boolean | null;
 }
 
 /** A clan's own page (GetClan, 213), allowlisted. */
@@ -198,13 +203,15 @@ export function readClan(bundle: ClassReader, body: Reader): ClanDetail | null {
   const members = ints(f[CFC.members]).map((playerId): ClanMember => {
     const m = meta.get(playerId);
     const mf = m === null || m === undefined ? null : record(m, CLAN_MEMBER, COUNT.member);
-    // The allowlist: of a member's record only the name and level ever leave the parser.
+    const sinceSeen = mf?.[PMC.sinceSeen];
+    // The allowlist: of a member's record only the name, the level and the online flag ever leave the parser.
     return {
       playerId,
       name: mf ? strOf(mf[PMC.name]) : null,
       level: mf ? intOrNull(mf[PMC.level]) : null,
       title: strOf(titles.get(playerId)) || null,
       manager: managers.includes(playerId),
+      online: isNum(sinceSeen) ? sinceSeen < ONLINE_WITHIN_MS : null,
     };
   });
   const warRanks = [...dict(f[CFC.warRanks])]

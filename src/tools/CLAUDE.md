@@ -2541,8 +2541,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   228 with member counts; both **no auth**, in `NO_AUTH_METHODS`; name filter and paging done here), `warapp_get_clan`
   (`GetClan` 213 → `ClanForClient`), `warapp_get_clan_wars` (`GetClanWars` 326, no auth; or `GetClanWar` 315 with an
   optional war id) and `warapp_get_clan_war_games` (`GetClanWarGames` 318: war id, optional clan id, offset, count).
-  The parsers project an allowlist: a member is its id, name, level, clan title and manager flag — never its last-seen
-  time or the record's other fields (a test feeds them and asserts they are absent); the invited list is read only for
+  The parsers project an allowlist: a member is its id, name, level, clan title, manager flag and online flag (the client's 6.10 green
+  dot, seen under 5 minutes ago; owner decision 2026-12-15) — never its last-seen time or the record's other fields (a test feeds them and asserts they are absent); the invited list is read only for
   `me.invited`. Names, titles, tagline, bio and link go out through `untrustedText` / `untrustedBody`. `GetClanInvites`
   (214) has no request writer in the client and is not sent. Writes (confirm-gated, by clan id in the preview, the
   account bound): `warapp_answer_clan_invite` (216 / 217, the clan id; refused unless the clan's page lists my id as

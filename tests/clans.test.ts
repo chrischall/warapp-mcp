@@ -61,7 +61,7 @@ describe('readClans / readOpenClans (#639)', () => {
 });
 
 describe('readClan (#639)', () => {
-  it('keeps the allowlist only: members by id, name, level, title and manager flag; never last-seen', () => {
+  it('keeps the allowlist only: members by id, name, level, title, manager and online flags; never last-seen', () => {
     const got = readClan(
       bundle,
       bytes((w) =>
@@ -82,12 +82,18 @@ describe('readClan (#639)', () => {
     )!;
     expect(got).toMatchObject({ clanId: 21, name: 'Gamma', createdBy: 5001, tagline: 'We win', bio: 'A clan of friends', link: 'https://example.com/clan' });
     expect(got.members).toEqual([
-      { playerId: 5001, name: 'Lead', level: 60, title: 'Founder', manager: true },
-      { playerId: 5002, name: 'Member', level: 12, title: null, manager: false },
+      { playerId: 5001, name: 'Lead', level: 60, title: 'Founder', manager: true, online: false },
+      { playerId: 5002, name: 'Member', level: 12, title: null, manager: false, online: false },
     ]);
     expect(got.invited).toEqual([6001]);
     expect(got.warRanks).toEqual([{ season: 1, rank: 9 }, { season: 3, rank: 2 }]);
     expect(JSON.stringify(got)).not.toContain('987654321');
+  });
+
+  it('online is the client 6.10 green dot: seen under 5 minutes ago', () => {
+    const at = (lastSeenMs: number) =>
+      readClan(bundle, bytes((w) => writeGetClanReturn(w, { clan: { id: 21, name: 'Gamma', creator: 5001 }, members: [{ id: 5001, name: 'Lead', lastSeenMs }] })))!.members[0]!.online;
+    expect([at(0), at(299_999), at(300_000)]).toEqual([true, true, false]);
   });
 
   it('no clan is null', () => {
@@ -251,23 +257,23 @@ describe('the clan parsers on odd shapes (#639)', () => {
     expect(got).toMatchObject({ clanId: 6, tagline: null, bio: null, link: null, managers: [], invited: [], warRanks: [] });
     // 9001's metadata is null and 9002 has none: both are named by id only; 'x' is not a player id.
     expect(got.members).toEqual([
-      { playerId: 9001, name: null, level: null, title: null, manager: false },
-      { playerId: 9002, name: null, level: null, title: null, manager: false },
+      { playerId: 9001, name: null, level: null, title: null, manager: false, online: null },
+      { playerId: 9002, name: null, level: null, title: null, manager: false, online: null },
     ]);
   });
 
-  it('a member record whose name and level are not of their type reads them as null; managers that are not a list are none', () => {
+  it('a member record whose name, level and time since seen are not of their type reads them as null; managers that are not a list are none', () => {
     const data = rec(`${T}ClanData`, 7, 0, 0, 8, 'not a list', [[9001, 5]], null);
     const got = readClan(
       fake(
         rec(`${T}ClanForClient`, clanRec(6), data, [[1, 'first'], [2, 3]], [], [9001], [
-          [9001, rec(`${T}PlayerMetadataForClan`, 0, 0, 0, 'sixty', 99, 0, 0)],
+          [9001, rec(`${T}PlayerMetadataForClan`, 0, 'recently', 0, 'sixty', 99, 0, 0)],
         ]),
       ),
       present(),
     )!;
     expect(got).toMatchObject({ tagline: null, bio: null, link: null, managers: [] });
-    expect(got.members).toEqual([{ playerId: 9001, name: null, level: null, title: null, manager: false }]);
+    expect(got.members).toEqual([{ playerId: 9001, name: null, level: null, title: null, manager: false, online: null }]);
     // A rank that is not an int is dropped.
     expect(got.warRanks).toEqual([{ season: 2, rank: 3 }]);
   });

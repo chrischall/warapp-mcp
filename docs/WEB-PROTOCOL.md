@@ -1686,7 +1686,8 @@ client shows Accept / Decline when it holds my id); 4 optional list of int32, **
 image id, 3 string the link, 4 optional list of int32 the managers, 5 optional dict int32 → string the members'
 titles, 6 string the tagline. `PlayerMetadataForClan` (7): 0 bool, 1 TimeSpan since last seen, 2 bool (membership),
 3 int32 **the level**, 4 string **the name**, 5 and 6 int32 (colour and tag). This server keeps the member's id
-(the dict key), name, level, title and whether a manager, and never the rest (`src/clans.ts`); the invited list is
+(the dict key), name, level, title, whether a manager and whether online (field 1 under 5 minutes, the client's green dot since
+6.10), and never the time itself or the rest (`src/clans.ts`); the invited list is
 read only to say whether the signed-in account is on it.
 
 **Writes.** `AcceptClanInvite` (218) and `RejectClanInvite` (219) take the **clan id** (the client has no invite
@@ -1898,8 +1899,12 @@ synthetic bytes read by both builds through this server's interpreter, class by 
   (the raffle winner's icon), `mods.Mod` a bool before its last one, and `Player` a string at about field 50
   (`src/join-color.ts` reads fields 18 and 32). The board, its orders, cards and special units, `GameMessage`,
   `GameInfo`, `GamePlayer`, `GameSettings`, `MapDetails`, `Clan` and the Discussion records read as in 244.
-- **UNVERIFIED live:** all of it. No request has been sent in protocol 245 yet, so the live step of
-  [CLIENT-RELEASES.md](CLIENT-RELEASES.md)'s checklist is still owed.
+- **Live, read-only (2026-12-15, direct transport):** 245 was answered for the games list, boards, chat, notifications,
+  mail inbox, open games, forums, ladders, tournaments, quickmatch settings, templates, friends and clans, and the push
+  socket connected (no push arrived while watching). Four boards (two read in part) matched the 244 decode of the same
+  game field by field, and so did the other reads but two: the block list, which the 244 build can no longer read from
+  6.10's page, and one notification, the 6.10 blog notice, which war.app sends only to a 245 client. No write has been
+  sent in 245, so every write, `MarkPrivateDiscussionUnread` included, is UNVERIFIED live.
 
 ## Templates and creating games (#635)
 

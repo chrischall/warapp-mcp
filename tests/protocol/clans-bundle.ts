@@ -122,7 +122,7 @@ export interface SyntheticMember {
   id: number;
   name: string;
   level?: number;
-  /** The member's last-seen time (ms ago): never reported. */
+  /** The member's last-seen time (ms ago): reported only as the `online` flag. */
   lastSeenMs?: number;
   title?: string;
 }
