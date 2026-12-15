@@ -649,6 +649,16 @@ describe('a known-good bundle stands in when the current one is refused (2026-11
     expect(again.calls).toEqual([PAGE, CDN]);
   });
 
+  // Client 6.10 renamed every class's reader: the helpers all verified, and no board could be read (#1098).
+  it('a current client whose board reader cannot be found is stood in for too', async () => {
+    const unreadable = MINI_BUNDLE.replace('NE.Ha=', 'NE.Zz=');
+    expect(unreadable).not.toBe(MINI_BUNDLE);
+    const f = fakeFetch({ [PAGE]: html(CDN), [CDN]: unreadable, [GOOD_URL]: MINI_BUNDLE });
+    const b = await loadBundle({ dataDir: tempDir(), fetchText: f.fetchText, pageUrl: PAGE, knownGood });
+    expect(b.version).toBe(GOOD_V);
+    expect(b.standInFor).toEqual({ version: '987', reason: expect.stringMatching(/game board/) });
+  });
+
   it('a registration wrapped with whitespace still looks like a bundle, as the interpreter reads it', async () => {
     const wrapped = MINI_BUNDLE.replace(/W\["([\w.$]+)"\]=([\w$]+);/g, 'W["$1"] =\n$2 ;');
     expect(wrapped).not.toBe(MINI_BUNDLE);
