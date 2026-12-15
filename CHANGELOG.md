@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.1](https://github.com/chrischall/warapp-mcp/compare/v0.46.0...v0.46.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **mods:** show your chat before you answer an alliance, warn of waiting proposals, and name mod cards ([#1107](https://github.com/chrischall/warapp-mcp/issues/1107)) ([d1c98c9](https://github.com/chrischall/warapp-mcp/commit/d1c98c9ae1dc631585e52be9e8165018b23ee0d2))
+
 ## [0.46.0](https://github.com/chrischall/warapp-mcp/compare/v0.45.0...v0.46.0) (2026-12-15)
 
 
