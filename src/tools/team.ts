@@ -22,6 +22,7 @@ import { chatUnread, readChat, type ChatMe } from './chat.js';
 import { gameIdArg, graphOf, namer, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, loadPicks, type LiveContext } from './live-context.js';
+import { nameModCards } from './mod-state.js';
 import { mapOf } from './map.js';
 import { noTeamError, resolveTeams } from './team-source.js';
 import { currentTurn } from './turn.js';
@@ -201,7 +202,7 @@ export function registerTeamTool(server: McpServer, ctx: LiveContext): void {
               readable: handReadable(info, owners),
               // V8 (#310): war.app keeps each player's cards under that player's id; the team's hand is all of
               // them. `heldBy` is the GameFeed id of the player whose entry holds the card.
-              cards: readHand(info, owners).map((c) => {
+              cards: (await nameModCards(ctx, game, readHand(info, owners))).map((c) => {
                 const holder = c.owner !== undefined ? heldBy.get(c.owner) : undefined;
                 return { id: c.id, name: c.name, ...(c.armies !== undefined ? { armies: c.armies } : {}), ...(holder !== undefined ? { heldBy: holder } : {}) };
               }),

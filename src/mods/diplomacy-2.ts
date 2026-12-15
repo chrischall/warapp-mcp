@@ -1,5 +1,5 @@
 // Diplomacy 2 (mod 191). Read from its published source (FizzerWL/ExampleMods `Diplomacy2Mod`); that the mod running
-// as 191 is that source is UNVERIFIED, and so is every message below: none has been sent in a live game.
+// as 191 is that source is UNVERIFIED, and so is every message below but AcceptProposal (sent and read back live 2026-12-15).
 //
 // What it keeps:
 //   - public `Alliances`: a Lua array of { ID, PlayerOne (the proposer), PlayerTwo (who accepted) }. No turn is kept:

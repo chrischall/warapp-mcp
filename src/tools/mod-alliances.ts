@@ -1,5 +1,5 @@
 // Alliances kept by a mod the game runs (Diplomacy 2, mod 191: src/mods/diplomacy-2.ts) for the turn and diplomacy
-// tools, and the read-only warapp_get_mod_alliances. Where the data lives: src/mod-alliances.ts. UNVERIFIED live.
+// tools, and the read-only warapp_get_mod_alliances. Where the data lives: src/mod-alliances.ts. Alliances and proposals VERIFIED live 2026-12-15; breaks and alerts not.
 //
 // A game that does not run such a mod (its GameFeed settings' mod ids, src/normalize.ts) costs nothing: no
 // request, no change to any plan. In a game that does, one GameRefresh (details, no chat) per read.
@@ -34,8 +34,8 @@ import { resolvePlayer } from './resolve.js';
 /** How every result that carries mod alliances says where they come from. */
 export const modAlliancesNote = (mod: AllianceMod): string =>
   `${mod.name} (mod ${mod.id}) alliances, ` + "read from the game details (the web client's GameRefresh: the mod's public " +
-  'data and your own), UNVERIFIED live: the format is the mod\'s published source and the client bundle, not yet ' +
-  'checked against a game with an alliance in it. The game skips every attack between allies (owners at the start ' +
+  'data and your own): alliances and proposals to you verified live 2026-12-15; the rules here are the mod\'s published ' +
+  'source, UNVERIFIED live. The game skips every attack between allies (owners at the start ' +
   'of the turn), both ways; a break is an order in the breaker\'s own turn that applies at its end, so an ally can ' +
   'attack from the next turn and no one else sees a break coming. Proposals you sent are in the other player\'s ' +
   'private data and are not shown; the mod keeps no turn for an alliance, only its order (`id`).';
@@ -114,6 +114,30 @@ export function modAllianceWarnings(read: ModAlliancesRead): string[] {
         `(${breaks.map((b) => untrustedText(b.message)).join('; ')}). That player is an ordinary opponent now.`,
     );
   return out;
+}
+
+/**
+ * Each player whose alliance proposal waits on my answer, and which of these moves attack them: until I accept they are an
+ * ordinary opponent, so a plan may. One line per player still playing; none for an ally.
+ */
+export function modProposalWarnings(
+  read: ModAlliancesRead,
+  game: Pick<Game, 'players'>,
+  moves: readonly { from: number; to: number; mode?: string }[],
+  ownerAt: (territory: number) => number | undefined,
+  name: (territory: number) => string,
+): string[] {
+  if (read.status !== 'read') return [];
+  const playing = new Set(game.players.filter((p) => (p.state ?? 'Playing') === 'Playing').map((p) => p.id));
+  const from = new Set(read.state.proposalsToMe.map((p) => read.feedOf(p.from)).filter((id): id is number => id !== null && playing.has(id) && !read.allies.includes(id)));
+  return [...from].map((id) => {
+    const hits = [...new Set(allyAttacksIn(moves, new Set([id]), ownerAt).map((a) => a.to))];
+    return (
+      `Player ${id} has proposed a ${read.mod.name} alliance to you and waits for an answer. Until you accept they are an ordinary opponent` +
+      `${hits.length ? `, and these orders attack them at ${hits.map(name).join(', ')}` : ''}. Read what you wrote to each other ` +
+      '(warapp_get_chat, channel private), then let the owner choose: warapp_mod_diplomacy accept or decline.'
+    );
+  });
 }
 
 /** One of my alliances, broken by these orders: the other player, and the mod's own order for it. */
@@ -245,7 +269,7 @@ export function registerModAlliancesTool(server: McpServer, ctx: LiveContext): v
           'entered this turn: it still holds this turn, and either side can attack from `endsTurn`) or `pending` (a ' +
           'proposal to you, not yet answered) — who `proposer` was, and `id`, the mod\'s counter (the order they were ' +
           'made in: the mod keeps no turn). Also `allies` (yours) and `alerts` (the mod\'s notices to you, such as a ' +
-          'player who broke an alliance with you). UNVERIFIED live. Proposals you sent and an ally\'s break before it ' +
+          'player who broke an alliance with you). Alerts and breaks are UNVERIFIED live. Proposals you sent and an ally\'s break before it ' +
           'applies are not visible. Propose, accept or decline with warapp_mod_diplomacy; break with a `break_alliance` order in ' +
           'warapp_submit_turn. A game without the mod is refused. Read-only.',
       ),

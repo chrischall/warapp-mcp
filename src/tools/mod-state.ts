@@ -6,6 +6,7 @@
 // settings; once per process for a started game, `gameFacts`) per view; a failed or
 // unreadable read is said (`settingsRead`/`publicDataRead` false with the reason), never an error.
 
+import { CARD_TYPES } from '../cards.js';
 import type { Game, Player } from '../normalize.js';
 import { modPlugin } from '../mod-host/registry.js';
 import { modTableView, parseModTable, type ModTable } from '../mod-data.js';
@@ -83,6 +84,22 @@ export async function modSettingsOf(ctx: Pick<LiveContext, 'rpc' | 'bundle' | 'g
   const read = await fetchModSettings(ctx, game.id);
   if (read && facts) facts.modSettings.set(game.id, read);
   return read;
+}
+
+/**
+ * Cards as they are, those a mod added named by the game's settings (delimited: the host's mod wrote the name) instead of
+ * `Card <type id>`. No request in a game without mods or when every card is war.app's own; settings that cannot be read leave the number. Never throws.
+ */
+export async function nameModCards<C extends { type: number; name: string }>(
+  ctx: Pick<LiveContext, 'rpc' | 'bundle' | 'gameFacts'>,
+  game: Pick<Game, 'id' | 'state' | 'settings'>,
+  cards: readonly C[],
+): Promise<C[]> {
+  if (!modsOf(game).length || cards.every((c) => CARD_TYPES[c.type] !== undefined)) return [...cards];
+  const read = await attempt(() => modSettingsOf(ctx, game), 'game settings');
+  if (!read.ok) return [...cards];
+  const names = new Map(read.value.cards.map((c) => [c.id, untrustedText(c.name)]));
+  return cards.map((c) => (CARD_TYPES[c.type] === undefined && names.has(c.type) ? { ...c, name: names.get(c.type)! } : c));
 }
 
 /** Sets `splash` on the units whose mod says they do extra damage; its settings unread, they go without. No request when no such unit is on the board. */

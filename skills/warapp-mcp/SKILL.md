@@ -1200,14 +1200,16 @@ Withholding is free: nothing obliges a message to say everything.
   from `warapp_get_live_board`). The plan attacks no territory under a fort, Shield or Monolith. `warapp_mod_gift_gold` (confirm-gated) gives a player gold at once, or every turn, in a game with Gift Gold
   Ultra 3: it cannot be taken back. UNVERIFIED live.
 - **Diplomacy 2 mod alliances (mod 191):** in a game running the mod, `warapp_get_mod_alliances` lists the
-  alliances (`allied`, `breaking` with `endsTurn`, `pending` proposals to you; UNVERIFIED live). The game itself
+  alliances (`allied`, `breaking` with `endsTurn`, `pending` proposals to you; breaks UNVERIFIED live). The game itself
   skips every attack between allies, so the plan treats an ally as an enforced truce (T9: never a target, no
   threat this turn) and still counts its stacks for next turn — an ally can enter a break nobody else sees that
   applies at the end of the turn. `warapp_check_plan` warns and `warapp_submit_turn` refuses an attack on an ally
   (`attack_ally: true` sends it anyway: the armies sit idle). To change an alliance: `warapp_mod_diplomacy` (confirm-gated: `propose`, `accept`, `decline`; a proposal
-  cannot be withdrawn or read back) and, to break one, a `{ kind: 'break_alliance', player }` order in
+  cannot be withdrawn or read back). **Before you recommend an answer, read the preview's `privateChat`:** a condition
+  the owner or that player set there ("only if you give me …") is not part of the alliance, so quote it when you ask the
+  owner. `warapp_plan_turn` and `warapp_check_plan` warn of a proposal still waiting, and of orders that attack its sender. To break one, give a `{ kind: 'break_alliance', player }` order in
   `warapp_submit_turn` (it applies at the end of the turn: attack from the next; keep it in every resend, which
-  replaces the whole list; both UNVERIFIED live). Give any notice you agreed first. `warapp_get_relations` and
+  replaces the whole list; accepting is verified live, the rest is not). Give any notice you agreed first. `warapp_get_relations` and
   `warapp_advise_diplomacy` show `modAlliances` beside the ledger (`source: "mod"` / `"ledger"`) with
   `mismatches` and `notices`: a `ledger-only` truce is not enforced by the game, and a notice is an ally's break
   that already applied. Proposing, accepting and breaking are manual only (the mod's menu in the web client);

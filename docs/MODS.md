@@ -30,8 +30,9 @@ They live in `src/mods/`. `src/mod-host/builtins.generated.ts` lists them, writt
 | 1097 Beacon | `play-beacon` |
 
 Each was written from the mod's published source, named in its file. The orders' bytes decode through war.app's own client code
-(offline). None has been tried in a live game yet, and that the
-mod on war.app runs that source is an assumption. 
+(offline). Tried live on 2026-12-15: accepting a Diplomacy 2 alliance (read back as allied), and `play-shield` and `play-fort`
+(war.app took both in a turn and read both back; what they did in the turn was not looked at). The rest has not been tried, and
+that the mod on war.app runs that source is an assumption.
 
 What the plan and the checks do with them:
 

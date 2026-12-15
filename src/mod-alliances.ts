@@ -4,7 +4,7 @@
 //
 // Where the data lives: every mod's public data and my own, read by the shared reader (src/mod-state.ts,
 // `readModData`; the location VERIFIED live 2026-11-23 on a lobby, with another mod's table in it). The XML is the
-// client's mod-table format (src/mod-data.ts). No live game with an alliance in it has been read yet: UNVERIFIED.
+// client's mod-table format (src/mod-data.ts). A live game's alliances and a proposal were read 2026-12-15 (VERIFIED).
 //
 // Pure. Never throws: a shape this server does not understand is `undefined` (unknown).
 
