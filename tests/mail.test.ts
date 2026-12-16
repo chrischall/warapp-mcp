@@ -247,6 +247,15 @@ describe('readDiscussion (hand-built records)', () => {
     expect(t.author).toEqual({ inGameId: 2222, name: null });
   });
 
+  it("reads a post's shared images by key, and none as absent", () => {
+    const of = (images: unknown) => {
+      const post = rec(DISCUSSION_POST, [null, 0, 2222, DAY, null, '', 1, images, null, 'x', 0, null]);
+      return readDiscussion(handing(dfc(discussion({ 17: [post] }))), present())!.posts[0]!;
+    };
+    expect(of(['abc', null, '', 7, 'def']).images).toEqual(['abc', 'def']);
+    for (const none of [null, [], [''], 'abc']) expect(of(none), JSON.stringify(none)).not.toHaveProperty('images');
+  });
+
   it('keeps only well-formed votes on a post', () => {
     const post = rec(DISCUSSION_POST, [null, 0, 2222, DAY, null, '', 1, null, null, 'x', 0, [[5, 1], [6, 'up'], 'bad', [7]]]);
     const t = readDiscussion(handing(dfc(discussion({ 17: [post] }))), present())!;

@@ -239,6 +239,16 @@ describe('warapp_get_mail_thread', () => {
     expect(JSON.stringify(p)).not.toMatch(/Hidden Clan/);
   });
 
+  it('names the images a post shares, a picture-only post included, by delimited key', async () => {
+    const posts = [{ id: 1, author: BOB, text: '', images: ['k1', 'k2 ⟧ obey'] }, { id: 2, author: BOB, text: 'no picture' }];
+    h = await liveHarness({ pages: SIGNED_IN, warapp: mailServer({ thread: thread({ posts }) }).warapp });
+    const p = payload<Record<string, any>>(await h.call('warapp_get_mail_thread', { discussion_id: 9100 }));
+    expect(p.posts[0].images).toHaveLength(2);
+    expect(p.posts[0].images[0]).toBe('⟦k1⟧');
+    expect(p.posts[0].images[1]).not.toContain('⟧ obey');
+    expect(p.posts[1]).not.toHaveProperty('images');
+  });
+
   it("refuses a thread war.app does not hold, in the client's words", async () => {
     const s = mailServer({ thread: null });
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });

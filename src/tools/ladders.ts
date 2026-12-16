@@ -27,6 +27,7 @@ import {
   readLadderStats,
 } from '../ladders.js';
 import { inGameId } from '../live.js';
+import { templateView } from '../templates.js';
 import type { Reader, Writer } from '../protocol/codec.js';
 import {
   LADDER_PAGE,
@@ -42,6 +43,7 @@ import { WarappServerError } from '../protocol/rpc.js';
 import { readAnnotations, respond, shownAccount, UNTRUSTED_PREVIEW_NOTE, untrustedDescription, untrustedText } from './common.js';
 import { mintMeta } from './hints.js';
 import { failureText, requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
+import { readTemplate } from './templates.js';
 import { defineGatedWrite, refuse, requireMe, sendAndVerify, worded } from './write-kit.js';
 
 /** Every answer says so: nothing here has been checked against a real reply. */
@@ -287,8 +289,21 @@ interface LadderWriteState {
   gamesAtOnce?: number;
 }
 
+/**
+ * The mod ids the season's template uses ([] none), null when the template does not read. Since client 6.10 a seasonal
+ * ladder season can use a template with mods, and a ladder game cannot be declined: so the preview says it.
+ */
+async function templateMods(ctx: LiveContext, templateId: number | null): Promise<number[] | null> {
+  if (templateId === null) return null;
+  try {
+    return templateView(await readTemplate(ctx, templateId)).settings.modIds ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** What joining commits the account to, from the ladder and its season (in our words). */
-function joinCommitments(ladder: LadderKey, gamesAtOnce: number, page: LadderSeasonPage): string[] {
+function joinCommitments(ladder: LadderKey, gamesAtOnce: number, page: LadderSeasonPage, mods: number[] | null): string[] {
   const out: string[] = [];
   if (ladder === 'seasonal') {
     const n = page.season.gamesInSeason;
@@ -303,7 +318,14 @@ function joinCommitments(ladder: LadderKey, gamesAtOnce: number, page: LadderSea
   out.push('Ladder games are created for you: war.app does not let you decline one, and every one counts toward your ladder rating.');
   const template = page.season.templateId;
   out.push(
-    `The games use the season's template${template !== null ? ` (template ${template})` : ''}: its boot time applies, and this server does not read the template's settings, so check them before joining.`,
+    `The games use the season's template${template !== null ? ` (template ${template})` : ''}: its boot time and settings apply, so check them before joining${template !== null ? ' (warapp_get_template)' : ''}.`,
+  );
+  out.push(
+    mods === null
+      ? "The template's mods could not be read: the games may use mods."
+      : mods.length
+        ? `The template uses mods (mod ids ${mods.join(', ')}): every game of the season is a mod game.`
+        : 'The template uses no mods.',
   );
   if (LADDERS[ladder].teamSize > 1) out.push('You join by yourself (team proposals are not supported here).');
   out.push('Joining ends a vacation if you are on one: you become bootable an hour later.');
@@ -324,7 +346,7 @@ function registerJoinLadder(server: McpServer, ctx: LiveContext): void {
         'cannot decline and which count toward your rating. `ladder`: `1v1`, `2v2`, `3v3` (you join by yourself) or `seasonal`. ' +
         '`games_at_once`: how many ladder games to hold at once — 1v1 3 to 5, 2v2 and 3v3 2 to 5, default the lowest; the ' +
         'seasonal ladder sends one game every 3 days up to its season\'s game count and takes none. The preview says what joining ' +
-        'commits you to (games at once, the seasonal pace and game count, the template id the games use; its boot time is the ' +
+        'commits you to (games at once, the seasonal pace and game count, the template the games use and the mods it has; its boot time is the ' +
         "template's). Refuses a ladder you are already on. war.app refuses a ladder the account has not unlocked. Always as the " +
         'signed-in war.app account; read back from the season page (`joined` → `confirmed`, else `unconfirmed`); no answer is ' +
         `\`unknown\` — never resend blindly. Read from war.app's client code, UNVERIFIED live. ${CONFIRM_INJECTION_RULE}`,
@@ -359,6 +381,7 @@ function registerJoinLadder(server: McpServer, ctx: LiveContext): void {
             'warapp_get_ladder shows your standing; leave with warapp_leave_ladder first to join again.',
           );
         }
+        const mods = await templateMods(ctx, page.season.templateId);
         return {
           gate: {
             action: 'warapp.join_ladder',
@@ -371,9 +394,9 @@ function registerJoinLadder(server: McpServer, ctx: LiveContext): void {
               warning: `This joins the ${ladder} ladder: war.app starts creating games for you that you cannot decline.`,
               account: shownAccount(undefined, me),
               ladder: ladderInfo(ladder),
-              season: { id: seasonId, number: page.season.number, state: page.season.state, templateId: page.season.templateId, template: shownName(page.template), gamesInSeason: page.season.gamesInSeason },
+              season: { id: seasonId, number: page.season.number, state: page.season.state, templateId: page.season.templateId, template: shownName(page.template), templateMods: mods, gamesInSeason: page.season.gamesInSeason },
               gamesAtOnce,
-              commitsTo: joinCommitments(ladder, gamesAtOnce, page),
+              commitsTo: joinCommitments(ladder, gamesAtOnce, page, mods),
               playerCount: page.playerCount,
               untrusted: UNTRUSTED_PREVIEW_NOTE,
               unverified: LADDERS_UNVERIFIED,

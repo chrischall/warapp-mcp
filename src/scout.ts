@@ -13,15 +13,10 @@
 // where the page lays it out, never from the first place its wording appears.
 // A value of the wrong shape is null.
 //
-// The anchor is war.app's own label markup (`<font class="text-muted">Joined:</font>
-// value<br>`), which a player cannot write: Played is the one whole block (div, p, li or td) worded
-// "Played in …" straight after a run of label rows, Level the whole block straight
-// before them, Last seen and Booted the whole blocks straight after Played. No
-// such block, or two, reads as null for all four. What this still relies on (the
-// layout is not verified live): the page has at least one label row between the
-// Level and Played blocks, and no player-written block sits directly before that
-// run (in place of a missing Level block) or directly after Played (in place of
-// a missing Last seen or Booted block).
+// The anchor is war.app's own label markup, `<font class="text-muted">Played in</font> value`, which a player cannot
+// write: each label is found by its exact wording, and two of one read as none. Level is the bold text before the
+// first label, so before anything the player wrote but their name (which is skipped). The layout is VERIFIED live
+// 2026-12-16 on nine profiles (client 6.10).
 
 import { McpToolError } from '@chrischall/mcp-utils';
 
@@ -80,9 +75,8 @@ const MAX_NODE_CHARS = 1024;
 const MAX_TAG_CHARS = 512;
 /** How far a common-games row's next cell may be from the last. */
 const CELL_WINDOW = 2048;
-/** Label rows (Location, Joined, …) that may sit between the Level and Played blocks. */
-const MAX_LABEL_ROWS = 16;
-const MAX_FORMATS = 64;
+/** More formats than any profile lists: one player has 62 (2026-12-16), from `2 player FFA` up and every team size. */
+const MAX_FORMATS = 256;
 /** More common games than anyone plays against one player; the rest of a bigger page is dropped. */
 const MAX_GAMES = 1000;
 
@@ -118,18 +112,22 @@ const pct = (s: string): number | null => {
 const values = (v: Array<number | null>): number[] | null => (v.every((x) => x !== null) ? (v as number[]) : null);
 
 const LEVEL = new RegExp(`^Level ${INT}$`);
-const PLAYED = new RegExp(`^Played in ${INT} multi-player games \\(${PCT}% real-time\\)$`);
-// war.app's own phrasing only, e.g. "less than 15 minutes ago", "3 days ago".
-const SEEN = /^Last seen ((?:less than )?\d{1,4} (?:second|minute|hour|day|week|month|year)s? ago)$/i;
-const SEEN_BLOCK = /^Last seen\b/i;
-const PLAYED_BLOCK = /^Played in\b/i;
+const PLAYED = new RegExp(`^${INT} multi-player games \\(${PCT}% real-time\\)$`);
+// war.app's own phrasing only, e.g. "less than 15 minutes", "3 hours 22 minutes", "3 days".
+const UNIT = '\\d{1,4} (?:second|minute|hour|day|week|month|year)s?';
+const SEEN = new RegExp(`^(?:less than )?${UNIT}(?: ${UNIT})?$`, 'i');
 const BOOTED = new RegExp(`^Booted ${INT} times? \\(${PCT}% of their last 100\\)$`);
 const RANKED = new RegExp(`^${INT} ranked games \\(${INT} / ${INT}\\)$`);
 const FORMAT_LABEL = /^([^:]{1,60}):$/;
 const FORMAT_ROW = new RegExp(`^${INT} ?/ ?${INT} ?\\( ?${PCT} ?% ?\\)$`);
+/**
+ * Client 6.10: the line the formats with fewer than 10 games are folded under (VERIFIED live 2026-12-16):
+ * `<details><summary class="text-muted" …>9 with fewer than 10 games</summary>`, after the other formats, in the same rows.
+ */
+const FOLDED = /^\d{1,4} with fewer than \d{1,3} games?$/;
+const SUMMARY_OPEN = /^<summary\b/i;
+const SUMMARY_CLOSE = /^<\/summary\s*>/i;
 const MUTED = /^<font\b[^>]*\bclass\s*=\s*["']?text-muted\b/i;
-const BLOCK_OPEN = /^<(div|p|li|td)\b/i;
-const BLOCK_CLOSE = /^<\/(div|p|li|td)\s*>/i;
 
 /** A run of text between two tags: `open` is the tag before it, `close` the tag after. */
 interface TextNode {
@@ -173,16 +171,13 @@ function textNodes(html: string, from: number): TextNode[] {
 const isMuted = (n: TextNode | undefined): boolean =>
   !!n && MUTED.test(n.open) && /^<\/font\s*>/i.test(n.close);
 const isLabel = (n: TextNode | undefined): boolean => isMuted(n) && n!.text.endsWith(':');
-/** A label's value: the text straight after the label's `</font>`, never a block of its own. */
-const isLabelValue = (label: TextNode | undefined, n: TextNode | undefined): boolean =>
-  isLabel(label) && !!n && /^<\/font\s*>/i.test(n.open);
-/** A whole block: all the text of a `<div>` (or p, li, td) with no tag inside it. */
-const isBlock = (n: TextNode | undefined): boolean => {
-  const o = n ? BLOCK_OPEN.exec(n.open) : null;
-  const c = o ? BLOCK_CLOSE.exec(n!.close) : null;
-  return !!c && c[1]!.toLowerCase() === o![1]!.toLowerCase();
-};
-
+/** A label's value: the text straight after the label's `</font>`. */
+const isAfterFont = (n: TextNode | undefined): boolean => !!n && /^<\/font\s*>/i.test(n.open);
+/** Text in bold alone, `<b>TEXT</b>`. */
+const isBold = (n: TextNode | undefined): boolean => !!n && /^<b\s*>/i.test(n.open) && /^<\/b\s*>/i.test(n.close);
+/** The fold line over the formats with few games. */
+const isFold = (n: TextNode | undefined): boolean =>
+  !!n && FOLDED.test(n.text) && SUMMARY_OPEN.test(n.open) && SUMMARY_CLOSE.test(n.close);
 /** The first match of `re` (anchored, not global) in the `window` characters from `from`, as offsets. */
 function near(html: string, from: number, re: RegExp, window = CELL_WINDOW): { start: number; end: number } | null {
   const m = re.exec(html.slice(from, from + window));
@@ -224,54 +219,39 @@ export function parseProfile(html: string): ProfileStats {
 
   const nodes = textNodes(html, start);
   const at = (i: number): string => nodes[i]?.text ?? '';
-  const isValue = (i: number): boolean => isLabelValue(nodes[i - 1], nodes[i]);
-  /** The node just before the run of label rows that ends right before node `i`; null when no label row is there. */
-  const beforeLabels = (i: number): number | null => {
-    let j = i - 1;
-    for (let rows = 0; j >= 0 && rows < MAX_LABEL_ROWS; rows++) {
-      if (isLabel(nodes[j])) j -= 1;
-      else if (isValue(j)) j -= 2;
-      else break;
+  // Every stat is found by war.app's own markup, which the player cannot write (their name, tagline and bio are only
+  // text in it): a `text-muted` label worded exactly so, with no colon. Two such labels read as none.
+  const onlyMuted = (is: (text: string) => boolean): number => {
+    let found = -1;
+    for (let i = 0; i < nodes.length; i++) {
+      if (!isMuted(nodes[i]) || !is(at(i))) continue;
+      if (found >= 0) return -1;
+      found = i;
     }
-    return j < i - 1 ? j : null;
+    return found;
   };
 
-  // Played: the one whole block worded "Played in …" that follows war.app's label rows
-  // (Location, Joined, …) — the player cannot write that markup, only the text in it.
-  // Two such blocks, or one of the wrong shape, read as null, and so does everything
-  // anchored to it: never an imitation from elsewhere on the page.
-  const candidates: number[] = [];
-  for (let i = 0; i < nodes.length && candidates.length < 2; i++) {
-    if (PLAYED_BLOCK.test(at(i)) && isBlock(nodes[i]) && beforeLabels(i) !== null) candidates.push(i);
-  }
-  let p = -1;
-  let played: number[] | null = null;
-  if (candidates.length === 1) {
-    const m = PLAYED.exec(at(candidates[0]!));
-    played = m ? values([groupedInt(m[1]!), pct(m[2]!)]) : null;
-    if (played) p = candidates[0]!;
-  }
-
-  // Level: the whole block just before those label rows.
+  // Level: `<big><b>Level 27</b></big>`, before the first label; the tagline and the bio come after one.
   let level: number | null = null;
-  if (p >= 0) {
-    const j = beforeLabels(p)!;
-    const m = j >= 0 && isBlock(nodes[j]) ? LEVEL.exec(at(j)) : null;
+  for (let i = 0; i < nodes.length && !isMuted(nodes[i]) && level === null; i++) {
+    const m = isBold(nodes[i]) ? LEVEL.exec(at(i)) : null;
     level = m ? groupedInt(m[1]!) : null;
   }
 
-  // Last seen, then Booted: the whole blocks right after Played.
-  let lastSeen: string | null = null;
-  let booted: number[] | null = null;
-  if (p >= 0) {
-    let k = p + 1;
-    if (SEEN_BLOCK.test(at(k)) && isBlock(nodes[k])) {
-      lastSeen = SEEN.exec(at(k))?.[1] ?? null;
-      k++;
-    }
-    const m = isBlock(nodes[k]) ? BOOTED.exec(at(k)) : null;
-    booted = m ? values([groupedInt(m[1]!), pct(m[2]!)]) : null;
-  }
+  // Played: `<font …>Played in</font> 160 multi-player games (1.2% real-time)`.
+  const p = onlyMuted((t) => t === 'Played in');
+  const playedRow = p >= 0 && isAfterFont(nodes[p + 1]) ? PLAYED.exec(at(p + 1)) : null;
+  const played = playedRow ? values([groupedInt(playedRow[1]!), pct(playedRow[2]!)]) : null;
+
+  // Last seen: `<font …>Last seen </font> 3 hours 22 minutes <font …>ago</font>`.
+  const s = onlyMuted((t) => t === 'Last seen');
+  const seenHere = s >= 0 && isAfterFont(nodes[s + 1]) && isMuted(nodes[s + 2]) && at(s + 2) === 'ago' && SEEN.test(at(s + 1));
+  const lastSeen = seenHere ? `${at(s + 1)} ago` : null;
+
+  // Booted: one label holding the whole line; a player never booted has none.
+  const b = onlyMuted((t) => t.startsWith('Booted '));
+  const bootedRow = b >= 0 ? BOOTED.exec(at(b)) : null;
+  const booted = bootedRow ? values([groupedInt(bootedRow[1]!), pct(bootedRow[2]!)]) : null;
 
   // Ranked: war.app's `Completed` label and its value, then the per-format label rows.
   let ranked: ProfileStats['ranked'] = null;
@@ -282,7 +262,12 @@ export function parseProfile(html: string): ProfileStats {
     const v = m ? values([groupedInt(m[1]!), groupedInt(m[2]!), groupedInt(m[3]!)]) : null;
     if (!v) continue;
     ranked = { completed: v[0]!, wins: v[1]!, games: v[2]! };
+    let folded = false;
     for (let r = i + 2; r + 1 < nodes.length && formats.length < MAX_FORMATS; r += 2) {
+      if (!folded && isFold(nodes[r])) {
+        folded = true;
+        r++;
+      }
       const label = isLabel(nodes[r]) ? FORMAT_LABEL.exec(at(r)) : null;
       const row = label ? FORMAT_ROW.exec(at(r + 1)) : null;
       const rv = row ? values([groupedInt(row[1]!), groupedInt(row[2]!), pct(row[3]!)]) : null;

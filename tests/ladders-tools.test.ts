@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
+import { WarappBundle } from '../src/protocol/bundle.js';
 import { liveHarness, payload, textOf, type Harness } from './helpers.js';
 import {
   NOT_RANKED,
@@ -16,6 +17,8 @@ import {
   type SyntheticLadderPlayer,
   type SyntheticSeasonPage,
 } from './protocol/ladders-bundle.js';
+import { LADDERS_BUNDLE } from './protocol/ladders-bundle.js';
+import { TEMPLATES_BUNDLE, writeTemplateReply, type SyntheticSettings } from './protocol/templates-bundle.js';
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -243,7 +246,7 @@ interface JoinSent {
   left: number;
 }
 
-function joinServer(opts: { before?: SyntheticLadderPlayer | null; after?: SyntheticLadderPlayer | null; reply?: Partial<ReplyFrame> } = {}) {
+function joinServer(opts: { before?: SyntheticLadderPlayer | null; after?: SyntheticLadderPlayer | null; reply?: Partial<ReplyFrame>; template?: SyntheticSettings } = {}) {
   const sent: JoinSent[] = [];
   let joined = false;
   const s = server({
@@ -253,6 +256,7 @@ function joinServer(opts: { before?: SyntheticLadderPlayer | null; after?: Synth
       const me = joined ? (opts.after === undefined ? meOn() : opts.after) : (opts.before ?? null);
       return { body: (w) => writeGetLadderSeasonReturn(w, { season: { id, ladder: id === 40 ? 2 : id, templateId: 777 }, me }) };
     },
+    [Method.GetTemplate]: () => (opts.template ? { body: (w) => writeTemplateReply(w, {}, opts.template!) } : { error: { code: 540, message: 'gone' } }),
     [Method.JoinLadder]: (req) => {
       const r = req.body;
       sent.push({ ladder: r.int32(), games: r.int32(), left: r.remaining });
@@ -295,6 +299,30 @@ describe('warapp_join_ladder', () => {
     h = await harness(s.warapp);
     const text = JSON.stringify(payload(await h.call('warapp_join_ladder', { ladder: 'seasonal' })));
     expect(text).toMatch(/one game every 3 days until you have played 20 games/);
+  });
+
+  const withTemplates = (warapp: (req: DecodedRequest) => Partial<ReplyFrame>) =>
+    liveHarness({ pages: SIGNED_IN, warapp, bundle: new WarappBundle(`${TEMPLATES_BUNDLE}\n${LADDERS_BUNDLE}`, 'test') });
+
+  it("names the mods the season's template uses (6.10: a seasonal ladder season can have them)", async () => {
+    h = await withTemplates(joinServer({ template: { Mods: [[677, { id: 677 }]] } }).warapp);
+    const preview = payload<Record<string, any>>(await h.call('warapp_join_ladder', { ladder: 'seasonal' }));
+    expect(JSON.stringify(preview)).toMatch(/uses mods \(mod ids 677\)/);
+    expect(JSON.stringify(preview)).toContain('"templateMods":[677]');
+  });
+
+  it("says a template uses no mods when it read it", async () => {
+    h = await withTemplates(joinServer({ template: {} }).warapp);
+    const text = JSON.stringify(payload(await h.call('warapp_join_ladder', { ladder: 'seasonal' })));
+    expect(text).toMatch(/uses no mods/);
+    expect(text).toContain('"templateMods":[]');
+  });
+
+  it('still previews, saying the mods are unknown, when the template cannot be read', async () => {
+    h = await withTemplates(joinServer().warapp);
+    const text = JSON.stringify(payload(await h.call('warapp_join_ladder', { ladder: 'seasonal' })));
+    expect(text).toMatch(/could not be read.*may use mods/);
+    expect(text).toContain('"templateMods":null');
   });
 
   it('sends JoinLadder (161) with the ladder id and games at once, read back as joined', async () => {

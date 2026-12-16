@@ -126,6 +126,14 @@ describe('warapp_list_templates', () => {
     expect(p.freeModGame).toEqual({ state: 'Reserved', coinsPerPlayer: 3, gameId: 99, gameName: '⟦My mod game⟧', availableAgain: null });
   });
 
+  it("says whose the free mod game is and when it comes back, as client 6.10 does", async () => {
+    h = await liveHarness({ bundle });
+    const d = (await h.harness.client.listTools()).tools.find((t) => t.name === 'warapp_list_templates')!.description!;
+    expect(d).toMatch(/member's one mod game a week/);
+    expect(d).toMatch(/a week after .* created/);
+    expect(d).not.toMatch(/until it starts|a non-member creates/);
+  });
+
   it('reports a failed free-mod-game read without failing the list', async () => {
     const s = server({ routes: { [Method.GetFreeModGameStatus]: () => ({ error: { code: 1, message: 'nope' } }) } });
     h = await harness(s);

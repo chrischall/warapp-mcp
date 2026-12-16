@@ -24,20 +24,20 @@ function scout(args: string[], input: string) {
 }
 
 const NEW_PLAYER = `<html><head><title>Newbie - War.app</title></head><body>
-<div>Level 1</div><font class="text-muted">Location:</font> Springfield<br>
-<div>Played in 0 multi-player games (0% real-time)</div></body></html>`;
+<big><b>Level 1</b></big><br />
+<font class="text-muted">Bio:</font> Springfield<br />
+<font class="text-muted">Played in</font> 0 multi-player games (0% real-time)<br /></body></html>`;
+
+const FOLDED_PROFILE = PROFILE.replace(
+  /(<font class="text-muted">2v2:<\/font>[^<]*<br\/?>)/,
+  '$1<details><summary class="text-muted" style="cursor: pointer">1 with fewer than 10 games</summary><font class="text-muted">3v3:</font> 1 / 4 (25%)<br/></details>',
+);
 
 const ODD_PROFILE = `<html><head><title>  Z&#233;ro &#x26; &quot;Q&quot; - War.app</title></head><body>
-Level 1,234 <span>Played in 12,345 multi-player games (5.5% real-time)</span>
-Last seen 3 days ago</div> Booted 1 time (1% of their last 100)
+<big><B >Level 1,234</B></big> <font class='text-muted'>Played  in</font>&nbsp;12,345 multi-player games (5.5% real-time)
+<font class="text-muted">Last seen</font> 3 days <font class="text-muted"> ago </font> <font class="text-muted">Booted 1 time (1% of their last 100)</font>
 <font class="text-muted">Completed</font> 2,000 ranked games (1,000 / 2,000)<br>
 <font class='text-muted'> Teams 3v3 :</font> 1,000 / 2,000 ( 50 % )</body></html>`;
-
-/** Owner-written text (name, tagline, location) imitating stat blocks before the real ones. */
-const SPOOF = `<html><head><title>Level 99 - War.app</title></head><body><h1>Level 99</h1>
-<div>Level 99</div><div>Last seen less than 1 minute ago</div><div>Booted 0 times (0% of their last 100)</div>
-<div>Level 55</div><font class="text-muted">Location:</font> Level 98<br>
-<div>Played in 1,606 multi-player games (87.1% real-time)</div><div>Last seen 3 days ago</div></body></html>`;
 
 const NO_HEADER_COMMON = `<table><tr><td><a href='MultiPlayer?GameID=9'>Solo</a></td><td>x</td><td>y</td><td>Declined</td></tr></table>`;
 
@@ -45,15 +45,19 @@ describe('scout.mjs profile', () => {
   it.each([
     ['the full fixture', PROFILE],
     ['a new player (missing blocks)', NEW_PLAYER],
+    ['formats folded under a summary line (client 6.10)', FOLDED_PROFILE],
     ['odd spacing, entities and thousands separators', ODD_PROFILE],
     ['an unrelated page (a sign-in form)', '<html><title>Sign in</title><body><form></form></body></html>'],
-    ['a page whose owner-written text imitates the stat blocks', SPOOF],
     ['a page larger than the size cap', `${PROFILE}<!-- ${'x'.repeat(MAX_PAGE_CHARS)} -->`],
     ...ANCHOR_CASES.map(([what, html]) => [what, html] as [string, string]),
   ])('matches the server parser on %s', (_what, html) => {
     const r = scout(['profile'], html);
     expect(r.code, r.stderr).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual(parseProfile(html));
+  });
+
+  it('reads the folded formats', () => {
+    expect(JSON.parse(scout(['profile'], FOLDED_PROFILE).stdout).formats.at(-1)).toEqual({ format: '3v3', wins: 1, games: 4, pct: 25 });
   });
 
   it.each(ANCHOR_CASES)('anchors to the label rows: %s', (_what, html, expected) => {
@@ -66,11 +70,6 @@ describe('scout.mjs profile', () => {
     const r = scout(['profile'], PROFILE);
     expect(r.stdout).not.toMatch(/Springfield|Nowhereland|Location|Joined|example\.com/i);
     expect(JSON.parse(r.stdout)).toMatchObject({ name: 'Bob & Co', level: 55, bootRatePct: 14 });
-  });
-
-  it('reads the real blocks, never an imitation written by the profile owner', () => {
-    const r = scout(['profile'], SPOOF);
-    expect(JSON.parse(r.stdout)).toMatchObject({ level: 55, multiplayerGames: 1606, lastSeen: '3 days ago', boots: null });
   });
 });
 

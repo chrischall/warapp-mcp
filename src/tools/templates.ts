@@ -63,7 +63,7 @@ export const MAX_CREATE_SEATS = 40;
 const DESCRIPTION_MAX = 500;
 
 /** Read one template: refused when war.app holds none by that id. */
-async function readTemplate(ctx: LiveContext, templateId: number): Promise<WalkedTemplate> {
+export async function readTemplate(ctx: LiveContext, templateId: number): Promise<WalkedTemplate> {
   let walked: WalkedTemplate | null;
   try {
     const env = await ctx.rpc.call('GetTemplate', Method.GetTemplate, (w) => writeGetTemplateParams(w, templateId));
@@ -133,8 +133,10 @@ export function registerTemplateTools(server: McpServer, ctx: LiveContext): void
           'Templates"), or the templates with the given `ids` (GetTemplatesByID). Each: `id` (what warapp_get_template ' +
           'and warapp_create_game take), `name` and `description` (their creators\' words, delimited), `mapId`, ' +
           '`category` and `fog`. `free_mod_game: true` also reads your free-mod-game status (GetFreeModGameStatus: a ' +
-          'non-member creates one mod game a week free — `Available`, `Reserved` by a game until it starts, or `Used` — ' +
-          `and pays \`coinsPerPlayer\` otherwise). Read-only. ${TEMPLATES_UNVERIFIED}`,
+          "member's one mod game a week that non-members join free — `Available`, `Reserved` (held by a game that has not " +
+          'started, and given back if that game is deleted or starts with only members) or `Used`; `availableAgain` is when ' +
+          'the next comes, a week after that game was created — and any other costs its creator ' +
+          `\`coinsPerPlayer\` per player invited). Read-only. ${TEMPLATES_UNVERIFIED}`,
       ),
       _meta: mintMeta('lookup', ['my templates', 'game templates', 'warzone templates', 'free mod game']),
       annotations: readAnnotations('List war.app game templates'),
@@ -301,7 +303,7 @@ export function registerTemplateTools(server: McpServer, ctx: LiveContext): void
               warning:
                 'This creates a real war.app game: every invited player gets an invitation and sees its name, and you ' +
                 'are expected to play it. The settings are the template\'s, unchanged but for the name.' +
-                (modsOf(walked) > 0 ? ' The template uses mods: a mod game is free once a week for a non-member, else it costs coins (see freeModGame).' : ''),
+                (modsOf(walked) > 0 ? " The template uses mods: non-members can join a member's one free mod game a week, and any other costs its creator coins per player invited (see freeModGame)." : ''),
               account: String(me),
               name: untrustedText(gameName),
               seats,

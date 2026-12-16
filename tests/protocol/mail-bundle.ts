@@ -58,6 +58,8 @@ export interface SyntheticPost {
   text: string;
   time?: Date;
   added?: number[];
+  /** The shared images' keys. */
+  images?: string[];
   /** Votes on the post: [player, vote] (1 up, 2 down). */
   votes?: Array<[number, number]>;
 }
@@ -108,7 +110,9 @@ function writePost(w: Writer, p: SyntheticPost): void {
   w.int32(0).int32(p.author).date(p.time ?? new Date(DAY));
   w.bool(false); // not edited
   w.string(`<p>${p.text}</p>`).int32(p.id);
-  w.bool(false).bool(false); // images, reactions
+  if (p.images === undefined) w.bool(false);
+  else w.bool(true).list(p.images, (ww, k) => ww.string(k));
+  w.bool(false); // reactions
   w.string(p.text).int32(0);
   if (p.votes === undefined) w.bool(false);
   else

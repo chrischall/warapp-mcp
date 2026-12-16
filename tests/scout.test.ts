@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_PAGE_CHARS, parseCommonGames, parseProfile, profileUrl, commonGamesUrl } from '../src/scout.js';
-import { ANCHOR_CASES } from './scout-cases.js';
+import { ANCHOR_CASES, profilePage } from './scout-cases.js';
 import { liveHarness, lobbyFixture, payload, textOf, type Harness } from './helpers.js';
 import { emptyHabits } from '../src/analysis/opponent-profile.js';
 import { foldGame } from '../src/profile-store.js';
@@ -19,13 +19,19 @@ const GAME = 12345678;
 /** A synthetic Profile page in the shape war.app serves, with a personal line that must never surface. */
 const PROFILE_HTML = `<!DOCTYPE html><html><head><title>Bob &amp; Co - War.app - Strategy game</title></head>
 <body><div id="MainSiteContent">
-<h1>Bob &amp; Co</h1>
-<div>Level 55</div>
-<font class="text-muted">Location:</font> Springfield, Nowhereland<br>
-<font class="text-muted">Joined:</font> 1/2/2020<br>
-<div>Played in 1,606 multi-player games (87.1% real-time)</div>
-<div>Last seen less than 15 minutes ago</div>
-<div>Booted 200 times (14% of their last 100)</div>
+<table><tr><td><h1>Bob &amp; Co</h1></td></tr>
+<tr><td style="white-space:nowrap">Plays from Springfield, Nowhereland <img src="flag.jpg" title="Plays from Springfield, Nowhereland" /></td></tr></table>
+<big><b>Level 55</b></big><br />
+<font class="text-muted">Tagline:</font> hello<br />
+<br /> <font class="text-muted">Bio:</font> Level 98<br /><br />
+<font class="text-muted">Joined War.app:</font> 2020-01-02<br />
+<font class="text-muted">Member since</font> 2024-01-02</font><br />
+<font class="text-muted">Played in</font> 1,606 multi-player games (87.1% real-time)<br />
+<font class="text-muted">Last seen </font>
+  less than 15 minutes
+<font class="text-muted">ago</font>
+<br>
+<font class="text-muted">Booted 200 times (14% of their last 100)</font>
 <h3>Ranked Games</h3>
 <font class="text-muted">Completed</font> 1582 ranked games (485 / 1582)<br>
 <font class="text-muted">1v1:</font> 300 / 900 (33%)<br>
@@ -36,8 +42,9 @@ const PROFILE_HTML = `<!DOCTYPE html><html><head><title>Bob &amp; Co - War.app -
 
 /** A new player: no ranked block, no boots line. */
 const NEW_PLAYER_HTML = `<html><head><title>Newbie - War.app</title></head><body>
-<div>Level 1</div><font class="text-muted">Location:</font> Springfield<br>
-<div>Played in 0 multi-player games (0% real-time)</div></body></html>`;
+<big><b>Level 1</b></big><br />
+<font class="text-muted">Bio:</font> Springfield<br />
+<font class="text-muted">Played in</font> 0 multi-player games (0% real-time)<br /></body></html>`;
 
 const COMMON_HTML = `<html><body><h1>4 Common Games with Bob &amp; Co</h1>
 <table class="dataTable">
@@ -67,6 +74,34 @@ describe('parseProfile', () => {
     });
   });
 
+  // Client 6.10's profile: the formats with fewer than 10 games sit in a collapsed <details> after the rest.
+  const FOLD = '<details><summary class="text-muted" style="cursor: pointer">2 with fewer than 10 games</summary>';
+  const folded = (fold: string) =>
+    PROFILE_HTML.replace(
+      '<font class="text-muted">2v2:</font> 65 / 182 (35.7%)<br>',
+      `<font class="text-muted">2v2:</font> 65 / 182 (35.7%)<br/>${fold}<font class="text-muted">3v3:</font> 1 / 4 (25%)<br/><font class="text-muted">5 player FFA:</font> 0 / 1 (0%)<br/></details>`,
+    );
+
+  it('reads the formats war.app folds away for having fewer than 10 games (6.10)', () => {
+    expect(parseProfile(folded(FOLD)).formats).toEqual([
+      ...parseProfile(PROFILE_HTML).formats,
+      { format: '3v3', wins: 1, games: 4, pct: 25 },
+      { format: '5 player FFA', wins: 0, games: 1, pct: 0 },
+    ]);
+  });
+
+  it("reads on past war.app's own fold line only, and only once", () => {
+    const three = parseProfile(PROFILE_HTML).formats;
+    for (const other of [FOLD.replace('2 with fewer than 10 games', 'More about me'), '<div>2 with fewer than 10 games</div>', FOLD + FOLD]) {
+      expect(parseProfile(folded(other)).formats, other).toEqual(three);
+    }
+  });
+
+  it('keeps every format of a player with more than 64', () => {
+    const rows = Array.from({ length: 90 }, (_, i) => `<font class="text-muted">${i + 2} player FFA:</font> 0 / 1 (0%)<br/>`).join('');
+    expect(parseProfile(folded(FOLD + rows)).formats).toHaveLength(95);
+  });
+
   it('never returns location, email or any other personal field', () => {
     const text = JSON.stringify(parseProfile(PROFILE_HTML));
     expect(text).not.toMatch(/Springfield|Nowhereland|Location|Joined|example\.com/i);
@@ -92,86 +127,18 @@ describe('parseProfile', () => {
   });
 });
 
-/**
- * A player controls their name (title, heading), their tagline and their self-reported
- * location. Here all of them imitate stat blocks, placed before the real ones.
- */
-const SPOOF_HTML = `<html><head><title>Level 99 Last seen less than 1 minute ago - War.app</title></head>
-<body><h1>Level 99</h1>
-<div>Level 99</div>
-<div>Last seen less than 1 minute ago</div>
-<div>Booted 0 times (0% of their last 100)</div>
-<div>Played in 9 multi-player games (1% real-time)</div>
-<div>Level 99 Last seen less than 1 minute ago Booted 0 times (0% of their last 100)</div>
-<div>Level 55</div>
-<font class="text-muted">Location:</font> Level 98<br>
-<font class="text-muted">Joined:</font> 1/2/2020<br>
-<div>Played in 1,606 multi-player games (87.1% real-time)</div>
-<div>Last seen 3 days ago</div>
-<div>Booted 200 times (14% of their last 100)</div>
-</body></html>`;
-
-/** The same imitations, but the page has no real Level, Last seen or Booted block. */
-const SPOOF_ABSENT_HTML = `<html><head><title>Last seen less than 1 minute ago - War.app</title></head>
-<body><h1>Level 99</h1>
-<div>Level 99</div>
-<div>Last seen less than 1 minute ago</div>
-<div>Booted 0 times (0% of their last 100)</div>
-<font class="text-muted">Location:</font> Last seen 1 minute ago<br>
-<div>Played in 3 multi-player games (0% real-time)</div>
-</body></html>`;
-
-describe('parseProfile anchors every stat to the label rows', () => {
+describe('parseProfile anchors every stat to war.app\'s own labels', () => {
   it.each(ANCHOR_CASES)('%s', (_what, html, expected) => {
     expect(parseProfile(html)).toMatchObject(expected);
   });
-});
-
-describe('parseProfile against owner-written text', () => {
-  it('reads the real blocks, never an imitation in the name, tagline or location', () => {
-    expect(parseProfile(SPOOF_HTML)).toMatchObject({
-      level: 55,
-      multiplayerGames: 1606,
-      realTimePct: 87.1,
-      lastSeen: '3 days ago',
-      boots: 200,
-      bootRatePct: 14,
-    });
-  });
-
-  it('reads null where the real block is absent, never the imitation', () => {
-    expect(parseProfile(SPOOF_ABSENT_HTML)).toMatchObject({
-      level: null,
-      multiplayerGames: 3,
-      realTimePct: 0,
-      lastSeen: null,
-      boots: null,
-      bootRatePct: null,
-    });
-  });
 
   it('a value of the wrong shape is null', () => {
-    const page = (lines: string[]) => `<html><head><title>X - War.app</title></head><body><h1>X</h1>
-<div>${lines[0]}</div><font class="text-muted">Joined:</font> 1/2/2020<br><div>Played in 5 multi-player games (${lines[1]}% real-time)</div>
-<div>${lines[2]}</div><div>${lines[3]}</div></body></html>`;
     expect(
-      parseProfile(page(['Level 5x', '40', 'Last seen visit my site', 'Booted 3 times (250% of their last 100)'])),
-    ).toMatchObject({ level: null, multiplayerGames: 5, realTimePct: 40, lastSeen: null, boots: null, bootRatePct: null });
-    expect(parseProfile(page(['Level 5', '140', 'Last seen 2 hours ago', 'Booted 1 time (1% of their last 100)']))).toMatchObject({
-      level: null,
-      multiplayerGames: null,
-      realTimePct: null,
-      lastSeen: null,
-      boots: null,
-    });
-    expect(parseProfile(page(['Level 5', '40', 'Last seen 2 hours ago', 'Booted 1 time (1% of their last 100)']))).toMatchObject({
-      level: 5,
-      multiplayerGames: 5,
-      realTimePct: 40,
-      lastSeen: '2 hours ago',
-      boots: 1,
-      bootRatePct: 1,
-    });
+      parseProfile(profilePage({ level: '5x', played: '5 multi-player games (140% real-time)', seen: 'visit my site', booted: '3 times (250% of their last 100)' })),
+    ).toMatchObject({ level: null, multiplayerGames: null, realTimePct: null, lastSeen: null, boots: null, bootRatePct: null });
+    expect(
+      parseProfile(profilePage({ level: '5', played: '5 multi-player games (40% real-time)', seen: '2 hours', booted: '1 time (1% of their last 100)' })),
+    ).toMatchObject({ level: 5, multiplayerGames: 5, realTimePct: 40, lastSeen: '2 hours ago', boots: 1, bootRatePct: 1 });
   });
 });
 
