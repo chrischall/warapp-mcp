@@ -258,6 +258,15 @@ describe('forum reads', () => {
   });
 });
 
+describe('a forum post with shared images', () => {
+  it('names them by delimited key', async () => {
+    const s = forumServer({ thread: thread({ posts: [{ id: 1, author: BOB, text: 'look', images: ['k1'] }] }) });
+    h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
+    const p = payload<Record<string, any>>(await h.call('warapp_get_forum_thread', { discussion_id: 7000 }));
+    expect(p.posts[0]).toMatchObject({ text: '⟦look⟧', images: ['⟦k1⟧'] });
+  });
+});
+
 describe('warapp_create_forum_thread', () => {
   it('previews by id, sends CreateForumThread once confirmed, and reads the new thread back', async () => {
     const s = forumServer();

@@ -1070,8 +1070,9 @@ digits), thread ids war.app's discussion ids. Field orders below are the readers
     asked for); 18 an optional list of the players' ids; 20 the subject; 21 the `DiscussionType`; the rest optional ids,
     dates and lists this server does not read.
   - `DiscussionPost`, 12 fields: 0 an optional list of ids (a "… added … to this thread" post: the players it
-    added); 2 the poster's id; 3 posted; 4 optional edited time; 5 the rendered text; 6 the post id; 7 optional image
-    strings; 8 optional reactions; 9 the text; 10 its visibility; 11 an optional dict of votes.
+    added); 2 the poster's id; 3 posted; 4 optional edited time; 5 the rendered text; 6 the post id; 7 the optional shared images'
+    keys (as a chat message's, below; shown as `images`. read VERIFIED live on forum posts 2026-12-16, not
+    on mail. In mail the client hides a non-member's pictures until asked); 8 optional reactions; 9 the text; 10 its visibility; 11 an optional dict of votes.
   - `DiscussionInfo`, 18 fields: 0 the author's id; 1 optional `PlayerInfo2`; 2 created; 4 the thread id; 8 locked;
     9 the last poster's id; 10 optional `PlayerInfo2`; 11 the last post's time; 13 the post count; 14 the subject.
   - `PlayerInfo2`, 8 fields: two optional nested records (never read here), a bool, an int, 4 the name, three ints.
@@ -1957,8 +1958,11 @@ with a custom scenario (start slots), a coin entry fee or prize, or a single-pla
 
 **`GetFreeModGameStatus` (268, new in 244)** takes nothing after the auth block and answers a present
 `FreeModGameStatus`: an optional date (when the free game comes back), the int32 coins per invited player, an optional
-int32 game id, that game's name and the int32 `FreeModGameState` (1 `Available`, 2 `Reserved`: held by a game until it
-starts, 3 `Used`).
+int32 game id, that game's name and the int32 `FreeModGameState` (1 `Available`, 2 `Reserved`: held by a game that has
+not started, 3 `Used`). It is a member's perk: one mod game a week that non-members join free; any other costs its creator
+the coins per player invited. Since 6.10 the next one comes a week after the game was **created**, not started, so a
+waiting lobby no longer holds it for good; a held one comes back sooner when its game is deleted or starts with only
+members. The read is VERIFIED live 2026-12-16 (`Available`, no game, no date; the other states not seen).
 
 **Not used:** `AddToInviteList` (57) and `RemoveFromInviteList` (58). The web client never sends them, so there is no
 writer to read; beside `AddToBlackList` / `RemoveFromBlackList` they are the account's own invite list, not a game's

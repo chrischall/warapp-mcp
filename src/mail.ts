@@ -48,7 +48,7 @@ const D = {
   type: 21,
 } as const;
 const D_FIELDS = 25;
-const P = { added: 0, author: 2, time: 3, edited: 4, id: 6, text: 9, votes: 11 } as const;
+const P = { added: 0, author: 2, time: 3, edited: 4, id: 6, images: 7, text: 9, votes: 11 } as const;
 const P_FIELDS = 12;
 const I = {
   author: 0,
@@ -113,6 +113,8 @@ export interface MailPost {
   text: string | null;
   /** A "… added … to this thread" post: the players it added. */
   addedPlayers?: number[];
+  /** The shared images' keys (the poster's choice; raw here), absent when the post has none. */
+  images?: string[];
   /** #640: the votes on a forum post, by player (`DiscussionVote`: 1 up, 2 down); absent when the post carries none. */
   votes?: Array<{ player: number; vote: number }>;
 }
@@ -163,6 +165,7 @@ function postOf(v: unknown, names: Map<number, string | null>): MailPost {
   if (!isInt(id) || !isInt(author) || !isStrOrNull(text)) throw new MailFormatError('a post lacks its id, author or text');
   const added = intsOf(f[P.added]);
   const votes = votesOf(f[P.votes]);
+  const images = Array.isArray(f[P.images]) ? (f[P.images] as unknown[]).filter((k): k is string => typeof k === 'string' && k !== '') : [];
   return {
     id,
     author: { inGameId: author, name: names.get(author) ?? null },
@@ -170,6 +173,7 @@ function postOf(v: unknown, names: Map<number, string | null>): MailPost {
     edited: dateOf(f[P.edited]),
     text,
     ...(added ? { addedPlayers: added } : {}),
+    ...(images.length ? { images } : {}),
     ...(votes.length ? { votes } : {}),
   };
 }

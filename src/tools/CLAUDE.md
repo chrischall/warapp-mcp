@@ -1484,8 +1484,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `unitsNearBasis`), each group by `health` where it reads, then board order. **A CustomSpecialUnit's first optional int
   is its Health, not its mod** (the client's mod API answers `Health` from it and `ModID` from the metadata JSON; #861
   had them swapped): `LiveSpecialUnit.health`, `.mod` from metadata `ModID`, `.combat` (attack and defence power, multipliers, damage to kill;
-  6.10's Starting Tank) shown on the full live board and in `customUnits`, never counted by a plan. The decision log and the planner read none
-  of it.
+  6.10's Starting Tank) shown on the full live board and in `customUnits`; the plan and the checks count a unit by them (`unitCombatOf`,
+  "Mod units and wards" above). The decision log reads none of it.
 - **Adding a mod (docs/MODS.md).** One file per mod in `src/mods/` (`defineMod`, `src/mod-sdk.ts`), then `npm run gen:mods`
   (the built-in index is generated; `typecheck` fails when it is stale). Read the mod's published source first: list its hooks
   (`Server_Created`, `Server_AdvanceTurn_Start/Order/End`, client hooks) and the keys it reads from `Mod.Settings` and writes to

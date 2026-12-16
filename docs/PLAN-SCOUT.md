@@ -23,11 +23,14 @@ Facts observed live (2026-11-12), all through the browser bridge:
   **GamePlayerState enum** (1 Invited, 2 Playing, 3 Eliminated, 4 Won, 5 Declined,
   6 RemovedByHost, 7 SurrenderAccepted, 8 Booted, 9 EndedByVote), int32, bool.
 - **Profile page** `GET https://war.app/Profile?p=<invite token>` (server-rendered HTML, a GET the
-  extension makes — no frame): title `<name> - War.app …`; text lines
-  `Level 55`; `Played in 1606 multi-player games (87.1% real-time)`;
-  `Last seen less than 15 minutes ago`; `Booted 200 times (14% of their last 100)`; and a Ranked
+  extension makes — no frame): title `<name> - War.app …`; then (markup VERIFIED live
+  2026-12-16 on nine profiles) `<big><b>Level 55</b></big>`, and war.app's own labels, each `<font class="text-muted">`:
+  `Played in</font> 1606 multi-player games (87.1% real-time)`; `Last seen </font> 3 hours 22 minutes <font …>ago</font>`
+  (or `less than 15 minutes`); `Booted 200 times (14% of their last 100)</font>` (no such line for a player never booted); and a Ranked
   Games block: `Completed</font> 1582 ranked games (485 / 1582)` followed by rows
   `<font class="text-muted">LABEL:</font> W / G (P%)` (labels like `1v1`, `9 player FFA`, `2v2`).
+  Since client 6.10 the formats with fewer than 10 games follow in the same rows inside
+  `<details><summary …>N with fewer than 10 games</summary>` (none when every format is that small).
   The page also shows personal details (e.g. self-reported location): **never parse or return
   them** — project an allowlist of the fields above.
 - **Common games page** `GET https://war.app/CommonGames?p=<invite token>`: `<h1>N Common Game(s)

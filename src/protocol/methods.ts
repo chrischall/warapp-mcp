@@ -1809,7 +1809,7 @@ export interface FreeModGameStatus {
   gameId: number | null;
   /** That game's name (the account's own game: still free text). */
   gameName: string | null;
-  /** The state: 1 Available, 2 Reserved (held by a game until it starts), 3 Used. */
+  /** The state: 1 Available, 2 Reserved (held by a game not started; given back if it is deleted or starts with only members), 3 Used. */
   state: number;
 }
 

@@ -1711,9 +1711,9 @@
 // over), so a stack of d armies plus a commander defends exactly as d + 7: every capture
 // cost, worst case, survivor count and hold above counts it, and an enemy commander next
 // to my border adds 7 to that player's threat. A target with a special unit is never a
-// combined capture. Bosses and custom units are not counted (the board carries no strength for
-// them): #128, a territory holding one is never attacked (a warning says so), and an enemy one
-// next to me is named as left out of the threat.
+// combined capture. A mod's custom unit counts by its own combat numbers (`unitCombatOf`,
+// src/live.ts). Bosses, and a custom unit with no such numbers, are not counted: #128, a territory
+// holding one is never attacked (a warning says so), and an enemy one next to me is named as left out of the threat.
 // Kill rates: every combat computation above (capture cost, threats and holds,
 // survivors, R3's frontier, R4's kills) uses the game's offensive/defensive kill
 // rates; only when the settings carry none does it assume 60/70, with a warning.
