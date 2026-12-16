@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.3](https://github.com/chrischall/warapp-mcp/compare/v0.46.2...v0.46.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **scout:** scout players again, with every ranked format; show pictures in mail and forums, and a ladder's mods ([#1111](https://github.com/chrischall/warapp-mcp/issues/1111)) ([531e9cc](https://github.com/chrischall/warapp-mcp/commit/531e9cc98f0310fe3673dde4be16fdf17561966f))
+
 ## [0.46.2](https://github.com/chrischall/warapp-mcp/compare/v0.46.1...v0.46.2) (2026-12-15)
 
 
