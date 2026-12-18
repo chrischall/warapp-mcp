@@ -165,6 +165,8 @@ describe('_meta.mint on tools/list', () => {
     const canonical = tools.filter((t) => mintOf(t)?.canonical === true);
     expect(canonical.map((t) => [t.name, mintOf(t)!.intent])).toEqual([['warapp_my_games', 'whats-new']]);
     expect(mintOf(canonical[0]!)).toMatchObject({ domain: 'work', intent: 'whats-new', canonical: true });
+    // Standing: it answers with the games as they are now, whatever days were asked about.
+    expect(mintOf(canonical[0]!)).not.toHaveProperty('when');
   });
 
   it('every canonical read accepts view: "brief"', () => {
