@@ -10,31 +10,10 @@ import { gameIdArg, readAnnotations, respond, untrustedDescription } from './com
 import { lookupMeta } from './hints.js';
 import type { LiveContext } from './live-context.js';
 import { metRead } from './profile-reads.js';
-import { resolvePlayer } from './resolve.js';
+import { playerArg, resolvePlayerToken } from './resolve.js';
 import { captureOpponentRead, turnOfGame } from './decision-capture.js';
 import { decisionLogOwner, decisionLogPath, readDecisionLog, type DecisionLog } from '../decision-log.js';
 import type { Game } from '../normalize.js';
-
-/**
- * The player's invite token (= GameFeed player id), looked up in a game or given raw, and the numeric
- * id the profile store keys it by (a raw token read as GameFeed ids are).
- */
-async function tokenOf(
-  ctx: LiveContext,
-  gameId: string | number | undefined,
-  player: string | number,
-): Promise<{ token: string; id: number; game?: Game }> {
-  const raw = String(player).trim();
-  if (gameId === undefined) {
-    if (/^\d{5,20}$/.test(raw)) return { token: raw, id: Number(raw) };
-    throw new McpToolError(`Pass game_id to look up ${JSON.stringify(raw)} by name, or pass the player's id.`, {
-      hint: 'warapp_get_game lists each player with their id; warapp_my_games lists game ids.',
-    });
-  }
-  const game = await ctx.client.getGame(gameId, { map: false });
-  const p = resolvePlayer(game.players, raw);
-  return { token: p.feedId ?? String(p.id), id: p.id, game };
-}
 
 async function page(ctx: LiveContext, url: string, what: string): Promise<string> {
   try {
@@ -69,13 +48,11 @@ export function registerScoutTool(server: McpServer, ctx: LiveContext, opts: { e
       annotations: readAnnotations('Scout a war.app player'),
       inputSchema: z.object({
         game_id: gameIdArg.optional(),
-        player: z
-          .union([z.string(), z.number()])
-          .describe('The player: a name (or part of one) in game_id, or their player id (GameFeed id / invite token).'),
+        player: playerArg,
       }),
     },
     async ({ game_id, player }) => {
-      const { token, id, game } = await tokenOf(ctx, game_id, player);
+      const { token, id, game } = await resolvePlayerToken(ctx, game_id, player);
       const [profileHtml, commonHtml] = await Promise.all([
         page(ctx, profileUrl(token), 'profile'),
         page(ctx, commonGamesUrl(token), 'common games'),

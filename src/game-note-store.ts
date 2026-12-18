@@ -48,15 +48,16 @@ const cap = (s: string, max: number): string => {
  * trimmed, capped at {@link MAX_GAME_NOTE_CHARS}.
  */
 export function cleanNote(raw: unknown): string {
-  return cap(cleanText(raw), MAX_GAME_NOTE_CHARS);
+  return cap(cleanNoteText(raw), MAX_GAME_NOTE_CHARS);
 }
 
 /** #808: a note's length as the store counts it (code points after {@link cleanNote}'s cleaning, before the cap). */
 export function noteLength(raw: unknown): number {
-  return [...cleanText(raw)].length;
+  return [...cleanNoteText(raw)].length;
 }
 
-function cleanText(raw: unknown): string {
+/** {@link cleanNote} without the cap (shared with the private notes on players, src/player-notes.ts). */
+export function cleanNoteText(raw: unknown): string {
   let s: string;
   try {
     s = String(raw ?? '');
@@ -124,7 +125,7 @@ export async function writeGameNote(
       const turn = note.text === undefined && prev ? prev.turn : note.turn;
       const updatedAt = note.text === undefined && prev?.updatedAt ? prev.updatedAt : now;
       await writeJsonAtomic(path, gameNotesDir(dir), { version: VERSION, gameId, playerId, text, turn, updatedAt, ...(ownerApproves ? { ownerApproves: true } : {}) });
-      await prune(dir).catch(() => undefined);
+      await pruneNoteFiles(gameNotesDir(dir), MAX_GAME_NOTES).catch(() => undefined);
       return 'written';
     } catch {
       return 'failed';
@@ -155,12 +156,11 @@ export async function dropGameNotes(dir: string, playerId: number, gameIds: read
   return dropped;
 }
 
-/** Keep at most {@link MAX_GAME_NOTES} files, the least recently written dropped. */
-async function prune(dir: string): Promise<void> {
-  const folder = gameNotesDir(dir);
+/** Keep at most `max` note files in `folder`, the least recently written dropped (shared with src/player-note-store.ts). */
+export async function pruneNoteFiles(folder: string, max: number): Promise<void> {
   const names = (await readdir(folder).catch(() => [] as string[])).filter((n) => NOTE_FILE.test(n));
-  if (names.length <= MAX_GAME_NOTES) return;
+  if (names.length <= max) return;
   const withTimes = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join(folder, n)).catch(() => undefined))?.mtimeMs ?? 0 })));
   withTimes.sort((a, b) => a.t - b.t);
-  for (const { n } of withTimes.slice(0, names.length - MAX_GAME_NOTES)) await rm(join(folder, n), { force: true }).catch(() => undefined);
+  for (const { n } of withTimes.slice(0, names.length - max)) await rm(join(folder, n), { force: true }).catch(() => undefined);
 }

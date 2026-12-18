@@ -2012,6 +2012,20 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   invite token is the GameFeed player id. `src/scout.ts` and the skill's
   `references/scout.mjs` parse them identically (parity is tested) and tolerate missing
   blocks (`null`, never a throw).
+- **`warapp_player_notes` reads the owner's own private note on a player (#1117; `src/player-notes.ts`,
+  `src/player-note-store.ts`, `src/tools/player-notes.ts`).** `https://war.app/Discussion/Notes?p=<bare player id>`
+  (docs/WARAPP-API.md "Private notes page"): `notesUrl` takes the invite token the scout takes (one resolution,
+  `resolvePlayerToken` in `src/tools/resolve.ts`) and sends only the id inside it. `parseNotesPage` answers `note`, `none` or
+  `unreadable`, from `TextArea_0`'s decoded raw text alone, never `PostForDisplay_0` (it adds an "Edited" line) or the
+  header's time; a page without the title, the one heading, the only-you line and exactly one of each element is
+  `unreadable`. **Unreadable is never `none`:** the tool throws fixed words, with no page text, no upstream message and no
+  `cause`. The signed-in account is read fresh before, and again after a page read (the page does not name it): changed
+  or unknown, nothing is kept or shown. The cache is `<dataDir>/player-notes/<account>-<bare id>.json`, 0600 in 0700, `none`
+  kept as an empty text, read again at most once per turn of the game named; a finished game (its turn never moves) or no game:
+  after `NO_GAME_MAX_AGE_MS`. The result's field is `yourNote`, because `note` is the untrusted envelope's key.
+  **The note is the owner's words about another person:** only this tool's result carries it, never a log, the decision log, the
+  state export (its `RULES` allowlist leaves the folder out; tested) or an error, and never as a planner input. Still to build from #1117: showing
+  it beside counterparts in diplomacy, chat, the plan, the turn queue and the profiles.
 - **A distribution mode's starting territories come from `GetMapDetails` (73, no auth; #328)**, never GameFeed
   (which names the modes only): `src/map-details.ts` decodes `MapDetails` → its mode dict (fourth field) →
   `NormalDistribution` (its id list) / `ScenarioDistribution` (its territory → slot dict's keys) by type name

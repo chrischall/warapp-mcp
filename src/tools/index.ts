@@ -48,6 +48,7 @@ import { registerModDiplomacyTool } from './mod-diplomacy.js';
 import { registerModGiftGoldTool } from './mod-gift-gold.js';
 import { registerRouteTool } from './route.js';
 import { registerMoveTimingTool } from './move-timing.js';
+import { registerPlayerNotesTool } from './player-notes.js';
 import { registerScoutTool } from './scout.js';
 import { registerSessionTools } from './session.js';
 import { paceStatus } from './pace.js';
@@ -196,6 +197,7 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   registerBootPlayerTool(server, live);
   registerBeginTurnTool(server, live);
   registerScoutTool(server, live, deps.env ? { env: deps.env } : {});
+  registerPlayerNotesTool(server, live);
   // #1048: one background-job queue per process, as the push socket below.
   const jobs = backgroundJobsFor(fetchproxy);
   registerJobTools(server, jobs);

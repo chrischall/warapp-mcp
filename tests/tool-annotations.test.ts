@@ -162,6 +162,7 @@ describe('tool annotations', () => {
       'warapp_plan_picks',
       'warapp_plan_route',
       'warapp_plan_turn',
+      'warapp_player_notes',
       'warapp_profile_opponents',
       'warapp_quickmatch_leaderboard',
       'warapp_quickmatch_settings',

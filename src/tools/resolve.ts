@@ -4,8 +4,10 @@
 // words, and errors are not inside the untrusted envelope) and cap the list.
 
 import { McpToolError } from '@chrischall/mcp-utils';
-import type { Bonus, GameMap, Player, Territory } from '../normalize.js';
+import { z } from 'zod';
+import type { Bonus, Game, GameMap, Player, Territory } from '../normalize.js';
 import { UNTRUSTED_LIST_MAX, untrustedList, untrustedText } from './common.js';
+import type { LiveContext } from './live-context.js';
 
 function pick<T extends { id: number; name: string }>(items: readonly T[], input: string | number, what: string): T {
   const raw = String(input).trim();
@@ -48,4 +50,30 @@ export function resolvePlayer(players: readonly Player[], input: string | number
     });
   }
   return pick(players, input, 'player');
+}
+
+/** `player` of the tools that read a war.app page about one player ({@link resolvePlayerToken}). */
+export const playerArg = z
+  .union([z.string(), z.number()])
+  .describe('The player: a name (or part of one) in game_id, or their player id (GameFeed id / invite token).');
+
+/**
+ * The player's invite token (= GameFeed player id), looked up in a game or given raw, the numeric id the profile
+ * store keys it by (a raw token read as GameFeed ids are), and with a game their name in it.
+ */
+export async function resolvePlayerToken(
+  ctx: Pick<LiveContext, 'client'>,
+  gameId: string | number | undefined,
+  player: string | number,
+): Promise<{ token: string; id: number; name?: string; game?: Game }> {
+  const raw = String(player).trim();
+  if (gameId === undefined) {
+    if (/^\d{5,20}$/.test(raw)) return { token: raw, id: Number(raw) };
+    throw new McpToolError(`Pass game_id to look up ${JSON.stringify(raw)} by name, or pass the player's id.`, {
+      hint: 'warapp_get_game lists each player with their id; warapp_my_games lists game ids.',
+    });
+  }
+  const game = await ctx.client.getGame(gameId, { map: false });
+  const p = resolvePlayer(game.players, raw);
+  return { token: p.feedId ?? String(p.id), id: p.id, name: p.name, game };
 }
