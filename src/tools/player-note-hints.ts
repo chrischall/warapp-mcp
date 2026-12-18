@@ -49,7 +49,7 @@ export interface PlayerNotes {
   notes: ReadonlyMap<number, NoteExcerpt>;
   /** Not asked for: past the page cap, or not a player who matters in a big game. */
   leftOut: number;
-  /** Asked for, but the page did not read in time (or failed a short while ago). */
+  /** Not read: the page did not read in time (or failed a short while ago), or the signed-in account did not. */
   unread: number;
 }
 
@@ -119,7 +119,8 @@ const canMatter = (p: Player): boolean => !p.isAI && !p.humanTurnedIntoAI && (p.
 /**
  * My notes on `players` of `game`: the kept ones, and for those not read this turn their pages, within the bounds in this
  * file's header. `matter` (most first) picks whose page is read when there are more than {@link MAX_NOTE_PAGES} players;
- * with fewer, everyone's is. Nothing unless `me` is the signed-in account. Never throws, never outlasts the budget.
+ * with fewer, everyone's is. Nothing when another account than `me` is signed in, also when a later read finds that out;
+ * an account that cannot be read is not that: every player then counts as `unread`. Never throws, never outlasts the budget.
  */
 export async function playerNotes(ctx: LiveContext, o: { game: Game; me: Player; players: readonly Player[]; matter: readonly number[] }): Promise<PlayerNotes> {
   const none: PlayerNotes = { notes: new Map(), leftOut: 0, unread: 0 };
@@ -127,20 +128,33 @@ export async function playerNotes(ctx: LiveContext, o: { game: Game; me: Player;
   if (!dir || !o.players.length) return none;
   let account: number | undefined;
   let leftOut = 0;
-  /** Players asked for and not (yet) read. */
-  const unread = new Set<number>();
+  const people = o.players.flatMap((player) => {
+    const bare = canMatter(player) ? bareOf(player) : undefined;
+    return bare === undefined ? [] : [{ player, bare }];
+  });
+  /** Players whose note is not (yet) known to be current: everyone, until the account and the kept notes are read. */
+  const unread = new Set(people.map((s) => s.player.id));
+  /** The signed-in account. Another one than `me` ends it: no note is shown and none counts as missed. */
+  const accountNow = async (opts?: { fresh?: boolean }): Promise<number | undefined> => {
+    const now = await ctx.myInviteToken(opts);
+    if (now !== undefined && now !== o.me.id) {
+      account = undefined;
+      leftOut = 0;
+      unread.clear();
+    }
+    return now;
+  };
   const work = async (): Promise<void> => {
-    const signedIn = await ctx.myInviteToken();
+    const signedIn = await accountNow();
     if (signedIn !== o.me.id) return;
     account = signedIn;
     const inPlay = noteGameOf(o.game);
     const now = new Date();
-    const stale: { player: Player; bare: number }[] = [];
-    for (const player of o.players) {
-      const bare = canMatter(player) ? bareOf(player) : undefined;
-      if (bare === undefined) continue;
-      const kept = await readPlayerNote(dir, signedIn, bare);
-      if (!kept || !noteStands(kept, inPlay.game, now)) stale.push({ player, bare });
+    const stale: typeof people = [];
+    for (const s of people) {
+      const kept = await readPlayerNote(dir, signedIn, s.bare);
+      if (kept && noteStands(kept, inPlay.game, now)) unread.delete(s.player.id);
+      else stale.push(s);
     }
     const rank = (id: number) => (o.matter.includes(id) ? o.matter.indexOf(id) : o.matter.length);
     const worth = (o.players.length > MAX_NOTE_PAGES ? stale.filter((s) => o.matter.includes(s.player.id)) : stale).sort(
@@ -150,6 +164,7 @@ export async function playerNotes(ctx: LiveContext, o: { game: Game; me: Player;
     const held = heldOff.get(origin) ?? new Map<string, number>();
     heldOff.set(origin, held);
     const keyOf = (bare: number) => `${signedIn}-${bare}`;
+    unread.clear();
     const ready = worth.filter((s) => {
       const free = (held.get(keyOf(s.bare)) ?? 0) <= now.getTime();
       if (!free) unread.add(s.player.id);
@@ -159,12 +174,12 @@ export async function playerNotes(ctx: LiveContext, o: { game: Game; me: Player;
     leftOut = stale.length - unread.size - asked.length;
     for (const s of asked) unread.add(s.player.id);
     // The note is kept under this account, so it is read fresh, as warapp_player_notes does (and again after each page).
-    if (!asked.length || (await ctx.myInviteToken({ fresh: true })) !== signedIn) return;
+    if (!asked.length || (await accountNow({ fresh: true })) !== signedIn) return;
     await Promise.all(
       asked.map(async ({ player, bare }) => {
         held.set(keyOf(bare), Number.POSITIVE_INFINITY);
         try {
-          await cachedPlayerNote(dir, signedIn, bare, { ...inPlay, now, read: () => readNote(ctx, tokenOf(player), signedIn) });
+          await cachedPlayerNote(dir, signedIn, bare, { ...inPlay, now, read: () => readNote({ fetchPage: ctx.fetchPage, myInviteToken: accountNow }, tokenOf(player), signedIn) });
           held.delete(keyOf(bare));
           unread.delete(player.id);
         } catch {
@@ -176,9 +191,11 @@ export async function playerNotes(ctx: LiveContext, o: { game: Game; me: Player;
   try {
     // Past the budget a page already asked for may still finish, and is then kept for the next call.
     await withTimeout(work(), noteHintTiming.budgetMs, { error: () => new Error('the notes took too long') }).catch(() => undefined);
-    return { notes: await keptNotes(dir, account, o.players), leftOut, unread: unread.size };
+    // Counted before the kept notes are read: what still runs past the budget must not make this answer look complete.
+    const counts = { leftOut, unread: unread.size };
+    return { notes: await keptNotes(dir, account, o.players), ...counts };
   } catch {
-    return none;
+    return { ...none, unread: unread.size };
   }
 }
 

@@ -20,7 +20,7 @@ export const noteGameOf = (game: Game | undefined): { game?: { id: number; turn:
   game && game.state !== 'Finished' ? { game: { id: game.id, turn: turnOfGame(game) } } : {};
 
 /** The raw note on the page for `token` ('' for none), read as account `me`; throws, in fixed words, when it did not read. */
-export async function readNote(ctx: LiveContext, token: string, me: number): Promise<string> {
+export async function readNote(ctx: Pick<LiveContext, 'fetchPage' | 'myInviteToken'>, token: string, me: number): Promise<string> {
   const page: NotesPageRead = await ctx.fetchPage(notesUrl(token)).then(parseNotesPage, () => ({ status: 'unreadable' }) as const);
   if (page.status === 'unreadable') {
     throw new McpToolError(

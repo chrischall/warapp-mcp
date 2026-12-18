@@ -118,12 +118,13 @@ const reopen = async (o: Parameters<typeof start>[0]) => {
 const keep = (dir: string, bare: number, text: string, turn = 3, account = ME) =>
   cachedPlayerNote(dir, account, bare, { game: { id: GAME, turn }, read: async () => text });
 const noteReads = () => h!.bridge.requests.filter((r) => r.path.includes('/Discussion/Notes')).map((r) => Number(/p=(\d+)/.exec(r.path)![1]));
-/** Make the bridge's GETs of a notes page behave as `on` says; everything else is served as usual. */
-function onNotes(on: () => Promise<never>): void {
+/** Make the bridge's GETs of a page whose path holds `part` behave as `on` says (`undefined`: as usual); the rest are served as usual. */
+function onPage(part: string, on: () => Promise<never> | undefined): void {
   const real = h!.bridge.server.request.bind(h!.bridge.server);
   h!.bridge.server.request = (async (m: string, path: string, o: never) =>
-    path.includes('/Notes') ? on() : (real as (...a: unknown[]) => unknown)(m, path, o)) as Harness['bridge']['server']['request'];
+    (path.includes(part) ? on() : undefined) ?? (real as (...a: unknown[]) => unknown)(m, path, o)) as Harness['bridge']['server']['request'];
 }
+const onNotes = (on: () => Promise<never>): void => onPage('/Notes', on);
 
 type Note = { text: string; cut?: true; readAt: string };
 type Advice = {
@@ -215,6 +216,81 @@ describe('a read that fails or is slow', () => {
     expect(Array.isArray(p.orders)).toBe(true);
     // Bob's page and Cat's: in a small game everyone's is asked for.
     expect(p.yourNotes).toMatchObject({ unread: 2 });
+  });
+});
+
+describe('a signed-in account that cannot be read, or changes', () => {
+  it('says the notes were not read when the account page fails', async () => {
+    const dir = tmp();
+    await keep(dir, BOB.inGame, NOTE);
+    await start({ dir });
+    onPage('/InviteToken', () => Promise.reject(new Error('down')));
+    const p = await advise({ player: 'Ann' });
+    expect(p.neighbours[0]).not.toHaveProperty('yourNote');
+    expect(p.yourNotes).toMatchObject({ unread: 1 });
+    expect(noteReads()).toEqual([]);
+  });
+
+  it('says so when the account page never answers', async () => {
+    noteHintTiming.budgetMs = 30;
+    const dir = tmp();
+    await keep(dir, BOB.inGame, NOTE);
+    await start({ dir });
+    // The first read is the team lookup's, which must not hold the tool; the notes' own read gets no answer.
+    let reads = 0;
+    onPage('/InviteToken', () => (++reads > 1 ? new Promise<never>(() => {}) : Promise.reject(new Error('down'))));
+    const p = await advise({ player: 'Ann' });
+    expect(p.neighbours[0]).not.toHaveProperty('yourNote');
+    expect(p.yourNotes).toMatchObject({ unread: 1 });
+  });
+
+  it('counts only the players still in the game as not read', async () => {
+    await start({ feed: game({ patch: { Cat: { state: 'Eliminated' } } }) });
+    onPage('/InviteToken', () => Promise.reject(new Error('down')));
+    expect((await plan({ view: 'full', player: 'Ann' })).yourNotes).toMatchObject({ unread: 1 });
+  });
+
+  /** The account reads before the notes' fresh one: the seat's and the team lookup's. The next follows the notes page. */
+  const BEFORE_FRESH = 2;
+  /** Ann's kept note on Bob is from an earlier turn, and the account page names someone else after `mine` reads. */
+  const switched = async (mine: number) => {
+    const dir = tmp();
+    await keep(dir, BOB.inGame, 'older words', 1);
+    const pages: Record<string, string> = { ...PAGES };
+    await start({ dir, pages });
+    let reads = 0;
+    onPage('/InviteToken', () => {
+      if (++reads > mine) pages[INVITE] = '<p>Your invite token is 4412345677</p>';
+      return undefined;
+    });
+    const p = await advise();
+    expect(reads).toBe(mine + 1);
+    return p;
+  };
+
+  it('shows no kept note when the fresh read names another account', async () => {
+    const p = await switched(BEFORE_FRESH);
+    expect(p.neighbours[0]).not.toHaveProperty('yourNote');
+    expect(p).not.toHaveProperty('yourNotes');
+    expect(noteReads()).toEqual([]);
+  });
+
+  it('nor when the account changes while a page is read', async () => {
+    const p = await switched(BEFORE_FRESH + 1);
+    expect(p.neighbours[0]).not.toHaveProperty('yourNote');
+    expect(p).not.toHaveProperty('yourNotes');
+    expect(noteReads()).toEqual([BOB.inGame]);
+  });
+
+  it('still shows the kept note, and says it was not read again, when the fresh read fails', async () => {
+    const dir = tmp();
+    await keep(dir, BOB.inGame, 'older words', 1);
+    await start({ dir });
+    let reads = 0;
+    onPage('/InviteToken', () => (++reads > BEFORE_FRESH ? Promise.reject(new Error('down')) : undefined));
+    const p = await advise();
+    expect(p.neighbours[0]!.yourNote?.text).toBe('⟦older words⟧');
+    expect(p.yourNotes).toMatchObject({ unread: 1 });
   });
 });
 

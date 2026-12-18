@@ -2066,7 +2066,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   many pages a call; `noteHintTiming.budgetMs` (2.5 s) over all of it, a page still on its way being kept for the next call when it
   lands; a page that failed is left alone for 10 minutes. `leftOut` and `unread` count the players not covered, an older kept note
   is shown with its `readAt`, and it never throws. Nothing is read or shown unless the seat is the signed-in account's
-  (read fresh before any page). **Chat carries the pointer only:** `advice.yourNoteOn`, the sender's player id, never the text, since the
+  (read fresh before any page, and after each): another account, whenever it is found, means no note and no count, while an account that
+  did not read (failed, or past the budget) counts every player still in the game as `unread`, never as having no note. **Chat carries the pointer only:** `advice.yourNoteOn`, the sender's player id, never the text, since the
   advice also holds a reply's draft.
 - **A distribution mode's starting territories come from `GetMapDetails` (73, no auth; #328)**, never GameFeed
   (which names the modes only): `src/map-details.ts` decodes `MapDetails` → its mode dict (fourth field) →
