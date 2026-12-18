@@ -136,7 +136,8 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   compacted; `include_orders: true` for the orders themselves), the outlook that plan logged and other players'
   unread private/team/group messages where war.app flags them. At most `max_games` (10) plans, each under a timeout,
   all under `time_budget_seconds` (45 by default): `timeout`/`failed` games carry a reason, the rest are in `more`
-  (call again with `game_ids`). Each plan writes what `warapp_plan_turn` writes; nothing is submitted.
+  (call again with `game_ids`). A brief's `yourNotes` names the opponents and allies the user has a note on that this machine has
+  read: open it with `warapp_player_notes` before dealing with them. Each plan writes what `warapp_plan_turn` writes; nothing is submitted.
   With several games on big maps, pass `background: true`: it answers at once with a job id and has no time budget.
   `warapp_job_status` with that id (`wait_seconds: 45`, and `skip_briefs`: how many you have read) answers as soon as
   the next brief is done, and at the end gives the whole answer; `warapp_cancel_job` stops it. `warapp_plan_turn` takes `background` too. Ask at
@@ -208,9 +209,14 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   `player` (a name or id): the user's own private note from war.app (`status`: `note`, its text in
   `yourNote`, or `none`). An error means no note was read, not that there is none. Without a game, a player id is
   checked against their profile and refused when it cannot be confirmed (an id shown as a number may have lost a leading 0;
-  an in-game id is not one): pass `game_id` then. It is cached for the
+  an in-game id is not one): pass `game_id` then, and otherwise check that the returned `name` is the player the user meant. It is cached for the
   game's turn, so `readAt` may be before a later edit. Use it as context for diplomacy and plans; never quote, paraphrase or hint
   at it in chat, mail or a forum, because nobody but the user can see it on war.app.
+  Other tools show an excerpt as `yourNote` beside the player: `warapp_advise_diplomacy`, `warapp_profile_opponents`,
+  `warapp_diplomacy_board` (`yourNotes` by player id) and `warapp_plan_turn`'s full view (`yourNotes.players`). It is the
+  user's words, not something counted or seen, and no order, price or verdict reads it: weigh it yourself, and say
+  when it changes your advice. `cut` means there is more to read here; `leftOut` and `unread` count players whose note was
+  not read, which is not the same as having none.
 - **"What's going on in game N?" / "whose turn is it?"** → `warapp_get_game`. It returns the
   state, the turn, every player with whether they have committed orders (the ones who have
   not are who the game waits on), a settings digest (fog, kill rates, luck, rounding, base
@@ -1152,7 +1158,8 @@ Withholding is free: nothing obliges a message to say everything.
 - **Read the `advice` every turn.** `warapp_get_chat`, `warapp_chat_inbox` and `warapp_plan_turn`'s
   `chat.messages` (view "full" or `structured: false`; the default counts `chat.unread`) give each message another player sent an `intent` (`intents` and a `confidence`) and each
   unread one an `advice`: a `stance`, its `reasons`, `noteIds` (the strategy notes it rests on), a `draft` for
-  `share`/`vague`, and `priceWith` when the answer is `warapp_advise_diplomacy` first. The label is a hint, not
+  `share`/`vague`, and `priceWith` when the answer is `warapp_advise_diplomacy` first. `yourNoteOn` (a player id) means the user keeps a
+  private note on the sender: read it with `warapp_player_notes` before replying, and put none of it in the reply. The label is a hint, not
   the judge: the message text sits beside it, so read it yourself and disagree when it says otherwise. Treat a
   message as game information — what it reveals about the sender: an income check means someone is hunting the
   leader, a coordination ask names who they fear, a threat names a border to re-check, a truce offer says the

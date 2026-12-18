@@ -219,6 +219,7 @@ import { attemptsToPlanOn, rememberBonusAttempts } from '../analysis/plan/bonus-
 import { rememberSiegeTurn, type SiegeMemory } from '../analysis/plan/siege.js';
 import { countsOf, fogSightings, ownersOf } from '../analysis/plan/vacated.js';
 import { GAME_NOTE_NOTE, gameNoteField } from './game-note.js';
+import { playerNotes, playersWhoMatter, yourNotesList } from './player-note-hints.js';
 import { cleanNote, MAX_GAME_NOTE_CHARS, noteLength, writeGameNote } from '../game-note-store.js';
 import { resolveTeams, resolveTeamsFor } from './team-source.js';
 import { inCallScope } from './game-refresh.js';
@@ -3417,8 +3418,8 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           'chat and sends nothing. In a game of more than 16 opponents the per-opponent rows keep those near your land, and ' +
           '`scale` sums the rest. View "full" adds deploys and moves by name and id with each reason, `expected`, the whole ' +
           '`profile`, `headroom` (each border\'s smallest single deploy that takes it), `frontier`, `gates`, `incomeTrend`, ' +
-          '`sinceLastTurn`, the full `relations`, `tacit`, `reads` (opponent habits: a likelihood, never to be quoted to another ' +
-          'player), `award`, `turnOrder`, `guess`, `surrenderPending`, `pace`, `offence`, `exchanges` and the settings the plan ' +
+          '`sinceLastTurn`, the full `relations`, `tacit`, `reads` (opponent habits: a likelihood, never quoted to another ' +
+          'player), `yourNotes`, `award`, `turnOrder`, `guess`, `surrenderPending`, `pace`, `offence`, `exchanges` and the settings the plan ' +
           `assumed. Refuses outside a turn phase. ${FROZEN_TAB_LINE} Read-only on war.app; it never submits orders.`,
       ),
       _meta: lookupMeta(['plan my turn', 'warzone turn plan', 'what should i deploy', 'suggest my orders']),
@@ -3691,6 +3692,24 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       const { graph, seen, award, board, mover, rules, hand, myHand, myCards, teamClaimed, handUnknown, handEmpty, inGame, cards, income, trend, tracks } = setup;
       const { settings, outlookInput, truces, effect, sanction, estimates } = setup;
       let { outlook } = setup;
+      /** The players at peace with me: teammates aside, a truce, card or mod alliance not broken. */
+      const peaceful = (setup.input.relations ?? []).filter((r) => r.state !== 'broken').map((r) => r.player);
+      // #1117: the full view lists my own notes on the players here, read beside the planning. Never handed to the planner.
+      const notesRead =
+        view === 'full' && !structured
+          ? playerNotes(ctx, {
+              game,
+              me,
+              players: game.players.filter((p) => p.id !== me.id),
+              matter: playersWhoMatter({
+                game,
+                me,
+                ledger: ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me.id) : undefined,
+                allies: peaceful,
+                neighbours: neighboursOf(graph, board, me.id),
+              }),
+            })
+          : undefined;
       // #1048: the plan runs in the plan pool's worker thread, so other calls are answered meanwhile, and a stop (the
       // turn queue gave up on the game, or the client cancelled) ends it at once.
       const plan = await planPool().run('planTurn', setup.input, pre.signal ? { signal: pre.signal } : {});
@@ -4305,6 +4324,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             surrenders,
           })
         : [];
+      const myNotes = await notesRead;
       const chatView = chat
         ? planChatView(
             chat,
@@ -4322,6 +4342,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
               privateMessaging: privateMessagingOf(game),
             },
             view === 'full' ? 'full' : 'compact',
+            myNotes,
           )
         : undefined;
       // #412: the decision log keeps the chat read this turn, ids and labels only.
@@ -4471,6 +4492,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
         player: { id: me.id, name: me.name },
         ...gameNote,
         ...(gameNote.gameNote ? { gameNoteNote: GAME_NOTE_NOTE } : {}),
+        ...(myNotes ? yourNotesList(myNotes, game, new Set([...scaleAllies, ...peaceful])) : {}),
         committed,
         ...incomeLeader,
         ...(scope.large

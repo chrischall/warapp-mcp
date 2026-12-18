@@ -37,6 +37,7 @@ import { lookupMeta } from './hints.js';
 import { readLatestBoard, type LiveContext } from './live-context.js';
 import { mapOf } from './map.js';
 import { fetchMyGames } from './my-games.js';
+import { keptNotes, YOUR_NOTES_ABOUT } from './player-note-hints.js';
 import { relationPlayers } from './relations.js';
 import { accountUnknown } from './write-kit.js';
 
@@ -321,6 +322,8 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
           'Each truce and proposal carries `knownTo` when others are recorded as knowing it. ' +
           'One game-list read; each game costs one GameFeed read with chat and, unless `orders: false` or nothing is to be ' +
           'checked, one live-board read. Ids in each entry, names once in `names`. ' +
+          '`yourNotes`: by player id, an excerpt of your own private war.app note on a counterpart, when this machine has read one ' +
+          '(warapp_player_notes; none is read from war.app here): context only, never to be quoted to a player. ' +
           `Read-only: writes nothing and sends nothing.`,
       ),
       _meta: lookupMeta(['diplomacy board', 'my promises', 'open proposals', 'what did i promise', 'allies moves', 'truce check']),
@@ -386,8 +389,15 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
         .sort((a, b) => rankOf(a.game.id) - rankOf(b.game.id) || ledgerAt(a.game.id) - ledgerAt(b.game.id) || a.game.id - b.game.id);
       const quiet = read.filter((r): r is GameBoard => 'game' in r && !shows(r)).map((b) => b.game.id);
       const skipped = read.filter((r): r is Skipped => 'skipped' in r);
+      // #1117: my own notes on the players each entry names, from this machine's cache alone (no request).
+      const shownBoards = await Promise.all(
+        boards.map(async (b) => {
+          const names = namesOf(b);
+          return { b, names, myNotes: await keptNotes(ctx.dataDir, me, b.game.players.filter((p) => p.id !== me && names.players[String(p.id)] !== undefined)) };
+        }),
+      );
       return respond(view, VIEWS, (rung) => ({
-        games: boards.map((b) => ({
+        games: shownBoards.map(({ b, names, myNotes }) => ({
           id: b.game.id,
           name: b.game.name === undefined ? null : untrustedText(b.game.name),
           ...(found?.priority.has(b.game.id) ? { priority: found.priority.get(b.game.id) } : {}),
@@ -406,7 +416,8 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
             : {}),
           ...(b.lastTurn ? { lastTurn: b.lastTurn } : {}),
           ...(b.checks ? { orders: { source: b.ordersSource, checks: b.checks } } : {}),
-          names: namesOf(b),
+          names,
+          ...(myNotes.size ? { yourNotes: Object.fromEntries(myNotes) } : {}),
           ...(b.warnings.length ? { warnings: b.warnings } : {}),
         })),
         ...(quiet.length ? { quiet } : {}),
@@ -414,6 +425,7 @@ export function registerDiplomacyBoardTool(server: McpServer, ctx: LiveContext):
         ...(all.length > ids.length ? { more: all.length - ids.length, remaining: all.length - ids.length, next: String(ids.at(-1)!) } : {}),
         ...(!given && !listed.length ? { empty: 'No game of mine in play was found, and no game has anything open in the agreement ledger: pass `game_ids` to read others.' } : {}),
         ...(found?.listWarning ? { warnings: [found.listWarning] } : {}),
+        ...(shownBoards.some((s) => s.myNotes.size) ? { yourNotesAbout: YOUR_NOTES_ABOUT } : {}),
         note: BOARD_NOTE,
       }));
     },

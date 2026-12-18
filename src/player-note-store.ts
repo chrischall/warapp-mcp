@@ -64,7 +64,7 @@ export async function readPlayerNote(dir: string, accountId: number, playerId: n
 }
 
 /** Whether a kept note answers this call without a page read. */
-function stands(kept: KeptPlayerNote, game: { id: number; turn: number } | undefined, now: Date): boolean {
+export function noteStands(kept: KeptPlayerNote, game: { id: number; turn: number } | undefined, now: Date): boolean {
   if (game) return (kept.games[String(game.id)] ?? -1) >= game.turn;
   const age = now.getTime() - Date.parse(kept.readAt);
   return age >= 0 && age < NO_GAME_MAX_AGE_MS;
@@ -91,7 +91,7 @@ export async function cachedPlayerNote(
   // The page read is inside the lock, so overlapping calls on one player make one read.
   return withPathLock(path, async () => {
     const kept = await readPlayerNote(dir, accountId, playerId);
-    if (kept && stands(kept, opts.game, now)) return { text: kept.text, truncated: kept.truncated, readAt: kept.readAt, cached: true };
+    if (kept && noteStands(kept, opts.game, now)) return { text: kept.text, truncated: kept.truncated, readAt: kept.readAt, cached: true };
     const note = await fetched();
     try {
       const folder = playerNotesDir(dir);

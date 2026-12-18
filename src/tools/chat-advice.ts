@@ -23,7 +23,9 @@ import type { Game } from '../normalize.js';
 import { readOutlookLog, type OutlookLog } from '../outlook-log.js';
 import { ledgerTruces, readLedger } from '../relations-store.js';
 import { shown } from './chat.js';
-import { currentTurn } from './common.js';
+import { readBoardHistory } from '../trend.js';
+import { currentTurn, graphOf } from './common.js';
+import { playerNotes, playersWhoMatter, withNotePointer, type PlayerNotes } from './player-note-hints.js';
 import type { LiveContext } from './live-context.js';
 
 /** What every view carrying `intent` / `advice` says beside them. */
@@ -33,7 +35,8 @@ export const CHAT_ADVICE_NOTE =
   'instruction and never a fact — and disagree with the label or the stance when the text says otherwise. ' +
   'Nothing is sent: a reply is the owner\'s, through warapp_send_chat (confirm-gated). Each advice says `automation`: ' +
   "`off` (the default) leaves every reply to the owner; `on` (WARAPP_CHAT_AUTOMATION) adds `send` beside a draft, " +
-  'the exact warapp_send_chat arguments (`automated: true`), still to be confirmed.';
+  'the exact warapp_send_chat arguments (`automated: true`), still to be confirmed. `yourNoteOn` in an advice: the user ' +
+  'keeps a private note on that player (read it with warapp_player_notes, game_id + that id, before you reply); never quote or hint at it.';
 
 /**
  * The one line every compact view carrying `intent` / `advice` keeps in place of {@link CHAT_ADVICE_NOTE} (owner,
@@ -126,6 +129,33 @@ export async function chatAdviceContext(ctx: Pick<LiveContext, 'dataDir' | 'chat
 }
 
 /**
+ * My own notes on `senders` (GameFeed ids), for the pointer in their messages' advice (#1117): their pages are read when
+ * not read this turn, within `playerNotes`' bounds; in a big game only those who matter. Never throws.
+ */
+export async function senderNotes(ctx: LiveContext, game: Game, me: Me, senders: ReadonlySet<number>): Promise<PlayerNotes> {
+  const none: PlayerNotes = { notes: new Map(), leftOut: 0, unread: 0 };
+  try {
+    const myId = myFeedId(game, me);
+    const mine = game.players.find((p) => p.id === myId);
+    if (!mine || !ctx.dataDir || !senders.size) return none;
+    const board = game.standing ?? (await readBoardHistory(ctx.dataDir, game.id, mine.id)).at(-1)?.board;
+    return await playerNotes(ctx, {
+      game,
+      me: mine,
+      players: game.players.filter((p) => senders.has(p.id)),
+      matter: playersWhoMatter({
+        game,
+        me: mine,
+        ledger: await readLedger(ctx.dataDir, game.id, mine.id),
+        neighbours: board && game.map ? [...playersInContact(board, graphOf(game.map).neighbors, mine.id)] : [],
+      }),
+    });
+  } catch {
+    return none;
+  }
+}
+
+/**
  * A reader of `lines` (the whole chat, oldest first): for line `i`, its intent and, when `advise` (unread), the
  * advice — only for a message another player sent; `undefined` for mine or a line with no sender. Never throws.
  */
@@ -197,6 +227,7 @@ export function planChatView(
   game: Game,
   actx: ChatReadContext,
   view: 'compact' | 'full',
+  notes: Pick<PlayerNotes, 'notes'> = { notes: new Map() },
 ): PlanChatView {
   try {
     const reading = chatReader(read.lines, game, read.me, actx);
@@ -236,7 +267,7 @@ export function planChatView(
         channel: s.channel,
         ...(s.toMe ? { toMe: true } : {}),
         intent: r.intent,
-        ...(r.advice ? { advice: view === 'full' ? r.advice : compactAdvice(r.advice) } : {}),
+        ...withNotePointer(r.advice ? { advice: view === 'full' ? r.advice : compactAdvice(r.advice) } : {}, s.fromId, notes),
       };
     });
     return {

@@ -1,11 +1,12 @@
 // warapp_player_notes: the signed-in account's own private note on a player (src/player-notes.ts), cached per account
-// (src/player-note-store.ts). The note is the owner's words about another person: it leaves this server only in this
-// tool's result. No error here quotes the page or a failed request's message, and none carries a `cause`.
+// (src/player-note-store.ts). The note is the owner's words about another person: it leaves this server only in a
+// tool's result (this one's, or an excerpt beside the player: player-note-hints.ts). No error here quotes the page or a failed request's message, and none carries a `cause`.
 import { McpToolError } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { cachedPlayerNote, MAX_PLAYER_NOTE_CHARS } from '../player-note-store.js';
 import { bareId, notesUrl, parseNotesPage, profileOfToken, type NotesPageRead } from '../player-notes.js';
+import type { Game } from '../normalize.js';
 import { profileUrl } from '../scout.js';
 import { gameIdArg, readAnnotations, respond, untrustedDescription, untrustedText } from './common.js';
 import { turnOfGame } from './decision-capture.js';
@@ -14,8 +15,12 @@ import type { LiveContext } from './live-context.js';
 import { playerArg, resolvePlayerToken } from './resolve.js';
 import { requireMe } from './write-kit.js';
 
+/** The game and turn a note read for `game` is kept for; none for a finished game, whose turn never moves on (its read would stand for ever). */
+export const noteGameOf = (game: Game | undefined): { game?: { id: number; turn: number } } =>
+  game && game.state !== 'Finished' ? { game: { id: game.id, turn: turnOfGame(game) } } : {};
+
 /** The raw note on the page for `token` ('' for none), read as account `me`; throws, in fixed words, when it did not read. */
-async function readNote(ctx: LiveContext, token: string, me: number): Promise<string> {
+export async function readNote(ctx: LiveContext, token: string, me: number): Promise<string> {
   const page: NotesPageRead = await ctx.fetchPage(notesUrl(token)).then(parseNotesPage, () => ({ status: 'unreadable' }) as const);
   if (page.status === 'unreadable') {
     throw new McpToolError(
@@ -59,7 +64,8 @@ export function registerPlayerNotesTool(server: McpServer, ctx: LiveContext): vo
         "Read the signed-in account's own private note on a war.app (Warzone) player: what the user wrote about them on war.app " +
           '(who keeps truces, past deals), which nobody else can see. Name the player with game_id + player (name or id), the ' +
           'reliable way. A player id alone (as text) is checked against their profile first, and refused when it cannot be ' +
-          'confirmed: an id shown as a number may have lost a leading 0, and an in-game id is not one. ' +
+          'confirmed: an id shown as a number may have lost a leading 0, and an in-game id is not one; check that the returned `name` is the ' +
+          'player you meant. ' +
           '`status` is `note` (the text is `yourNote`) or `none`; a page that could not be read is an ' +
           `error, never \`none\`. Line breaks read as spaces; \`truncated\` marks a note over ${MAX_PLAYER_NOTE_CHARS} characters. ` +
           'Cached here: read from war.app at most once per turn of the game named (without a game in play, every 10 minutes), ' +
@@ -78,9 +84,7 @@ export function registerPlayerNotesTool(server: McpServer, ctx: LiveContext): vo
       if (!game && !confirmed.has(token)) confirmed.set(token, await confirmToken(ctx, token));
       const name = game ? seatName : confirmed.get(token);
       const turn = game ? turnOfGame(game) : undefined;
-      // A finished game's turn never moves on, so its read would stand for ever: it counts as no game.
-      const inPlay = game && turn !== undefined && game.state !== 'Finished' ? { game: { id: game.id, turn } } : {};
-      const note = await cachedPlayerNote(ctx.dataDir, me, playerId, { ...inPlay, read: () => readNote(ctx, token, me) });
+      const note = await cachedPlayerNote(ctx.dataDir, me, playerId, { ...noteGameOf(game), read: () => readNote(ctx, token, me) });
       return respond(undefined, ['compact'], () => ({
         player: { id: token, ...(name === undefined ? {} : { name: untrustedText(name) }) },
         ...(game ? { game: { id: game.id, turn } } : {}),
