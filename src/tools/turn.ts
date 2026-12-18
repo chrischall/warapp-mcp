@@ -78,7 +78,7 @@ import { boardStateFromLive, combatUnits, inGameId, inGameOf, playersByInGameId,
 import { armiesForGold, cityAdvice, cityPurchaseCost, commerceRules, goldForArmies, type CommerceDeploy } from '../commerce.js';
 import { commerceAfter, commerceDeployOf, goldLeftOf, submitCommerceCheck } from './commerce-deploy.js';
 import { checkMoveOptions, MOVE_MODES, orderUnit, unitsAttack, type MoveMode, type UnitsArg } from './order-options.js';
-import type { Game, GameMap, GameSettings, Player } from '../normalize.js';
+import { surrenderBecomesOf, type Game, type GameMap, type GameSettings, type Player } from '../normalize.js';
 import {
   AttackTransferMode,
   Method,
@@ -178,7 +178,7 @@ import {
   type TrendSource,
 } from '../trend.js';
 import { writeGameRecord } from '../replay.js';
-import { gameOutlook, type OutlookAlliances } from '../analysis/outlook.js';
+import { gameOutlook, pastSurrenderLine, SURRENDER_TURNS_AI, type OutlookAlliances } from '../analysis/outlook.js';
 import { farSummary, nearPlayers, opponentScope } from '../analysis/scale.js';
 import { atWarWith, coalitionAdvice, leaderBonuses, surrenderStreak } from '../analysis/coalition.js';
 import { holdsSeat } from '../player-states.js';
@@ -2236,6 +2236,8 @@ export async function livePlanSetup(
     ...(cardArmies ? { cardArmies } : {}),
     ...(calibration ? { calibration } : {}),
     ...(outlookLog ? { surrenderLog: outlookLog.turns } : {}),
+    // #1113: what my seat becomes if I surrender (an AI: never hopeless, never past the line). Text and flags only.
+    surrenderBecomes: surrenderBecomesOf(game.endRules),
   };
   // The plan reads the outlook (#201: winning or losing only); #218 then feeds the outlook the
   // plan's main front, so its front forecast and the plan's front outlook are one computation.
@@ -3119,6 +3121,7 @@ async function coalitionFor(
     breakers,
     bonuses: leaderBonuses(graph, board, leader, new Set([me.id, ...trailing])),
     turnsBelow: Math.max(line.turnsBelow, streak?.turns ?? 0),
+    ...(line.reason === SURRENDER_TURNS_AI ? { surrenderTurnsAI: true } : {}),
     ...(streak ? { leads: streak.leads } : {}),
     turn,
     gameId: game.id,
@@ -3383,8 +3386,8 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           'border it); `freeCaptures` (what one stack plus your income takes, with the bonuses it `completes`); `bonusHolds` ' +
           '(completing this turn, or held and not holdable); `skippedCompletions` (completions in reach not made: why in the rationale); `strikes` (enemy stacks a stack of yours takes: `need`, ' +
           '`needIfReinforced`, `sure`, `eliminates`); `bonusesAtRisk`, `conceded`; `commander` in a Commanders game ' +
-          '(`safe`, `needs`); `outlook` (`state` winning/losing/even/stalemate, `lean`, your income against the strongest ' +
-          '`strongest` estimate, and `surrenderLine`: advice only, never acted on; `thin`: a thin read, not judged); in a free-for-all past that line, ' +
+          '(`safe`, `needs`); `outlook` (`state` winning/losing/even/stalemate, `lean`, your income against the ' +
+          '`strongest` estimate, and `surrenderLine`: advice only; `thin`: not judged; `surrenderBecomes` AI: never surrender); in a free-for-all past that line, ' +
           '`coalition` (partners, and `propose` drafts that are never sent); `firstMover` (who moves first, its `source`, `verified`); ' +
           '`committed` (whether your orders are already in this turn); `gameNote` (your strategy note); `chat.unread`; ' +
           '`relations` (each truce or pact partner that binds this turn: kind, state, scope, watch flags), `intel` (stored avoid ' +
@@ -4254,15 +4257,17 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
       // #445 (owner, 2026-11-23): in a free-for-all with three or more still playing, once the line is crossed, a
       // coalition against the leader replaces the surrender advice for COALITION_GRACE_TURNS turns, while the trailing
       // players out-earn the leader (now or after a breakable bonus of its falls) and its lead over me is not growing.
+      // #1113: the same where an AI takes a surrendered seat (the line never crosses there): its advice says not to surrender.
       const line = outlook.surrenderLine;
+      const pastLine = pastSurrenderLine(line);
       const playing = game.players.filter((p) => holdsSeat(p.state));
       const coalition =
-        line?.crossed && plan.profile.format === 'ffa' && line.team === undefined && line.opponents && playing.length >= 3 && turn !== null && line.playerId !== me.id
+        line && pastLine && plan.profile.format === 'ffa' && line.team === undefined && line.opponents && playing.length >= 3 && turn !== null && line.playerId !== me.id
           ? await coalitionFor(ctx, opts.env, { game, me, turn, line, playing, graph, board, pacts: truces?.pacts ?? [], leaderRead })
           : null;
       // The coalition, while in force, replaces the surrender advice; otherwise the surrender advice leads.
       if (coalition?.inForce) warnings.unshift(coalition.advice);
-      else if (line?.crossed) warnings.unshift(...(coalition ? [line.advice, coalition.advice] : [line.advice]));
+      else if (line && pastLine) warnings.unshift(...(coalition ? [line.advice, coalition.advice] : [line.advice]));
       const owedLine = surrenderOwedLine(surrenders);
       if (owedLine) warnings.unshift(owedLine);
       // The owner, 2026-11-17: while an older build stands in for a client this server cannot read, say so first.
@@ -4540,6 +4545,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
                 ...(outlook.turns.at(-1)?.income ? { income: outlook.turns.at(-1)!.income } : {}),
                 ...(outlook.pace ? { pace: outlook.pace } : {}),
                 ...(outlook.surrenderLine ? { surrenderLine: outlook.surrenderLine } : {}),
+                ...(outlook.surrenderBecomes ? { surrenderBecomes: outlook.surrenderBecomes } : {}),
                 // #955, #984: the hopeless check and streak (advice only), every turn it is made.
                 ...(outlook.hopeless ? { hopeless: outlook.hopeless } : {}),
               },

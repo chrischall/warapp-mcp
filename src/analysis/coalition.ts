@@ -170,6 +170,8 @@ export interface CoalitionInput {
   bonuses?: readonly LeaderBonus[];
   /** The surrender line's consecutive turns crossed-or-below, and the lead per turn (see {@link surrenderStreak}). */
   turnsBelow: number;
+  /** #1113: a surrendered seat goes to an AI here, so there is no surrender advice to fall back on. Text only. */
+  surrenderTurnsAI?: boolean;
   leads?: ReadonlyMap<number, number>;
   turn: number;
   gameId?: number;
@@ -289,6 +291,9 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
   const ranked = partners.map((p) => `player ${p.playerId}${p.jointBreak ? ` (bonus ${p.jointBreak.bonus}, +${p.jointBreak.value})` : ''}`).join(', ');
   // #1089: said when who leads cannot be told, or the plan's highest estimate is another player's.
   const sums = `the trailing players together earn ~${trailingIncome} against player ${leader.playerId}'s ~${leader.estimate}${input.leaderUncertain ? ` (${input.leaderUncertain})` : ''}`;
+  const playOn = 'play on — an AI takes this seat if you surrender: do not surrender';
+  const returns = input.surrenderTurnsAI ? playOn : 'the surrender advice returns';
+  const stands = input.surrenderTurnsAI ? playOn : 'the surrender advice stands';
   const advice = inForce
     ? `Try a coalition first (attempt turn ${graceTurn} of ${COALITION_GRACE_TURNS}; advice only, nothing is sent): ${sums}${
         viableBy === 'after-break' && afterBreak ? `, and would out-earn it once bonus ${afterBreak.bonus} (+${afterBreak.value}) breaks (~${afterBreak.leaderIncome})` : ''
@@ -296,12 +301,12 @@ export function coalitionAdvice(input: CoalitionInput): CoalitionAdvice | null {
         privateOff
           ? `no drafts. ${PRIVATE_MESSAGING_OFF} ${NO_PUBLIC_COALITION_DRAFT}`
           : `drafts for player${outreach.length === 1 ? '' : 's'} ${outreach.join(', ')}.`
-      } If nobody agrees within the window, or the leader's lead keeps growing, the surrender advice returns.`
+      } If nobody agrees within the window, or the leader's lead keeps growing, ${returns}.`
     : viableBy !== undefined && growing
-      ? `The coalition attempt has lapsed: the leader's lead over me grew from ~${atCrossing} to ~${leadNow} since the surrender line was crossed, so the surrender advice stands.`
+      ? `The coalition attempt has lapsed: the leader's lead over me grew from ~${atCrossing} to ~${leadNow} since the surrender line was crossed, so ${stands}.`
       : viableBy !== undefined
-        ? `The coalition attempt has had its ${COALITION_GRACE_TURNS} turns since the surrender line was crossed, so the surrender advice stands.`
-        : `No coalition looks viable: ${sums}${afterBreak ? `, still not enough once bonus ${afterBreak.bonus} (+${afterBreak.value}) breaks` : ''}${partners.length ? '' : ', and no player bordering the leader is free to ask'}, so the surrender advice stands.`;
+        ? `The coalition attempt has had its ${COALITION_GRACE_TURNS} turns since the surrender line was crossed, so ${stands}.`
+        : `No coalition looks viable: ${sums}${afterBreak ? `, still not enough once bonus ${afterBreak.bonus} (+${afterBreak.value}) breaks` : ''}${partners.length ? '' : ', and no player bordering the leader is free to ask'}, so ${stands}.`;
   return {
     viable: viableBy !== undefined,
     ...(viableBy ? { viableBy } : {}),

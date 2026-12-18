@@ -1904,10 +1904,10 @@ export const STRATEGY_NOTES: readonly StrategyNote[] = [
     topic: 'reading',
     when: on({ format: ['1v1'], phase: ['contact', 'late'], standing: ['behind'] }),
     text:
-      'Call a two-player game lost only when this has held for several turns: no bonus of yours survives, ' +
+      'Call a 1v1 lost only when this has held for several turns: no bonus of yours survives, ' +
       'the opponent out-deploys you by far and shows more armies, none of its bonuses breaks against its ' +
       'full deployment, its commander (if any) is out of reach, and fog hides no other picture. Then ' +
-      'surrender rather than run a stack to delay.',
+      'do not stall: surrender, unless an AI takes the seat.',
     source: S.forumTellingSurrender,
     basis: 'derived',
   },
@@ -1917,10 +1917,11 @@ export const STRATEGY_NOTES: readonly StrategyNote[] = [
     when: on({ phase: ['contact', 'late'], standing: ['behind'] }),
     text:
       'Before you surrender, read the settings. Where surrenders must be accepted, you keep playing until every ' +
-      'other player has accepted. Your land then turns neutral or passes to an AI, as the game is set; with ' +
-      'more than two sides that can decide the game between the others, so see who borders it.',
+      'other player has accepted. Where a surrendered seat goes to an AI, do not surrender: it plays your land on ' +
+      'against your neighbours. Otherwise the land turns neutral, which can decide the game between the others: ' +
+      'see who borders it.',
     source: S.surrender,
-    basis: 'source',
+    basis: 'derived',
   },
   {
     id: 'reading-leaver-replan',
@@ -2173,9 +2174,9 @@ export const STRATEGY_NOTES: readonly StrategyNote[] = [
     text:
       'When you cannot win a free-for-all, staying on is accepted while your moves still affect the result, ' +
       'unlike in a two-player game. Leaving is a move as well: your land turns neutral or passes to an AI, and ' +
-      'whoever borders it can profit. Before surrendering, see which opponent your land would feed.',
+      'whoever borders it can profit. Before surrendering, see whom your land would feed; stay where an AI takes it.',
     source: S.forumBadSurrender,
-    basis: 'source',
+    basis: 'derived',
   },
   {
     id: 'ffa-boot-clock',

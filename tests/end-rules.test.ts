@@ -1,10 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { leavers, normalizeGame, parseEndRules, parseFeedTime } from '../src/normalize.js';
+import { leavers, normalizeGame, parseEndRules, parseFeedTime, surrenderBecomesOf } from '../src/normalize.js';
 
 const FIXTURE = JSON.parse(
   readFileSync(new URL('./fixtures/gamefeed-lobby-map39905.json', import.meta.url), 'utf8'),
 ) as Record<string, unknown>;
+
+describe('what a surrendered seat becomes (#1113)', () => {
+  it('AI or neutral as the setting says, unknown when it was not reported', () => {
+    expect(surrenderBecomesOf(parseEndRules({ SurrenderedPlayersTurnIntoAIs: 'True' }))).toBe('AI');
+    expect(surrenderBecomesOf(parseEndRules({ SurrenderedPlayersTurnIntoAIs: false }))).toBe('neutral');
+    expect(surrenderBecomesOf(parseEndRules({ SurrenderedPlayersTurnIntoAIs: null }))).toBe('unknown');
+    expect(surrenderBecomesOf(undefined)).toBe('unknown');
+  });
+});
 
 describe('parseEndRules (#178)', () => {
   it('reads the lobby fixture: instant surrender, no AIs, boot after two days', () => {

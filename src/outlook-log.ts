@@ -12,12 +12,14 @@ import type { LeaderTier } from './analysis/leader-read.js';
 import {
   loggedHopeless,
   splitReading,
+  type SURRENDER_TURNS_AI,
   type GameOutlook,
   type HopelessCheck,
   type OutlookEvidence,
   type OutlookLean,
   type OutlookState,
 } from './analysis/outlook.js';
+import type { SurrenderBecomes } from './normalize.js';
 import { isRecord } from './scalars.js';
 
 /** Turns kept per game (a long game is still a small file). */
@@ -108,6 +110,8 @@ export interface LoggedHopelessStreak {
   solidStreak: number;
   needed: number;
   hopeless: boolean;
+  /** #1113: never hopeless, because a surrendered seat goes to an AI here. */
+  reason?: typeof SURRENDER_TURNS_AI;
   allied?: number[];
 }
 
@@ -126,7 +130,9 @@ export interface OutlookLog {
     basis: string;
     evidence?: LoggedEvidence;
     /** #436: the surrender line (advice only) on the newest turn, when under it. */
-    surrenderLine?: { crossed: boolean; turnsBelow: number; line: number; thin?: true };
+    surrenderLine?: { crossed: boolean; turnsBelow: number; line: number; thin?: true; reason?: typeof SURRENDER_TURNS_AI };
+    /** #1113: what my seat becomes if I surrender, as that plan read it (absent on logs before it). */
+    surrenderBecomes?: SurrenderBecomes;
     /** #1089: who led the opponents on income in that plan, and how sure (additive; free-for-alls only). */
     leader?: { tier: LeaderTier; player: number | null };
     /** #984: the hopeless streak on the newest turn (advice only; its check is that turn's `hopeless`). */
@@ -295,9 +301,11 @@ function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
               turnsBelow: outlook.surrenderLine.turnsBelow,
               line: outlook.surrenderLine.line,
               ...(outlook.surrenderLine.thin ? { thin: true as const } : {}),
+              ...(outlook.surrenderLine.reason ? { reason: outlook.surrenderLine.reason } : {}),
             },
           }
         : {}),
+      ...(outlook.surrenderBecomes ? { surrenderBecomes: outlook.surrenderBecomes } : {}),
       ...(outlook.leader ? { leader: { ...outlook.leader } } : {}),
       // #984: the hopeless streak, so the turn queue and the lean plan carry it every turn.
       ...(outlook.hopeless
@@ -307,6 +315,7 @@ function withOutlook(log: OutlookLog, outlook: GameOutlook): OutlookLog {
               solidStreak: outlook.hopeless.solidStreak,
               needed: outlook.hopeless.needed,
               hopeless: outlook.hopeless.hopeless,
+              ...(outlook.hopeless.reason ? { reason: outlook.hopeless.reason } : {}),
               ...(outlook.hopeless.allied ? { allied: [...outlook.hopeless.allied] } : {}),
             },
           }

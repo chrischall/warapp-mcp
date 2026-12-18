@@ -571,6 +571,13 @@ interface EndRules {
   allowVacations?: boolean;
 }
 
+/** #1113: what my seat becomes when I surrender; `unknown` when the feed did not give the setting (never taken for neutral). */
+export type SurrenderBecomes = 'AI' | 'neutral' | 'unknown';
+
+/** {@link SurrenderBecomes} from a game's end rules. */
+export const surrenderBecomesOf = (rules: Pick<EndRules, 'surrenderedTurnIntoAI'> | undefined): SurrenderBecomes =>
+  rules?.surrenderedTurnIntoAI === undefined ? 'unknown' : rules.surrenderedTurnIntoAI ? 'AI' : 'neutral';
+
 const INSTANT_WORDS = new Set(['instant', 'instantly', 'immediate', 'yes']);
 const NOT_INSTANT_WORDS = new Set(['notinstant', 'noninstant', 'notimmediate', 'requireacceptance', 'requiresacceptance', 'vote', 'no', 'never']);
 

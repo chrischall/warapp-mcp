@@ -12,6 +12,7 @@ import {
   HOPELESS_CALIBRATED_TURNS,
   HOPELESS_SOLID_TURNS,
   hopelessMet,
+  pastSurrenderLine,
   SURRENDER_HOPELESS_RATIO,
   type HopelessCheck,
   type LoggedIncomeTurn,
@@ -20,7 +21,7 @@ import { atPeaceWith, type KnownPact } from '../../src/analysis/pacts.js';
 import type { TurnBoard } from '../../src/analysis/opponents.js';
 import type { GameMap } from '../../src/normalize.js';
 import { outlookLogPath, readOutlookLog, recordOutlook } from '../../src/outlook-log.js';
-import { compactHopelessOf, compactOutlookOf } from '../../src/tools/my-games.js';
+import { compactHopelessOf, compactOutlookOf, storedPlanOf } from '../../src/tools/my-games.js';
 import { board, fogged, mine, neutral } from './helpers.js';
 
 // #955 (owner rule 2026-12-06), #994 (moved 2026-12-09): a game is hopeless when my side's income (mine plus my active
@@ -339,5 +340,69 @@ describe('the hopeless check is kept in the outlook log (#955)', () => {
     await writeFile(outlookLogPath(dir, 79), JSON.stringify(raw));
     const read = (await readOutlookLog(dir, 79, ME))!;
     expect(wideOutlook({ surrenderLog: read.turns }, turnsFrom(7, 1, wb)).hopeless).toMatchObject({ streak: 2 });
+  });
+});
+
+// #1113 (owner rule 2026-12-17): never surrender when it is known an AI will take my place.
+describe('a surrendered seat that goes to an AI (#1113)', () => {
+  let dir: string | undefined;
+  afterEach(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true });
+    dir = undefined;
+  });
+
+  it('hopeless on the incomes, but never hopeless and never past the surrender line: the reason says why', () => {
+    const o = wideOutlook({ surrenderBecomes: 'AI' });
+    expect(o.surrenderBecomes).toBe('AI');
+    // The figures stay: the streak is met, the call is not.
+    expect(o.hopeless).toMatchObject({ below: true, streak: 3, solidStreak: 3, needed: 2, hopeless: false, reason: 'surrender-turns-ai' });
+    expect(o.surrenderLine).toMatchObject({ crossed: false, turnsBelow: 3, needed: 3, reason: 'surrender-turns-ai' });
+    expect(pastSurrenderLine(o.surrenderLine)).toBe(true);
+    expect(o.surrenderLine!.advice).toMatch(/hands this seat to an AI.*do not surrender/);
+    expect(o.surrenderLine!.advice).not.toMatch(/surrender only when|Surrender line crossed/);
+    expect(o.basis).not.toMatch(/surrender only when/);
+    // The coalition check still has every opponent's estimate.
+    expect(o.surrenderLine!.opponents).toHaveLength(3);
+  });
+
+  it('the same game with the land turning neutral is still hopeless, word for word as before', () => {
+    const before = wideOutlook();
+    const o = wideOutlook({ surrenderBecomes: 'neutral' });
+    expect(o.hopeless).toEqual(before.hopeless);
+    expect(o.hopeless!.hopeless).toBe(true);
+    expect(o.hopeless).not.toHaveProperty('reason');
+    expect(o.surrenderLine).toEqual(before.surrenderLine);
+    expect(o.basis).toBe(before.basis);
+    expect(o.surrenderBecomes).toBe('neutral');
+  });
+
+  it('a setting not reported is said to be unknown, never neutral, and changes no verdict', () => {
+    const o = wideOutlook({ surrenderBecomes: 'unknown' });
+    expect(o.hopeless!.hopeless).toBe(true);
+    expect(o.surrenderLine!.crossed).toBe(true);
+    expect(o.surrenderLine!.advice).toMatch(/unknown.*AI or neutral/);
+  });
+
+  it('short of the line, the reason and the words are there too', () => {
+    const o = wideOutlook({ surrenderBecomes: 'AI' }, turnsFrom(6, 1, wb));
+    expect(o.hopeless).toMatchObject({ hopeless: false, reason: 'surrender-turns-ai' });
+    expect(pastSurrenderLine(o.surrenderLine)).toBe(false);
+    expect(o.surrenderLine!.advice).toMatch(/Under the surrender line for 1 of the 3.*do not surrender/);
+  });
+
+  it('the log, the turn queue and the triage row carry it, and an older log reads unknown', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'hopeless-'));
+    await recordOutlook(dir, 90, ME, wideOutlook({ surrenderBecomes: 'AI' }));
+    const log = (await readOutlookLog(dir, 90, ME))!;
+    expect(compactOutlookOf(log)).toMatchObject({
+      surrenderBecomes: 'AI',
+      surrenderLine: { crossed: false, turnsBelow: 3, reason: 'surrender-turns-ai' },
+      hopeless: { streak: 3, needed: 2, met: false, reason: 'surrender-turns-ai' },
+    });
+    expect(storedPlanOf(log)).toMatchObject({ surrenderBecomes: 'AI', surrenderLine: { crossed: false, turnsBelow: 3, reason: 'surrender-turns-ai' } });
+    await recordOutlook(dir, 91, ME, wideOutlook());
+    expect(storedPlanOf(await readOutlookLog(dir, 91, ME))).toMatchObject({ surrenderBecomes: 'unknown', surrenderLine: { crossed: true } });
+    await recordOutlook(dir, 92, ME, wideOutlook({ surrenderBecomes: 'neutral' }));
+    expect(storedPlanOf(await readOutlookLog(dir, 92, ME))).toMatchObject({ surrenderBecomes: 'neutral', surrenderLine: { crossed: true } });
   });
 });
