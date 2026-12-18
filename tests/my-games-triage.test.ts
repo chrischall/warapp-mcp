@@ -135,7 +135,9 @@ describe('warapp_my_games view "triage" (#791)', () => {
       bootSoon: true,
       left: 2,
       plan: { turn: 7, myIncome: 12, strongest: { estimate: 24, low: 18, high: 30, calibrated: true } },
+      // #1113: a log that kept no setting reads unknown, never neutral.
       surrenderLine: { crossed: false, turnsBelow: 2 },
+      surrenderBecomes: 'unknown',
     });
     // A plan two turns old says which turn it is for; no line logged: none shown.
     expect(rows[3]).toEqual({ id: 3003, turn: 10, left: 2, plan: { turn: 9, myIncome: 12, strongest: { estimate: 24, low: 18, high: 30, calibrated: true } } });
@@ -263,6 +265,7 @@ describe('compactOutlookOf (#852)', () => {
       lean: 'behind',
       plan: { turn: 6, myIncome: 10, strongest: { estimate: 24, low: 18, high: 30, calibrated: true } },
       surrenderLine: { crossed: false, turnsBelow: 2, needed: 3, line: 16 },
+      surrenderBecomes: 'unknown',
     });
   });
   it('a winning state with no income or line keeps the state alone', () => {

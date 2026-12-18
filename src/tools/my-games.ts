@@ -14,7 +14,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { anyUnreadChat, BOOT_NOTE, briefGameLine, gameStateName, isFinished, readMyGames, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
 import { readOutlookLog, type OutlookLog } from '../outlook-log.js';
-import { loggedHopeless, SURRENDER_TURNS } from '../analysis/outlook.js';
+import { loggedHopeless, SURRENDER_TURNS, SURRENDER_TURNS_AI } from '../analysis/outlook.js';
 import { dropGameNotes, notePreview, readGameNote } from '../game-note-store.js';
 import { Method, MY_GAMES_DEFAULT_SORT, MyGamesFilterType, writeGetMyGamesParams, type MyGamesFilters } from '../protocol/methods.js';
 import { readAnnotations, respond, untrustedDescription, untrustedText, WARAPP_UNTRUSTED_NOTE } from './common.js';
@@ -68,7 +68,9 @@ export function storedPlanOf(log: OutlookLog | undefined): Record<string, unknow
     out.plan = { turn: latest.turn, myIncome: t.figures.mine.income, strongest: t.figures.strongest ? { inView: t.figures.strongest.income } : null };
   }
   if (latest.surrenderLine)
-    out.surrenderLine = { crossed: latest.surrenderLine.crossed, turnsBelow: latest.surrenderLine.turnsBelow, ...(latest.surrenderLine.thin ? { thin: true } : {}) };
+    out.surrenderLine = { crossed: latest.surrenderLine.crossed, turnsBelow: latest.surrenderLine.turnsBelow, ...(latest.surrenderLine.thin ? { thin: true } : {}), ...turnsAIReason(latest.surrenderLine) };
+  // #1113: what my seat becomes if I surrender; a log that kept none beside its line says unknown, never neutral.
+  if (latest.surrenderBecomes || latest.surrenderLine) out.surrenderBecomes = latest.surrenderBecomes ?? 'unknown';
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -88,13 +90,17 @@ export function compactOutlookOf(log: OutlookLog | undefined): Record<string, un
     ...(latest ? { state: latest.state, ...(latest.lean ? { lean: latest.lean } : {}) } : {}),
     ...(stored ?? {}),
     ...(line
-      ? { surrenderLine: { crossed: line.crossed, turnsBelow: line.turnsBelow, needed: SURRENDER_TURNS, line: line.line, ...(line.thin ? { thin: true } : {}) } }
+      ? { surrenderLine: { crossed: line.crossed, turnsBelow: line.turnsBelow, needed: SURRENDER_TURNS, line: line.line, ...(line.thin ? { thin: true } : {}), ...turnsAIReason(line) } }
       : {}),
     ...(hopeless ? { hopeless } : {}),
     // #1089: how sure that plan was of which opponent leads on income (free-for-alls).
     ...(latest?.leader ? { leader: latest.leader.tier } : {}),
   };
 }
+
+/** #1113: the reason a line never crosses or a streak is never met, when the log kept it. */
+const turnsAIReason = (x: { reason?: unknown }): { reason?: typeof SURRENDER_TURNS_AI } =>
+  x.reason === SURRENDER_TURNS_AI ? { reason: SURRENDER_TURNS_AI } : {};
 
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 
@@ -117,7 +123,7 @@ export function compactHopelessOf(check: unknown, streak: unknown): Record<strin
     read: c.read,
     below: c.below,
     ...(s && finite(s.streak) && finite(s.needed)
-      ? { streak: s.streak, needed: s.needed, met: s.hopeless === true, ...(allied.length ? { allied } : {}) }
+      ? { streak: s.streak, needed: s.needed, met: s.hopeless === true, ...turnsAIReason(s), ...(allied.length ? { allied } : {}) }
       : {}),
   };
 }
@@ -133,7 +139,7 @@ export function triageRow(
   const left = g.boot?.leftMinutes;
   // #990: a game my seat has left: its stored plan is from before I left (`stale`), and nothing acts on its surrender line.
   if (g.out && stored) {
-    const { surrenderLine: _line, plan, ...rest } = stored;
+    const { surrenderLine: _line, surrenderBecomes: _becomes, plan, ...rest } = stored;
     stored = { ...rest, ...(plan && typeof plan === 'object' ? { plan: { ...(plan as Record<string, unknown>), stale: true } } : {}) };
   }
   return {
@@ -174,7 +180,9 @@ export const TRIAGE_NOTE =
   'left while the turn waits on you; bootSoon: close to a boot); left (players still playing); unread (the chat channels war.app ' +
   'flags unread: flags, not counts; warapp_chat_inbox reads them); plan (from the last turn this server planned for the game, kept ' +
   "on this machine: its turn, your income and the strongest opponent side's estimate with its range) and surrenderLine (on that " +
-  'plan, under the advice-only surrender line: crossed, turns below, thin: a thin read, not judged); note (the first 80 characters of your own strategy note ' +
+  'plan, under the advice-only surrender line: crossed, turns below, thin: a thin read, not judged; reason `surrender-turns-ai`: an AI takes the seat, so it never crosses — ' +
+  'never surrender there) and surrenderBecomes (#1113, on that plan: what your seat becomes if you surrender, AI, neutral or ' +
+  'unknown when the setting was not reported); note (the first 80 characters of your own strategy note ' +
   'for the game, warapp_set_game_note; warapp_plan_turn shows it whole); out (#990: my seat has left the game — its state; ' +
   'listed only with include_out, last, its plan `stale` and no surrenderLine); phase (#1088, when not `playing`: `lobby`, `out` — ' +
   'my seat has left while the others play on — or `ended`, with `ended.closed` and `ended.collected`). A field left out: none, or nothing stored.';

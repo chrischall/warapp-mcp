@@ -110,3 +110,57 @@ describe('the hopeless streak in warapp_plan_turn (#955, advice only)', () => {
     }
   });
 });
+
+// #1113 (owner rule 2026-12-17): never surrender when it is known an AI will take my place.
+describe('warapp_plan_turn where an AI takes a surrendered seat (#1113)', () => {
+  // P2 holds the whole of one large bonus, all in view: far above twice my income, turn after turn.
+  const leader = () => {
+    const bonuses = (lobbyFixture().map as { bonuses: Array<{ value: string; territoryIDs: string[] }> }).bonuses;
+    const big = [...bonuses].sort((a, b) => Number(b.value) - Number(a.value)).find((b) => b.territoryIDs.length > 0)!;
+    return big.territoryIDs.map(Number).filter((id) => ![159, 161].includes(id));
+  };
+  const losing = (settings: Record<string, unknown>) => async (args: Record<string, unknown> = {}) => {
+    const theirs = leader();
+    const board: SyntheticTerritory[] = [
+      { id: 159, fogLevel: 1, owner: ME.inGame, armies: 6 },
+      { id: 161, fogLevel: 1, owner: ME.inGame, armies: 3 },
+      ...theirs.map((id) => ({ id, fogLevel: 1, owner: P2.inGame, armies: 7 })),
+    ];
+    let dataDir: string | undefined;
+    for (const n of ['20', '21', '22']) {
+      await h?.harness.close();
+      const g = game(n) as Record<string, unknown>;
+      h = await liveHarness({
+        feed: [{ ...g, settings: { ...(g.settings as Record<string, unknown>), ...settings } }],
+        ...(dataDir ? { dataDir } : {}),
+        warapp: (req) => {
+          if (req.method !== Method.GetLatestGameInfo) throw new Error(`unexpected method ${req.method}`);
+          return { body: (w) => writeLatestGameInfo(w, board, [ME.inGame]) };
+        },
+      });
+      dataDir = h.dataDir;
+      if (n !== '22') await plan();
+    }
+    return payload<{ warnings: string[]; outlook: Record<string, any> }>(await h!.call('warapp_plan_turn', { structured: false, game_id: GAME, player: Number(ME.feed), ...args }));
+  };
+
+  it('the same lost game: hopeless and warned of where the land turns neutral, never where an AI takes the seat', async () => {
+    const off = await losing({ SurrenderedPlayersTurnIntoAIs: false })();
+    expect(off.outlook).toMatchObject({ surrenderBecomes: 'neutral', surrenderLine: { crossed: true }, hopeless: { hopeless: true } });
+    const on = await losing({ SurrenderedPlayersTurnIntoAIs: 'True' })();
+    expect(on.outlook).toMatchObject({
+      surrenderBecomes: 'AI',
+      surrenderLine: { crossed: false, reason: 'surrender-turns-ai' },
+      hopeless: { hopeless: false, reason: 'surrender-turns-ai' },
+    });
+    // The warnings themselves say it: the basis carries the same words, so it cannot stand in for them.
+    expect(on.warnings.join('\n')).toMatch(/Far behind[^\n]*do not surrender/);
+    const said = [...on.warnings, on.outlook.basis].join('\n');
+    expect(said).not.toMatch(/Surrender line crossed|surrender only when|surrender advice (stands|returns)/);
+    // The lean default and structured: true carry it too, as the turn queue does.
+    for (const args of [{}, { structured: true }]) {
+      const lean = payload<{ outlook: Record<string, any> }>(await h!.call('warapp_plan_turn', { game_id: GAME, player: Number(ME.feed), ...args }));
+      expect(lean.outlook).toMatchObject({ surrenderBecomes: 'AI', hopeless: { met: false, reason: 'surrender-turns-ai' } });
+    }
+  });
+});

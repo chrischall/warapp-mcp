@@ -204,6 +204,25 @@ describe('coalitionAdvice (#445)', () => {
     expect(r.advice).toMatch(/lead over me grew from ~15 to ~18/);
   });
 
+  it('#1113: where a surrendered seat goes to an AI, no line hands the turn back to surrender advice', () => {
+    const cases: Partial<CoalitionInput>[] = [
+      {},
+      { turnsBelow: SURRENDER_TURNS + 2, leads: new Map([[7, 18], [8, 18], [9, 18]]) },
+      { turnsBelow: SURRENDER_TURNS + 1, leads: new Map([[8, 15], [9, 18]]) },
+      { leader: { playerId: LEADER, estimate: 90 } },
+    ];
+    for (const over of cases) {
+      const plain = coalitionAdvice(base(over))!;
+      const r = coalitionAdvice(base({ ...over, surrenderTurnsAI: true }))!;
+      expect(plain.advice).toMatch(/surrender advice (stands|returns)/);
+      expect(r.advice).not.toMatch(/surrender advice (stands|returns)/);
+      expect(r.advice).toMatch(/an AI takes this seat if you surrender: do not surrender/);
+      // Text only.
+      const rest = ({ advice: _a, ...x }: typeof r) => x;
+      expect(rest(r)).toEqual(rest(plain));
+    }
+  });
+
   it('is null with two players left, or when I lead', () => {
     expect(coalitionAdvice(base({ playersLeft: 2 }))).toBeNull();
     expect(coalitionAdvice(base({ leader: { playerId: ME, estimate: 30 } }))).toBeNull();

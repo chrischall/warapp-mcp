@@ -220,6 +220,63 @@ describe('warapp_team_surrender (#630)', () => {
   });
 });
 
+// #1113 (owner rule 2026-12-17): never surrender when it is known an AI will take my place.
+describe('warapp_team_surrender where an AI takes the seats (#1113)', () => {
+  const AI = { SurrenderedPlayersTurnIntoAIs: true, TimesCanComeBackFromAI: 0 };
+  const ask = (action: string, extra: Record<string, unknown> = {}) => h!.call('warapp_team_surrender', { game_id: GAME, action, ...extra });
+  const start = async (seats: SyntheticSeat[], feed: unknown[]) => {
+    const s = server({ details: [{ seats }], method: Method.TeamSurrender, read: readTeam });
+    h = await liveHarness({ pages: SIGNED_IN, feed, warapp: s.warapp });
+    return s;
+  };
+
+  it.each([
+    ['propose', team()],
+    ['accept', team({ cat: 1 })],
+  ])('refuses %s without the override, and takes it with it', async (action, seats) => {
+    const s = await start(seats, [feedGame(FOUR, { settings: AI })]);
+    const res = await ask(action);
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/an AI takes .*seat.* when you surrender/i);
+    expect(textOf(res)).toMatch(/no return from AI/);
+    expect(s.sent).toEqual([]);
+    const pv = payload<Record<string, any>>(await ask(action, { ai_takes_seat_ok: true }));
+    expect(previewOf(pv)).toMatchObject({ surrenderBecomes: 'AI', returnsFromAI: 0 });
+    expect(previewOf(pv).warning).toMatch(/AI takes/);
+    expect(previewOf(pv).warning).not.toMatch(/can rejoin/);
+    await ask(action, { ai_takes_seat_ok: true, confirmToken: pv.confirmToken });
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it('declining and withdrawing keep my seat, so they need no override', async () => {
+    await start(team({ cat: 1 }), [feedGame(FOUR, { settings: AI })]);
+    expect(payload(await ask('decline')).confirmToken).toEqual(expect.any(String));
+    await h!.harness.close();
+    await start(team({ me: 1 }), [feedGame(FOUR, { settings: AI })]);
+    expect(payload(await ask('withdraw')).confirmToken).toEqual(expect.any(String));
+  });
+
+  it('a setting not reported reads unknown, and is checked again before sending', async () => {
+    const unread = feedGame(FOUR, { settings: { SurrenderedPlayersTurnIntoAIs: null } });
+    const s = await start(team(), [unread, unread, feedGame(FOUR, { settings: AI })]);
+    const pv = payload<Record<string, any>>(await ask('propose'));
+    expect(previewOf(pv).surrenderBecomes).toBe('unknown');
+    expect(previewOf(pv).warning).toMatch(/not reported/);
+    const res = await ask('propose', { confirmToken: pv.confirmToken });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/nothing was sent/);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('a seat handed to an AI after the last yes reads surrendered', async () => {
+    const before = feedGame(FOUR, { settings: AI });
+    const after = feedGame([{ ...me, humanTurnedIntoAI: 'True' }, bob, { ...cat, humanTurnedIntoAI: 'True' }, dan], { settings: AI });
+    await start(team({ cat: 1 }), [before, before, after]);
+    const p = payload(await confirmed('warapp_team_surrender', { game_id: GAME, action: 'accept', ai_takes_seat_ok: true }));
+    expect(p).toMatchObject({ status: 'surrendered', outcome: 'confirmed', seatPlayedBy: 'AI' });
+  });
+});
+
 // ---------- #631 ----------
 
 const readVote = (req: DecodedRequest) => {

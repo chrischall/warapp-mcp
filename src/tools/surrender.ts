@@ -19,6 +19,7 @@ import { captureGameEvent, mySurrenderDetail, turnOfGame } from './decision-capt
 import type { MySurrenderDetail } from '../decision-log.js';
 import { leaverClocks } from './leaver-clocks.js';
 import { readDetailsSeats } from './surrender-pending.js';
+import { aiTakesSeatOkArg, recheckAISeat, refuseAISeat, returnsText, seatAfterSurrender, seatMayChange, UNKNOWN_SEAT_TEXT } from './surrender-seat.js';
 import { defineGatedWrite, mySeat, refuse, requireMe, requirePlaying, sendAndVerify, worded } from './write-kit.js';
 
 const PLAYING = 'Playing';
@@ -38,6 +39,10 @@ interface SurrenderState {
   name: string;
   me: number;
   undo: boolean;
+  /** #1113: whether an AI takes the seat is checked again before sending ({@link seatMayChange}, no override given). */
+  recheckSeat: boolean;
+  /** An AI already played my seat at the preview, so the read-back showing one is no evidence of this surrender. */
+  alreadyAI: boolean;
   /**
    * #178: the others must accept the surrender (from the setting, else the player count); #228:
    * `null` when the setting is unread and more than two players are in (it may be needed).
@@ -132,8 +137,9 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
         "game's InstantSurrender setting asks for acceptance (unread with more than two players: it may) the surrender " +
         'waits for the others to accept it (reported `pending`); `undo: true` takes back such a pending ' +
         'surrender. The preview shows what bears on the decision: the outlook warapp_plan_turn last logged, ' +
-        'its basis and its `evidence` (the incomes compared, how much of each opponent\'s frontier was read, `thin` when little), AI opponents, whether acceptance is needed (`acceptance.needed`: true, false, or null when the setting is unread and it may be), what your land becomes (AI or neutral) and ' +
-        'opponents close to a boot. The game is read from GameFeed first (finished games and games you are not ' +
+        'its basis and its `evidence` (the incomes compared, how much of each opponent\'s frontier was read, `thin` when little), AI opponents, whether acceptance is needed (`acceptance.needed`: true, false, or null when the setting is unread and it may be), `surrenderBecomes` (what your seat becomes: AI, neutral, or unknown when the setting was not reported) with `returnsFromAI` and ' +
+        'opponents close to a boot. Where an AI takes the seat (it plays your armies on against your neighbours) the surrender is refused ' +
+        'unless `ai_takes_seat_ok: true`, checked again before sending when the setting could have changed. The game is read from GameFeed first (finished games and games you are not ' +
         'playing are refused) and the outcome is read back from GameFeed.' +
         `${noBrowserNote(ctx.hosted)} ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
@@ -149,8 +155,9 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
           .boolean()
           .optional()
           .describe('Take back your pending surrender instead of surrendering (default false).'),
+        ai_takes_seat_ok: aiTakesSeatOkArg,
       }),
-      async plan({ game_id, undo }) {
+      async plan({ game_id, undo, ai_takes_seat_ok }) {
         const gameId = parseGameId(game_id);
         const takeBack = undo ?? false;
         const me = await requireMe(ctx);
@@ -158,6 +165,9 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
         // back to the player count.
         const game = await ctx.client.getGame(gameId, { map: false, settings: true });
         const seat = surrenderable(game, me, takeBack);
+        // #1113 (owner rule 2026-12-17): never hand my seat to an AI unless the call says so. Taking a surrender back keeps it.
+        if (!takeBack) refuseAISeat(game, ai_takes_seat_ok === true);
+        const after = seatAfterSurrender(game);
         const name = gameLabel(game);
         const players = activePlayers(game).length;
         const acceptance = acceptanceOf(game, players);
@@ -179,7 +189,6 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
         const aiOpponents = game.players
           .filter((p) => p.id !== me && p.state === PLAYING && (p.isAI || p.humanTurnedIntoAI))
           .map((p) => ({ id: p.id, name: untrustedText(p.name) }));
-        const surrenderedToAI = game.endRules?.surrenderedTurnIntoAI;
         // #1011: each leaver's own clock (turn start + boot + bank) from the game details, else lastTurnTime.
         const clocks = await leaverClocks(game, (g) => readDetailsSeats(ctx, g.id));
         const soon = leavers(game, Date.now(), { withinMinutes: LEAVER_WINDOW_MINUTES, ...(clocks.clockOf ? { clockOf: clocks.clockOf } : {}) });
@@ -202,7 +211,13 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
         // goes, delimited, in `game.name` (the preview sits beside the confirmToken).
         const summary = takeBack
           ? `Take back your pending surrender in war.app game ${gameId}`
-          : `This ENDS your war.app game ${gameId} — you lose it and cannot rejoin`;
+          : after.surrenderBecomes === 'AI'
+            ? `This hands your seat in war.app game ${gameId} to an AI, which plays on without you`
+            : `This ENDS your war.app game ${gameId} — you lose it and cannot rejoin`;
+        const ends =
+          after.surrenderBecomes === 'AI'
+            ? `An AI takes this seat in game ${gameId}: you lose it, and the AI keeps playing your armies and income against your former neighbours. ${returnsText(after.returnsFromAI)}`
+            : `This ENDS your game ${gameId} — you lose it and cannot rejoin.${after.surrenderBecomes === 'unknown' ? ` ${UNKNOWN_SEAT_TEXT}` : ''}`;
         return {
           gate: {
             action: takeBack ? 'warapp.take_back_surrender' : 'warapp.surrender',
@@ -214,7 +229,7 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
             preview: {
               warning: takeBack
                 ? `This will take back your pending surrender in game ${gameId}.`
-                : `This ENDS your game ${gameId} — you lose it and cannot rejoin.`,
+                : ends,
               account: shownAccount(seat.name, me),
               game: { id: gameId, name: game.name === undefined ? null : untrustedText(game.name), state: game.state, playersStillIn: players },
               ...(takeBack ? {} : { acceptance }),
@@ -228,7 +243,7 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
                   }),
               outlook,
               aiOpponents,
-              yourLandBecomes: surrenderedToAI === undefined ? null : surrenderedToAI ? 'AI' : 'neutral',
+              ...after,
               ...(leaving.length
                 ? { leavers: { players: leaving, turnStartedAt: isoAfter(turnStart, 0), unverified: soon.unverified, ...(clocks.unread ? { clockUnread: clocks.unread } : {}) } }
                 : {}),
@@ -240,13 +255,16 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
             name,
             me,
             undo: takeBack,
+            recheckSeat: !takeBack && ai_takes_seat_ok !== true && seatMayChange(game),
+            alreadyAI: seat.humanTurnedIntoAI,
             acceptanceNeeded: acceptance.needed,
             logged: { turn: turnOfGame(game), detail: (({ status: _s, ...rest }) => rest)(mySurrenderDetail('pending', log)) },
           } satisfies SurrenderState,
         };
       },
-      async execute({ gameId, name, me, undo, acceptanceNeeded, logged }: SurrenderState) {
+      async execute({ gameId, name, me, undo, recheckSeat, alreadyAI, acceptanceNeeded, logged }: SurrenderState) {
         await requireApprovedAccount(ctx, writeAccount(me));
+        if (recheckSeat) await recheckAISeat(ctx, gameId);
         const game = { id: gameId, name };
         const result = await sendAndVerify({
           send: async () => {
@@ -273,6 +291,8 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
             const seat = after.players.find((p) => p.id === me);
             const state = { yourState: seat?.state ?? null, gameState: after.state };
             if (seat?.state === SURRENDERED) return { status: 'surrendered' as const, outcome: 'confirmed' as const, game, ...state };
+            // #1113: an AI plays my seat now and did not before: the surrender took effect (UNVERIFIED live how GameFeed shows it).
+            if (!undo && !alreadyAI && seat?.humanTurnedIntoAI) return { status: 'surrendered' as const, outcome: 'confirmed' as const, game, ...state, seatPlayedBy: 'AI' as const };
             if (undo) {
               // GameFeed shows no pending surrender, so "still playing" is all that can be read (#130).
               if (seat?.state === PLAYING) {

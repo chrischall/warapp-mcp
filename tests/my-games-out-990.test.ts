@@ -88,6 +88,7 @@ describe('warapp_my_games: games my seat has left (#990)', () => {
     const left = rows(p)[1]!;
     expect(left).toMatchObject({ out: 'SurrenderAccepted', plan: { turn: 5, stale: true } });
     expect(left).not.toHaveProperty('surrenderLine');
+    expect(left).not.toHaveProperty('surrenderBecomes');
     const live = rows(p)[0]!;
     expect(live).not.toHaveProperty('out');
     expect(live).toHaveProperty('surrenderLine');

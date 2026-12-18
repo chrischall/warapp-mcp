@@ -909,6 +909,18 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   times — #1011: each from the opponent's own clock when the details read (`basis: clock`, bank counted), else from
   `lastTurnTime` (`basis: lastTurnTime`; `clockUnread` says why) — not minutes from the clock (the hashed preview must not change before the confirm); only a player crossing
   into the 24-hour window between preview and confirm still changes it.
+  **Never hand my seat to an AI (#1113, owner rule 2026-12-17; `src/tools/surrender-seat.ts`, shared with
+  `warapp_team_surrender`'s propose and accept).** Where `endRules.surrenderedTurnIntoAI` is true the plan refuses unless
+  the call passes `ai_takes_seat_ok: true`; an undo, a decline and a withdrawal keep the seat, so they need no override.
+  Without the override `execute` reads the game once more and refuses again (a failed read sends nothing), only when the
+  answer could differ (`seatMayChange`: the setting not reported, or the game still being picked, whose host can change
+  it; a started game's settings are fixed, so no request). The preview always carries `surrenderBecomes` (`AI` /
+  `neutral` / `unknown`: not reported, never taken for neutral; before #1113 `yourLandBecomes`, `null` when unread) and
+  `returnsFromAI` (`TimesCanComeBackFromAI`, or `unknown`), both in the warning too. My seat `humanTurnedIntoAI` on the
+  read-back, not so at the preview, reads `surrendered` with `seatPlayedBy: 'AI'` (how GameFeed shows it: UNVERIFIED
+  live). Not changed: `warapp_accept_surrender` (another player's seat; its `landBecomes` is `null` when unread),
+  `warapp_leave_game` (lobbies only), `warapp_boot_player` (another player, `BootedPlayersTurnIntoAIs`) and
+  `warapp_vote_to_end` (ends the game, hands no seat over).
 - **A speed first turn hides the board until Begin.** With MoveOrder `NoLuckCycle` war.app sends
   no standing on turn 1 (or while picking) until the player presses Begin, which starts their
   turn timer; the live tools say so instead of the lobby error. `warapp_begin_turn` sends
@@ -1951,6 +1963,15 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   an alliance; the flag alone is not a go). A turn the play loop skipped is no gap while the outlook's window rebuilds
   it: the window is the latest consecutive turns of plan_turn's boards, GameFeed history filling what the cache lacks,
   checked on today's alliances; only a turn neither has ends the streak. Not in the hashed plan (the golden corpus reads only the outlook's state and turns): golden unchanged.
+  **Never where an AI takes my seat (#1113, owner rule 2026-12-17).** `OutlookInput.surrenderBecomes` (`surrenderBecomesOf`
+  of the end rules, given by `livePlanSetup`) `AI`: `hopeless.hopeless` is never true and `surrenderLine.crossed` never
+  set, whatever the streak, both with `reason: 'surrender-turns-ai'` (`SURRENDER_TURNS_AI`); the figures, `turnsBelow` and
+  `hopelessChecks` are unchanged. Past where it would have crossed (`pastSurrenderLine`) the advice is "Far behind, but …
+  do not surrender", still a leading warning, and the coalition (#445) still runs, its text falling back on "play on"
+  instead of the surrender advice (`CoalitionInput.surrenderTurnsAI`). `unknown` changes no verdict and is said in the
+  crossed line's advice; `neutral` changes nothing. `GameOutlook.surrenderBecomes` goes to every view, the outlook log's
+  `latest`, the turn queue and triage (`storedPlanOf`: `unknown` beside a line whose log kept none). Not in the hashed
+  plan (the planner reads the state and turns only): golden unchanged.
   **The line gates on evidence (owner decision 2026-12-06, "no surrender advice on a thin read").** A turn counts below
   the line only when the figure it judges against is backed: the side's estimate is its tracked or visible figure, or
   its frontier coverage (the lowest of its players') is at least `SURRENDER_EVIDENCE_COVERAGE` (0.4; `thinRead`, the one
@@ -2002,7 +2023,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (the flagged channels: flags, not counts), and from the outlook log as the signed-in account (`storedPlanOf`, a disk
   read, no request) `plan` (the newest planned turn, my income and the strongest side's `estimate`/`low`/`high`/
   `calibrated`; a log from before #436 gives the in-view incomes) and `surrenderLine` (`crossed`, `turnsBelow`, while
-  under it), and `note`: the first 80 characters of my strategy note for the game (#791 item 8, below). A 30-game synthetic
+  under it; #1113: `reason` `surrender-turns-ai` where an AI takes the seat), `surrenderBecomes` (#1113, what that plan
+  read: `AI`, `neutral` or `unknown`; no settings read of its own, dropped on a game I am out of), and `note`: the first 80 characters of my strategy note for the game (#791 item 8, below). A 30-game synthetic
   list: about 14% of compact's characters. #808: when some games' details could not be read (or were past
   `MAX_SURRENDER_READS`), triage carries a short `surrenderNote` saying a surrender owed there shows no `surrenderOwed`.
   UNVERIFIED live: `All` with a count above 10.
@@ -2192,7 +2214,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `borders`, `freeCaptures`, `bonusHolds` (the pure `src/analysis/turn-brief.ts`), `strikes`, `bonusesAtRisk`, `conceded`, `commander`,
   `outlook` (#852: `compactOutlookOf` in `src/tools/my-games.ts` on `outlookLogFrom` of this plan's outlook — exactly what
   the turn queue reads back from the log: `state`, `lean`, `plan` {turn, myIncome, strongest {estimate, low, high,
-  calibrated}} and, while under it, `surrenderLine` {crossed, turnsBelow, needed, line}; ~120 characters, 2,239 → 2,361 on
+  calibrated}}, `surrenderBecomes` (#1113) and, while under it, `surrenderLine` {crossed, turnsBelow, needed, line}; ~120 characters, 2,239 → 2,361 on
   the plan-brief fixture), a `warnings` count and the same `orders`; lists past `BRIEF_LIST_MAX` (30) are counted. #808: a border or bonus beside
   armies the board hides reads `holdable: null` with `unknown` (`reason`, the hidden territories named), and the brief's
   income counts the Reinforcement card armies the plan plays this turn (`cardArmies`; the answer's `income` stays card
