@@ -60,6 +60,11 @@ and read what it writes after the auth; its caller shows where each argument com
 
 ## Findings
 
+- **The private notes page (#1117), verified 2026-12-18.** Read live in a signed-in browser, one account, 11 players:
+  `/Discussion/Notes?p=` takes the bare in-game id, not the invite token; it holds one note per player, the signed-in
+  account's own; the raw text is `TextArea_0` (the display element adds an "Edited" line, even on a cleared note). The
+  header's time is not a written date. Not checked: multi-line or BBCode text, very long notes, a signed-out page, and
+  whether the bridge and the direct leg return the same HTML. Details in `docs/WARAPP-API.md` "Private notes page".
 - **Own income: the best case against the real (#698), backfill 2026-12-01.** Rebuilt on my real orders over 878 turns
   of 46 finished games: exact 64%, real below 36%, never above; 86% of the shortfall is land lost. Captures: 96% on a
   neutral, 53% on a player (41% current era). A territory facing a player fell 31% of turns (interior: never), from 4%

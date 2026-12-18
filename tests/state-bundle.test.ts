@@ -84,6 +84,7 @@ function localDir(): string {
   put(dir, 'guess-salt', 'c'.repeat(32));
   put(dir, `chat/${ACTIVE}.json`, { v: 1 });
   put(dir, 'maps/77.json', { v: 1 });
+  put(dir, `player-notes/${ME}-765432.json`, { v: 1 }); // the owner's private notes never travel
   put(dir, 'stats/x.json', { v: 1 });
   put(dir, 'relations/players.json.123.tmp', 'half written');
   return dir;

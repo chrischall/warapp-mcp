@@ -758,3 +758,28 @@ public wiki page "Game ID feed API" (read 2026-11-12, not called live):
   offensive messages. The wiki's Rules page (<https://war.app/wiki/Rules>) says players working
   together is not against the rules. Owner decision D1 in `docs/PLAN-TEAMS.md` (decided
   2026-11-14): chat proceeds, and every chat send stays confirm-gated.
+
+## Private notes page — verified live 2026-12-18, except as listed
+
+A server-rendered page, not GameFeed and not a `/Services` method: the signed-in account's own note on one player. Read in a
+signed-in browser, one account, 11 players. `warapp_player_notes` reads it (`src/player-notes.ts`).
+
+- **URL:** `GET https://war.app/Discussion/Notes?p=<bare player id>`, linked as "Private Notes" from the player's Profile page.
+  That link is how the tool checks an id given without a game; `Profile?p=` with wrong or missing check digits answers 200 with a
+  page that holds no profile and no notes link (live 2026-12-18, one token: first digit missing, first or last digit
+  changed, bare id), so a wrong id is never confirmed.
+  The bare id is the in-game id: the invite token (GameFeed player id) without its first two and last two digits. With the
+  token itself some requests redirect to another page (200, no note element) and some answer 500.
+- **Whose note:** the signed-in account's only. The page says "Nobody can read what you enter here except you."
+- **Recognising it:** `<title>` "Private Notes - …", one `<h1>` starting "Private Notes on", and that sentence.
+- **Shape:** one note per player, not a list. `#PostTbl_0` holds one `#PostForDisplay_0` (the note rendered) and, inside
+  `#PostForEdit_0`, `textarea#TextArea_0` (the raw text, with war.app's BBCode). The text is in the GET's HTML.
+- **No note:** never written, both elements are present and empty. Written and then cleared, `TextArea_0` is empty but
+  `PostForDisplay_0` holds "Edited <date> <time>". So only `TextArea_0` is the note.
+- **No written date:** the header shows a date and time, but on a page never written it is the current time.
+- Reading the page created nothing visible. No page listing every note was found, and the Profile link looked the same with and
+  without a note (as far as seen with empty ones).
+
+UNVERIFIED (not checked): multi-line or BBCode text in `TextArea_0` (the parser decodes HTML entities and keeps BBCode as written),
+very long notes, a signed-out page (anything not recognised reads as unreadable, never as no note), whether the bridge or the
+direct leg returns the same HTML as the browser, and how a note is saved.

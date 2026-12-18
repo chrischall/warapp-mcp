@@ -35,6 +35,7 @@ import { type PrivateReadOptions, PRIVATE_NOT_ASKED_NOTE,
   type WebChatUnread,
   webChatNotGiven,
 } from './chat.js';
+import { keptNotes, withNotePointer } from './player-note-hints.js';
 import { CHAT_ADVICE_NOTE, CHAT_ADVICE_POINTER, chatAdviceContext, chatReader } from './chat-advice.js';
 import { parseGameId } from '../client.js';
 import { gameIdArg, respond, untrustedDescription, untrustedText } from './common.js';
@@ -486,9 +487,13 @@ export function registerChatInboxTool(server: McpServer, ctx: LiveContext): void
             continue;
           }
           const marked = await markSeen();
+          // #1117: from this machine's cache alone, the pointer to my own note on a sender.
+          const senderOf = (i: number) => byInGame.get(read.lines[i]!.sender ?? -1);
+          const senders = new Set(shownAt.flatMap((i) => senderOf(i) ?? []));
+          const myNotes = { notes: await keptNotes(ctx.dataDir, me?.token, [...senders]) };
           const messages = shownAt.map((i) => ({
             ...shown(read.lines[i]!, fresh[i]!, game.players, byInGame, me, game.map),
-            ...readingFields(reading(i, fresh[i]!)),
+            ...withNotePointer(readingFields(reading(i, fresh[i]!)), senderOf(i)?.id, myNotes),
             ...(fresh[i] ? {} : { seenLocally: true }),
             ...(wantMentions && mentioned(i) ? { mentionsMe: true } : {}),
           }));

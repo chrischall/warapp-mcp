@@ -342,6 +342,9 @@ shaped like `warapp_locate_opponents`: load the game with settings, the live boa
   labels: string[], counter: string[] }
 ```
 
+The user's own private war.app note on the opponent (#1117) sits beside these as `yourNote`, marked as their words. It is not
+part of the profile: nothing counts, folds or stores it here, and no habit, label or counter reads it.
+
 In part A `basis` is `this-game` or `default` and `gamesMet` is absent. Names go through
 `untrustedText`. Registered locally and hosted. `full` adds the per-turn primitives.
 
@@ -521,6 +524,8 @@ with the fog off, and a history that does not parse changes nothing.
   is unchanged in this part.
 - **The skill** (`skills/warapp-mcp/SKILL.md`): read `reads` at first contact and in the three-turn
   review; treat a label as a likelihood; never quote a read to another player.
+- **The user's own notes (#1117)** are shown beside the same counterparts (`yourNote`) and are not a read: they are what the
+  user wrote, not what the boards showed. No part of this plan, the planner choices of part F included, may take one as an input.
 - **Docs:** a CLAUDE.md paragraph, the README tool table, `docs/WARAPP-API.md` for every history
   fact with verified or unverified.
 

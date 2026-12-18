@@ -42,6 +42,7 @@ import { loadLiveGame, type LiveContext } from './live-context.js';
 import { playerArg, resolveMe } from './live.js';
 import { mapOf } from './map.js';
 import { capFlagTerritories, recordFor, relationPlayers, scopeFrom } from './relations.js';
+import { playerNotes, playersWhoMatter, yourNoteOf, yourNotesField } from './player-note-hints.js';
 import { resolvePlayer } from './resolve.js';
 import { boardHistory, livePlanSetup, requirePlayingSeat, requireTurnPhase } from './turn.js';
 import { resolveTeamsFor } from './team-source.js';
@@ -109,6 +110,8 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
           'turn (reported, one you left, a Diplomacy card or a Diplomacy 2 alliance between two others), and a neighbour ' +
           'already at peace with another player carries `atPeaceWith` and a reason saying so — report only, no price reads it. ' +
           '#686: a pact a party broke in view on your boards carries `broken: true` and its `flags`, and no longer counts as peace. ' +
+          '`yourNote` beside a neighbour (or the offer) is an excerpt of your own private war.app note on them (warapp_player_notes): ' +
+          'context only, read by no price or verdict, never to be quoted to a player; `yourNotes` counts the players `leftOut` or `unread`. ' +
           `Refused outside a free-for-all. Sends nothing and records ` +
           'nothing: record an agreement with warapp_record_agreement, and send a message with warapp_send_chat.',
       ),
@@ -156,6 +159,17 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
       // award: false — the award of picks shapes only a two-player plan, and reading it on turn 1 writes it.
       const setup = await livePlanSetup(ctx, { game, map, me, turn, territories, info, history, award: false, teamsKnown });
       const input = setup.input;
+      const ledger = ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me.id) : undefined;
+      // #1117: my own notes on the players this answer is about, read beside the planning. Context only: no price, verdict
+      // or fact reads them.
+      const neighbourIds = neighboursOf(graph, setup.board, me.id);
+      const counterparts = [...new Set([...(offered ? [offered.partner] : []), ...neighbourIds])];
+      const notesRead = playerNotes(ctx, {
+        game,
+        me,
+        players: game.players.filter((p) => counterparts.includes(p.id)),
+        matter: [...(offered ? [offered.partner] : []), ...playersWhoMatter({ game, me, ledger, neighbours: neighbourIds })],
+      });
       // The no-deal plan, shared by every partner with no recorded relation; for one with a relation
       // the input already holds its truce, so priceTruce plans the no-deal side itself.
       // #1065: in the plan pool's worker, as every plan below.
@@ -163,7 +177,6 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
       const related = new Set((input.relations ?? []).map((r) => r.player));
       const board = setup.board;
       const chokepoints = new Set(findChokepoints(graph).map((c) => c.territoryId));
-      const ledger = ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me.id) : undefined;
       // Part D (docs/PLAN-PROFILES.md section 11): each neighbour's `retaliate` and `attack`, beside the
       // deal record. Shown only: no verdict or price reads them. Read-only (nothing kept here); none with
       // profiling off or while the teams cannot be read (any player may be my teammate).
@@ -298,7 +311,7 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
         related?: boolean;
         facts: DiplomacyFact[];
       }[] = [];
-      for (const partner of neighboursOf(graph, board, me.id)) {
+      for (const partner of neighbourIds) {
         const facts = diplomacyFacts({ graph, board, me: me.id, recipient: partner, ...(fog !== undefined ? { fog } : {}) });
         const refused = partyRefusal(players, me.id, partner);
         if (refused) {
@@ -343,9 +356,11 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
       // #790: with private messages off a truce worth proposing can go to public chat only: each such verdict says so.
       const privateMessaging = privateMessagingOf(game);
       const withPublicOnly = (verdict: string, reasons: string[]) => withPublicTruceOnly(privateMessaging, verdict, reasons);
+      const myNotes = await notesRead;
       return respond(view, VIEWS, (rung) => {
         const neighbours = built.map((b) => ({
             player: playerRef(b.partner),
+            ...yourNoteOf(myNotes, b.partner),
             ...(b.refused
               ? { verdict: 'no', reasons: [b.refused] }
               : {
@@ -402,6 +417,7 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
             ? {
                 offer: {
                   with: playerRef(offerResult.partner),
+                  ...yourNoteOf(myNotes, offerResult.partner),
                   ...(offerResult.related ? { relation: relationView(offerResult.priced) } : {}),
                   terms: termsView(offerResult.terms),
                   price: priceView(offerResult.priced, rung),
@@ -413,6 +429,7 @@ export function registerDiplomacyTool(server: McpServer, ctx: LiveContext, opts:
                 },
               }
             : {}),
+          ...yourNotesField(myNotes),
           notes: [DIPLOMACY_NOTE],
         };
       });

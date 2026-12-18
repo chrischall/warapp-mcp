@@ -82,7 +82,8 @@ const MAX_GAMES = 1000;
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
-function decodeEntities(s: string): string {
+/** HTML character references decoded once (the common names and every number); any other is left as it is. */
+export function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{1,8});/gi, (m, e: string) => {
     if (e[0] === '#') {
       const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
@@ -92,10 +93,11 @@ function decodeEntities(s: string): string {
   });
 }
 
-const clean = (s: string): string => decodeEntities(s).replace(/\s+/g, ' ').trim();
+/** Text between tags: entities decoded, whitespace collapsed. */
+export const cleanHtmlText = (s: string): string => decodeEntities(s).replace(/\s+/g, ' ').trim();
 
 /** Text of a (bounded) HTML fragment: tags dropped, entities decoded, whitespace collapsed. */
-const textOf = (html: string): string => clean(html.replace(/<[^<>]*>/g, ' '));
+const textOf = (html: string): string => cleanHtmlText(html.replace(/<[^<>]*>/g, ' '));
 
 // Values are validated by shape: an integer (thousands separators allowed), a percentage.
 const INT = '(\\d{1,3}(?:,\\d{3})+|\\d{1,12})';
@@ -148,7 +150,7 @@ function textNodes(html: string, from: number): TextNode[] {
     const lt = html.indexOf('<', pos);
     const end = lt < 0 ? html.length : lt;
     const raw = html.slice(pos, end);
-    const text = raw.length > MAX_NODE_CHARS ? '\u0000' : clean(raw);
+    const text = raw.length > MAX_NODE_CHARS ? '\u0000' : cleanHtmlText(raw);
     const gt = lt < 0 ? -1 : html.indexOf('>', lt + 1);
     const close = gt < 0 ? '' : html.slice(lt, Math.min(gt + 1, lt + MAX_TAG_CHARS));
     if (text) nodes.push({ text, open, close });
@@ -376,7 +378,8 @@ export function parseCommonGames(html: string): HeadToHead {
   };
 }
 
-function checkToken(token: string): string {
+/** `token` when it has the shape of an invite token; refused otherwise. */
+export function checkToken(token: string): string {
   if (!/^\d{5,20}$/.test(token)) {
     throw new McpToolError(`${JSON.stringify(token)} is not a war.app invite token (a GameFeed player id).`, {
       hint: 'Pass the player id from warapp_get_game, or game_id plus the player name.',

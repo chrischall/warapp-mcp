@@ -20,9 +20,13 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { EnvSource } from '@chrischall/mcp-utils';
 import { z } from 'zod';
-import { isFinished, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
+import { isFinished, PLAYER_PLAYING, summarizeMyGames, type MyGame, type RawMyGame } from '../my-games.js';
 import { readOutlookLog } from '../outlook-log.js';
 import { readGameNote } from '../game-note-store.js';
+import { readPlayerNote } from '../player-note-store.js';
+import { ledgerTruces, readLedger } from '../relations-store.js';
+import { TERMINAL_STATUSES } from '../analysis/relations.js';
+import { carriesTeam } from '../teams.js';
 import { currentCallSignal, McpToolError, withTimeout } from '@chrischall/mcp-utils';
 import { isRecord } from '../scalars.js';
 import { playersByInGameId } from '../live.js';
@@ -173,8 +177,8 @@ export function compactPlan(s: Rec, includeOrders: boolean): Rec {
   };
 }
 
-/** One way a brief is cut: a list (in `plan` or `diplomacy`) down to `keep` rows, or the note down to `keep` code points. */
-type Cut = { name: string; keep: number } & ({ list: string; in: 'plan' | 'diplomacy'; more: string } | { list?: undefined });
+/** One way a brief is cut: a list (in `plan`, `diplomacy` or `yourNotes`) down to `keep` rows, or the note down to `keep` code points. */
+type Cut = { name: string; keep: number } & ({ list: string; in: 'plan' | 'diplomacy' | 'yourNotes'; more: string } | { list?: undefined });
 
 /** The ways a brief is cut, in order, until it fits. */
 const CUTS: readonly Cut[] = [
@@ -184,6 +188,7 @@ const CUTS: readonly Cut[] = [
   { name: 'weakBorders', in: 'plan', list: 'weakBorders', more: 'weakBordersMore', keep: 2 },
   { name: 'diplomacy', in: 'diplomacy', list: 'messages', more: 'more', keep: 1 },
   { name: 'note', keep: 200 },
+  { name: 'yourNotes', in: 'yourNotes', list: 'players', more: 'more', keep: 2 },
   { name: 'opponents', in: 'plan', list: 'opponents', more: 'opponentsMore', keep: 2 },
   { name: 'freeCaptures', in: 'plan', list: 'freeCaptures', more: 'freeCapturesMore', keep: 0 },
   { name: 'bonusHolds', in: 'plan', list: 'bonusHolds', more: 'bonusHoldsMore', keep: 0 },
@@ -191,6 +196,7 @@ const CUTS: readonly Cut[] = [
   { name: 'strikes', in: 'plan', list: 'strikes', more: 'strikesMore', keep: 0 },
   { name: 'diplomacy', in: 'diplomacy', list: 'messages', more: 'more', keep: 0 },
   { name: 'note', keep: 60 },
+  { name: 'yourNotes', in: 'yourNotes', list: 'players', more: 'more', keep: 0 },
   { name: 'opponents', in: 'plan', list: 'opponents', more: 'opponentsMore', keep: 0 },
 ];
 
@@ -228,6 +234,29 @@ export function fitBrief(brief: Rec, max = MAX_BRIEF_CHARS): Rec {
   if (cut.size) brief.cut = [...cut];
   if (plan && orders) plan.orders = orders;
   return brief;
+}
+
+/** Whether a GameFeed id (a number, so a leading 0 of its check digits is lost) is the player with this in-game id. */
+const isSeat = (feedId: number, inGame: number): boolean => {
+  const size = 10 ** String(inGame).length;
+  return Math.floor(feedId / 100) % size === inGame && feedId < size * 10_000;
+};
+
+/**
+ * #1117: the opponents and allies of a listed game I keep a private note on, by name (the list has no GameFeed ids), from
+ * this machine's cache alone; never the note's text, which warapp_plan_turn's full view and warapp_player_notes show.
+ */
+async function notedIn(ctx: LiveContext, account: number | undefined, g: RawMyGame | undefined, me: number | undefined): Promise<Rec> {
+  const dir = ctx.dataDir;
+  if (!g || !dir || account === undefined) return {};
+  const myTeam = g.players.find((p) => p.id === me)?.team;
+  const others = g.players.filter((p) => p.id !== me && p.stateCode === PLAYER_PLAYING);
+  const noted = (await Promise.all(others.map(async (p) => ((await readPlayerNote(dir, account, p.id))?.text ? [p] : [])))).flat();
+  if (!noted.length) return {};
+  const partners = ledgerTruces(await readLedger(dir, g.id, account)).filter((a) => !TERMINAL_STATUSES.has(a.status) && a.status !== 'proposed-by-me' && a.status !== 'proposed-by-them');
+  const isAlly = (p: RawMyGame['players'][number]) => (carriesTeam(myTeam) && p.team === myTeam) || partners.some((a) => isSeat(a.with, p.id));
+  const players = noted.slice(0, QUEUE_LIST_MAX).map((p) => ({ name: untrustedText(p.name), side: isAlly(p) ? 'ally' : 'opponent' }));
+  return { yourNotes: { players, ...(noted.length > QUEUE_LIST_MAX ? { more: noted.length - QUEUE_LIST_MAX } : {}) } };
 }
 
 /** A per-game failure's reason, one line, bounded. */
@@ -336,7 +365,8 @@ export const QUEUE_NOTE =
   'the fog history are written; a plan that timed out may have written some of them before it was stopped. outlook: what that plan logged ' +
   '(state, lean, your income against the strongest side\'s estimate, the advice-only surrender line, surrenderBecomes: what your seat ' +
   'becomes if you surrender — AI: never surrender there — leader: that tier). note: your ' +
-  'strategy note (warapp_set_game_note). unread: the channels war.app flags; diplomacy: other players\' unread messages ' +
+  'strategy note (warapp_set_game_note). yourNotes: the opponents and allies (teammates, truce partners) the user keeps a private war.app note on, ' +
+  'from this machine\'s cache only (a player whose note was never read here is not named): read it with warapp_player_notes, never quote it to a player. unread: the channels war.app flags; diplomacy: other players\' unread messages ' +
   'there (private, team, group), newest first cut, "unread" by THIS MACHINE\'s chat cursor (warapp_get_chat mark_seen), not ' +
   'war.app\'s read marks, never marked seen; the chat read has its own timeout, so a slow one leaves the plan intact ' +
   '(diplomacy.unread: unreadable). strikes: the strike options (territory, need, needIfReinforced, valuePerArmy, ' +
@@ -531,6 +561,7 @@ async function runTurnQueue(ctx: LiveContext, opts: { env?: EnvSource }, args: T
       ...(note?.ownerApproves ? { ownerApproves: true } : {}),
       ...(note?.text ? { note: { text: [...note.text].length > QUEUE_NOTE_MAX ? `${[...note.text].slice(0, QUEUE_NOTE_MAX).join('')}…` : note.text, turn: note.turn } } : {}),
     };
+    Object.assign(base, await notedIn(ctx, token, rawById.get(g.id), me));
     if (isRecord(base.note) && note && [...note.text].length > QUEUE_NOTE_MAX) base.note.cut = [...note.text].length - QUEUE_NOTE_MAX;
     if (g.state === PICKS_STATE) return { ...base, status: 'picks', reason: 'Territories are being picked: warapp_plan_picks, then warapp_submit_picks.' };
     /** The brief, with how long the game took: its reads, its plan and its chat. */

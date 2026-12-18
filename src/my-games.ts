@@ -36,7 +36,7 @@ const GAME_PLAYING = 3;
 const GAME_DISTRIBUTING = 5;
 export const GAME_FINISHED = 4;
 
-const PLAYER_PLAYING = 2;
+export const PLAYER_PLAYING = 2;
 
 /** GameInfo field positions in read order, and its whole field count (src/open-games.ts reads the same record). */
 const GI = { randomTeamsOf: 0, gameId: 7, name: 13, lastTurn: 14, players: 16, state: 22 } as const;

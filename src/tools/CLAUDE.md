@@ -464,7 +464,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   two together per message; `src/tools/chat-advice.ts` wires it: `warapp_get_chat` and `warapp_chat_inbox` give
   every other player's message `intent` and an unread one `advice`, from this machine only (the outlook log's
   standing via `standingFromOutlook`, the ledger's truces via `chatTruces`; none → standing `unknown`, said in the
-  reasons; no extra war.app request); #790: the context carries the game's `PrivateMessaging` (`privateMessagingOf`, `src/private-messaging.ts`; warapp_get_chat and the inbox now read the game with `GetSettings=true`, the same one request): when it is off, an advice with a draft or a `price` stance (and any line on the private channel) carries `privateMessaging: false` (the compact view too) and the reason `PRIVATE_MESSAGING_OFF`, and a private line gets no draft or `send`; #808 item 7: a team-channel line is never flagged (a team reply reaches only the team); #808 item 3: not read (`null`) keeps a private draft and its `send` but marks it `privateMessaging: 'unknown'` (the compact view too) with `PRIVATE_MESSAGING_UNREAD` in the reasons. `warapp_plan_turn`'s `chat` adds `messages` (the newest
+  reasons; no extra war.app request, but for the senders' notes pages `warapp_get_chat` may read: `src/tools/player-note-hints.ts`); #790: the context carries the game's `PrivateMessaging` (`privateMessagingOf`, `src/private-messaging.ts`; warapp_get_chat and the inbox now read the game with `GetSettings=true`, the same one request): when it is off, an advice with a draft or a `price` stance (and any line on the private channel) carries `privateMessaging: false` (the compact view too) and the reason `PRIVATE_MESSAGING_OFF`, and a private line gets no draft or `send`; #808 item 7: a team-channel line is never flagged (a team reply reaches only the team); #808 item 3: not read (`null`) keeps a private draft and its `send` but marks it `privateMessaging: 'unknown'` (the compact view too) with `PRIVATE_MESSAGING_UNREAD` in the reasons. `warapp_plan_turn`'s `chat` adds `messages` (the newest
   `MAX_PLAN_CHAT_MESSAGES` unread, text through `untrustedBody`, compact advice = stance + one reason, the rest in
   `messagesOmitted`) from the plan's own standing (`planStanding`) — report only, the orders never read chat
   (asserted: the plan with unread chat is the plan without it). The label is a hint, not the judge: every view puts the text beside it with
@@ -2035,6 +2035,41 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   invite token is the GameFeed player id. `src/scout.ts` and the skill's
   `references/scout.mjs` parse them identically (parity is tested) and tolerate missing
   blocks (`null`, never a throw).
+- **`warapp_player_notes` reads the owner's own private note on a player (#1117; `src/player-notes.ts`,
+  `src/player-note-store.ts`, `src/tools/player-notes.ts`).** `https://war.app/Discussion/Notes?p=<bare player id>`
+  (docs/WARAPP-API.md "Private notes page"): `notesUrl` takes the invite token the scout takes (one resolution,
+  `resolvePlayerToken` in `src/tools/resolve.ts`) and sends only the id inside it. **An id given without a game is confirmed
+  first** (`profileOfToken`): any 5+ digits look like a token, and a token that lost its leading 0 (ids are printed as
+  numbers) or an in-game id cuts to another player's id, whose page reads perfectly well. So its Profile page must be a
+  profile whose notes link carries the same bare id, before the cache is looked at; else fixed words, nothing read or kept.
+  war.app serves no profile for an id with wrong or missing check digits (live 2026-12-18, docs/WARAPP-API.md), so a wrong id
+  finds no link; the description still says to check the returned `name`.
+  Once confirmed, not asked again while the server runs, and the result's `name` is the profile's. `parseNotesPage` answers `note`, `none` or
+  `unreadable`, from `TextArea_0`'s decoded raw text alone, never `PostForDisplay_0` (it adds an "Edited" line) or the
+  header's time; a page without the title, the one heading, the only-you line and exactly one of each element is
+  `unreadable`. **Unreadable is never `none`:** the tool throws fixed words, with no page text, no upstream message and no
+  `cause`. The signed-in account is read fresh before, and again after a page read (the page does not name it): changed
+  or unknown, nothing is kept or shown. The cache is `<dataDir>/player-notes/<account>-<bare id>.json`, 0600 in 0700, `none`
+  kept as an empty text, read again at most once per turn of the game named; a finished game (its turn never moves) or no game:
+  after `NO_GAME_MAX_AGE_MS`. The result's field is `yourNote`, because `note` is the untrusted envelope's key.
+  **The note is the owner's words about another person:** only tool results carry it (this one's, and the excerpts below), never a log, the
+  decision log, the state export (its `RULES` allowlist leaves the folder out; tested) or an error, and never as a planner input.
+- **My private notes beside the players other tools advise on (#1117; `src/tools/player-note-hints.ts`).** Context only: every
+  caller adds them to an answer already worked out, so orders, prices, verdicts, habits, a chat `draft` and its `send` are the same with
+  and without a note (tested: `tests/player-note-hints.test.ts`). An excerpt is `yourNote` (`NOTE_EXCERPT_MAX` 160 code points through
+  `untrustedText`, `cut`, `readAt`), with `YOUR_NOTES_ABOUT` once per answer. **Two ways in.** `keptNotes` reads the cache
+  alone, whatever its age: `warapp_turn_queue` (`yourNotes.players`: names and `side`, never text; by in-game id, since the list
+  has no GameFeed ids; in `CUTS`), `warapp_diplomacy_board` (`yourNotes` by player id for the players an entry names) and
+  `warapp_chat_inbox`. `playerNotes` also reads the pages not read this turn, through `readNote` and the same cache:
+  `warapp_advise_diplomacy` (each neighbour, the offer), `warapp_plan_turn`'s full view (`yourNotes.players`, `opponent` or `ally`;
+  nothing is read for the lean or structured answer), `warapp_profile_opponents` and `warapp_get_chat`. Its bounds: with more
+  than `MAX_NOTE_PAGES` (5) players asked about, only `playersWhoMatter` (open proposals, allies, neighbours, in that order); at most that
+  many pages a call; `noteHintTiming.budgetMs` (2.5 s) over all of it, a page still on its way being kept for the next call when it
+  lands; a page that failed is left alone for 10 minutes. `leftOut` and `unread` count the players not covered, an older kept note
+  is shown with its `readAt`, and it never throws. Nothing is read or shown unless the seat is the signed-in account's
+  (read fresh before any page, and after each): another account, whenever it is found, means no note and no count, while an account that
+  did not read (failed, or past the budget) counts every player still in the game as `unread`, never as having no note. **Chat carries the pointer only:** `advice.yourNoteOn`, the sender's player id, never the text, since the
+  advice also holds a reply's draft.
 - **A distribution mode's starting territories come from `GetMapDetails` (73, no auth; #328)**, never GameFeed
   (which names the modes only): `src/map-details.ts` decodes `MapDetails` → its mode dict (fourth field) →
   `NormalDistribution` (its id list) / `ScenarioDistribution` (its territory → slot dict's keys) by type name

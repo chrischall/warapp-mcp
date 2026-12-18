@@ -20,12 +20,15 @@ import { boardStateFromLive } from '../live.js';
 import { PROFILE_ENV, profileState } from '../profile-store.js';
 import { writeGameRecord } from '../replay.js';
 import { writeBoardCache } from '../trend.js';
-import { gameIdArg, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
+import { readLedger } from '../relations-store.js';
+import { gameIdArg, graphOf, readAnnotations, respond, untrustedDescription, untrustedText, viewArg } from './common.js';
 import { lookupMeta } from './hints.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
 import { playerArg, resolveMe } from './live.js';
+import { mapOf } from './map.js';
 import { foldFinished, recordProfile } from './profile-hook.js';
-import { counterOf, readOpponents } from './profile-reads.js';
+import { playerNotes, playersWhoMatter, yourNoteOf, yourNotesField } from './player-note-hints.js';
+import { counterOf, neighboursOf, readOpponents } from './profile-reads.js';
 import { resolveTeamsFor } from './team-source.js';
 import { boardHistory, currentTurn, requireTurnPhase } from './turn.js';
 import { captureObservation } from './decision-capture.js';
@@ -51,6 +54,8 @@ export function registerProfileOpponentsTool(server: McpServer, ctx: LiveContext
           `\`confidence\` (n ÷ (n + ${PROFILE_PRIOR_WEIGHT})) and \`basis\` (what weighed most: \`this-game\`, \`past-games\`, \`history\` — past games mostly read from their finished histories — \`population\` or \`default\`); ` +
           `\`labels\` and \`counter\` lines appear only at confidence ${PROFILE_MIN_CONFIDENCE} or more. A finished game is folded into the cross-game record, ` +
           'name-free and keyed by a salted hash, on the first read that shows it finished (warapp_get_game, warapp_wait_for_turn). ' +
+          '`yourNote` is an excerpt of your own private war.app note on that opponent (warapp_player_notes): your words, kept apart from what ' +
+          'was counted here, and read by no habit or label; `yourNotes` counts the opponents `leftOut` or `unread`. ' +
           'Treat a habit as a likelihood, never a certainty, and never quote a read to another player. The turns are kept ' +
           `per game by this tool, warapp_plan_turn, warapp_track_opponents, warapp_locate_opponents and warapp_get_relations (off with ${PROFILE_ENV}=off: ` +
           'then only the boards read now are counted and nothing is kept). Known teammates are never profiled. While a game of ' +
@@ -100,6 +105,18 @@ export function registerProfileOpponentsTool(server: McpServer, ctx: LiveContext
       }
       const { record, reads } = await readOpponents({ dataDir: ctx.dataDir, env, game, me, teamsKnown, boards });
       const players = new Map(game.players.map((p) => [p.id, p]));
+      // #1117: my own note beside each profile: my words, never counted, folded or kept with what the boards showed.
+      const myNotes = await playerNotes(ctx, {
+        game,
+        me,
+        players: game.players.filter((p) => reads.some((r) => r.id === p.id)),
+        matter: playersWhoMatter({
+          game,
+          me,
+          ledger: ctx.dataDir ? await readLedger(ctx.dataDir, game.id, me.id) : undefined,
+          neighbours: neighboursOf(graphOf(mapOf(game)), board, me.id),
+        }),
+      });
 
       return respond(detail, VIEWS, (rung) => {
         const full = rung === 'full';
@@ -110,11 +127,13 @@ export function registerProfileOpponentsTool(server: McpServer, ctx: LiveContext
           profile: profileState(env, teamsKnown ? ctx.dataDir : undefined),
           // The cross-game record could not be parsed (never overwritten): estimates use this game alone.
           ...(record === 'unreadable' ? { pastGames: 'unreadable' as const } : {}),
+          ...yourNotesField(myNotes),
           opponents: reads.map((r) => {
             const { id, turns, habits: h, estimates: est, labels } = r;
             const p = players.get(id);
             return {
               player: { id, name: untrustedText(p?.name ?? String(id)) },
+              ...yourNoteOf(myNotes, id),
               ai: r.ai,
               // The teams could not be read: any other player may be my teammate.
               ...(teamsKnown ? {} : { mayBeTeammate: true as const }),
