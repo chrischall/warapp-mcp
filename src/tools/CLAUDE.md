@@ -2037,7 +2037,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **`warapp_player_notes` reads the owner's own private note on a player (#1117; `src/player-notes.ts`,
   `src/player-note-store.ts`, `src/tools/player-notes.ts`).** `https://war.app/Discussion/Notes?p=<bare player id>`
   (docs/WARAPP-API.md "Private notes page"): `notesUrl` takes the invite token the scout takes (one resolution,
-  `resolvePlayerToken` in `src/tools/resolve.ts`) and sends only the id inside it. `parseNotesPage` answers `note`, `none` or
+  `resolvePlayerToken` in `src/tools/resolve.ts`) and sends only the id inside it. **An id given without a game is confirmed
+  first** (`profileOfToken`): any 5+ digits look like a token, and a token that lost its leading 0 (ids are printed as
+  numbers) or an in-game id cuts to another player's id, whose page reads perfectly well. So its Profile page must be a
+  profile whose notes link carries the same bare id, before the cache is looked at; else fixed words, nothing read or kept.
+  Once confirmed, not asked again while the server runs, and the result's `name` is the profile's. `parseNotesPage` answers `note`, `none` or
   `unreadable`, from `TextArea_0`'s decoded raw text alone, never `PostForDisplay_0` (it adds an "Edited" line) or the
   header's time; a page without the title, the one heading, the only-you line and exactly one of each element is
   `unreadable`. **Unreadable is never `none`:** the tool throws fixed words, with no page text, no upstream message and no

@@ -205,8 +205,10 @@ Results that carry third-party text say so up front. Names, messages, titles, de
   not a profile (signed out, unknown id) is an error. It never returns the
   player's location or other personal details.
 - **"What did I write about this player?" / "my notes on them"** → `warapp_player_notes` with `game_id` +
-  `player` (a name), or just the player's id: the user's own private note from war.app (`status`: `note`, its text in
-  `yourNote`, or `none`). An error means the page did not read, not that there is no note. It is cached for the
+  `player` (a name or id): the user's own private note from war.app (`status`: `note`, its text in
+  `yourNote`, or `none`). An error means no note was read, not that there is none. Without a game, a player id is
+  checked against their profile and refused when it cannot be confirmed (an id shown as a number may have lost a leading 0;
+  an in-game id is not one): pass `game_id` then. It is cached for the
   game's turn, so `readAt` may be before a later edit. Use it as context for diplomacy and plans; never quote, paraphrase or hint
   at it in chat, mail or a forum, because nobody but the user can see it on war.app.
 - **"What's going on in game N?" / "whose turn is it?"** → `warapp_get_game`. It returns the

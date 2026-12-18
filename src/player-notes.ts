@@ -10,14 +10,14 @@
 import { McpToolError } from '@chrischall/mcp-utils';
 import { cleanNoteText } from './game-note-store.js';
 import { inGameId } from './live.js';
-import { checkToken, cleanHtmlText, decodeEntities, MAX_PAGE_CHARS } from './scout.js';
+import { checkToken, cleanHtmlText, decodeEntities, isProfile, MAX_PAGE_CHARS, parseProfile } from './scout.js';
 
 /** The bare in-game id of an invite token (= GameFeed player id); refused when there is none in it. */
 export function bareId(token: string): number {
   const id = inGameId({ id: Number(checkToken(token)), feedId: token });
   if (!Number.isSafeInteger(id) || id <= 0) {
     throw new McpToolError(`${JSON.stringify(token)} is not a war.app invite token (a GameFeed player id).`, {
-      hint: 'Pass the player id from warapp_get_game, or game_id plus the player name.',
+      hint: 'Pass game_id plus the player (name or id).',
     });
   }
   return id;
@@ -25,6 +25,28 @@ export function bareId(token: string): number {
 
 /** The notes page of the player with this invite token. */
 export const notesUrl = (token: string): string => `https://war.app/Discussion/Notes?p=${bareId(token)}`;
+
+/** The player id of a link to a notes page; '' for such a link without one, `undefined` for any other link. */
+function notesLinkId(tag: string): string | undefined {
+  const href = /\bhref\s*=\s*(?:"([^"]{0,300})"|'([^']{0,300})'|([^\s"'>]{1,300}))/i.exec(tag);
+  const path = href && decodeEntities(href[1] ?? href[2] ?? href[3]!);
+  if (!path || !/\/Discussion\/Notes(?![^?#])/i.test(path)) return undefined;
+  return /[?&]p=(\d{1,20})(?![^&#])/i.exec(path)?.[1] ?? '';
+}
+
+/**
+ * The player whose Profile page (asked for by `token`) `html` is, when the page confirms the token: it is a profile, and
+ * every "Private Notes" link on it (at least one) carries the id inside the token. `undefined` otherwise. Any 5 digits or
+ * more look like a token, and the id cut out of a wrong one (a token whose leading 0 was lost, an in-game id) is a valid
+ * notes address for someone else, whose page would then read as this player's.
+ */
+export function profileOfToken(html: string, token: string): { name: string | null } | undefined {
+  const profile = parseProfile(html);
+  if (!isProfile(profile)) return undefined;
+  const ids = [...html.matchAll(/<a\b[^<>]{0,500}>/gi)].map((m) => notesLinkId(m[0])).filter((id) => id !== undefined);
+  const want = String(bareId(token));
+  return ids.length > 0 && ids.every((id) => id === want) ? { name: profile.name } : undefined;
+}
 
 export type NotesPageRead = { status: 'note'; text: string } | { status: 'none' } | { status: 'unreadable' };
 

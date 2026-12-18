@@ -28,3 +28,10 @@ export const notesPage = (p: NotesPage = {}): string => `<!DOCTYPE html><html><h
 <p>${p.line ?? PRIVACY_LINE}</p>
 ${p.post ?? editor(p.raw ?? '', p.display)}
 <textarea id="OtherBox">another box</textarea></body></html>`;
+
+/** A synthetic Profile page whose "Private Notes" link carries `notesId` (no link when undefined). */
+export const profilePage = (notesId?: number, name = 'Bob &amp; Co'): string => `<!DOCTYPE html><html><head>
+<title>${name} - War.app - Strategy game</title></head><body><h1>${name}</h1>
+<big><b>Level 55</b></big><br /><font class="text-muted">Bio:</font> <a href="https://example.com/">a link</a>
+<div>Plays from Springfield, Nowhereland</div>
+${notesId === undefined ? '' : `<a class="btn" href="/Discussion/Notes?p=${notesId}">Private Notes</a>`}</body></html>`;

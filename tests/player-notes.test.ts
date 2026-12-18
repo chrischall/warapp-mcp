@@ -1,8 +1,8 @@
 // The owner's private note on a player: the page's URL and its parser. Synthetic pages only.
 import { describe, expect, it } from 'vitest';
-import { notesUrl, parseNotesPage } from '../src/player-notes.js';
+import { notesUrl, parseNotesPage, profileOfToken } from '../src/player-notes.js';
 import { MAX_PAGE_CHARS } from '../src/scout.js';
-import { editor, notesPage } from './player-notes-page.js';
+import { editor, notesPage, profilePage } from './player-notes-page.js';
 
 describe('notesUrl', () => {
   it('asks by the bare player id, never the token', () => {
@@ -13,6 +13,40 @@ describe('notesUrl', () => {
 
   it.each(['', 'Bob', '1234', '71765432x9', '7176543229&x=1', '-176543229', '1'.repeat(21), '7100029'])('refuses %j', (bad) => {
     expect(() => notesUrl(bad)).toThrow(/not a war\.app/);
+  });
+});
+
+describe('profileOfToken', () => {
+  const TOKEN = '7176543229';
+  const page = profilePage(765432);
+
+  it.each([
+    ['relative', page],
+    ['absolute', page.replace('href="/Disc', 'href="https://war.app/Disc')],
+    ['single-quoted, with another argument', page.replace(/href="(\/Disc[^"]*)"/, "href='/Discussion/Notes?x=1&amp;p=765432'")],
+  ])('a profile whose notes link carries the id in the token confirms it (%s)', (_what, html) => {
+    expect(profileOfToken(html, TOKEN)).toEqual({ name: 'Bob & Co' });
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['a page that is not a profile', page.replace('Level 55', 'Sign in')],
+    ['no notes link', profilePage()],
+    ["another player's notes link", profilePage(65432)],
+    ['a longer id', profilePage(7654321)],
+    ['two notes links to different players', page.replace('</body>', '<a href="/Discussion/Notes?p=999">x</a></body>')],
+    ['a notes link with no id', page.replace('</body>', '<a href="/Discussion/Notes">x</a></body>')],
+    ['a page over the size cap', page + ' '.repeat(MAX_PAGE_CHARS)],
+  ])('%s does not confirm it', (_what, html) => {
+    expect(profileOfToken(html, TOKEN)).toBeUndefined();
+  });
+
+  it('stays fast on hostile input', () => {
+    for (const s of ['<a ', '<a href="', '<a href="/Discussion/Notes?p=']) {
+      const t = performance.now();
+      profileOfToken('<big><b>Level 5</b></big>' + s.repeat(Math.floor((MAX_PAGE_CHARS - 40) / s.length)), TOKEN);
+      expect(performance.now() - t, s).toBeLessThan(2000);
+    }
   });
 });
 
