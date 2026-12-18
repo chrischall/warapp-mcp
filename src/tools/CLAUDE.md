@@ -915,7 +915,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   Without the override `execute` reads the game once more and refuses again (a failed read sends nothing), only when the
   answer could differ (`seatMayChange`: the setting not reported, or the game still being picked, whose host can change
   it; a started game's settings are fixed, so no request). The preview always carries `surrenderBecomes` (`AI` /
-  `neutral` / `unknown`: not reported, never taken for neutral; before #1113 `yourLandBecomes`, `null` when unread) and
+  `neutral` / `unknown`: not reported, never taken for neutral; `yourLandBecomes` is its deprecated old name in this
+  preview, kept as it was, `null` when unread) and
   `returnsFromAI` (`TimesCanComeBackFromAI`, or `unknown`), both in the warning too. My seat `humanTurnedIntoAI` on the
   read-back, not so at the preview, reads `surrendered` with `seatPlayedBy: 'AI'` (how GameFeed shows it: UNVERIFIED
   live). Not changed: `warapp_accept_surrender` (another player's seat; its `landBecomes` is `null` when unread),

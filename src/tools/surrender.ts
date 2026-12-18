@@ -244,6 +244,8 @@ export function registerSurrenderTool(server: McpServer, ctx: LiveContext): void
               outlook,
               aiOpponents,
               ...after,
+              // Deprecated name of `surrenderBecomes`, kept with its old unread value (null) for callers that read it.
+              yourLandBecomes: after.surrenderBecomes === 'unknown' ? null : after.surrenderBecomes,
               ...(leaving.length
                 ? { leavers: { players: leaving, turnStartedAt: isoAfter(turnStart, 0), unverified: soon.unverified, ...(clocks.unread ? { clockUnread: clocks.unread } : {}) } }
                 : {}),
