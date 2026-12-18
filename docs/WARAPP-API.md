@@ -765,7 +765,9 @@ A server-rendered page, not GameFeed and not a `/Services` method: the signed-in
 signed-in browser, one account, 11 players. `warapp_player_notes` reads it (`src/player-notes.ts`).
 
 - **URL:** `GET https://war.app/Discussion/Notes?p=<bare player id>`, linked as "Private Notes" from the player's Profile page.
-  That link is how the tool checks an id given without a game; what `Profile?p=` answers for a malformed token is UNVERIFIED.
+  That link is how the tool checks an id given without a game; `Profile?p=` with wrong or missing check digits answers 200 with a
+  page that holds no profile and no notes link (live 2026-12-18, one token: first digit missing, first or last digit
+  changed, bare id), so a wrong id is never confirmed.
   The bare id is the in-game id: the invite token (GameFeed player id) without its first two and last two digits. With the
   token itself some requests redirect to another page (200, no note element) and some answer 500.
 - **Whose note:** the signed-in account's only. The page says "Nobody can read what you enter here except you."

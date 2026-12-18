@@ -2041,8 +2041,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   first** (`profileOfToken`): any 5+ digits look like a token, and a token that lost its leading 0 (ids are printed as
   numbers) or an in-game id cuts to another player's id, whose page reads perfectly well. So its Profile page must be a
   profile whose notes link carries the same bare id, before the cache is looked at; else fixed words, nothing read or kept.
-  The check catches a wrong id only if war.app serves no profile for an id with wrong check digits, which is UNVERIFIED (docs/WARAPP-API.md): if
-  it ignores those digits, the link matches and another player's note is returned, the `name` the only sign; so the description says to check it.
+  war.app serves no profile for an id with wrong or missing check digits (live 2026-12-18, docs/WARAPP-API.md), so a wrong id
+  finds no link; the description still says to check the returned `name`.
   Once confirmed, not asked again while the server runs, and the result's `name` is the profile's. `parseNotesPage` answers `note`, `none` or
   `unreadable`, from `TextArea_0`'s decoded raw text alone, never `PostForDisplay_0` (it adds an "Edited" line) or the
   header's time; a page without the title, the one heading, the only-you line and exactly one of each element is
