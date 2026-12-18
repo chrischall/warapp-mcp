@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.47.0](https://github.com/chrischall/warapp-mcp/compare/v0.46.3...v0.47.0) (2026-12-18)
+
+
+### Features
+
+* **notes:** read your private player notes and show them beside the advice ([#1123](https://github.com/chrischall/warapp-mcp/issues/1123)) ([e022593](https://github.com/chrischall/warapp-mcp/commit/e02259328ece6ed1c458fd947205bcfee6d43bd2))
+* **surrender:** never suggest or send a surrender that hands my seat to an AI ([#1120](https://github.com/chrischall/warapp-mcp/issues/1120)) ([fceb7b2](https://github.com/chrischall/warapp-mcp/commit/fceb7b22bb06d6092682d579cf7a9c662644e88e))
+
+
+### Bug Fixes
+
+* **deps:** Bump the production-dependencies group with 2 updates ([#1115](https://github.com/chrischall/warapp-mcp/issues/1115)) ([c365a34](https://github.com/chrischall/warapp-mcp/commit/c365a34148d3e09ef1799beca62ae8d55efe89d0))
+* **surrender:** keep the old yourLandBecomes field in the surrender preview ([#1122](https://github.com/chrischall/warapp-mcp/issues/1122)) ([90fb78a](https://github.com/chrischall/warapp-mcp/commit/90fb78a52ee367797a0c122542fbb5b5669f4d98))
+
 ## [0.46.3](https://github.com/chrischall/warapp-mcp/compare/v0.46.2...v0.46.3) (2026-12-16)
 
 
