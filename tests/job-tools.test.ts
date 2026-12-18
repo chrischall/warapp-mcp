@@ -51,9 +51,13 @@ const LIST: SyntheticGame[] = [
   { id: SOON, name: 'Short clock', lastTurn: 9, state: 3, players: [seat, bob], bootTimeMs: 2 * HOUR },
 ];
 
-/** A server whose GameFeed reads of `holdGame` wait until `release()`. */
-async function serve(holdGame?: number): Promise<{ feeds: () => number }> {
+/** A server whose GameFeed reads of `holdGame` wait until `release()`; `heldRead` settles when the first one arrives. */
+async function serve(holdGame?: number): Promise<{ feeds: () => number; heldRead: Promise<void> }> {
   let asked = 0;
+  let arrived!: () => void;
+  const heldRead = new Promise<void>((r) => {
+    arrived = r;
+  });
   const held = new Promise<void>((r) => {
     release = r;
   });
@@ -64,7 +68,10 @@ async function serve(holdGame?: number): Promise<{ feeds: () => number }> {
     dataDir: mkdtempSync(join(tmpdir(), 'warapp-jobs-')),
     beforeFeed: async (url) => {
       asked++;
-      if (holdGame !== undefined && url.includes(`GameID=${holdGame}`)) await held;
+      if (holdGame !== undefined && url.includes(`GameID=${holdGame}`)) {
+        arrived();
+        await held;
+      }
     },
     warapp: (req: DecodedRequest): Partial<ReplyFrame> => {
       if (req.method === Method.GetMyGames) return { body: (w: Writer) => writeMyGamesReturn(w, LIST) };
@@ -73,7 +80,7 @@ async function serve(holdGame?: number): Promise<{ feeds: () => number }> {
       throw new Error(`unexpected method ${req.method}`);
     },
   });
-  return { feeds: () => asked };
+  return { feeds: () => asked, heldRead };
 }
 
 interface Started { job: { id: string; kind: string; state: string; position?: number }; alreadyStarted?: boolean; next: string }
@@ -144,10 +151,12 @@ describe('#1048: background jobs', () => {
   });
 
   it('a cancel drops a queued job and stops a running one, which starts no further read', async () => {
-    const { feeds } = await serve(SOON);
+    const { feeds, heldRead } = await serve(SOON);
     const s = await start('warapp_turn_queue');
     const p = await start('warapp_plan_turn', { game_id: GAME });
     await until(s.job.id, (x) => x.job.progress?.game === SOON);
+    // The job names the game before its read reaches the server: count from the read already in flight.
+    await heldRead;
     expect(payload(await h!.call('warapp_cancel_job', { job_id: p.job.id }))).toMatchObject({ cancel: 'dropped', job: { state: 'cancelled' } });
     expect(payload(await h!.call('warapp_cancel_job', { job_id: s.job.id }))).toMatchObject({ cancel: 'stopping' });
     const before = feeds();
