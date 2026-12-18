@@ -447,7 +447,7 @@ describe('warapp_surrender where an AI takes the seat (#1113)', () => {
     const args = { game_id: GAME_ID, ai_takes_seat_ok: true };
     const preview = payload(await h.call('warapp_surrender', args));
     const v = viewOf(preview);
-    expect(v).toMatchObject({ surrenderBecomes: 'AI', returnsFromAI: 1 });
+    expect(v).toMatchObject({ surrenderBecomes: 'AI', yourLandBecomes: 'AI', returnsFromAI: 1 });
     expect(String(v.warning)).toMatch(/AI takes this seat.*1 return from AI/);
     expect(String(v.warning)).not.toMatch(/cannot rejoin/);
     const p = payload(await h.call('warapp_surrender', { ...args, confirmToken: preview.confirmToken }));
@@ -467,13 +467,14 @@ describe('warapp_surrender where an AI takes the seat (#1113)', () => {
   it('with the setting off the override changes nothing, and the returns allowed are still named', async () => {
     h = await harness([game({ SurrenderedPlayersTurnIntoAIs: false, TimesCanComeBackFromAI: 2 })], surrenderServer().warapp);
     const v = viewOf(payload(await h.call('warapp_surrender', { game_id: GAME_ID })));
-    expect(v).toMatchObject({ surrenderBecomes: 'neutral', returnsFromAI: 2, warning: `This ENDS your game ${GAME_ID} — you lose it and cannot rejoin.` });
+    expect(v).toMatchObject({ surrenderBecomes: 'neutral', yourLandBecomes: 'neutral', returnsFromAI: 2, warning: `This ENDS your game ${GAME_ID} — you lose it and cannot rejoin.` });
   });
 
   it('a setting GameFeed does not give is unknown, never neutral, and said in the warning', async () => {
     h = await harness([game(UNREPORTED)], surrenderServer().warapp);
     const v = viewOf(payload(await h.call('warapp_surrender', { game_id: GAME_ID })));
-    expect(v).toMatchObject({ surrenderBecomes: 'unknown', returnsFromAI: 'unknown' });
+    // The old name keeps its old unread value, so a caller that reads it is not broken.
+    expect(v).toMatchObject({ surrenderBecomes: 'unknown', yourLandBecomes: null, returnsFromAI: 'unknown' });
     expect(String(v.warning)).toMatch(/not reported.*AI may take this seat/);
   });
 
