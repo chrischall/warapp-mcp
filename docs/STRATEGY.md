@@ -1053,10 +1053,12 @@ Reading and timing:
 
 - `reading-net-gain` — a lead is income plus kills less the opponent's income and your losses, over a
   few turns. **Advice only.** Source: <https://war.app/Forum/664334-skill-evaluation-phakh-gokhn>
-- `reading-when-lost` — the signs that a 1v1 is lost, held for several turns, before surrendering.
+- `reading-when-lost` — the signs that a 1v1 is lost, held for several turns, before surrendering (never where an
+  AI takes the seat, #1113).
   **Advice only.** Derived. Source: <https://war.app/Forum/118844-telling-opponent-surrender>
-- `reading-surrender-checks` — before surrendering: must it be accepted, and who does your land feed.
-  **Advice only.** Source: <https://war.app/wiki/Surrender>
+- `reading-surrender-checks` — before surrendering: must it be accepted, does an AI take the seat (then do not
+  surrender: owner rule 2026-12-17, #1113 — `warapp_surrender` refuses it and the outlook never calls such a game
+  hopeless), and who does your land feed. **Advice only.** Derived. Source: <https://war.app/wiki/Surrender>
 - `reading-leaver-replan` — players report an exit shows at once to whoever has not committed: re-read
   the game before committing. **Advice only.** Source: <https://war.app/Forum/3768-turningai-issue>
 - `timing-setup-then-first-order` — under a cyclic order, step beside the target late on the turn before
@@ -1113,8 +1115,9 @@ Format:
   `warapp_accept_surrender` (unverified live), whose preview names the neighbour that gains most. **Advice only.** Derived. Source: <https://war.app/wiki/Surrender>
 - `ffa-truce-end` — end a truce before the partner is too strong, not while the leader gains; give the
   notice agreed. **Advice only.** Source: <https://war.app/Forum/5231-ffa-ffa>
-- `ffa-lost-game-exit` — a lost free-for-all may be played on; leaving feeds a neighbour, so choose when.
-  **Advice only.** Source: <https://war.app/Forum/642777-bad-surrender>
+- `ffa-lost-game-exit` — a lost free-for-all may be played on; leaving feeds a neighbour, so choose when, and
+  stay where an AI takes the seat (#1113).
+  **Advice only.** Derived. Source: <https://war.app/Forum/642777-bad-surrender>
 - `ffa-boot-clock` — a seat past its direct-boot time can be booted at any moment (in the game client);
   players report it turns neutral when AIs are off: watch the neighbours' clocks and commit your own in
   time. **Advice only.** Derived. Source: <https://war.app/wiki/Booting> (the digests read

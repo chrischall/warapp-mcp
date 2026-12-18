@@ -1385,8 +1385,13 @@ keep up with a fast opponent.
   until the others accept (unread with more than two players, `acceptance.needed` is `null`: it
   MAY be needed — say so, do not promise either way); `undo: true` takes a pending surrender
   back. The preview shows the last logged `outlook` and its basis, `aiOpponents`, `acceptance`,
-  `yourLandBecomes` (AI or neutral) and `leavers` (opponents close to a boot) — present them before
-  the user confirms. A `unknown` result means the request may have
+  `surrenderBecomes` (AI, neutral, or `unknown` when the setting was not reported: say so, never assume
+  neutral), `returnsFromAI` (how many returns from AI the game allows) and `leavers` (opponents close to a
+  boot) — present them before the user confirms. **Never surrender where an AI takes the seat:** it plays the user's
+  armies on against their neighbours, so `warapp_surrender` and `warapp_team_surrender` (propose, accept)
+  refuse it. Pass `ai_takes_seat_ok: true` only when the user, told that, still wants this game surrendered;
+  never suggest it. Where `surrenderBecomes` is `AI` in an outlook or a triage row (`reason`
+  `surrender-turns-ai`), do not suggest surrendering however far behind the game is. A `unknown` result means the request may have
   gone through: check `warapp_get_game`, never resend blindly.
 - **A surrender waiting on the user** → `warapp_accept_surrender` with `game_id` (and `player` when more than
   one is pending; confirm-gated, the encoding unverified live). Watch for them: before each turn read the game's

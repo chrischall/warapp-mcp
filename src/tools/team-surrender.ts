@@ -19,6 +19,7 @@ import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { noBrowserNote } from './session.js';
 import { readDetailsSeats } from './surrender-pending.js';
+import { aiTakesSeatOkArg, recheckAISeat, refuseAISeat, returnsText, seatAfterSurrender, seatMayChange, UNKNOWN_SEAT_TEXT, type SeatAfter } from './surrender-seat.js';
 import { defineGatedWrite, refuse, sendAndVerify, worded } from './write-kit.js';
 
 /** The TeamSurrender refusals, worded from the client's own messages (read from the bundle, UNVERIFIED live). */
@@ -39,7 +40,15 @@ interface TeamSurrenderPlanState {
   me: number;
   meInGame: number;
   action: TeamSurrenderActionName;
+  /** #1113: whether an AI takes the seats is checked again before sending ({@link seatMayChange}, no override given). */
+  recheckSeat: boolean;
 }
+
+/** The actions that can end in my team surrendering (a decline or a withdrawal keeps every seat). */
+const surrenders = (action: TeamSurrenderActionName): boolean => action === 'propose' || action === 'accept';
+
+/** #1113: the seats a team surrender hands over, for the refusal's sentence. */
+const TEAM_SEATS = "your seat and every teammate's seat";
 
 type Open = Extract<TeamSurrenderState, { available: true }>;
 
@@ -69,21 +78,25 @@ function checkAction(gameId: number, ts: Open, action: TeamSurrenderActionName, 
 }
 
 /** What the action does here, for the preview (ids only). */
-function consequence(gameId: number, ts: Open, action: TeamSurrenderActionName, meInGame: number): string {
+function consequence(gameId: number, ts: Open, action: TeamSurrenderActionName, meInGame: number, after: SeatAfter): string {
+  // #1113: what losing means here: where AIs take the seats the game goes on without us.
+  const lost =
+    after.surrenderBecomes === 'AI'
+      ? `an AI takes each of your team's seats and keeps playing its armies and income. ${returnsText(after.returnsFromAI)}`
+      : `your team loses the game and none of you can rejoin.${after.surrenderBecomes === 'unknown' ? ` ${UNKNOWN_SEAT_TEXT}` : ''}`;
   const others = ts.team.filter((id) => id !== meInGame);
   switch (action) {
     case 'propose':
       return (
         `This proposes that your whole team surrenders in game ${gameId}: your ${others.length} teammate(s) still playing are asked, and ` +
-        'if every one of them accepts, everyone on your team surrenders — your team loses the game and none of you can rejoin.'
+        `if every one of them accepts, everyone on your team surrenders — ${lost}`
       );
     case 'accept': {
       const left = ts.waiting.filter((id) => id !== meInGame);
       return left.length
         ? `This votes YES to your team surrendering in game ${gameId}. ${left.length} teammate(s) have still to vote; once every one accepts, ` +
-            'everyone on your team surrenders — your team loses the game and none of you can rejoin.'
-        : `This votes YES to your team surrendering in game ${gameId}, and yours is the last vote: your whole team surrenders now — ` +
-            'your team loses the game and none of you can rejoin.';
+            `everyone on your team surrenders — ${lost}`
+        : `This votes YES to your team surrendering in game ${gameId}, and yours is the last vote: your whole team surrenders now — ${lost}`;
     }
     case 'decline':
       return `This votes NO on the team surrender in game ${gameId}: the proposal ends and your team stays in the game.`;
@@ -121,8 +134,9 @@ export function registerTeamSurrenderTool(server: McpServer, ctx: LiveContext): 
         'proposal. To surrender only your own seat use warapp_surrender. The plan reads the vote from the game details and ' +
         'refuses what the client would not offer: no team of two or more still playing, a proposal already open (propose), ' +
         'none open or a vote already cast (accept, decline), or one you did not make (withdraw); finished games and games you ' +
-        'are not playing are refused too. The preview shows the vote (proposer, yes, no, still to vote; by GameFeed and in-game ' +
-        'id) and what the action does. The outcome is read back from the details and GameFeed (`proposed`, `accepted`, ' +
+        'are not playing are refused too, and so are propose and accept where an AI takes a surrendered seat, unless ' +
+        '`ai_takes_seat_ok: true`. The preview shows the vote (proposer, yes, no, still to vote; by GameFeed and in-game ' +
+        'id), what the action does, and `surrenderBecomes` (AI, neutral or unknown) with `returnsFromAI`. The outcome is read back from the details and GameFeed (`proposed`, `accepted`, ' +
         '`declined`, `withdrawn`, `surrendered`; `unconfirmed`, `unknown`). The encoding is read from the client bundle, ' +
         `UNVERIFIED live.${noBrowserNote(ctx.hosted)} ${CONFIRM_INJECTION_RULE}`,
       annotations: toolAnnotations({
@@ -137,8 +151,9 @@ export function registerTeamSurrenderTool(server: McpServer, ctx: LiveContext): 
         action: z
           .enum(ACTIONS)
           .describe('propose (ask the team to surrender together), accept (vote yes), decline (vote no) or withdraw (take back your proposal).'),
+        ai_takes_seat_ok: aiTakesSeatOkArg,
       }),
-      async plan({ game_id, action }) {
+      async plan({ game_id, action, ai_takes_seat_ok }) {
         const { gameId, me, game, seat, meInGame } = await gameInPlay(ctx, game_id, 'a team surrender');
         const seats = await requireDetailsSeats(ctx, gameId, 'the team-surrender vote');
         const ts = teamSurrenderOf(seats, meInGame);
@@ -148,7 +163,10 @@ export function registerTeamSurrenderTool(server: McpServer, ctx: LiveContext): 
         }
         const label = (id: number) => seatLabel(game, id);
         checkAction(gameId, ts, action, meInGame, label);
-        const warning = consequence(gameId, ts, action, meInGame);
+        // #1113 (owner rule 2026-12-17): never hand my seat to an AI unless the call says so.
+        if (surrenders(action)) refuseAISeat(game, ai_takes_seat_ok === true, TEAM_SEATS);
+        const after = seatAfterSurrender(game);
+        const warning = consequence(gameId, ts, action, meInGame, after);
         return {
           gate: {
             action: `warapp.team_surrender.${action}`,
@@ -162,15 +180,17 @@ export function registerTeamSurrenderTool(server: McpServer, ctx: LiveContext): 
               account: shownAccount(seat.name, me),
               game: { id: gameId, name: game.name === undefined ? null : untrustedText(game.name), state: game.state },
               vote: voteView(game, ts),
+              ...after,
               unverified: 'TeamSurrender is read from the client bundle and not yet verified live; the outcome is read back from game state.',
               untrusted: UNTRUSTED_PREVIEW_NOTE,
             },
           },
-          state: { gameId, me, meInGame, action } satisfies TeamSurrenderPlanState,
+          state: { gameId, me, meInGame, action, recheckSeat: surrenders(action) && ai_takes_seat_ok !== true && seatMayChange(game) } satisfies TeamSurrenderPlanState,
         };
       },
-      async execute({ gameId, me, meInGame, action }: TeamSurrenderPlanState) {
+      async execute({ gameId, me, meInGame, action, recheckSeat }: TeamSurrenderPlanState) {
         await requireApprovedAccount(ctx, writeAccount(me));
+        if (recheckSeat) await recheckAISeat(ctx, gameId, TEAM_SEATS);
         const game = { id: gameId };
         return sendAndVerify({
           send: async () => {
@@ -197,10 +217,12 @@ export function registerTeamSurrenderTool(server: McpServer, ctx: LiveContext): 
             const state = { yourState: mine?.state ?? null, gameState: after.state };
             // #645: a surrendered seat or a finished game is evidence for a proposal or a yes only; a decline or a
             // withdraw never ends the game, so on a finished one it is read from the vote like any other.
-            const ends = action === 'propose' || action === 'accept';
+            const ends = surrenders(action);
             if (ends && (mine?.state === 'SurrenderAccepted' || after.state === 'Finished')) {
               return { status: 'surrendered' as const, outcome: 'confirmed' as const, game, action, ...state };
             }
+            // #1113: an AI plays my seat now (the plan refuses one already played by an AI), UNVERIFIED live how GameFeed shows it.
+            if (ends && mine?.humanTurnedIntoAI) return { status: 'surrendered' as const, outcome: 'confirmed' as const, game, action, ...state, seatPlayedBy: 'AI' as const };
             const ts = seats ? teamSurrenderOf(seats, meInGame) : undefined;
             const done =
               ts?.available === true &&

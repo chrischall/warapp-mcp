@@ -334,7 +334,8 @@ export const QUEUE_NOTE =
   'warnings (count), orders (a count; include_orders gives them, exactly what warapp_submit_turn takes). Each plan runs as ' +
   'warapp_plan_turn does, side effects included: the board cache, the decision log, the outlook log, the move order and ' +
   'the fog history are written; a plan that timed out may have written some of them before it was stopped. outlook: what that plan logged ' +
-  '(state, lean, your income against the strongest side\'s estimate, the advice-only surrender line, leader: that tier). note: your ' +
+  '(state, lean, your income against the strongest side\'s estimate, the advice-only surrender line, surrenderBecomes: what your seat ' +
+  'becomes if you surrender — AI: never surrender there — leader: that tier). note: your ' +
   'strategy note (warapp_set_game_note). unread: the channels war.app flags; diplomacy: other players\' unread messages ' +
   'there (private, team, group), newest first cut, "unread" by THIS MACHINE\'s chat cursor (warapp_get_chat mark_seen), not ' +
   'war.app\'s read marks, never marked seen; the chat read has its own timeout, so a slow one leaves the plan intact ' +

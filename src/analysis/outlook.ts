@@ -125,6 +125,7 @@
 // way only (#201): once winning or losing, its payback tests count the turns the game has left.
 
 import type { BoardState } from '../board.js';
+import type { SurrenderBecomes } from '../normalize.js';
 import { holdsSeat } from '../player-states.js';
 import { carriesTeam, isTeamGame } from '../teams.js';
 import { neighborsOf, type MapGraph } from './graph.js';
@@ -215,6 +216,11 @@ export const SURRENDER_TURNS = 3;
  * advice only (the line itself crosses at {@link INCOME_BEHIND_RATIO}); nothing acts on it.
  */
 export const SURRENDER_HOPELESS_RATIO = 1 / 2;
+/**
+ * #1113 (owner rule 2026-12-17): never surrender when it is known an AI will take my place. Where the game hands a
+ * surrendered seat to an AI, no game is `hopeless` and the surrender line never crosses; both carry this reason.
+ */
+export const SURRENDER_TURNS_AI = 'surrender-turns-ai';
 /** #994 (owner 2026-12-09): straight turns below {@link SURRENDER_HOPELESS_RATIO}, every one a solid read, that make a game hopeless. */
 export const HOPELESS_SOLID_TURNS = 2;
 /** #994 (owner 2026-12-09): straight turns below it when some rest on the calibrated estimate alone (a `thin` read). */
@@ -440,9 +446,12 @@ export interface HopelessStreak extends HopelessCheck {
   solid: boolean;
   /**
    * The latest turn below half and not the opening, with {@link HOPELESS_SOLID_TURNS} solid turns running or
-   * {@link HOPELESS_CALIBRATED_TURNS} turns running, and no bonus in reach closing the gap to half.
+   * {@link HOPELESS_CALIBRATED_TURNS} turns running, and no bonus in reach closing the gap to half. #1113: never where
+   * a surrendered seat goes to an AI (`reason`).
    */
   hopeless: boolean;
+  /** #1113: a surrendered seat goes to an AI here, so this is never `hopeless`, whatever the streak. */
+  reason?: typeof SURRENDER_TURNS_AI;
   /** The largest bonus in reach that would bring my side to half. */
   closer?: BonusInReach;
   /**
@@ -548,6 +557,8 @@ export function surrenderStreak(turns: Readonly<Record<string, LoggedIncomeTurn>
 /** #436: the surrender line — ADVICE ONLY; the server never acts on it. */
 export interface SurrenderLine {
   crossed: boolean;
+  /** #1113: a surrendered seat goes to an AI here, so the line never crosses ({@link pastSurrenderLine}: whether it would have). */
+  reason?: typeof SURRENDER_TURNS_AI;
   /** Consecutive turns, up to the latest, with my income under the line. */
   turnsBelow: number;
   needed: number;
@@ -581,6 +592,14 @@ export interface SurrenderLine {
    */
   hopeless?: HopelessSides;
 }
+
+/**
+ * Whether my income has been under the line as long as crossing takes: `crossed`, or (#1113) held back only because an
+ * AI takes a surrendered seat. The coalition check and the leading warning read it: being that far behind matters all
+ * the more where surrendering is no way out.
+ */
+export const pastSurrenderLine = (line: Pick<SurrenderLine, 'crossed' | 'reason' | 'turnsBelow' | 'needed' | 'closer' | 'thin'> | undefined): boolean =>
+  !!line && (line.crossed || (line.reason === SURRENDER_TURNS_AI && line.turnsBelow >= line.needed && !line.closer && !line.thin));
 
 /** Owner decision 2026-12-06: the two sides the crossed line's "hopeless" compares (GameFeed ids, me first, the leader first). */
 export interface HopelessSides {
@@ -817,6 +836,8 @@ export interface GameOutlook {
   hopeless?: HopelessStreak;
   /** #955: each judged turn's hopeless check, oldest first (the outlook log keeps them). */
   hopelessChecks?: (HopelessCheck & { turn: number })[];
+  /** #1113: what my seat becomes if I surrender, as given ({@link OutlookInput.surrenderBecomes}); absent when not given. */
+  surrenderBecomes?: SurrenderBecomes;
   /** #1089: the plan's leader read (free-for-alls), its tier and player, so the outlook log carries it; absent without one. */
   leader?: { tier: LeaderTier; player: number | null };
 }
@@ -861,6 +882,11 @@ interface OutlookInput {
   alliances?: OutlookAlliances;
   /** #1089: who leads the opponents on income, and how sure: the surrender line's and the income reading's wording. Text only. */
   leaderRead?: LeaderRead | null;
+  /**
+   * #1113: what my seat becomes if I surrender (`surrenderBecomesOf`). `AI`: never hopeless, never past the line. `unknown`
+   * is said in the crossed line's advice. Absent (offline reads): nothing is said of it. Never moves the state.
+   */
+  surrenderBecomes?: SurrenderBecomes;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -1881,6 +1907,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
   };
   const hopelessChecks = turns.map(hopelessCheckOf).filter((c): c is HopelessCheck & { turn: number } => !!c);
   const lastCheck = last ? hopelessChecks.find((c) => c.turn === last.turn) : undefined;
+  // #1113: a surrendered seat goes to an AI, so no figure makes this game one to surrender.
+  const turnsAI = input.surrenderBecomes === 'AI';
   let hopelessView: HopelessStreak | undefined;
   if (last && lastCheck) {
     // A logged check (made with that turn's alliances) wins over the window's; a turn with neither ends the streak.
@@ -1899,7 +1927,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       solidStreak: run.solid,
       needed: run.solid === run.streak ? HOPELESS_SOLID_TURNS : HOPELESS_CALIBRATED_TURNS,
       solid,
-      hopeless: (lastCheck.read === 'solid' || lastCheck.read === 'thin') && lastCheck.below && hopelessMet(run) && !closer,
+      hopeless: (lastCheck.read === 'solid' || lastCheck.read === 'thin') && lastCheck.below && hopelessMet(run) && !closer && !turnsAI,
+      ...(turnsAI ? { reason: SURRENDER_TURNS_AI } : {}),
       ...(closer ? { closer } : {}),
       ...(allied.length ? { allied } : {}),
     };
@@ -1911,7 +1940,8 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     const lastIncome = lastSide;
     const line = round2(INCOME_BEHIND_RATIO * lastIncome.theirs.estimate);
     const closer = (last.bonusesInReach ?? []).find((b) => lastIncome.mine + b.value >= line);
-    const crossed = !lastThin && turnsBelow >= SURRENDER_TURNS && !closer;
+    const past = !lastThin && turnsBelow >= SURRENDER_TURNS && !closer;
+    const crossed = past && !turnsAI;
     const who = lastIncome.theirs.team !== undefined ? `team ${lastIncome.theirs.team}` : `player ${lastIncome.theirs.playerId}`;
     // #1089: under fog the highest estimate is often not the real leader, so it is called what it is (only when it is the
     // plan's highest: a large game judges the near opponents), and said when it cannot be told.
@@ -1960,9 +1990,17 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
                 : 'not met'
             }.` : ''
         }`
+      : past
+      ? `Far behind, but surrendering hands this seat to an AI that plays on, so do not surrender (advice only): ${mineText} has stayed below two-thirds of ${est} for ${turnsBelow} turns running (the line is ${line}), and no bonus in reach closes the gap. Look for alliances and a way back, and play on.`
       : closer
         ? `Under the surrender line for ${turnsBelow} turn${turnsBelow === 1 ? '' : 's'} (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}), but bonus ${closer.bonus} (+${closer.value}) is in reach and would close the gap.`
         : `Under the surrender line for ${turnsBelow} of the ${SURRENDER_TURNS} turns it needs (advice only): ${mineText} is below two-thirds of ${est} (the line is ${line}).`;
+    // #1113: what the seat becomes, said where the text above speaks of surrendering and has not said it.
+    const seatText = crossed && input.surrenderBecomes === 'unknown'
+      ? ' What this seat becomes after a surrender is unknown (the setting was not reported: AI or neutral), so check it first.'
+      : turnsAI && !past
+        ? ' An AI takes this seat if I surrender: do not surrender, whatever the line says.'
+        : '';
     const leaderText = lastIncome.theirs.team === undefined ? leaderNote(input.leaderRead, lastIncome.theirs.playerId) : '';
     surrenderLine = {
       crossed,
@@ -1977,8 +2015,9 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
       ...(lastIncome.planned ? { planned: true as const } : {}),
       ...(closer ? { closer } : {}),
       ...(lastThin ? { thin: lastThin } : {}),
-      advice: `${advice}${leaderText}`,
-      ...(crossed && latestOpponents?.length ? { opponents: latestOpponents } : {}),
+      ...(turnsAI ? { reason: SURRENDER_TURNS_AI } : {}),
+      advice: `${advice}${seatText}${leaderText}`,
+      ...(past && latestOpponents?.length ? { opponents: latestOpponents } : {}),
       ...(hopeless ? { hopeless } : {}),
     };
   }
@@ -2127,6 +2166,7 @@ export function gameOutlook(input: OutlookInput): GameOutlook {
     ...(surrenderLine ? { surrenderLine } : {}),
     ...(hopelessView ? { hopeless: hopelessView } : {}),
     ...(hopelessChecks.length ? { hopelessChecks } : {}),
+    ...(input.surrenderBecomes ? { surrenderBecomes: input.surrenderBecomes } : {}),
     ...(input.leaderRead ? { leader: { tier: input.leaderRead.tier, player: input.leaderRead.playerId } } : {}),
   };
 }

@@ -22,6 +22,7 @@ interface FeedPlayer {
   name: string;
   state: string;
   isAI?: string;
+  humanTurnedIntoAI?: string;
   hasCommittedOrders?: string;
 }
 
@@ -339,14 +340,14 @@ describe('warapp_surrender', () => {
       h = await harness([
         feedGame([me(), { ...opp(1), isAI: 'True' }, opp(2)], 'Playing', 'Synthetic Duel', { SurrenderedPlayersTurnIntoAIs: true }),
       ]);
-      const preview = payload(await h.call('warapp_surrender', { game_id: GAME_ID }));
+      const preview = payload(await h.call('warapp_surrender', { game_id: GAME_ID, ai_takes_seat_ok: true }));
       const v = preview.preview as Record<string, unknown>;
-      expect(v.yourLandBecomes).toBe('AI');
+      expect(v.surrenderBecomes).toBe('AI');
       expect(v.aiOpponents).toEqual([{ id: 1001, name: '⟦Opponent 1⟧' }]);
       await h.harness.close();
       h = await harness([feedGame(DUEL)]);
       const plain = payload(await h.call('warapp_surrender', { game_id: GAME_ID })).preview as Record<string, unknown>;
-      expect(plain.yourLandBecomes).toBe('neutral');
+      expect(plain.surrenderBecomes).toBe('neutral');
       expect(plain.aiOpponents).toEqual([]);
     });
 
@@ -414,6 +415,104 @@ describe('warapp_surrender', () => {
       const p = payload(await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken: first.confirmToken }));
       expect(s.sent).toHaveLength(1);
       expect(p).toMatchObject({ status: 'surrendered', outcome: 'confirmed' });
+    });
+  });
+});
+
+// #1113 (owner rule 2026-12-17): never surrender when it is known an AI will take my place.
+describe('warapp_surrender where an AI takes the seat (#1113)', () => {
+  const AI = { SurrenderedPlayersTurnIntoAIs: true, TimesCanComeBackFromAI: 1 };
+  const UNREPORTED = { SurrenderedPlayersTurnIntoAIs: null, TimesCanComeBackFromAI: null };
+  const game = (settings: Record<string, unknown>, state = 'Playing', players = DUEL) => feedGame(players, state, 'Synthetic Duel', settings);
+  const viewOf = (p: Record<string, unknown>) => p.preview as Record<string, unknown>;
+
+  it('refuses without the override: no preview, no token, nothing sent, the returns allowed named', async () => {
+    const s = surrenderServer();
+    h = await harness([game(AI)], s.warapp);
+    const res = await h.call('warapp_surrender', { game_id: GAME_ID });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/an AI takes this seat when you surrender/i);
+    expect(textOf(res)).toMatch(/1 return from AI/);
+    expect(textOf(res)).toMatch(/ai_takes_seat_ok/);
+    expect(textOf(res)).not.toMatch(/confirmToken/);
+    const no = await h.call('warapp_surrender', { game_id: GAME_ID, ai_takes_seat_ok: false });
+    expect(no.isError).toBe(true);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('goes through with the override: the preview says an AI plays on, and the seat handed over reads surrendered', async () => {
+    const s = surrenderServer();
+    const after = game(AI, 'Playing', [{ ...me(), humanTurnedIntoAI: 'True' }, opp(1)]);
+    h = await harness([game(AI), game(AI), after], s.warapp);
+    const args = { game_id: GAME_ID, ai_takes_seat_ok: true };
+    const preview = payload(await h.call('warapp_surrender', args));
+    const v = viewOf(preview);
+    expect(v).toMatchObject({ surrenderBecomes: 'AI', returnsFromAI: 1 });
+    expect(String(v.warning)).toMatch(/AI takes this seat.*1 return from AI/);
+    expect(String(v.warning)).not.toMatch(/cannot rejoin/);
+    const p = payload(await h.call('warapp_surrender', { ...args, confirmToken: preview.confirmToken }));
+    expect(s.sent).toEqual([{ gameId: GAME_ID, surrender: true, trailing: false, left: 0 }]);
+    expect(p).toMatchObject({ status: 'surrendered', outcome: 'confirmed', seatPlayedBy: 'AI' });
+  });
+
+  it('a token minted with the override does not confirm a call without it', async () => {
+    const s = surrenderServer();
+    h = await harness([game(AI)], s.warapp);
+    const preview = payload(await h.call('warapp_surrender', { game_id: GAME_ID, ai_takes_seat_ok: true }));
+    const res = await h.call('warapp_surrender', { game_id: GAME_ID, confirmToken: preview.confirmToken });
+    expect(res.isError).toBe(true);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('with the setting off the override changes nothing, and the returns allowed are still named', async () => {
+    h = await harness([game({ SurrenderedPlayersTurnIntoAIs: false, TimesCanComeBackFromAI: 2 })], surrenderServer().warapp);
+    const v = viewOf(payload(await h.call('warapp_surrender', { game_id: GAME_ID })));
+    expect(v).toMatchObject({ surrenderBecomes: 'neutral', returnsFromAI: 2, warning: `This ENDS your game ${GAME_ID} — you lose it and cannot rejoin.` });
+  });
+
+  it('a setting GameFeed does not give is unknown, never neutral, and said in the warning', async () => {
+    h = await harness([game(UNREPORTED)], surrenderServer().warapp);
+    const v = viewOf(payload(await h.call('warapp_surrender', { game_id: GAME_ID })));
+    expect(v).toMatchObject({ surrenderBecomes: 'unknown', returnsFromAI: 'unknown' });
+    expect(String(v.warning)).toMatch(/not reported.*AI may take this seat/);
+  });
+
+  it('taking a pending surrender back needs no override', async () => {
+    const s = surrenderServer();
+    h = await harness([game({ ...AI, ...VOTE }, 'Playing', THREE)], s.warapp);
+    expect(payload(await confirmed({ game_id: GAME_ID, undo: true })).status).toBe('still_playing');
+    expect(s.sent).toHaveLength(1);
+  });
+
+  describe('checked again just before sending', () => {
+    it.each([
+      ['a game still being picked, whose host can change the setting', game({ SurrenderedPlayersTurnIntoAIs: false }, 'DistributingTerritories'), game(AI, 'DistributingTerritories')],
+      ['a setting not reported at the preview', game(UNREPORTED), game(AI)],
+    ])('refuses when an AI now takes the seat: %s', async (_why, first, then) => {
+      const s = surrenderServer();
+      // The preview's plan, the confirmed call's plan, then execute's own read.
+      h = await harness([first, first, then], s.warapp);
+      const res = await confirmed({ game_id: GAME_ID });
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(/an AI takes this seat when you surrender/i);
+      expect(s.sent).toEqual([]);
+    });
+
+    it('a game being played whose setting was read is not read again', async () => {
+      const s = surrenderServer();
+      h = await harness([game({}), game({}), feedGame([me('SurrenderAccepted'), opp(1, 'Won')], 'Finished')], s.warapp);
+      expect(payload(await confirmed({ game_id: GAME_ID })).status).toBe('surrendered');
+      // Two plans and the read-back.
+      expect(h.calls).toHaveLength(3);
+    });
+
+    it('sends nothing when that read fails', async () => {
+      const s = surrenderServer();
+      h = await harness([game(UNREPORTED), game(UNREPORTED), { error: 'ServerGameKeyNotFound' }], s.warapp);
+      const res = await confirmed({ game_id: GAME_ID });
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(/nothing was sent/);
+      expect(s.sent).toEqual([]);
     });
   });
 });
