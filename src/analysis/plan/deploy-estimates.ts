@@ -202,6 +202,8 @@ export function enemyDeployEstimates(
     reinforcement?: ReinforcementClock | undefined;
     /** #226: my orders on the turn between `previous` and `board` ({@link ObserveContext.myOrders}). */
     previousOrders?: MyOrders | undefined;
+    /** #731: those orders for what had left a territory I took only ({@link ObserveContext.takenWith}). */
+    takenWith?: MyOrders | undefined;
     /** #427: the Reinforcement plays seen in the turns' orders (card plays not fogged). */
     plays?: ReinforcementPlays | undefined;
     /** #568: past games' tracker estimate ÷ truth per coverage band ({@link trackCalibrationFactor}). */
@@ -391,6 +393,7 @@ export function enemyDeployEstimates(
             ? { localFree: localFreeOn(base, when.reinforcement ?? settings.opponentReinforcement, when.turn == null ? null : when.turn - 1) }
             : {}),
           ...(when.previousOrders ? { myOrders: when.previousOrders } : {}),
+          ...(when.takenWith ? { takenWith: when.takenWith } : {}),
           // #271 review: the turn read is the one before the turn planned.
           ...(bombPossibleOn(settings, when.turn == null ? null : when.turn - 1) ? { bomb: true } : {}),
         })
