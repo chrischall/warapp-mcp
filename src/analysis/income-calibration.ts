@@ -51,7 +51,10 @@ export interface IncomeSample {
   format: string;
   seats: number | null;
   phase: Phase;
+  /** The estimated income: the logged estimate with its Reinforcement card armies out ({@link incomeOnly}), as the truth is. */
   estimate: number;
+  /** The card armies taken out of it; `null` when the log kept no stages (before #568): the estimate may still hold some. */
+  card: number | null;
   truth: number;
   /** estimate ÷ truth. */
   ratio: number;
@@ -171,6 +174,17 @@ const turnKeys = (turns: CalibrationGame['turns']) =>
     .map(Number)
     .sort((a, b) => a - b);
 
+/**
+ * #731: a logged estimate as an income. The plan's estimate counts the opponent's Reinforcement card armies on top of
+ * its income (`stages.card`); the truth leaves cards out, so scoring the whole figure read every card as an over-read
+ * (an exact income at 1.7×). A log from before #568 kept no stages, so its card is unknown and it stays whole. Pure.
+ */
+export function incomeOnly(estimate: number, logged: { stages?: EstimateStages } | undefined): number {
+  return Math.max(0, estimate - (logged?.stages?.card ?? 0));
+}
+
+const loggedEstimates = (e: CalibrationGame['turns'][string]) => new Map((e.decision?.estimates ?? []).map((x) => [x.player, x]));
+
 /** Every scored estimate of every game, in game then turn then opponent order. Pure. */
 export function incomeSamples(games: readonly CalibrationGame[]): IncomeSample[] {
   const out: IncomeSample[] = [];
@@ -181,20 +195,21 @@ export function incomeSamples(games: readonly CalibrationGame[]): IncomeSample[]
       if (!acc?.length) continue;
       const truths = e.truth?.opponents ?? [];
       const top = truths.length ? Math.max(...truths.map((o) => o.income)) : null;
-      const logged = new Map((e.decision?.estimates ?? []).map((x) => [x.player, x]));
+      const logged = loggedEstimates(e);
       for (const a of [...acc].sort((x, y) => x.player - y.player)) {
         if (a.truth <= 0) continue;
-        const ratio = a.estimate / a.truth;
+        const estimate = incomeOnly(a.estimate, logged.get(a.player));
         out.push({
           game: i + 1,
           turn,
           format: g.format,
           seats: g.seats,
           phase: phaseOf(turn),
-          estimate: a.estimate,
+          estimate,
+          card: logged.get(a.player)?.stages?.card ?? null,
           truth: a.truth,
-          ratio: r3(ratio),
-          error: a.estimate - a.truth,
+          ratio: r3(estimate / a.truth),
+          error: estimate - a.truth,
           source: a.source ?? 'unknown',
           coverage: a.coverage,
           band: coverageBucket(a.coverage),
@@ -203,7 +218,7 @@ export function incomeSamples(games: readonly CalibrationGame[]): IncomeSample[]
           leader: top !== null && a.truth >= top,
           stages: logged.get(a.player)?.stages ?? null,
           tracker: logged.get(a.player)?.track?.income ?? null,
-          heldBy: heldByOf(a.estimate, a.truth, logged.get(a.player)?.track, logged.get(a.player)?.stages ?? null),
+          heldBy: heldByOf(estimate, a.truth, logged.get(a.player)?.track, logged.get(a.player)?.stages ?? null),
         });
       }
     }
@@ -248,7 +263,8 @@ export function catchUp(games: readonly CalibrationGame[]): CatchUp {
     for (const t of turns) {
       const e = g.turns[String(t)]!;
       for (const o of e.truth?.opponents ?? []) (truth.get(o.player) ?? truth.set(o.player, new Map()).get(o.player)!).set(t, o.income);
-      for (const a of e.accuracy?.estimates ?? []) (est.get(a.player) ?? est.set(a.player, new Map()).get(a.player)!).set(t, a.estimate);
+      const logged = loggedEstimates(e);
+      for (const a of e.accuracy?.estimates ?? []) (est.get(a.player) ?? est.set(a.player, new Map()).get(a.player)!).set(t, incomeOnly(a.estimate, logged.get(a.player)));
     }
     for (const [player, series] of [...truth].sort((a, b) => a[0] - b[0])) {
       const estimates = est.get(player);
@@ -311,7 +327,8 @@ export function consequences(games: readonly CalibrationGame[]): Consequences {
       if (!acc?.length || !e.next || !e.decision) continue;
       const conceded = new Set(e.decision.conceded ?? []);
       const loss = e.next.lost.some((id) => !conceded.has(id));
-      const under = acc.some((a) => a.ratio !== null && a.ratio < CALIBRATION_LOW);
+      const logged = loggedEstimates(e);
+      const under = acc.some((a) => a.truth > 0 && incomeOnly(a.estimate, logged.get(a.player)) / a.truth < CALIBRATION_LOW);
       c.turns++;
       if (under) {
         c.underTurns++;

@@ -43,7 +43,8 @@ export const MAX_SAMPLES = 2000;
 export const CALIBRATION_NOTE =
   'Each sample is one income estimate a planned turn worked from, against that opponent\'s true income (base plus ' +
   'full bonuses, cards and the army cap aside) on the board the turn was played on, read from the finished game\'s ' +
-  'history. ratio = estimate ÷ truth; meanError = estimate − truth in armies. Reported only: nothing plans on it. ' +
+  'history. The estimate is its income: the Reinforcement card armies the plan added are taken out (`card`; null in a log ' +
+  'too old to say, where they may still be in it). ratio = estimate ÷ truth; meanError = estimate − truth in armies. Reported only: nothing plans on it. ' +
   'Only games whose decision log was given the end-of-game truth count (games played on builds with the decision log, ' +
   'finished, their history read); `method` (the tracker\'s, incl. rise-capped) is logged only since #569. The ' +
   'consequences block is a proxy: a lost territory has many causes.';

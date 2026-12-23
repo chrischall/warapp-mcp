@@ -49,6 +49,39 @@ describe('income calibration (#569)', () => {
     expect(s[1]).toMatchObject({ ratio: 1, error: 0, band: '75-up', method: null, leader: false });
   });
 
+  describe('card armies are not income (#731)', () => {
+    /** The logged estimates' stages: `card` armies on top of an income. */
+    const withCard = (t: Turns[string], card: number): Turns[string] => {
+      for (const e of t.decision!.estimates!) (e as { stages?: unknown }).stages = { visible: e.estimate - card, observed: 0, tracked: null, prior: null, stated: null, blend: null, thin: null, known: null, card };
+      return t;
+    };
+    const game = (turns: Turns): CalibrationGame => ({ format: 'ffa', seats: 3, turns });
+
+    it('scores an exact income with a card on top as exact', () => {
+      const [s] = incomeSamples([game({ '6': withCard(turn([[7, 22, 'exact', 1, false]], { 7: 12 }), 10) })]);
+      expect(s).toMatchObject({ estimate: 12, card: 10, truth: 12, ratio: 1, error: 0, heldBy: null });
+    });
+
+    it('leaves an estimate logged without stages whole, its card unknown', () => {
+      const [s] = incomeSamples([game({ '6': turn([[7, 22, 'exact', 1, false]], { 7: 12 }) })]);
+      expect(s).toMatchObject({ estimate: 22, card: null });
+    });
+
+    it('does not count a card as catching up with an income jump', () => {
+      const g = game({
+        '3': turn([[7, 10, 'tracked', 0.5, false]], { 7: 10 }),
+        '4': withCard(turn([[7, 22, 'tracked', 0.5, false]], { 7: 30 }), 12),
+        '5': withCard(turn([[7, 25, 'tracked', 0.5, false]], { 7: 30 }), 0),
+      });
+      expect(catchUp([g])).toMatchObject({ jumps: 1, caught: 1, lags: { '1': 1 } });
+    });
+
+    it('counts a turn whose income read under half as under, whatever the card added', () => {
+      const g = game({ '4': withCard(turn([[7, 14, 'tracked', 0.5, false]], { 7: 20 }, { lost: [5] }), 10) });
+      expect(consequences([g])).toMatchObject({ underTurns: 1, underWithLoss: 1, otherTurns: 0 });
+    });
+  });
+
   it('summarises ratios: mean, median, geometric mean, tails and signed error', () => {
     const v = errorView([
       { ratio: 0.25, error: -30 },
