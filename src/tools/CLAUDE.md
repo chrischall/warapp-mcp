@@ -2532,7 +2532,9 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `src/analysis/income-calibration.ts` (pure) reads every finished decision log carrying the end-of-game truth
   (`calibrationGames`, src/tools/calibration.ts: lotteries left out, format from the settings record, else the
   join context, else the seats): one sample per logged estimate (`accuracy.estimates`, the calibration's alignment)
-  with its format, seats, phase (`PHASES`), coverage band, source, thin evidence, the tracker's income method
+  read as an income (#731: `incomeOnly` takes out the Reinforcement card armies the plan's estimate counts on top,
+  `stages.card`, since the truth leaves cards out; a log from before #568 has no stages, so it stays whole with
+  `card: null`; the per-turn `accuracy` and `accuracySummary` in the log still score the whole figure) with its format, seats, phase (`PHASES`), coverage band, source, thin evidence, the tracker's income method
   (`LoggedEstimate.method`, logged since #569 from `PlanInput.tracks`: `rise-capped` is #418's cap) and whether the
   opponent led on true income; `errorView` (mean, median, geoMean, tails, `meanError` in armies) per breakdown;
   `catchUp` (a true jump of `JUMP_FACTOR` 1.5× or more, turns until the estimate reaches `CATCH_UP_SHARE` ⅔ of the
