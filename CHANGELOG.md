@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.47.1](https://github.com/chrischall/warapp-mcp/compare/v0.47.0...v0.47.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **calibration:** score an opponent's estimated income without its card armies ([#1127](https://github.com/chrischall/warapp-mcp/issues/1127)) ([d1d1377](https://github.com/chrischall/warapp-mcp/commit/d1d1377fbc1b124e353dd25a490752d4a5fadfe7))
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#1125](https://github.com/chrischall/warapp-mcp/issues/1125)) ([f1e345b](https://github.com/chrischall/warapp-mcp/commit/f1e345b6f9859bb52d226d28bd18242b056ff4fb))
+* **deps:** bump the MCP SDK to 2.6.0 ([#1128](https://github.com/chrischall/warapp-mcp/issues/1128)) ([ff56988](https://github.com/chrischall/warapp-mcp/commit/ff5698868adaf1a459d220afb3ed5cda6d7dfb20))
+* **tracker:** armies that marched out of a territory I then took no longer read as an opponent's income ([#1129](https://github.com/chrischall/warapp-mcp/issues/1129)) ([577bddb](https://github.com/chrischall/warapp-mcp/commit/577bddb72db915746d06ab2b3afd12ae49adda18))
+
 ## [0.47.0](https://github.com/chrischall/warapp-mcp/compare/v0.46.3...v0.47.0) (2026-12-18)
 
 
