@@ -2118,7 +2118,8 @@ What is true of the planner, the estimates, opponent tracking and profiles, pick
     beside the fog needs `fewestAttackersToTake` attackers; what stands there beyond what its stacks in view
     sent is ambiguous the same way (`unseenAttackers`), and captures like it on `FOG_CAPTURE_MIN` (3) of the
     last `FOG_CAPTURE_TURNS` (6) turns are income in the tracker (`fogCaptures`: their attackers spread over
-    the turns, a carry no quiet turn disproves); its stacks in view beside a capture, hidden the turn after,
+    the turns, a carry no quiet turn disproves); its stacks in view beside a capture, hidden the turn after
+    or taken by me that turn (#731, `marchedOut`: its armies less those I sent at it, since each kills at most one; my orders known in full. A stack of 734 that marched out of a territory I then took with 5 read an income of 25 as 781; one another player took is not claimed, its armies may have died there),
     may have moved in (`arrivals`: never deploy, out of the stock and flow) — a known under-read: such a
     stack is claimed whether or not it emptied, and it is often hidden only because the capture took my
     territory and my sight with it, so a real deploy-then-capture beside it counts its surplus in `high` only. Each observed turn has a low–high range for the ambiguity. The

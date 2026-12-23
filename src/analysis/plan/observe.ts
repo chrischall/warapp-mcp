@@ -238,12 +238,14 @@ export interface DeployObservation {
   attackKills: number;
   /**
    * #271 (3): the armies standing on its captures that its stacks in view on the earlier board beside
-   * them, hidden on the later one, may have sent (each stack's armies less the guard, claimed once,
+   * them, hidden on the later one or taken by me since (#731, {@link marchedOut}), may have sent (each stack's armies less the guard, claimed once,
    * after what its stacks in view on both boards visibly sent): arrivals, never deploy nor a move
    * out of the fog. The source's shrink is unseen, so they count in no figure but `high` (had the
    * source stayed put, they were deployed).
    */
   arrivals: number;
+  /** #731: of `arrivals`, those out of a territory I took since ({@link marchedOut}); absent when none. */
+  marched?: number;
   /**
    * #271 (2): its captures of a neutral in view beside the fog that needed more attackers
    * ({@link fewestAttackersToTake}) than its stacks in view sent: what stands there beyond those is
@@ -300,6 +302,11 @@ export interface ObserveContext {
    * a shrink, so they count back ({@link failedAttackKills}). Requires `me`.
    */
   myOrders?: MyOrders;
+  /**
+   * #731: the same orders for {@link marchedOut} alone, when `myOrders` is left out (the opponent tracker adds what
+   * my orders measure itself). Default `myOrders`.
+   */
+  takenWith?: MyOrders;
   /**
    * #293: under Local Deployment (`localDeployments` in the settings), its free income on the turn read
    * (base, never below {@link MIN_ENEMY_DEPLOY}, plus a Reinforcement card the clock lets it hold by
@@ -771,6 +778,21 @@ export function repulsedAttacks(
 }
 
 /**
+ * #731: of the `armies` a territory of the observed player held before I took it, those that had surely left it when it
+ * fell: an attacker kills at most one defender, so all but as many as I sent at it (and never the guard). 0 unless I
+ * hold it now, my moves that turn are known in full with their armies, and no card of mine touched it.
+ */
+function marchedOut(id: number, armies: number, now: TerritoryState, guard: number, context: ObserveContext): number {
+  const orders = context.takenWith ?? context.myOrders;
+  if (context.me === undefined || now.owner.kind !== 'player' || now.owner.playerId !== context.me) return 0;
+  if (!orders?.sent || !orders.cards || orders.cards.some((c) => c.from === id || c.to === id || c.target === id)) return 0;
+  const moves = orders.moves.filter((m) => m.to === id);
+  // A percentage or Attack Only order is in `sent` alone: how many it sent is unknown. A commander fights as 7.
+  if (orders.sent.filter((m) => m.to === id).length !== moves.length || moves.some((m) => m.commander)) return 0;
+  return Math.max(0, armies - Math.max(guard, moves.reduce((n, m) => n + m.armies, 0)));
+}
+
+/**
  * One opponent's deploy last turn as seen across two boards (issues #57, #69): the *net*
  * change of its visible armies plus what it visibly lost attacking, floored at 0. Only
  * territories visible on both boards count ({@link visibleState}): one hidden last time
@@ -923,14 +945,22 @@ export function observeSigned(
    * usually hidden because the capture took my territory and my sight of it with it. So a real
    * deploy-then-capture beside a source in view both times and such a stack reads its surplus as an
    * arrival (counted only in `high`), not deploy. Accepted: a merge read as deploy once read +45.
+   * #731: so is what had left one I took that turn ({@link marchedOut}: my own orders say how few of its
+   * armies my attack can have killed). One march of 734 read as deploy made an income of 25 read 781. One another
+   * player took says nothing (its armies may have died there): not claimed, as before.
    */
   const hiddenLeft = new Map<number, number>();
   for (const t of previous.territories) {
     const b = visibleState(t);
     if (!g.territoryById.has(t.territoryId) || b?.owner.kind !== 'player' || b.owner.playerId !== playerId) continue;
     if (!visibleState(now.get(t.territoryId))) hiddenLeft.set(t.territoryId, Math.max(0, b.armies! - guard));
+    else {
+      const left = marchedOut(t.territoryId, b.armies!, visibleState(now.get(t.territoryId))!, guard, context);
+      if (left > 0) hiddenLeft.set(t.territoryId, left);
+    }
   }
   let arrivals = 0;
+  let marched = 0;
   const unseenAttackers: number[] = [];
   let unseenAttackerArmies = 0;
   for (const t of [...board.territories].sort((a, b) => a.territoryId - b.territoryId)) {
@@ -978,7 +1008,7 @@ export function observeSigned(
         claimed += take;
         total += take;
       }
-      // #271 (3): its stacks in view last turn beside it, hidden now, may have moved in: arrivals.
+      // #271 (3): its stacks in view last turn beside it, hidden now or taken by me since, may have moved in: arrivals.
       let came = 0;
       for (const n of ns) {
         const left = hiddenLeft.get(n);
@@ -987,6 +1017,7 @@ export function observeSigned(
         hiddenLeft.set(n, left - take);
         arrived -= take;
         came += take;
+        if (visibleState(now.get(n))) marched += take;
       }
       arrivals += came;
       // Had its source stayed put (hidden now, it may have), they were deployed: the high reading.
@@ -1130,6 +1161,7 @@ export function observeSigned(
     emptied,
     emptiedHigh,
     arrivals,
+    ...(marched ? { marched } : {}),
     unseenAttackers,
     unseenAttackerArmies,
     repelled: repelled.territories,

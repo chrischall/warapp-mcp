@@ -294,7 +294,7 @@ export interface ObservedTurn {
   /** Captures from me priced at the guard I may have left (#123; my orders, when known, measure them). */
   emptied: number[];
   /**
-   * #271 (3): armies on its captures that its stacks in view beside them, hidden the turn after,
+   * #271 (3): armies on its captures that its stacks in view beside them, hidden the turn after or taken by me (#731),
    * may have sent: arrivals, in `net` but neither income nor a move out of the fog —
    * {@link trackedIncome}'s stock and flow takes them out. Absent (0) on a turn built by hand, as are
    * the #271 fields below.
@@ -1804,7 +1804,7 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
   const pairAt = (from: number, to: number) => {
     let m = pairOn.get(to);
     if (!m) {
-      m = new Map(enemyDeployEstimates(g, byTurn.get(to)!, me, settings, byTurn.get(from)!, undefined, undefined, { turn: to }).map((e) => [e.playerId, e]));
+      m = new Map(enemyDeployEstimates(g, byTurn.get(to)!, me, settings, byTurn.get(from)!, undefined, undefined, { turn: to, takenWith: ordersOn.get(from) }).map((e) => [e.playerId, e]));
       pairOn.set(to, m);
     }
     return m;
@@ -1903,6 +1903,8 @@ export function createTracker(g: MapGraph, me: number, settings: PlannerSettings
         ...(settings.localDeployments ? { localFree: localFreeOn(e.base, settings.opponentReinforcement, from) } : {}),
         // #418: a Bomb it may have played halves a capture's defenders before the proof reads them.
         ...(bombPossibleOn(settings, from) ? { bomb: true } : {}),
+        // #731: what had left a territory I took that turn.
+        ...(orders ? { takenWith: orders } : {}),
       };
       // #1089: less the dead its stacks now out of view account for: no shrink of theirs was read.
       const fallen = orders ? fallenHolds(g, before, after, me, playerId, orders, settings) : [];

@@ -592,3 +592,67 @@ describe('(3) its stacks in view that moved into a territory it took are arrival
     expect(t!.income).toBeLessThanOrEqual(5);
   });
 });
+
+describe('(4) #731: what had left a source I took the same turn arrived, it was not deployed', () => {
+  // My T1 and T5 border T2; player A holds T2 (734) and T9; T1 borders my T3 as well. A deploys 82 on T2,
+  // takes T1 with 816, and I take the emptied T2: every source is in view, none of it held or hidden after.
+  const g = buildGraph(
+    makeMap(
+      [1, 2, 3, 5, 9, 100],
+      [
+        [1, 2],
+        [1, 3],
+        [2, 5],
+        [2, 9],
+        [9, 100],
+      ],
+      [[901, 900, [100]]],
+    ),
+  );
+  const S: PlannerSettings = { offensiveKillRate: 60, defensiveKillRate: 70, oneArmyStandsGuard: true, baseIncome: 5 };
+  const before = board([mine(1, 1), mine(3, 5), mine(5, 9), enemy(2, 735), enemy(9, 2), fogged(100)]);
+  const after = (taker: TerritoryState) => board([enemy(1, 815), mine(3, 5), mine(5, 4), taker, enemy(9, 2), fogged(100)]);
+  const five = known([], [{ from: 5, to: 2, armies: 5 }]);
+  const boards = (taker: TerritoryState) => [
+    { turn: 40, board: before, orders: five },
+    { turn: 41, board: after(taker) },
+  ];
+
+  const read = (taker: TerritoryState, myOrders?: MyOrders) =>
+    observeDeploy(g, after(taker), before, A, S, { me: ME, guard: 1, expected: 28, most: 781, ...(myOrders ? { myOrders } : {}) });
+
+  it('my 5 attackers killed at most 5 of the 735: the other 730 had marched', () => {
+    const o = read(mine(2, 4), five);
+    expect(o.arrivals).toBe(730);
+    expect(o.marched).toBe(730);
+    // 815 stand there and 1 fell to my guard: 86 are left to read as deploy (82 were).
+    expect(o.deploy).toBe(86);
+    expect(o.low).toBe(86);
+    expect(o.high).toBe(816);
+  });
+
+  it('as many as I sent may have died there: nothing is claimed for a stack my attack could have killed', () => {
+    const o = read(mine(2, 4), known([], [{ from: 5, to: 2, armies: 900 }]));
+    expect(o.arrivals).toBe(0);
+    expect(o.deploy).toBe(816);
+  });
+
+  it.each([
+    ['my orders unknown', mine(2, 4), undefined],
+    ['an order whose armies are not known', mine(2, 4), { ...five, sent: [...five.sent!, { from: 3, to: 2 }] }],
+    ['card plays not known', mine(2, 4), { deploys: [], moves: five.moves, sent: five.sent! }],
+    ['a card of mine on it', mine(2, 4), { ...five, cards: [{ card: 'Bomb', target: 2 }] }],
+    ['my commander in the attack', mine(2, 4), known([], [{ from: 5, to: 2, armies: 5, commander: true }])],
+    ['another player took it', enemy(2, 4, B), five],
+  ] as [string, TerritoryState, MyOrders | undefined][])('%s: read as before', (_why, taker, orders) => {
+    const o = read(taker, orders);
+    expect(o.arrivals).toBe(0);
+    expect(o.deploy).toBe(816);
+  });
+
+  it('the tracker does not read the march as income', () => {
+    const [t] = trackOpponents(g, boards(mine(2, 4)), ME, S);
+    expect(t!.turns[0]!.observed).toBe(86);
+    expect(t!.income).toBeLessThanOrEqual(86);
+  });
+});

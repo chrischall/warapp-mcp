@@ -334,7 +334,7 @@
 //     capture of a neutral in view beside the fog that needed more attackers (`fewestAttackersToTake`)
 //     than its stacks in view sent (`unseenAttackers`) reads what stands there beyond those as deploy
 //     within #123's bound, the rest a move out of the fog. Its stacks in view beside a capture, hidden
-//     the turn after, may have moved in (`arrivals`): never deploy (only the high reading counts them).
+//     the turn after or taken by me (#731), may have moved in (`arrivals`): never deploy (only the high reading counts them).
 //     A known under-read: such a stack is claimed whether or not it emptied, and it is often hidden
 //     only because the capture took my territory and my sight with it, so a real deploy-then-capture
 //     beside one reads its surplus as an arrival, in the high reading only.

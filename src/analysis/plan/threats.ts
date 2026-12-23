@@ -1243,7 +1243,7 @@ export function borderThreats(pc: PlanCtx, ps: PlanState, input: PlanInput, src:
             );
           if (o.arrivals > 0)
             rationale.push(
-              `Player ${p}: ${o.arrivals} of the armies on its capture${o.captured.length === 1 ? '' : 's'} could have come from its stacks in view last turn beside ${o.captured.length === 1 ? 'it' : 'them'}, hidden now: arrivals, not deploy.`,
+              `Player ${p}: ${o.arrivals} of the armies on its capture${o.captured.length === 1 ? '' : 's'} could have come from its stacks in view last turn beside ${o.captured.length === 1 ? 'it' : 'them'}, ${o.marched ? 'hidden now or taken by you since' : 'hidden now'}: arrivals, not deploy.`,
             );
           if (o.emptied.length)
             rationale.push(
