@@ -1,6 +1,6 @@
 // B4 (docs/PLAN-TEAMS.md section 8): a message promises only what the plan does. The commitments a
 // chat message declares — never read from its text, which is not parsed — are checked against this
-// turn's orders (the plan made in the call, or the orders already submitted) and the agreement ledger,
+// turn's orders (the plan made in the call, the orders the caller means to submit, or those already submitted) and the agreement ledger,
 // recorded in the ledger as mine once the message is sent, and checked again when later orders are
 // submitted (`commitmentWarnings`).
 //
@@ -546,21 +546,32 @@ function acceptPact(
   return newPact(ids, 'agreed', terms);
 }
 
+/** Whose orders a check read: the plan made in the call, the orders the caller means to submit (#1133), or those already submitted. */
+export type OrdersSource = 'plan' | 'intended' | 'submitted';
+const ORDERS_WORD: Record<OrdersSource, string> = { plan: 'planned', intended: 'intended', submitted: 'submitted' };
+
 /**
- * B4: each commitment checked against this turn's orders (`moves`: the plan made in the call, or the
- * orders already submitted — `source` says which) and the ledger, in the message's order: a change an
+ * B4: each commitment checked against this turn's orders (`moves`: the plan made in the call, the orders the caller
+ * means to submit, or the orders already submitted — `source` says which; `bombs`: the territories their Bomb cards
+ * hit, an attack on the holder as warapp_submit_turn counts it) and the ledger, in the message's order: a change an
  * earlier commitment makes to an agreement is seen by a later one. A commitment the orders or the
  * ledger do not carry is `refused`, with the reason, and so is a propose, accept or notice whose
  * partner is not among the message's readers (`audience`, {@link audienceRefusal}).
  */
 export function checkCommitments(
-  input: CommitmentContext & { commitments: readonly Commitment[]; moves: readonly OrderMove[]; source: 'plan' | 'submitted'; audience: MessageAudience },
+  input: CommitmentContext & { commitments: readonly Commitment[]; moves: readonly OrderMove[]; bombs?: readonly number[] | undefined; source: OrdersSource; audience: MessageAudience },
 ): { checks: CommitmentCheck[]; agreements: Agreement[]; pacts: Agreement[] } {
   const { graph, board, me, turn, players, moves, source, audience } = input;
   let agreements = [...input.agreements];
   let pacts = [...(input.pacts ?? [])];
-  const orders = source === 'plan' ? 'planned' : 'submitted';
+  const orders = ORDERS_WORD[source];
   const named = (a: { from: number; to: number; index: number }) => `the ${orders} move ${a.index + 1} (${a.from} → ${a.to})`;
+  /** Why a Bomb of these orders breaks a promise over `covered` (or a territory `scope` names whose owner is not shown). */
+  const bombed = (covered: ReadonlySet<number>, scope: AgreementScope, what: string): string | undefined => {
+    const unseen = unseenNamed(graph, board, scope);
+    const t = input.bombs?.find((x) => covered.has(x) || unseen.has(x));
+    return t === undefined ? undefined : `the ${orders} Bomb hits territory ${t}, which ${what} covers${covered.has(t) ? '' : ' and whose owner is not shown'}`;
+  };
   const checks: CommitmentCheck[] = [];
   const player = (p: number) => players.find((x) => x.id === p);
   // Under the scope `all`, orders into territories whose owner is not shown are said, never assumed safe.
@@ -578,6 +589,8 @@ export function checkCommitments(
       if (hit.length) return out({ refused: `${named(hit[0]!)} attacks player ${c.with}'s territory ${hit[0]!.to}, which the promise covers` });
       const fog = attacksOn(moves, unseenNamed(graph, board, c.scope));
       if (fog.length) return out({ refused: `${named(fog[0]!)} attacks territory ${fog[0]!.to}, which the promise names and whose owner is not shown: it may be player ${c.with}'s` });
+      const bomb = bombed(covered, c.scope, 'the promise');
+      if (bomb) return out({ refused: bomb });
       const toTurn = turn + c.turns - 1;
       return out({
         carried: `no ${orders} order this turn attacks player ${c.with}'s territories it covers (${covered.size} on the board now); it binds through turn ${toTurn}${unchecked(c.scope)}`,
@@ -743,6 +756,8 @@ export function checkCommitments(
       }
       if (hit.length) return out({ refused: `${named(hit[0]!)} attacks territory ${hit[0]!.to}, which ${pactOne ? 'pact' : 'agreement'} ${a.id} covers while its notice runs` });
       if (fog.length) return out({ refused: fogText(`${pactOne ? 'pact' : 'agreement'} ${a.id}`) });
+      const bomb = bombed(covered, a.terms.scope, `${pactOne ? 'pact' : 'agreement'} ${a.id}`);
+      if (bomb) return out({ refused: bomb });
       keep();
       return out({
         carried: `${name}: ${pactOne ? 'my ' : ''}notice from turn ${noticeTurn}, binding until turn ${endsTurn}${restSaid}, and no ${orders} order this turn attacks a territory it covers${unchecked(a.terms.scope)}`,
@@ -753,6 +768,8 @@ export function checkCommitments(
     const what = `the ${c.kind === 'propose' ? 'proposed' : 'accepted'} truce`;
     if (hit.length) return out({ refused: `${named(hit[0]!)} attacks player ${pactOne ? (ownerOf(board, hit[0]!.to) ?? a.with) : a.with}'s territory ${hit[0]!.to}, which ${what} covers` });
     if (fog.length) return out({ refused: fogText(what) });
+    const bomb = bombed(covered, a.terms.scope, what);
+    if (bomb) return out({ refused: bomb });
     keep();
     return out({
       carried: `${name} (${a.status}), and no ${orders} order this turn attacks a territory it covers${unchecked(a.terms.scope)}`,

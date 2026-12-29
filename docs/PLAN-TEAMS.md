@@ -444,7 +444,8 @@ untouched. Choices and departures:
 - **Planned or submitted.** When this server submitted orders this turn (the orders cache), they are what runs
   and stand in for the plan; otherwise the plan made in the call. Orders sent from the web client are unknown,
   so the plan stands in for them. A plan made with other arguments (a `goal`, `focus`) is not the one checked:
-  submit those orders first, then send. The preview's `checkedAgainst` says so (the default plan: no goal,
+  pass those orders as the send's `orders` (#1133, 2026-12-29: they are checked in the plan's place, so a pact can go out
+  before the turn is committed; before that they had to be submitted first), then send. The preview's `checkedAgainst` says so (the default plan: no goal,
   focus, reserve or first mover, and no award of picks).
 - **Not confirmed sent.** An `unconfirmed` or `unknown` send records nothing, though the message may have gone
   out: such a promise draws no submit-time warning until it is recorded by hand (the result says how).

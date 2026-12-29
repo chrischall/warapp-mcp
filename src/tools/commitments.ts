@@ -1,7 +1,8 @@
 // B4 (docs/PLAN-TEAMS.md section 8): warapp_send_chat's `commitments` — what a message promises,
 // declared as structured data (the message text is never parsed), checked in the send's plan step
-// against this turn's orders (the plan warapp_plan_turn would make, re-planned in the call, or the
-// orders this server already submitted this turn) and the agreement ledger. A commitment the plan or
+// against this turn's orders (the ones this server already submitted this turn; else the `orders` the caller means to
+// submit, #1133, so a pact goes out before the turn is committed; else the plan warapp_plan_turn would make, re-planned
+// in the call with the stored warapp_record_intel) and the agreement ledger. A commitment the plan or
 // the ledger does not carry refuses the send. Once the message is sent they are recorded in the ledger
 // as mine (`recordCommitments`), and warapp_submit_turn warns when later orders break one.
 //
@@ -21,26 +22,32 @@ import {
   type CommitmentRecord,
   type MessageAudience,
   type OrderMove,
+  type OrdersSource,
 } from '../analysis/commitments.js';
 import { planPool } from '../plan-pool.js';
+import { cardTypeByName, normalizeGuid, readHand } from '../cards.js';
 import { sanctionsSettings } from '../analysis/cards-in-effect.js';
 import { MAX_NOTICE_TURNS, MAX_PARTIES, PACT_RESTS, type AgreementTerms } from '../analysis/relations.js';
 import { cardClock } from '../strategy/card-clock.js';
+import type { BoardState } from '../board.js';
 import type { Game, GameMap, Player } from '../normalize.js';
 import { nextAgreementId, nextPactId, readLedger } from '../relations-store.js';
 import { readCachedOrders } from '../trend.js';
-import { boardStateFromLive } from '../live.js';
+import { resolveIntel } from '../analysis/intel.js';
+import { boardStateFromLive, inGameId, type LiveTerritory } from '../live.js';
+import { handOwners } from './card-advice.js';
 import { currentTurn, graphOf } from './common.js';
 import { loadLiveGame, type LiveContext } from './live-context.js';
 import { mapOf } from './map.js';
 import { relationPlayers, scopeFrom } from './relations.js';
 import { resolvePlayer, resolveTerritory } from './resolve.js';
-import { boardHistory, livePlanSetup, requirePlayingSeat, requireTurnPhase } from './turn.js';
+import { boardHistory, livePlanSetup, requirePlayingSeat, requireTurnPhase, validateTurn, type turnOrdersArg } from './turn.js';
 
 const ref = z.union([z.string(), z.number()]);
 /** How a refusal before the send ends. */
 const NOTHING_SENT = 'nothing was sent';
 const MAX_SCOPE_ITEMS = 200;
+const BOMB = cardTypeByName('Bomb');
 
 const scopeArgs = {
   territories: z.array(ref).max(MAX_SCOPE_ITEMS).optional().describe("Only these territories (names or ids); omit with `bonuses` for all of the player's."),
@@ -187,7 +194,7 @@ export const commitmentsArg = z
   .optional()
   .describe(
     'Everything the message promises, declared here (the text is never read): each is checked against this turn\'s ' +
-      'plan (or the orders already submitted) and the agreement ledger, and the send is refused when one is not ' +
+      'orders (those already submitted, else the `orders` you pass, else the default plan) and the agreement ledger, and the send is refused when one is not ' +
       'carried. Recorded in the ledger once sent; warapp_submit_turn warns when later orders break one. Promises that run ' +
       'past this turn: `card-play` (a Diplomacy or Sanctions card on players, when complete or by a turn) and `exception` (the ' +
       'partner may take territories of yours on given turns, at most `leave` armies kept there).',
@@ -196,16 +203,28 @@ export const commitmentsArg = z
 /**
  * What the preview's `checkedAgainst` says of a plan made in the call: the default plan — no goal, focus,
  * reserve or first mover, and no award of picks — which may differ from a warapp_plan_turn plan made with
- * those; submit the intended orders first to check against them.
+ * those; pass the intended orders as `orders` to check against them.
  */
 export const DEFAULT_PLAN_CHECKED =
   'the default plan made now (no goal, focus, reserve or first mover, and no award of picks: a warapp_plan_turn plan made ' +
-  'with them may differ — submit those orders first to check against them)';
+  'with them may differ — pass those orders as `orders` to check against them)';
+/** What `checkedAgainst` says of the orders the caller passed (#1133): nothing is submitted by the send. */
+export const INTENDED_ORDERS_CHECKED =
+  'the orders you passed, NOT submitted yet: the message promises what they do, so submit them (warapp_submit_turn) once it is sent';
+/** The preview's `checkedAgainst`, by whose orders the check read. */
+export const CHECKED_AGAINST: Record<OrdersSource, string> = {
+  plan: DEFAULT_PLAN_CHECKED,
+  intended: INTENDED_ORDERS_CHECKED,
+  submitted: 'the orders already submitted',
+};
+/** The preview's note when `orders` came with orders already in: those are what runs. */
+export const ORDERS_NOT_USED =
+  "`orders` was not used: this turn's orders are already submitted, and those are what runs. To change them, withdraw them first (warapp_uncommit_turn).";
 
 /** What the preview and the send say about commitments. */
 export const COMMITMENTS_NOTE =
-  "Checked against this turn's orders (the plan warapp_plan_turn would make, re-planned now, or the orders this " +
-  'server already submitted) and the agreement ledger. Only declared commitments are checked: the message text is ' +
+  "Checked against this turn's orders (those this server already submitted, else the `orders` passed, else the plan " +
+  'warapp_plan_turn would make, re-planned now) and the agreement ledger. Only declared commitments are checked: the message text is ' +
   'not read, so a promise in it that is not declared here is not allowed. Recorded in the ledger once the message ' +
   'is sent; warapp_submit_turn warns when later orders break one.';
 
@@ -305,16 +324,61 @@ export function cardsInPlayOf(game: Game): CardsInPlay | undefined {
 export interface MessageCommitments {
   turn: number;
   /** Whose orders they were checked against. */
-  source: 'plan' | 'submitted';
+  source: OrdersSource;
+  /** #1133: the intended orders checked (source `intended`), bound into the send's approval. */
+  moves?: OrderMove[];
+  /** `orders` were passed and not used: this turn's orders are already in. */
+  ordersNotUsed?: true;
   commitments: Commitment[];
   checks: CommitmentCheck[];
   players: ReturnType<typeof relationPlayers>;
 }
 
 /**
+ * #1133: the orders the caller means to submit, as a commitment check reads them — the moves, and the territories the
+ * Bomb cards hit — held to warapp_submit_turn's own rules on moves (`validateTurn`: territories mine, borders, armies
+ * sent), so a promise is never checked on moves that cannot be ordered. The deploy total is the submit's to check.
+ */
+export function intendedOrders(
+  a: { game: Game; map: GameMap; me: Player; territories: readonly LiveTerritory[]; info: unknown },
+  orders: z.infer<typeof turnOrdersArg>,
+): { moves: OrderMove[]; bombs: number[] } {
+  const { game, map, me } = a;
+  const at = (r: string | number) => {
+    const t = resolveTerritory(map, r);
+    return { id: t.id, name: t.name };
+  };
+  const deploys = orders.flatMap((o) => (o.kind === 'deploy' ? [{ territory: at(o.territory), armies: o.armies }] : []));
+  const moves = orders.flatMap((o) =>
+    o.kind === 'move' ? [{ from: at(o.from), to: at(o.to), armies: o.armies, ...(o.percent ? { percent: true } : {}), ...(o.mode ? { mode: o.mode } : {}) }] : [],
+  );
+  validateTurn({
+    map,
+    board: a.territories,
+    myInGameId: inGameId(me),
+    income: deploys.reduce((n, d) => n + d.armies, 0),
+    guard: game.settings?.oneArmyStandsGuard ?? true,
+    deploys,
+    moves,
+    noSplit: game.settings?.noSplit ?? false,
+    multiAttack: game.settings?.multiAttack ?? false,
+  });
+  const hand = readHand(a.info, handOwners(game, me));
+  const typeOf = (card: string) => {
+    const guid = normalizeGuid(card.trim());
+    return guid !== undefined ? hand.find((c) => c.id === guid)?.type : cardTypeByName(card);
+  };
+  return {
+    moves: moves.map((m) => ({ from: m.from.id, to: m.to.id, ...(m.mode === 'transfer-only' ? { transferOnly: true } : {}) })),
+    bombs: orders.flatMap((o) => (o.kind === 'card' && o.target !== undefined && typeOf(o.card) === BOMB ? [at(o.target).id] : [])),
+  };
+}
+
+/**
  * B4: check a message's commitments for `me` in `game` (read with its map and settings): the turn must
- * be in play and my seat playing; the plan is made as warapp_plan_turn makes it (without the award of
- * picks); the orders this server submitted this turn, when there are any, stand in for the plan. Refuses
+ * be in play and my seat playing. The orders this server submitted this turn, when there are any, are what is checked;
+ * else `orders`, the ones the caller means to submit (#1133: the message may go out before the turn is committed); else the plan, made
+ * as warapp_plan_turn makes it (the stored avoid lists and incomes applied, without the award of picks). Refuses
  * the send — naming each commitment the plan or the ledger does not carry, and each propose, accept or
  * notice whose partner is not among the message's readers (`audience`) — before anything is sent.
  * Writes nothing.
@@ -327,6 +391,8 @@ export async function checkMessageCommitments(
   audience: MessageAudience,
   /** Whether the teams are known (`resolveTeams`): false, the plan reads no #275 tripwire, as warapp_plan_turn's does not. */
   teamsKnown = true,
+  /** #1133: the orders the caller means to submit this turn. */
+  orders?: z.infer<typeof turnOrdersArg>,
 ): Promise<MessageCommitments> {
   if (!ctx.dataDir) {
     throw new McpToolError('This server has no data directory, so the commitments could not be recorded: nothing was sent.', {
@@ -343,25 +409,52 @@ export async function checkMessageCommitments(
   }
   const map = mapOf(game);
   const commitments = resolveCommitments(game, map, args);
-  const [{ territories, info }, history] = await Promise.all([loadLiveGame(ctx, game), boardHistory(ctx, game, me, turn)]);
-  const setup = await livePlanSetup(ctx, { game, map, me, turn, territories, info, history, award: false, teamsKnown });
-  const submitted = (await readCachedOrders(ctx.dataDir, game.id, me.id)).get(turn);
+  const cached = (await readCachedOrders(ctx.dataDir, game.id, me.id)).get(turn);
+  // GameFeed saying nothing is committed means the cached orders were withdrawn elsewhere (the web client): `orders` then stand.
+  const submitted = orders !== undefined && me.hasCommittedOrders === false ? undefined : cached;
+  if (orders !== undefined && !submitted && me.hasCommittedOrders === true) {
+    throw new McpToolError(
+      `You have already committed orders for turn ${turn} of game ${game.id}, and not through this server, so \`orders\` are not what runs: nothing was sent.`,
+      { hint: 'Withdraw them first (warapp_uncommit_turn), then send again with `orders`.' },
+    );
+  }
+  const ledger = await readLedger(ctx.dataDir, game.id, me.id);
+  const graph = graphOf(map);
+  let board: BoardState;
   let moves: OrderMove[];
-  let source: 'plan' | 'submitted';
-  if (submitted) {
-    // `sent` keeps every move with its mode; a cache written before it has only the plain moves.
-    moves = submitted.sent ? submitted.sent.map((m) => ({ ...m })) : submitted.moves.map((m) => ({ from: m.from, to: m.to }));
-    source = 'submitted';
+  let bombs: number[] = [];
+  let source: OrdersSource;
+  if (submitted || orders !== undefined) {
+    const { territories, info } = await loadLiveGame(ctx, game);
+    board = boardStateFromLive(territories, me, game.players);
+    if (submitted) {
+      // `sent` keeps every move with its mode; a cache written before it has only the plain moves.
+      moves = submitted.sent ? submitted.sent.map((m) => ({ ...m })) : submitted.moves.map((m) => ({ from: m.from, to: m.to }));
+      source = 'submitted';
+    } else {
+      ({ moves, bombs } = intendedOrders({ game, map, me, territories, info }, orders!));
+      source = 'intended';
+    }
   } else {
+    const [{ territories, info }, history] = await Promise.all([loadLiveGame(ctx, game), boardHistory(ctx, game, me, turn)]);
+    // #386: the avoid lists and stated incomes warapp_record_intel kept, as warapp_plan_turn applies them.
+    const { knownIncome, avoidTerritories, avoidPlayers } = resolveIntel<number>(ledger?.intel, turn, {});
+    const setup = await livePlanSetup(ctx, {
+      game, map, me, turn, territories, info, history, award: false, teamsKnown,
+      args: {
+        ...(knownIncome?.length ? { knownIncome } : {}),
+        ...(avoidTerritories?.length || avoidPlayers?.length ? { avoid: { territories: avoidTerritories ?? [], players: avoidPlayers ?? [] } } : {}),
+      },
+    });
+    board = setup.seen;
     // #1065: in the plan pool's worker, as warapp_plan_turn's plan.
     moves = (await planPool().run('planTurn', setup.input)).moves.map((m) => ({ from: m.from, to: m.to, ...(m.kind === 'transfer' ? { transferOnly: true } : {}) }));
     source = 'plan';
   }
-  const ledger = await readLedger(ctx.dataDir, game.id, me.id);
   const players = relationPlayers(game.players);
   const { checks } = checkCommitments({
-    graph: setup.graph,
-    board: setup.seen,
+    graph,
+    board,
     me: me.id,
     turn,
     players,
@@ -371,6 +464,7 @@ export async function checkMessageCommitments(
     nextPactId: (pacts) => nextPactId({ pacts }),
     commitments,
     moves,
+    bombs,
     source,
     audience,
     cards: cardsInPlayOf(game),
@@ -378,10 +472,16 @@ export async function checkMessageCommitments(
   const refused = checks.filter((c) => c.refused !== undefined);
   if (refused.length) {
     const lines = refused.map((c) => `commitment ${c.index + 1} (${c.kind}): ${c.refused}`);
-    throw new McpToolError(`The ${source === 'plan' ? 'plan' : 'submitted orders'} and the ledger do not carry ${refused.length === 1 ? 'this commitment' : 'these commitments'} — ${lines.join('; ')}. Nothing was sent.`, {
+    throw new McpToolError(`The ${source === 'plan' ? 'plan' : `${source} orders`} and the ledger do not carry ${refused.length === 1 ? 'this commitment' : 'these commitments'} — ${lines.join('; ')}. Nothing was sent.`, {
       hint:
-        'Promise only what the plan does: change or drop the commitment, and drop the promise from the message (an undeclared ' +
-        'promise is not allowed). To promise an attack the plan does not make, submit those orders first (warapp_submit_turn); ' +
+        (source === 'plan'
+          ? 'Checked against the default plan: if you mean to submit other orders, pass them as `orders` and the promise is checked against ' +
+            'those (nothing need be submitted first). Otherwise promise'
+          : source === 'submitted'
+            ? 'Those orders are in: to promise otherwise, withdraw them (warapp_uncommit_turn) and send again with the new `orders`. Otherwise promise'
+            : 'Change the `orders` you mean to submit, or promise') +
+        ' only what the orders do: change or drop the commitment, and drop the promise from the message (an undeclared ' +
+        'promise is not allowed); ' +
         'to change a truce, record it with warapp_record_agreement. A proposal, an acceptance or a notice goes to the ' +
         'partner: privately to that player, or to the whole game; on an n-way truce (`players`, a pact "p<n>") to every party — ' +
         'a game group holding all of them, or the whole game. A notice on a pact of three or more needs `rest`: ask the owner. ' +
@@ -389,7 +489,15 @@ export async function checkMessageCommitments(
         'agreed truce and covered territories of yours.',
     });
   }
-  return { turn, source, commitments, checks, players };
+  return {
+    turn,
+    source,
+    ...(source === 'intended' ? { moves } : {}),
+    ...(source === 'submitted' && orders !== undefined ? { ordersNotUsed: true as const } : {}),
+    commitments,
+    checks,
+    players,
+  };
 }
 
 /** What warapp_record_agreement's backfill learnt: each promise checked, its record already carrying `sent_turn` and `backfilled`. */

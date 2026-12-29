@@ -363,3 +363,22 @@ describe('the audience: a truce changes only with its partner told (D3)', () => 
     expect(check([{ kind: 'will-attack', with: P }], [ATTACK_5], [], 'plan', toOther).checks[0]!.refused).toBeUndefined();
   });
 });
+
+describe('#1133: a Bomb in the orders is an attack on whoever holds its target', () => {
+  const bombing = (c: Commitment, bombs: number[], agreements: Agreement[] = [], on = b) =>
+    checkCommitments({ graph, board: on, me: ME, turn: TURN, players, agreements, nextAgreementId: next, commitments: [c], moves: [], bombs, source: 'intended', audience: PUBLIC }).checks[0]!;
+  const agreed = transitionAgreement(newAgreement('a1', P, 'proposed-by-them', TURN - 2, terms()), 'agreed', TURN - 1);
+  if ('refused' in agreed) throw new Error(agreed.refused);
+
+  it('refuses a no-attack, a proposal and a running notice it would break', () => {
+    expect(bombing({ kind: 'no-attack', with: P, scope: 'all', turns: 1 }, [5]).refused).toBe('the intended Bomb hits territory 5, which the promise covers');
+    expect(bombing({ kind: 'propose', with: P, terms: terms() }, [6]).refused).toBe('the intended Bomb hits territory 6, which the proposed truce covers');
+    expect(bombing({ kind: 'notice', agreement: 'a1' }, [5], [agreed.agreement]).refused).toBe('the intended Bomb hits territory 5, which agreement a1 covers');
+  });
+
+  it('a target elsewhere is no conflict; one a promise names whose owner is not shown is', () => {
+    expect(bombing({ kind: 'propose', with: P, terms: terms() }, [7]).carried).toMatch(/no intended order/);
+    const dark = board([mine(1, 3), mine(4, 9), fogged(5), mine(6, 2, P)]);
+    expect(bombing({ kind: 'no-attack', with: P, scope: { territories: [5, 6] }, turns: 1 }, [5], [], dark).refused).toMatch(/covers and whose owner is not shown/);
+  });
+});
