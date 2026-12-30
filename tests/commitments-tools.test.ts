@@ -308,6 +308,128 @@ describe('warapp_send_chat commitments', () => {
     });
   });
 
+  // #1133: a pact goes out before the turn is committed, checked against the orders meant for it.
+  describe('`orders`: the turn the caller means to submit', () => {
+    const sendWith = (commitments: unknown[], orders: unknown[] | undefined, extra: Record<string, unknown> = {}) =>
+      h!.call('warapp_send_chat', { game_id: GAME, message: 'a message', to: 'Bob', commitments, ...(orders ? { orders } : {}), ...extra });
+    const calm = [{ kind: 'move', from: 159, to: 161, armies: 4 }];
+    const strike = [{ kind: 'move', from: 159, to: 158, armies: 4 }];
+    type Preview = { confirmToken: string; preview: { commitments: { checkedAgainst: string; ordersNotUsed?: string; carried: Array<{ carried: string }> } } };
+    const withSeat = async (territories: SyntheticTerritory[], seat: Record<string, unknown>) => {
+      const s = server(territories);
+      const g = game();
+      g.players = g.players.map((p, i) => (i === 0 ? { ...p, ...seat } : p));
+      h = await liveHarness({ feed: [g], pages: SIGNED_IN, warapp: s.warapp });
+      return s;
+    };
+
+    it('a proposal the default plan would break is sent before any commit, on orders that keep it; then a submit that breaks it warns', async () => {
+      const s = await start(striking);
+      const refused = textOf(await sendWith([{ kind: 'propose', player: 'Bob' }], undefined));
+      expect(refused).toMatch(/the planned move \d+ \(\d+ → 158\) attacks player/);
+      expect(refused).toMatch(/pass them as `orders`/);
+      const preview = payload<Preview>(await sendWith([{ kind: 'propose', player: 'Bob' }], calm));
+      expect(preview.preview.commitments.checkedAgainst).toMatch(/^the orders you passed, NOT submitted yet/);
+      expect(preview.preview.commitments.carried[0]!.carried).toMatch(/no intended order this turn attacks/);
+      const p = payload<{ outcome: string }>(await sendWith([{ kind: 'propose', player: 'Bob' }], calm, { confirmToken: preview.confirmToken }));
+      expect(p.outcome).toBe('accepted');
+      expect(s.sent).toEqual(['a message']);
+      expect((await ledger())?.agreements[0]).toMatchObject({ id: 'a1', status: 'proposed-by-me' });
+      const submit = JSON.stringify(payload(await h!.call('warapp_submit_turn', { game_id: GAME, orders: [{ kind: 'deploy', territory: 159, armies: 5 }, ...strike], income: 5 })));
+      expect(submit).toMatch(/proposed truce a1 to player \d+, still open: move 1 \(159 → 158\) attacks/);
+    });
+
+    it('an acceptance is carried the same way', async () => {
+      await start(striking);
+      payload(await h!.call('warapp_record_agreement', { game_id: GAME, player: 'Ann', with: 'Bob', status: 'proposed-by-them' }));
+      const preview = payload<Preview>(await sendWith([{ kind: 'accept', agreement: 'a1' }], calm));
+      payload(await sendWith([{ kind: 'accept', agreement: 'a1' }], calm, { confirmToken: preview.confirmToken }));
+      expect((await ledger())?.agreements[0]).toMatchObject({ id: 'a1', status: 'agreed' });
+    });
+
+    it('orders that attack the partner refuse the promise, and carry one to attack', async () => {
+      const s = await start(quiet);
+      for (const c of [{ kind: 'propose', player: 'Bob' }, { kind: 'no-attack', player: 'Bob', turns: 1 }]) {
+        const text = textOf(await sendWith([c], strike));
+        expect(text).toMatch(/The intended orders and the ledger do not carry this commitment .*the intended move 1 \(159 → 158\) attacks/);
+        expect(text).toMatch(/Change the `orders` you mean to submit/);
+      }
+      expect(payload<Preview>(await sendWith([{ kind: 'will-attack', player: 'Bob' }], strike)).preview.commitments.carried[0]!.carried).toMatch(/^the intended move 1/);
+      expect(payload<Preview>(await sendWith([{ kind: 'propose', player: 'Bob' }], [{ ...strike[0], mode: 'transfer-only' }])).confirmToken).toEqual(expect.any(String));
+      expect(s.sent).toEqual([]);
+    });
+
+    it('a Bomb on the partner is an attack; a card on no territory is not', async () => {
+      await start(quiet);
+      expect(textOf(await sendWith([{ kind: 'propose', player: 'Bob' }], [{ kind: 'card', card: 'Bomb', target: 158 }]))).toMatch(
+        /the intended Bomb hits territory 158, which the proposed truce covers/,
+      );
+      const guid = '11111111-2222-3333-4444-555555555555';
+      const other = [{ kind: 'card', card: 'Order Priority' }, { kind: 'card', card: guid, target: 158 }];
+      expect(payload<Preview>(await sendWith([{ kind: 'propose', player: 'Bob' }], other)).confirmToken).toEqual(expect.any(String));
+    });
+
+    it('orders that could not be submitted carry nothing', async () => {
+      const s = await start(quiet);
+      const c = [{ kind: 'propose', player: 'Bob' }];
+      expect(textOf(await sendWith(c, [{ kind: 'move', from: 158, to: 159, armies: 2 }]))).toMatch(/not yours at the start of this turn/);
+      expect(textOf(await sendWith(c, [{ kind: 'move', from: 159, to: 161, armies: 60 }]))).toMatch(/60/);
+      expect(s.sent).toEqual([]);
+    });
+
+    it('the approval holds only for the orders previewed', async () => {
+      const s = await start(quiet);
+      const c = [{ kind: 'will-attack', player: 'Bob' }];
+      const preview = payload<Preview>(await sendWith(c, strike));
+      await sendWith(c, [{ kind: 'move', from: 161, to: 158, armies: 2 }], { confirmToken: preview.confirmToken });
+      expect(s.sent).toEqual([]);
+    });
+
+    it('orders already submitted are what runs: `orders` is not used, and says so', async () => {
+      await withSeat(quiet, { hasCommittedOrders: 'True' });
+      await writeOrdersCache(h!.dataDir, GAME, Number(ANN.feed), TURN, { deploys: [], moves: [{ from: 159, to: 158, armies: 5 }] });
+      const text = textOf(await sendWith([{ kind: 'propose', player: 'Bob' }], calm));
+      expect(text).toMatch(/the submitted move 1 \(159 → 158\) attacks/);
+      expect(text).toMatch(/withdraw them \(warapp_uncommit_turn\)/);
+      const p = payload<Preview>(await sendWith([{ kind: 'will-attack', player: 'Bob' }], calm));
+      expect(p.preview.commitments).toMatchObject({ checkedAgainst: 'the orders already submitted', ordersNotUsed: expect.stringMatching(/already submitted/) });
+    });
+
+    it('committed elsewhere: refused; withdrawn elsewhere: the orders passed stand', async () => {
+      const s = await withSeat(quiet, { hasCommittedOrders: 'True' });
+      expect(textOf(await sendWith([{ kind: 'propose', player: 'Bob' }], calm))).toMatch(/already committed orders for turn 3 .*not through this server/);
+      await h!.harness.close();
+      await withSeat(quiet, { hasCommittedOrders: 'False' });
+      await writeOrdersCache(h!.dataDir, GAME, Number(ANN.feed), TURN, { deploys: [], moves: [{ from: 159, to: 158, armies: 5 }] });
+      expect(payload<Preview>(await sendWith([{ kind: 'propose', player: 'Bob' }], calm)).preview.commitments.checkedAgainst).toMatch(/^the orders you passed/);
+      expect(s.sent).toEqual([]);
+    });
+
+    it('without `commitments` there is nothing to check: refused', async () => {
+      const s = await start(quiet);
+      expect(textOf(await h!.call('warapp_send_chat', { game_id: GAME, message: 'a message', orders: calm }))).toMatch(/only read to check `commitments`/);
+      expect(s.sent).toEqual([]);
+    });
+
+    it('in a team game, a pact with an opponent is checked on them too', async () => {
+      const s = server(striking);
+      const teamed = game();
+      teamed.players = teamed.players.map((p, i) => ({ ...p, team: String([0, 1, 2][i]) }));
+      h = await liveHarness({ feed: [teamed], pages: SIGNED_IN, warapp: s.warapp });
+      expect(textOf(await sendWith([{ kind: 'propose', player: 'Bob' }], strike))).toMatch(/the intended move 1/);
+      expect(payload<Preview>(await sendWith([{ kind: 'propose', player: 'Bob' }], calm)).confirmToken).toEqual(expect.any(String));
+    });
+  });
+
+  it('the default plan checked applies the avoid list warapp_record_intel keeps, as warapp_plan_turn does', async () => {
+    await start(striking);
+    expect(textOf(await send([{ kind: 'propose', player: 'Bob' }]))).toMatch(/the planned move/);
+    payload(await h!.call('warapp_record_intel', { game_id: GAME, player: 'Ann', avoid_players: [{ player: 'Bob', reason: 'other' }], known_income: [{ player: 'Cat', income: 5 }] }));
+    expect((await plannedMoves()).some(([, to]) => to === 158)).toBe(false);
+    const preview = payload<{ preview: { commitments: { checkedAgainst: string } } }>(await send([{ kind: 'propose', player: 'Bob' }]));
+    expect(preview.preview.commitments.checkedAgainst).toMatch(/^the default plan made now/);
+  });
+
   it('a scope given as both territories and bonuses is refused as not sent', async () => {
     const s = await start(quiet);
     expect(textOf(await send([{ kind: 'no-attack', player: 'Bob', territories: [158], bonuses: [1], turns: 1 }]))).toMatch(

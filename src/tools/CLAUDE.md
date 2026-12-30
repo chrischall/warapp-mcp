@@ -731,7 +731,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **A message promises only what the plan does (B4, `src/analysis/commitments.ts`, pure; `src/tools/commitments.ts`).**
   `warapp_send_chat` takes `commitments` (no-attack, will-attack, notice, propose, accept), declared — the text is
   never parsed — and its plan step checks each against this turn's orders (`livePlanSetup` with `award: false` and the teams as resolved — unknown, no #275 tripwire, as in warapp_plan_turn —,
-  then `planTurn`; the orders this server submitted this turn, `readCachedOrders`, stand in when there are any)
+  with the stored intel applied as warapp_plan_turn applies it (`resolveIntel`: avoid lists, stated incomes), then `planTurn`;
+  the orders this server submitted this turn, `readCachedOrders`, stand in when there are any)
   and the ledger (`agreementChange`: the same rule `recordCommitments` re-applies after the send). One not
   carried refuses the send. A notice's `ends_turn` must be the turn the agreed notice gives (0 turns of notice:
   this turn — the truce ends with the message and this turn's attacks are free); an accept compares only
@@ -739,7 +740,14 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   whose owner is fogged conflicts (scope `all`: named as unchecked). A propose/accept/notice whose partner does
   not read the message (`audience`: private to another player, a game group without the partner, or the team channel with the partner off the team)
   is refused (D3: no truce changes unseen); a no-attack/will-attack binds no agreement and may go to anyone. The
-  preview's `checkedAgainst` names the default plan (no goal, focus, reserve, first mover or award). The submitted orders are `MyOrders.sent`
+  preview's `checkedAgainst` names the default plan (no goal, focus, reserve, first mover or award). **#1133, chat before the
+  commit:** `orders` (submit's own list, `turnOrdersArg`) are checked instead of the default plan when none are submitted
+  (source `intended`, `intendedOrders`): held to `validateTurn`'s move rules (the deploy total is left to the submit), their
+  Bomb targets count as attacks, and the moves are bound into the approval (`checkedMoves`). No plan is made and nothing is
+  submitted; a later submit that breaks the promise warns as below. Cached submitted orders win over `orders`
+  (`ordersNotUsed`), unless GameFeed says nothing is committed (withdrawn in the web client); orders committed elsewhere, or
+  `orders` with no `commitments`, are refused. The default plan is never re-planned around a truce the same message proposes:
+  warapp_plan_turn would not make that plan, so the caller states the orders. The submitted orders are `MyOrders.sent`
   (every move, Transfer Only flagged), not `moves`. With commitments the game is read with its map and the turn must be in play. Once
   the message is `confirmed` or `accepted` (war.app took it; `unconfirmed`/`unknown` record nothing and say so)
   they go into the ledger's `commitments` as mine (ids and turns only, at most 200), a propose/accept/notice

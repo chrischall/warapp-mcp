@@ -62,13 +62,14 @@ import {
   untrustedDescription,
   untrustedText,
 } from './common.js';
-import { checkMessageCommitments, commitmentsArg, COMMITMENTS_NOTE, DEFAULT_PLAN_CHECKED, type MessageCommitments } from './commitments.js';
+import { checkMessageCommitments, commitmentsArg, COMMITMENTS_NOTE, CHECKED_AGAINST, ORDERS_NOT_USED, type MessageCommitments } from './commitments.js';
 import { lookupMeta, mintMeta } from './hints.js';
 import { mapOf } from './map.js';
 import { recordCommitments, type CommitmentRecorded } from './relations.js';
 import { disclosureLead, sendDisclosures, type ChatSnapshot } from './chat-disclosure.js';
 import { requireApprovedAccount, type LiveContext } from './live-context.js';
 import { resolvePlayer } from './resolve.js';
+import { turnOrdersArg } from './turn.js';
 import { defineGatedWrite, requireMe, sendAndVerify } from './write-kit.js';
 import { CHAT_ADVICE_NOTE, CHAT_ADVICE_POINTER, chatAdviceContext, chatReader, senderNotes } from './chat-advice.js';
 import { withNotePointer, yourNotesField } from './player-note-hints.js';
@@ -1292,8 +1293,8 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         "Emoji go out unchanged. `newSince` lists other players' messages on this conversation not yet marked seen here, from " +
         'the same reply (no extra request), with a warning: read them before acting on the turn. ' +
         'Whatever the message promises must be declared in `commitments` (no-attack, will-attack, notice, propose, card-play, exception, ' +
-        'accept; the text is never read): each is checked against this turn\'s plan (re-planned in the call, or the ' +
-        'orders already submitted) and the agreement ledger, a commitment they do not carry refuses the send, and once ' +
+        'accept; the text is never read): each is checked against this turn\'s orders (those already submitted, else the `orders` you mean to submit, ' +
+        'else the default plan, re-planned in the call; so a pact can go out before the turn is committed) and the agreement ledger, a commitment they do not carry refuses the send, and once ' +
         'the message is confirmed or accepted they are recorded in the ledger as yours (a propose or accept creates or ' +
         'advances the agreement, a notice moves it to notice-by-me); warapp_submit_turn warns when later orders break one. ' +
         'An n-way truce (a pact "p<n>"): propose or accept with `players`, or accept/notice by its id — every party must read ' +
@@ -1369,6 +1370,13 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
               'instead of finding or creating one. war.app refuses it when you are not in that group.',
           ),
         commitments: commitmentsArg,
+        orders: turnOrdersArg
+          .optional()
+          .describe(
+            'With `commitments`, before the turn is committed: the whole turn\'s orders you mean to submit (the same list ' +
+              'warapp_submit_turn takes). The promises are checked against these instead of the default plan; nothing is ' +
+              'submitted, so submit them once the message is sent. Not used when orders are already in.',
+          ),
         automated: z
           .boolean()
           .optional()
@@ -1377,7 +1385,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
               'WARAPP_CHAT_AUTOMATION is on; default false (a send the owner asked for).',
           ),
       }),
-      async plan({ game_id, message, channel, to, group_name, group_id, commitments, automated, link_territories }) {
+      async plan({ game_id, message, channel, to, group_name, group_id, commitments, orders, automated, link_territories }) {
         // #415: an automated reply is refused with the gate off, before any request.
         const auto = automated === true;
         if (auto && (ctx.chatAutomation ?? chatAutomationMode(opts.env ?? process.env)) !== 'on') {
@@ -1419,6 +1427,11 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         // Read the game for every message (#130): one GameFeed does not know is refused here. Its
         // settings say whether private messages are allowed. Commitments are checked on a plan: the map too.
         const promises = commitments?.length ? commitments : undefined;
+        if (orders !== undefined && !promises) {
+          throw new McpToolError('`orders` are only read to check `commitments`, and this message declares none: nothing was sent.', {
+            hint: 'Declare what the message promises in `commitments`, or drop `orders`. To submit a turn, use warapp_submit_turn.',
+          });
+        }
         // Territory and bonus links resolve against the map (src/chat-links.ts); a message with none goes as written.
         // #995 (owner decision 2026-12-09): names are linked by default, leniently (a shared name stays plain, warned);
         // `true` links strictly, `false` links only the markers.
@@ -1548,7 +1561,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
                 : kind === 'team'
                   ? { kind: 'team', team: chatChannel }
                   : { kind: 'public' };
-          promised = await checkMessageCommitments(ctx, game, seat, promises, audience, teamsKnown);
+          promised = await checkMessageCommitments(ctx, game, seat, promises, audience, teamsKnown, orders);
         }
         // #833: who reads it besides me (GameFeed ids), and what it would disclose to them (warnings only).
         const readers: 'public' | number[] =
@@ -1596,7 +1609,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
               ...(group
                 ? { group: group.id ?? null, createGroup: group.id === undefined ? { name: group.name, members: group.members } : null }
                 : {}),
-              ...(promised ? { commitments: promised.commitments } : {}),
+              ...(promised ? { commitments: promised.commitments, ...(promised.moves ? { checkedMoves: promised.moves } : {}) } : {}),
             },
             willSend: {
               game: gameId,
@@ -1658,7 +1671,8 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
                 ? {
                     commitments: {
                       turn: promised.turn,
-                      checkedAgainst: promised.source === 'plan' ? DEFAULT_PLAN_CHECKED : 'the orders already submitted',
+                      checkedAgainst: CHECKED_AGAINST[promised.source],
+                      ...(promised.ordersNotUsed ? { ordersNotUsed: ORDERS_NOT_USED } : {}),
                       carried: promised.checks.map((c) => ({ kind: c.kind, carried: c.carried })),
                       note: COMMITMENTS_NOTE,
                     },
