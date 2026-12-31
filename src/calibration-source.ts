@@ -20,7 +20,7 @@ import { playerRecordSalt } from './player-record-store.js';
 import { gamesDir, loadReplay } from './replay.js';
 import { readCachedOrders } from './trend.js';
 import { buildGraph } from './analysis/graph.js';
-import { fogView } from './analysis/fog-view.js';
+import { cardVision, fogView, type VisionPlay } from './analysis/fog-view.js';
 import { fogBoards, readFogHistory, wallMultipliers } from './fog-history.js';
 import { exactBoards, ordersOfSent, readDecisionLog, type LoggedSent } from './decision-log.js';
 export { ordersOfSent };
@@ -59,21 +59,41 @@ export interface CalibrationInput {
 
 /** #722: my card plays by the turn played, and the turns whose card plays were recorded. */
 export interface MyCardPlays {
-  plays: { turn: number; card: string }[];
+  /** With the target when it was recorded, for what a vision card shows (`cardVision`). */
+  plays: VisionPlay[];
   turns: number[];
 }
 
-/** #722: my card plays from the board cache's orders, and from the decision log's sent orders on a turn the cache lacks. Pure. */
+/** #722: my card plays from the board cache's orders, and from the decision log's sent orders on a turn the cache lacks (or where it kept no target). Pure. */
 export function myCardPlaysOf(
-  cached: ReadonlyMap<number, { cards?: readonly { card: string }[] }>,
-  logged: ReadonlyMap<number, { sent?: { cards?: readonly { card: string }[] } }>,
+  cached: ReadonlyMap<number, { cards?: readonly PlayedCard[] }>,
+  logged: ReadonlyMap<number, { sent?: { cards?: readonly PlayedCard[] } }>,
 ): MyCardPlays {
-  const byTurn = new Map<number, string[]>();
-  for (const [turn, o] of cached) if (o.cards) byTurn.set(turn, o.cards.map((c) => c.card));
-  for (const [turn, l] of logged) if (!byTurn.has(turn) && l.sent?.cards) byTurn.set(turn, l.sent.cards.map((c) => c.card));
+  const byTurn = new Map<number, readonly PlayedCard[]>();
+  for (const [turn, o] of cached) {
+    if (!o.cards) continue;
+    const left = [...(logged.get(turn)?.sent?.cards ?? [])];
+    byTurn.set(
+      turn,
+      o.cards.map((c) => {
+        const at = left.findIndex((l) => l.card === c.card);
+        const [same] = at < 0 ? [] : left.splice(at, 1);
+        return same && c.target === undefined && c.player === undefined && c.bonus === undefined ? same : c;
+      }),
+    );
+  }
+  for (const [turn, l] of logged) if (!byTurn.has(turn) && l.sent?.cards) byTurn.set(turn, l.sent.cards);
   const turns = [...byTurn.keys()].sort((a, b) => a - b);
-  return { plays: turns.flatMap((turn) => byTurn.get(turn)!.map((card) => ({ turn, card }))), turns };
+  const play = (turn: number, { card, target, player, bonus }: PlayedCard): VisionPlay => ({
+    turn,
+    card,
+    ...(target !== undefined ? { target } : {}),
+    ...(player !== undefined ? { player } : {}),
+    ...(bonus !== undefined ? { bonus } : {}),
+  });
+  return { plays: turns.flatMap((turn) => byTurn.get(turn)!.map((c) => play(turn, c))), turns };
 }
+type PlayedCard = Omit<VisionPlay, 'turn'>;
 
 /** #568: where a game's boards came from. */
 export type BoardsBasis = 'cache' | 'cache+capture' | 'capture' | 'rebuilt' | 'none';
@@ -88,6 +108,8 @@ export function boardsFor(input: {
   history: RecordHistory;
   map: GameMap;
   fog: string | undefined;
+  /** #722: my card plays and the settings their durations are read from, for what they show on a rebuilt board. */
+  vision?: { plays: readonly VisionPlay[]; settings: Pick<GameSettings, 'raw'> };
 }): { cached: TurnBoard[]; boards: BoardsBasis; capturedTurns: number } {
   const have = new Set(input.cached.map((b) => b.turn));
   const lastTruth = Math.max(-1, ...input.history.boards.map((b) => b.turn));
@@ -110,7 +132,11 @@ export function boardsFor(input: {
   const allies = new Set(
     input.history.players.filter((p) => p.id !== input.history.me && typeof me?.team === 'number' && me.team >= 0 && p.team === me.team).map((p) => p.id),
   );
-  const cached = input.history.boards.map((b) => withOrders(b.turn + 1, fogView(graph, b.board, input.history.me, input.fog, allies)));
+  const cached = input.history.boards.map((b) => {
+    const turn = b.turn + 1;
+    const cards = input.vision && cardVision({ graph, ...input.vision, players: input.history.players, turn });
+    return withOrders(turn, fogView(graph, b.board, input.history.me, input.fog, allies, cards));
+  });
   return { cached, boards: 'rebuilt', capturedTurns: 0 };
 }
 
@@ -306,6 +332,7 @@ export async function* calibrationSourceStream(dir: string, counts: Pick<Calibra
     const gameId = fromReplay ? replay!.game.id : recovered?.gameId;
     // #568: the fogged view captured while the game was played (real ids: only with the settings record's players).
     const fog = fromReplay && replay!.playerId === history.me ? await readFogHistory(dir, replay!.game.id, replay!.playerId!) : undefined;
+    const myCards = mine ? myCardPlaysOf(replay!.orders, logged) : { plays: [], turns: [] };
     const { cached: own, boards, capturedTurns } = boardsFor({
       cached: seenCached,
       // The capture's replay restarts from a logged board after a turn it did not ask (GetTurns is asked only for gaps).
@@ -313,6 +340,7 @@ export async function* calibrationSourceStream(dir: string, counts: Pick<Calibra
       history,
       map,
       fog: settings.fog,
+      vision: { plays: myCards.plays, settings },
     });
     // #1079: as the live tracker reads them, whichever source a turn's board came from.
     const cached = withSeenDeploys(own, seenDeploys);
@@ -328,7 +356,6 @@ export async function* calibrationSourceStream(dir: string, counts: Pick<Calibra
       failedAttackTurns: [...new Set((rec.failedAttacks ?? []).map((f) => f.turn))].sort((a, b) => a - b),
       sentTurns: [...new Set(sentTurns)].sort((a, b) => a - b),
     };
-    const myCards = mine ? myCardPlaysOf(replay!.orders, logged) : { plays: [], turns: [] };
     yield { source: fromReplay ? 'settings-record' : 'record-only', history, settings, map, cached, boards, capturedTurns, loggedTurns, opening, myCards };
   }
   // A settings record whose game has no record: its pass has not run (or the record was pruned).

@@ -360,18 +360,18 @@ describe('fogViewCheck (#722): the rebuilt view against the boards seen, by fog 
     );
     // What I saw: the whole board each turn (more than Foggy shows: territories 3 and 4 are past my neighbour 2).
     for (const turn of [1, 2, 3]) await writeBoardCache(dir, 901, ANN, turn, whole(turn - 1));
-    await writeOrdersCache(dir, 901, ANN, 1, { deploys: [{ territoryId: 1, armies: 5 }], moves: [], cards: [{ card: 'Spy' }] });
+    await writeOrdersCache(dir, 901, ANN, 1, { deploys: [{ territoryId: 1, armies: 5 }], moves: [], cards: [{ card: 'Spy', player: Number(String(BOB).slice(2, -2)) }] });
     const src = await calibrationSources(dir);
-    expect(src.inputs[0]!.myCards).toEqual({ plays: [{ turn: 1, card: 'Spy' }], turns: [1] });
+    expect(src.inputs[0]!.myCards).toEqual({ plays: [{ turn: 1, card: 'Spy', player: Number(String(BOB).slice(2, -2)) }], turns: [1] });
     const r = await calibrationHarness(dir, { turns: 1 });
     expect(r.counts.scored).toBe(1);
     const c = r.fogViewCheck;
-    expect(c.all).toMatchObject({ games: 1, turns: 3, territories: 12, visible: 12, mismatches: { shownButHidden: 0, hiddenButShown: 6, owner: 0, armies: 0 } });
+    expect(c.all).toMatchObject({ games: 1, turns: 3, territories: 12, visible: 12, mismatches: { shownButHidden: 0, hiddenButShown: 4, owner: 0, armies: 0 } });
     expect(c.all.examples[0]).toEqual({ game: 1, turn: 1, territory: 3, kind: 'hiddenButShown' });
     expect(Object.keys(c.byFog)).toEqual(['Foggy']);
     expect(c.byVision.played).toMatchObject({ games: 1, turns: 3 });
-    // The Spy played on turn 1 shows on board 2.
-    expect(c.visionEffect.inEffect).toMatchObject({ turns: 1, mismatches: { hiddenButShown: 2 } });
+    // The Spy played on turn 1 shows Bob's two territories on board 2, and the rebuilt view has them too.
+    expect(c.visionEffect.inEffect).toMatchObject({ turns: 1, mismatches: { hiddenButShown: 0 } });
     expect(c.visionEffect.outside).toMatchObject({ turns: 2, mismatches: { hiddenButShown: 4 } });
     expect(c.visionPlays).toEqual([{ game: 1, turn: 1, card: 'Spy' }]);
     expect(c.byTeam.solo).toMatchObject({ games: 1 });
@@ -420,5 +420,16 @@ describe('fogViewCheck (#722): the rebuilt view against the boards seen, by fog 
       ],
       turns: [2, 4],
     });
+  });
+
+  it('myCardPlaysOf: a target the cache did not keep comes from the log, one play each', async () => {
+    const { myCardPlaysOf } = await import('../src/calibration-source.js');
+    const cached = new Map([[2, { cards: [{ card: 'Spy' }, { card: 'Spy' }, { card: 'Reconnaissance', target: 9 }] }]]);
+    const logged = new Map([[2, { sent: { cards: [{ card: 'Spy', cardId: 'a', player: 5 }, { card: 'Spy', cardId: 'b', player: 6 }, { card: 'Reconnaissance', cardId: 'c', target: 8 }] } }]]);
+    expect(myCardPlaysOf(cached, logged).plays).toEqual([
+      { turn: 2, card: 'Spy', player: 5 },
+      { turn: 2, card: 'Spy', player: 6 },
+      { turn: 2, card: 'Reconnaissance', target: 9 },
+    ]);
   });
 });
