@@ -442,7 +442,9 @@ describe('myOrdersOf: what opponent tracking reads of my sent turn (#165)', () =
       { kind: 'discard', cardId: 'd' },
       { kind: 'deploy', territoryId: 1, armies: 3 },
     ]);
-    expect(r.cards).toEqual([{ card: 'Airlift', from: 1, to: 3, armies: 4 }, { card: 'Gift', target: 2 }, { card: 'Reinforcement' }]);
+    expect(r.cards).toEqual([{ card: 'Airlift', from: 1, to: 3, armies: 4 }, { card: 'Gift', target: 2, player: 7 }, { card: 'Reinforcement' }]);
+    // #722: a vision card's target, for what it shows.
+    expect(myOrdersOf([{ kind: 'card', card: 'Spy', cardId: 'e', player: 7 }, { kind: 'card', card: 'Surveillance', cardId: 'f', bonus: 11 }]).cards).toEqual([{ card: 'Spy', player: 7 }, { card: 'Surveillance', bonus: 11 }]);
     expect(myOrdersOf([{ kind: 'deploy', territoryId: 1, armies: 3 }]).cards).toEqual([]);
   });
 });

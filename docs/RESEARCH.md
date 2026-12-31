@@ -104,6 +104,13 @@ and read what it writes after the auth; its caller shows where each argument com
   the local data copy (13 seen games, 124 turns, 61,096 territories, 17,456 shown whole): every game Foggy, no vision
   card in play, no mods, one team game (8 turns); no visibility, owner or army difference; 10 `armiesUnread` (one
   game's commander territory, whose count an older record did not read). The settings #722 asks about are not in it.
+  **2026-12-31, on games in play (no finished game needed):** what a logged board shows beyond my land, its neighbours and
+  my teammates' is what a card showed. 80 Foggy games (1,168 boards, 173,360 territories in view) and 5 LightFog games (90
+  boards) had nothing beyond the rule and nothing missing. Reconnaissance (14 plays, 3 games) showed exactly its
+  territory and the neighbours; Spy (3 plays, 3 games) only the player's own territories, not those beside them; each on
+  the one board after the turn played (every card lasted 1 turn). A teammate's Spy shows its target's land to me too.
+  `cardVision` models my own plays. Still unseen: a card lasting 2 turns or more, my own Surveillance, ModerateFog,
+  VeryFoggy, ExtremeFog, vision mods.
 - **Opening losses (#506), harness of 2026-11-30.** Current era (12 games): I lost land to a player in turns 1–4 in 5,
   the winner in 4; territories lost 22 against 5, mostly in FFAs. Pre-tool era: 15 of 36 against 7. Still short of
   the ~10 more current-era games #506 asks for.

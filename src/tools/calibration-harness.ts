@@ -231,7 +231,7 @@ export async function calibrationHarness(dir: string, opts: HarnessOptions = {})
     const agg = aggregateEstimates(samples);
     // #568: a game this server saw is scored again on boards rebuilt from its history, to measure the rebuilt view.
     if (input.boards !== 'rebuilt' && input.boards !== 'none' && samples.length) {
-      const again = boardsFor({ cached: [], captured: [], history: h, map, fog: settings.fog });
+      const again = boardsFor({ cached: [], captured: [], history: h, map, fog: settings.fog, vision: { plays: input.myCards.plays, settings } });
       // #722: the rebuilt view against the boards seen, territory by territory (counts only; no board is kept).
       const fogInfo = fogGameInfo({ game: place, settings, me, players: h.players, plays: input.myCards.plays, cardTurns: input.myCards.turns, seenTurns: cached.map((b) => b.turn) });
       fogCheck.add(fogInfo, cached, again.cached);

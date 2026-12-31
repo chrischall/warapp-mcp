@@ -494,6 +494,8 @@ function ordersOf(o: unknown): MyOrders | undefined {
               ...(isNum(c.from) ? { from: c.from } : {}),
               ...(isNum(c.to) ? { to: c.to } : {}),
               ...(isNum(c.target) ? { target: c.target } : {}),
+              ...(isNum(c.player) ? { player: c.player } : {}),
+              ...(isNum(c.bonus) ? { bonus: c.bonus } : {}),
               ...(isNum(c.armies) ? { armies: c.armies } : {}),
             })),
         }

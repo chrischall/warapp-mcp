@@ -6,6 +6,7 @@
 // Report only: nothing reads it, fogView is unchanged. Name-free: games by their place in the harness run. Pure.
 import type { BoardState, TerritoryState } from '../board.js';
 import type { GameSettings } from '../normalize.js';
+import { cardDuration, visionWindow } from './fog-view.js';
 import { ownerShown } from './plan/observe.js';
 
 /**
@@ -78,16 +79,7 @@ export interface FogGameInfo {
   mods: 'none' | 'present' | 'unknown';
 }
 
-/** The boards a vision card played on `turn` shows on: the next `duration` turns (1 when the settings give none). */
-export function visionWindow(turn: number, duration: number | undefined): number[] {
-  return Array.from({ length: duration ?? 1 }, (_, i) => turn + 1 + i);
-}
-
-const durationOf = (settings: GameSettings, card: string): number | undefined => {
-  const raw = settings.raw?.[`${card}Card`];
-  const d = typeof raw === 'object' && raw !== null ? Number((raw as Record<string, unknown>).Duration) : Number.NaN;
-  return Number.isInteger(d) && d >= 1 ? d : undefined;
-};
+export { visionWindow };
 
 /**
  * A game's buckets: its fog setting, my vision cards (`plays`: my card plays by turn played; `cardTurns`: the turns
@@ -117,7 +109,7 @@ export function fogGameInfo(input: {
         : input.seenTurns.every((turn) => recorded.has(turn))
           ? 'notPlayed'
           : 'unrecorded';
-  const visionTurns = [...new Set(visionPlays.flatMap((p) => visionWindow(p.turn, durationOf(settings, p.card))))].sort((a, b) => a - b);
+  const visionTurns = [...new Set(visionPlays.flatMap((p) => visionWindow(p.turn, cardDuration(settings, p.card))))].sort((a, b) => a - b);
   const mine = input.players.find((p) => p.id === input.me)?.team;
   const team = typeof mine === 'number' && mine >= 0 && input.players.some((p) => p.id !== input.me && p.team === mine) ? 'team' : 'solo';
   const mods = settings.mods === undefined ? (read ? 'none' : 'unknown') : settings.mods === 0 ? 'none' : 'present';

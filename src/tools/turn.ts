@@ -1589,6 +1589,8 @@ export function myOrdersOf(orders: readonly TurnOrder[]): MyOrders {
               ...(o.from !== undefined ? { from: o.from } : {}),
               ...(o.to !== undefined ? { to: o.to } : {}),
               ...(o.target !== undefined ? { target: o.target } : {}),
+              ...(o.player !== undefined ? { player: o.player } : {}),
+              ...(o.bonus !== undefined ? { bonus: o.bonus } : {}),
               // #665: the truce watch counts what an Airlift took out of or landed on a territory.
               ...(o.card === 'Airlift' && o.armies !== undefined ? { armies: o.armies } : {}),
             },

@@ -2370,8 +2370,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   updates, deploys and board-changing card plays, by in-game id; 0600, atomic, at most 200 games). Only while the game
   is played: war.app lifts the fog at its end. `fogBoards` replays them into every turn's board (live 2026-12-01: equal to
   war.app's board on 4 games in play). Simple: a finished game with no board of its own is seen through the fog rule from
-  its whole history (`fogView`, `src/analysis/fog-view.ts`: by GameFeed's fog setting, `Foggy` when absent; card vision
-  and mods not modelled). The harness (`boardsFor`, `src/calibration-source.ts`) fills the turns the board cache lacks from
+  its whole history (`fogView`, `src/analysis/fog-view.ts`: by GameFeed's fog setting, `Foggy` when absent; my own vision
+  cards shown by `cardVision` where the play's target was recorded; a teammate's cards and mods not modelled). The harness (`boardsFor`, `src/calibration-source.ts`) fills the turns the board cache lacks from
   the captured view and rebuilds only a game with neither; `counts.boards` says which, and the rebuilt games' figures are
   kept apart (`calibrationRebuilt`) so the approximation never moves the figures read from boards this server saw.
   **#722: `fogViewCheck` (report only, `src/analysis/fog-view-check.ts`)** compares, on every scored seen game, each
