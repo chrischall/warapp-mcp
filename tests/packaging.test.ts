@@ -825,7 +825,7 @@ describe('packaging for the decision log (#412)', () => {
     expect(section).toContain('WARAPP_DECISION_LOG=off');
     expect(section).toContain('WARAPP_DECISION_LOG=full');
     expect(section).toContain(String(MAX_DECISION_GAMES));
-    expect(section).toContain('500 MB');
+    expect(section).toContain('64 MB');
     expect(section).toContain('scripts/replay-decisions.mjs');
     expect(section).toContain('decisions/<gameId>.json');
   });

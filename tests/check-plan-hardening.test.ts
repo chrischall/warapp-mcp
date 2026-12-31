@@ -2,7 +2,7 @@
 // submit (saved only once the orders are sent), and a submit the pending store could not keep says plainly how to
 // confirm it. `override_reason` / `override_by` ride along the same way (logged once the orders are sent).
 // Synthetic fixtures only.
-import { readFileSync } from 'node:fs';
+import { storedText } from './stored-text.js';
 import { processPendingCalls } from '@chrischall/mcp-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decisionLogPath, readDecisionLog } from '../src/decision-log.js';
@@ -90,7 +90,7 @@ describe('override_reason and override_by on prepare_submit', () => {
     expect(s.sent).toHaveLength(1);
     const e = (await readDecisionLog(dir, GAME))!.turns['3']!;
     expect(e.override).toEqual({ by: 'agent', reason: `Player ${BOB.feed} looks weak; stack 159.` });
-    expect(readFileSync(decisionLogPath(dir, GAME), 'utf8')).not.toMatch(/\bBob\b/);
+    expect(storedText(decisionLogPath(dir, GAME))).not.toMatch(/\bBob\b/);
   });
 
   it.each([

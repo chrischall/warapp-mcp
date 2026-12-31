@@ -31,6 +31,7 @@ import { chmod, link, lstat, mkdir, readdir, readFile, rename, unlink, writeFile
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { decisionLogOwner } from './decision-log.js';
+import { readStoredText, unpackBytes } from './packed-file.js';
 import { withPathLock } from './path-lock.js';
 import { finishedGameKey } from './player-record-store.js';
 import { isRecord } from './scalars.js';
@@ -175,7 +176,7 @@ async function listDir(dir: string): Promise<string[]> {
 
 async function readJson(path: string): Promise<unknown> {
   try {
-    return JSON.parse(await readFile(path, 'utf8'));
+    return JSON.parse(await readStoredText(path));
   } catch {
     return undefined;
   }
@@ -300,7 +301,8 @@ export async function collectExport(
       if (st) decisions.push({ path: p, size: st.size, mtimeMs: st.mtimeMs });
       continue;
     }
-    const bytes = await readFile(join(dir, p));
+    // The bundle always carries plain JSON, whatever this server stores packed.
+    const bytes = unpackBytes(await readFile(join(dir, p)));
     files.push({ path: p, bytes, store: rule.store, sha256: sha256(bytes) });
   }
   const budget = opts.decisionBytes ?? MAX_EXPORT_DECISION_BYTES;
@@ -308,7 +310,7 @@ export async function collectExport(
   let decisionLogs = 0;
   decisions.sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
   for (const [i, d] of decisions.entries()) {
-    const bytes = used + d.size <= budget ? await readFile(join(dir, d.path)) : undefined;
+    const bytes = used + d.size <= budget ? unpackBytes(await readFile(join(dir, d.path))) : undefined;
     // Past the share (or grown past it since): this one and every older one stay home.
     if (!bytes || used + bytes.length > budget) {
       decisionLogs = decisions.length - i;
@@ -498,7 +500,7 @@ async function saltState(dir: string, bundle: StateBundle): Promise<SaltState> {
 }
 
 async function onDisk(path: string): Promise<Buffer | undefined> {
-  return readFile(path).catch(() => undefined);
+  return readFile(path).then(unpackBytes).catch(() => undefined);
 }
 
 /** What an import of `bundle` into `dir` would do, for `signedIn` (the signed-in account). Writes nothing. */

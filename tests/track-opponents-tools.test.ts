@@ -1,5 +1,6 @@
 // warapp_track_opponents (S3): the per-opponent report over my cached board history, and
 // warapp_plan_turn using the tracked income once an opponent has two observed turns.
+import { storedText } from './stored-text.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -153,7 +154,7 @@ describe('warapp_track_opponents', () => {
     expect(bob.income.coverage).toMatchObject({ turns: [3, 4] });
     expect(bob.unexplainedArmies).toBe(0);
     expect(bob.notes.join(' ')).toMatch(/its visible base \+ bonuses, observed 5–5 over turns 3–4/);
-    const cached = JSON.parse(readFileSync(join(dir, 'boards', `${GAME}.json`), 'utf8')) as { turns: object };
+    const cached = JSON.parse(storedText(join(dir, 'boards', `${GAME}.json`))) as { turns: object };
     expect(Object.keys(cached.turns)).toEqual(['3', '4', '5']);
     expect((await readGameRecord(dir, GAME))?.numberOfTurns).toBe(4);
   });

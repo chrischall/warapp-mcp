@@ -1,7 +1,8 @@
 // The decision log at the end of a game (#412 task 3): the truth and accuracy written for every turn,
 // compaction that drops only uninteresting turns' replay input (no-gaps rule (b)), and the prune that
 // runs after writes. Synthetic ids only.
-import { mkdtemp, readFile, rm, utimes } from 'node:fs/promises';
+import { storedText } from './stored-text.js';
+import { mkdtemp, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -137,7 +138,7 @@ describe('compaction (#412 task 3, no-gaps rule (b))', () => {
     log.turns['13'] = { truth: { board: 12, mine: { income: 5, armies: 4, territories: 1 }, opponents: [] } };
     expect(await write(log)).toBe(true);
     expect(await compactDecisionLog(dir, GAME, ME, { mode: 'on' })).toBe(true);
-    const once = await readFile(decisionLogPath(dir, GAME), 'utf8');
+    const once = storedText(decisionLogPath(dir, GAME));
     const c = (await readDecisionLog(dir, GAME))!;
     expect(c.status).toBe('compacted');
     for (const k of Object.keys(log.turns)) {
@@ -149,7 +150,7 @@ describe('compaction (#412 task 3, no-gaps rule (b))', () => {
     expect(c.turns['1']!.input).toBeDefined();
     // Again: nothing to drop, nothing written.
     expect(await compactDecisionLog(dir, GAME, ME, { mode: 'on' })).toBe(false);
-    expect(await readFile(decisionLogPath(dir, GAME), 'utf8')).toBe(once);
+    expect(storedText(decisionLogPath(dir, GAME))).toBe(once);
   });
 
   it('keeps everything under WARAPP_DECISION_LOG=full (marked finished), writes nothing when off, and starts no log', async () => {
@@ -196,9 +197,9 @@ describe('end-of-game truth in the log (#412 task 3)', () => {
   it('is idempotent: running it again replaces what it wrote', async () => {
     await write(logOf({ 2: decided(2) }));
     await recordTruth(dir, GAME, ME, () => result([1, 2, 3]), { mode: 'on' });
-    const once = await readFile(decisionLogPath(dir, GAME), 'utf8');
+    const once = storedText(decisionLogPath(dir, GAME));
     await recordTruth(dir, GAME, ME, () => result([1, 2, 3]), { mode: 'on' });
-    expect(await readFile(decisionLogPath(dir, GAME), 'utf8')).toBe(once);
+    expect(storedText(decisionLogPath(dir, GAME))).toBe(once);
     // A narrower truth drops the truth-only entries it no longer covers.
     await recordTruth(dir, GAME, ME, () => result([2]), { mode: 'on' });
     expect(Object.keys((await readDecisionLog(dir, GAME))!.turns)).toEqual(['2']);
@@ -231,7 +232,7 @@ describe('end-of-game truth in the log (#412 task 3)', () => {
     });
     expect(await recordTruth(dir, GAME, ME, echo, { mode: 'on' })).toBe(true);
     expect(await compactDecisionLog(dir, GAME, ME, { mode: 'on' })).toBe(true);
-    const once = await readFile(decisionLogPath(dir, GAME), 'utf8');
+    const once = storedText(decisionLogPath(dir, GAME));
     const c = (await readDecisionLog(dir, GAME))!;
     expect(c.turns['6']!.input).toBeUndefined();
     expect(c.turns['6']!.decision!.income).toBe(7);
@@ -239,7 +240,7 @@ describe('end-of-game truth in the log (#412 task 3)', () => {
     // The pass again on the compacted log: the same file.
     await recordTruth(dir, GAME, ME, echo, { mode: 'on' });
     expect(await compactDecisionLog(dir, GAME, ME, { mode: 'on' })).toBe(false);
-    expect(await readFile(decisionLogPath(dir, GAME), 'utf8')).toBe(once);
+    expect(storedText(decisionLogPath(dir, GAME))).toBe(once);
   });
 
   it('starts no log for a game played without one (nor fills a truth-only one), and keeps a compacted log compacted', async () => {

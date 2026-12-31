@@ -1,6 +1,6 @@
 // #415 task 4b: chat can block a turn — warapp_submit_turn and warapp_plan_turn under WARAPP_CHAT_BLOCKS_TURN
 // (off by default). Synthetic names only.
-import { readFileSync } from 'node:fs';
+import { storedText } from './stored-text.js';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
@@ -149,7 +149,7 @@ describe('warapp_submit_turn and unread chat (#415 task 4b)', () => {
     expect(r.outcome).toBe('confirmed');
     expect(r.chatReviewed).toEqual({ blocks: [{ case: 'threat', intent: 'threat', from: Number(BOB.feed), messageIds: [TIME] }] });
     expect(s.sent).toHaveLength(1);
-    const log = readFileSync(join(h.dataDir, 'decisions', `${GAME}.json`), 'utf8');
+    const log = storedText(join(h.dataDir, 'decisions', `${GAME}.json`));
     expect(JSON.parse(log).turns['3'].chat).toEqual([
       { time: TIME, turn: 2, from: Number(BOB.feed), channel: 'unknown', toMe: false, intents: ['threat'], confidence: 'high', blocks: true },
     ]);
@@ -178,7 +178,7 @@ describe('warapp_plan_turn reports the chat blocks (#415 task 4b)', () => {
       const p = payload<Record<string, unknown> & { chat?: Record<string, unknown> }>(await h.call('warapp_plan_turn', { structured: false, game_id: GAME }));
       const log = (() => {
         try {
-          return readFileSync(join(h!.dataDir, 'decisions', `${GAME}.json`), 'utf8');
+          return storedText(join(h!.dataDir, 'decisions', `${GAME}.json`));
         } catch {
           return '';
         }

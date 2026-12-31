@@ -33,6 +33,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Bonus, DistributionMode, GameMap, Territory } from './normalize.js';
+import { readStoredText, writePackedJson } from './packed-file.js';
 import { withPathLock } from './path-lock.js';
 import { isInt, isIntArray, isRecord } from './scalars.js';
 
@@ -92,6 +93,8 @@ export interface UpdateJsonOptions {
    * (the call returns `undefined`). Without it, such a file reads as absent and the change replaces it.
    */
   keepUnreadable?: boolean;
+  /** Stored packed (src/packed-file.ts), for the big per-game files. A packed file is read either way. */
+  packed?: boolean;
 }
 
 /**
@@ -112,14 +115,15 @@ export async function updateJson<T>(
   return withPathLock(path, async () => {
     let current: unknown;
     try {
-      current = JSON.parse(await readFile(path, 'utf8'));
+      current = JSON.parse(await readStoredText(path));
     } catch (e) {
       if (opts.keepUnreadable && (e as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
       current = undefined;
     }
     const next = await mutate(current);
     if (next === undefined) return undefined;
-    await writeJsonAtomic(path, folder, next);
+    if (opts.packed) await writePackedJson(path, next);
+    else await writeJsonAtomic(path, folder, next);
     return next;
   });
 }
