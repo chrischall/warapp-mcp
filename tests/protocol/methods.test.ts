@@ -117,8 +117,8 @@ describe('CreateGameGroup params (UNVERIFIED live, from the client serializer)',
   };
 
   it('game id, name, colour, then the members other than me as a present int32 list', () => {
-    expect(Method.CreateGameGroup).toBe(358);
-    expect(methodName(358)).toBe('CreateGameGroup');
+    expect(Method.CreateGameGroup).toBe(362);
+    expect(methodName(362)).toBe('CreateGameGroup');
     const w = new Writer();
     writeCreateGameGroupParams(w, { gameId: 5, name: 'Talks', members: [7, 300] });
     expect(toHex(w.bytes())).toBe('05000000' + str('Talks') + toHex(new Writer().int32(GAME_GROUP_COLOUR).bytes()) + '01' + '02000000' + '07000000' + '2C010000');
@@ -1115,9 +1115,9 @@ describe('AcceptGame (method 62): accepting an invitation (#633)', () => {
 });
 
 describe('SetReaction params (#634; the bundle writer, UNVERIFIED live)', () => {
-  it('is method 287', () => {
-    expect(Method.SetReaction).toBe(289);
-    expect(methodName(289)).toBe('SetReaction');
+  it('is method 293', () => {
+    expect(Method.SetReaction).toBe(293);
+    expect(methodName(293)).toBe('SetReaction');
   });
 
   it('target 0 (a game message), the message id as text, int32 0, the kind byte, then the add flag (golden)', () => {
@@ -1133,21 +1133,21 @@ describe('SetReaction params (#634; the bundle writer, UNVERIFIED live)', () => 
   });
 });
 
-describe('the ladder methods (161–167, 335), #637', () => {
+describe('the ladder methods (164–170, 339), #637', () => {
   it('have the client method-table ids; seasons, the standings and the games list take no auth block', async () => {
     const { Method, methodName } = await import('../../src/protocol/methods.js');
     const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
     expect(Method).toMatchObject({
-      JoinLadder: 161,
-      LeaveLadder: 162,
-      GetLadderSeasons: 163,
-      GetLadderSeason: 164,
-      GetLadderPlayers: 165,
-      GetLadderGames: 166,
-      GetLadderPlayer: 167,
-      GetLadderStats: 335,
+      JoinLadder: 164,
+      LeaveLadder: 165,
+      GetLadderSeasons: 166,
+      GetLadderSeason: 167,
+      GetLadderPlayers: 168,
+      GetLadderGames: 169,
+      GetLadderPlayer: 170,
+      GetLadderStats: 339,
     });
-    expect(methodName(167)).toBe('GetLadderPlayer');
+    expect(methodName(170)).toBe('GetLadderPlayer');
     for (const m of [Method.GetLadderSeasons, Method.GetLadderPlayers, Method.GetLadderGames]) expect(methodTakesAuth(m), String(m)).toBe(false);
     for (const m of [Method.JoinLadder, Method.LeaveLadder, Method.GetLadderSeason, Method.GetLadderPlayer, Method.GetLadderStats]) {
       expect(methodTakesAuth(m), String(m)).toBe(true);
@@ -1183,12 +1183,12 @@ describe('the ladder methods (161–167, 335), #637', () => {
 });
 });
 
-describe('GetGameByInviteCode (method 297): reading a game by invite code (#633)', () => {
+describe('GetGameByInviteCode (method 301): reading a game by invite code (#633)', () => {
   it('has the client method-table id and takes the auth block', async () => {
     const { Method, methodName } = await import('../../src/protocol/methods.js');
     const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
-    expect(Method.GetGameByInviteCode).toBe(297);
-    expect(methodName(297)).toBe('GetGameByInviteCode');
+    expect(Method.GetGameByInviteCode).toBe(301);
+    expect(methodName(301)).toBe('GetGameByInviteCode');
     expect(methodTakesAuth(Method.GetGameByInviteCode)).toBe(true);
   });
 
@@ -1210,9 +1210,9 @@ describe('the clan methods, #639', () => {
   it('have the client method-table ids; GetClans, GetOpenClans and GetClanWars take no auth block', async () => {
     const { Method, methodName } = await import('../../src/protocol/methods.js');
     const { methodTakesAuth } = await import('../../src/protocol/rpc.js');
-    expect([Method.GetClans, Method.GetClan, Method.AcceptClanInvite, Method.RejectClanInvite, Method.RemoveFromClan]).toEqual([210, 213, 218, 219, 221]);
-    expect([Method.GetOpenClans, Method.JoinOpenClan, Method.GetClanWar, Method.GetClanWarGames, Method.GetClanWars]).toEqual([228, 229, 315, 318, 326]);
-    expect(methodName(218)).toBe('AcceptClanInvite');
+    expect([Method.GetClans, Method.GetClan, Method.AcceptClanInvite, Method.RejectClanInvite, Method.RemoveFromClan]).toEqual([213, 216, 221, 222, 224]);
+    expect([Method.GetOpenClans, Method.JoinOpenClan, Method.GetClanWar, Method.GetClanWarGames, Method.GetClanWars]).toEqual([231, 232, 319, 322, 330]);
+    expect(methodName(221)).toBe('AcceptClanInvite');
     for (const id of [Method.GetClans, Method.GetOpenClans, Method.GetClanWars]) expect(methodTakesAuth(id)).toBe(false);
     for (const id of [Method.GetClan, Method.AcceptClanInvite, Method.RejectClanInvite, Method.RemoveFromClan, Method.JoinOpenClan, Method.GetClanWar, Method.GetClanWarGames]) {
       expect(methodTakesAuth(id)).toBe(true);
@@ -1252,7 +1252,7 @@ describe('quickmatch methods (#638)', () => {
       Method.SetQuickmatchTemplateVotes,
       Method.GetTemplateLengths,
       Method.GetQuickmatchLeaderboards,
-    ]).toEqual([270, 271, 273, 274, 276, 278, 282]);
+    ]).toEqual([274, 275, 277, 278, 280, 282, 286]);
     expect(methodTakesAuth(Method.GetQuickmatchSettings)).toBe(true);
     expect(methodTakesAuth(Method.SetQuickmatchSettings)).toBe(true);
     expect(methodTakesAuth(Method.SetQuickmatchTemplateVotes)).toBe(true);

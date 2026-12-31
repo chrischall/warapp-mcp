@@ -133,6 +133,7 @@ describe('parseOpenGamesPage', () => {
     expect(mega.maxPlayers).toBe(40);
     const teamsOf = parseOpenGamesPage(page(payloadHex([{ ...GAMES[0]!, randomTeamsOf: 2 }])), bundle).games[0]!;
     expect(teamsOf).toMatchObject({ teamGame: true, randomTeamsOf: 2 });
+    expect(teamsOf).not.toHaveProperty('randomNumTeams');
   });
 
   it('calls a lobby a team game when any player record carries a team, declined ones included (as the client does)', () => {
@@ -161,6 +162,17 @@ describe('parseOpenGamesPage', () => {
     ).games[0]!;
     expect(g).toMatchObject({ teamGame: true, randomTeamsOf: 2, openSeatTeams: [-1, -1, -1] });
     expect(g.rules).toContain('Team game (random teams of 2)');
+    expect(filterOpenGames([g], {})).toEqual([]);
+  });
+
+  it('calls a lobby dealt into a number of random teams (protocol 246) a team game too', () => {
+    const g = parseOpenGamesPage(
+      page(payloadHex([{ ...GAMES[0]!, randomNumTeams: 3, openSeats: [-1, -1, -1] }])),
+      bundle,
+    ).games[0]!;
+    expect(g).toMatchObject({ teamGame: true, randomNumTeams: 3, openSeatTeams: [-1, -1, -1] });
+    expect(g).not.toHaveProperty('randomTeamsOf');
+    expect(g.rules).toContain('Team game (3 random teams)');
     expect(filterOpenGames([g], {})).toEqual([]);
   });
 
@@ -367,25 +379,25 @@ describe('parseOpenGamesPage', () => {
     const one = page(payloadHex([GAMES[0]!]));
     const nth = (o: Obj, i: number) => Object.values(o).filter((_, k) => Object.keys(o)[k] !== '$type')[i];
 
-    it('the synthetic bundle decodes records with the client\'s field counts (27, 10, 24)', () => {
+    it('the synthetic bundle decodes records with the client\'s field counts (28, 10, 24)', () => {
       const w = new Writer();
       writeGameInfo(w, GAMES[0]!);
       const gi = bundle.readClass(GAME_INFO, new Reader(w.bytes())) as Obj;
       const count = (o: Obj) => Object.keys(o).filter((k) => k !== '$type').length;
-      expect(count(gi)).toBe(27);
-      expect(count((nth(gi, 16) as Obj[])[0]!)).toBe(10);
-      expect(count(nth(gi, 21) as Obj)).toBe(24);
+      expect(count(gi)).toBe(28);
+      expect(count((nth(gi, 17) as Obj[])[0]!)).toBe(10);
+      expect(count(nth(gi, 22) as Obj)).toBe(24);
     });
 
     it('a GameInfo with a field inserted before the settings', () => {
-      expect(() => parseOpenGamesPage(one, editing((gi) => inserted(gi, 21, null)))).toThrow(OpenGamesFormatError);
-      expect(() => parseOpenGamesPage(one, editing((gi) => inserted(gi, 21, null)))).toThrow(/GameInfo has 28 fields, not 27/);
+      expect(() => parseOpenGamesPage(one, editing((gi) => inserted(gi, 22, null)))).toThrow(OpenGamesFormatError);
+      expect(() => parseOpenGamesPage(one, editing((gi) => inserted(gi, 22, null)))).toThrow(/GameInfo has 29 fields, not 28/);
     });
 
     it('a GameInfoPlayer with an int inserted before its id: id and state would both still read as ints', () => {
       const edit = (gi: Obj) => {
-        const players = nth(gi, 16) as Obj[];
-        const key = Object.keys(gi).filter((k) => k !== '$type')[16]!;
+        const players = nth(gi, 17) as Obj[];
+        const key = Object.keys(gi).filter((k) => k !== '$type')[17]!;
         return { ...gi, [key]: players.map((p) => inserted(p, 6, 999999)) };
       };
       expect(() => parseOpenGamesPage(one, editing(edit))).toThrow(/GameInfoPlayer has 11 fields, not 10/);
@@ -393,7 +405,7 @@ describe('parseOpenGamesPage', () => {
 
     it('a GameInfoSettings with a field inserted first', () => {
       const edit = (gi: Obj) => {
-        const key = Object.keys(gi).filter((k) => k !== '$type')[21]!;
+        const key = Object.keys(gi).filter((k) => k !== '$type')[22]!;
         return { ...gi, [key]: inserted(gi[key] as Obj, 0, null) };
       };
       expect(() => parseOpenGamesPage(one, editing(edit))).toThrow(/GameInfoSettings has 25 fields, not 24/);

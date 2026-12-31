@@ -405,7 +405,7 @@ describe('warapp_set_favorite_tournament (#636)', () => {
     expect(t.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
   });
 
-  it('sends SetFavoriteTournament (334) and reads it back', async () => {
+  it('sends SetFavoriteTournament (338) and reads it back', async () => {
     const s = server({ tournament: BASE, myState: 1, favorites: { names: [[3, 'Won it']], favs: [] } });
     h = await liveHarness({ pages: SIGNED_IN, warapp: s.warapp });
     const p = payload(await confirmed('warapp_set_favorite_tournament', { tournament_id: 3, favorite: true }));

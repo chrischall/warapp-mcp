@@ -15,10 +15,10 @@ export const MY_GAMES_BUNDLE = [
   REQUIRED_HELPER_DEFS,
   'function Mr(){}function Gi(){}function Gp(){}function Sx(){}function Ox(){}function Cl(){}function Pr(){}function Ip(){}function Ipd(){}',
   'W["warlight.shared.MyGamesReturn"]=Mr;',
-  'Mr.Ha=function(a,b,d){null==d&&(d=245);var e=new Mr;' +
+  'Mr.Ha=function(a,b,d){null==d&&(d=246);var e=new Mr;' +
     'e.m1=a.Ua()?P.Sd(a,function(){return a.Ua()?Gi.Ha(a,e,d):null}):null;e.m2=P.Ya(a);return e};',
   'W["warlight.shared.GameInfo"]=Gi;',
-  'Gi.Ha=function(a,b,d){var e=new Gi;e.a1=P.Ya(a);e.a2=P.ak(a);e.a3=P.wc(a);e.a4=P.Ya(a);e.a5=P.Ya(a);' +
+  'Gi.Ha=function(a,b,d){var e=new Gi;e.a0=P.Ya(a);e.a1=P.Ya(a);e.a2=P.ak(a);e.a3=P.wc(a);e.a4=P.Ya(a);e.a5=P.Ya(a);' +
     'e.a6=P.ak(a);e.a7=Fg.Ha(a);e.a8=P.Ya(a);e.a9=P.Yc(a);e.b1=P.Td(a);e.b2=P.Ya(a);e.b3=P.Ya(a);' +
     'e.b4=a.Ua()?P.Ya(a):null;e.b5=P.wc(a);e.b6=P.Ya(a);e.b7=a.Ua()?P.Sd(a,function(){return P.Ya(a)}):null;' +
     'e.b8=a.Ua()?P.Sd(a,function(){return Gp.Ha(a,e,d)}):null;' +
@@ -113,6 +113,8 @@ export interface SyntheticGame {
   players: SyntheticGamePlayer[] | null;
   mapId?: number;
   randomTeamsOf?: number;
+  /** Protocol 246: this many random teams, instead of a size. */
+  randomNumTeams?: number;
   entryFee?: number;
   prize?: number;
   /** Boot time, TimeSpan milliseconds. */
@@ -124,15 +126,15 @@ export interface SyntheticGame {
   realTime?: boolean;
   /** `null`: no settings record. */
   settings?: SyntheticSettings | null;
-  /** GameInfo's unread-chat flags (0-based fields 8, 17, 18, 23; #311); each default false. */
+  /** GameInfo's unread-chat flags (0-based fields 9, 18, 19, 24; #311); each default false. */
   unread?: { group?: boolean; private?: boolean; public?: boolean; team?: boolean };
-  /** A tournament game's tournament id (GameInfoTournament, field 25; #423); absent: none. */
+  /** A tournament game's tournament id (GameInfoTournament, field 26; #423); absent: none. */
   tournament?: number;
-  /** GameInfo field 20, the seen-end-game-window flag (#523 close-out); default false. */
+  /** GameInfo field 21, the seen-end-game-window flag (#523 close-out); default false. */
   seenEndGame?: boolean;
-  /** My banked boot time (field 24), TimeSpan milliseconds; default 0. */
+  /** My banked boot time (field 25), TimeSpan milliseconds; default 0. */
   bankedMs?: number;
-  /** How long my turn has run (field 26, the client's "Your turn for"), TimeSpan milliseconds; default 0. */
+  /** How long my turn has run (field 27, the client's "Your turn for"), TimeSpan milliseconds; default 0. */
   turnForMs?: number;
 }
 
@@ -164,7 +166,7 @@ export function writeSettings(w: Writer, s: SyntheticSettings = {}): void {
 
 /** One GameInfo record (no present flag), as the synthetic bundle reads it. */
 export function writeGameInfo(w: Writer, g: SyntheticGame): void {
-  w.int32(g.randomTeamsOf ?? 0).float64(0).string('synthetic').int32(g.entryFee ?? 0).int32(g.prize ?? 0);
+  w.int32(g.randomNumTeams ?? 0).int32(g.randomTeamsOf ?? 0).float64(0).string('synthetic').int32(g.entryFee ?? 0).int32(g.prize ?? 0);
   w.float64(g.bootTimeMs ?? 259_200_000).u8(1);
   const u = g.unread ?? {};
   w.int32(g.id).bool(u.group ?? false).date(null).int32(g.mapId ?? 39905).int32(0);

@@ -26,7 +26,7 @@ import type { Game } from '../normalize.js';
 import { mintMeta } from './hints.js';
 import { requireApprovedAccount, writeAccount, type LiveContext } from './live-context.js';
 import { fetchMyGames } from './my-games.js';
-import { attendedGames } from '../my-games.js';
+import { attendedGames, dealsRandomTeams } from '../my-games.js';
 import { mapRecordSummary } from '../lessons-store.js';
 import { mapRecordFor } from './past-games.js';
 import { mapOf } from './map.js';
@@ -148,7 +148,7 @@ interface WithPlayer {
 function resolveWithPlayer(game: OpenGame, lobby: OpenLobby | undefined, value: number | string, team: number | undefined): WithPlayer {
   if (team !== undefined) refuse('with_player and team were both given.', 'Pass either team or with_player, not both.');
   if (!game.teamGame) refuse(`Game ${game.id} is not a team game, so it has no team to join a player on.`, 'Leave with_player out.');
-  if (game.randomTeamsOf !== undefined)
+  if (dealsRandomTeams(game))
     refuse(`Game ${game.id} deals random teams, so a player's team cannot be chosen.`, 'Leave with_player out (allow_team: true) to join it.');
   const text = String(value);
   const seated = lobby?.seated ?? [];
@@ -171,7 +171,7 @@ function chooseTeam(game: OpenGame, lobby: OpenLobby | undefined, requested: num
   const offered = [...new Set(game.openSeatTeams ?? [])].sort((a, b) => a - b);
   if (requested === undefined) return game.teamGame ? (game.openSeatTeams?.[0] ?? NO_TEAM) : NO_TEAM;
   if (!game.teamGame) refuse(`Game ${game.id} is not a team game, so it has no team to choose.`, 'Leave team out.');
-  if (game.randomTeamsOf !== undefined)
+  if (dealsRandomTeams(game))
     refuse(`Game ${game.id} deals random teams, so a team cannot be chosen.`, 'Leave team out (allow_team: true) to join it.');
   if (offered.includes(requested)) return requested;
   const list = offered.length ? offered.join(', ') : 'none';

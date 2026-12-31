@@ -21,18 +21,18 @@ const hex = (write: (w: Writer) => void) => {
   return toHex(w.bytes()).toUpperCase();
 };
 
-describe('private mail methods (protocol 245)', () => {
-  it('have the 6.10 method-table ids and take the auth block', () => {
+describe('private mail methods (protocol 246)', () => {
+  it('have the 6.11 method-table ids and take the auth block', () => {
     expect(Method).toMatchObject({
-      CreatePrivateDiscussion: 192,
-      AddPlayersToPrivateDiscussion: 193,
-      DeletePrivateDiscussion: 194,
-      MarkPrivateDiscussionUnread: 195,
-      SearchPrivateDiscussions: 196,
-      CreatePost: 198,
-      GetDiscussion: 200,
+      CreatePrivateDiscussion: 195,
+      AddPlayersToPrivateDiscussion: 196,
+      DeletePrivateDiscussion: 197,
+      MarkPrivateDiscussionUnread: 198,
+      SearchPrivateDiscussions: 199,
+      CreatePost: 201,
+      GetDiscussion: 203,
     });
-    for (const id of [192, 193, 194, 195, 196, 198, 200]) {
+    for (const id of [195, 196, 197, 198, 199, 201, 203]) {
       expect(methodName(id)).toBeDefined();
       expect(methodTakesAuth(id)).toBe(true);
     }

@@ -1,5 +1,5 @@
 // War.app tournaments (#636), through the web-client protocol: the replies of GetOpenTournaments (96), GetMyTournaments
-// (90), GetTournamentDetails (105) and GetFavoriteTournaments (333), decoded by the client bundle's own readers by
+// (90), GetTournamentDetails (105) and GetFavoriteTournaments (337), decoded by the client bundle's own readers by
 // registered type name, fields by read order and checked by type and count — never by their minified names
 // (docs/WEB-PROTOCOL.md, "Tournaments"). Every layout is read from the 6.09 bundle, UNVERIFIED live.
 //
@@ -45,15 +45,15 @@ const TG = { bye: 0, gameId: 1, info: 2, id: 3 } as const;
 const TG_FIELDS = 8;
 const TGI_FIELDS = 2;
 /**
- * TournamentSettings: its own six fields (a date, the host, a string, the creator, the template id, the template name),
- * then the 59 of the settings base (GameSettingsBase), so the base's positions are offset by 6.
+ * TournamentSettings: its own seven fields (a date, the host, since protocol 246 the number of random teams, a string, the creator, the template id, the template name),
+ * then the 59 of the settings base (GameSettingsBase), so the base's positions are offset by 7.
  */
 const TS = {
-  host: 1, creator: 3, templateId: 4, templateName: 5, autoBoot: 12, banking: 14, cards: 19, entryFee: 21, commanders: 22,
-  directBoot: 27, localDeployments: 38, luck: 39, mapId: 40, mods: 43, multiAttack: 45, name: 46, description: 55,
-  privateMessaging: 56, ranked: 58, realTime: 59,
+  host: 1, creator: 4, templateId: 5, templateName: 6, autoBoot: 13, banking: 15, cards: 20, entryFee: 22, commanders: 23,
+  directBoot: 28, localDeployments: 39, luck: 40, mapId: 41, mods: 44, multiAttack: 46, name: 47, description: 56,
+  privateMessaging: 57, ranked: 59, realTime: 60,
 } as const;
-const TS_FIELDS = 65;
+const TS_FIELDS = 66;
 const PI2 = { name: 4 } as const;
 const PI2_FIELDS = 8;
 

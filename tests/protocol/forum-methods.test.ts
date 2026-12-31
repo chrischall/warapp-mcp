@@ -20,18 +20,18 @@ const hex = (write: (w: Writer) => void) => {
   return toHex(w.bytes()).toUpperCase();
 };
 
-describe('forum methods (protocol 245)', () => {
-  it('have the 6.10 method-table ids and take the auth block', () => {
+describe('forum methods (protocol 246)', () => {
+  it('have the 6.11 method-table ids and take the auth block', () => {
     expect(Method).toMatchObject({
-      GetForums: 190,
-      CreateForumThread: 191,
-      GetForumThreads: 201,
-      SearchForum: 203,
-      ForumVote: 206,
-      WatchForumThread: 330,
-      GetGroupForumThreads: 356,
+      GetForums: 193,
+      CreateForumThread: 194,
+      GetForumThreads: 204,
+      SearchForum: 206,
+      ForumVote: 209,
+      WatchForumThread: 334,
+      GetGroupForumThreads: 360,
     });
-    for (const id of [190, 191, 201, 203, 206, 330, 356]) {
+    for (const id of [193, 194, 204, 206, 209, 334, 360]) {
       expect(methodName(id)).toBeDefined();
       expect(methodTakesAuth(id)).toBe(true);
     }

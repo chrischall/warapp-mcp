@@ -2,7 +2,7 @@
 // posts in a turn. Nothing here branches on a mod id; what one mod means is its plugin (src/mods/) and, for the one
 // mod whose rules the planner models, src/mod-alliances.ts.
 //
-// Where each piece lives (read from the client bundle, protocol 244; unchanged in 245):
+// Where each piece lives (read from the client bundle, protocol 246):
 //   - The stored data (`Mod.PublicGameData`, my `Mod.PlayerGameData`): GameRefresh (41) asked with `nonChat` answers
 //     `GameDetailsAndChat`, whose fourth field (0-based 3) is MY player data of each mod and whose game (`GameWL`,
 //     field 1) carries every mod's public data at field 8 — each a dict of mod id → the client's mod-table XML
@@ -11,10 +11,10 @@
 //     `Mod.Settings` from the game's settings (`warlight.shared.GameSettings`), whose mods are a dict of mod id →
 //     `warlight.shared.mods.ModGame` { ModID, SettingsSerialized }; `SettingsSerialized` is the same mod-table XML
 //     (`<Root/>` when the host saved none). GetGameSettings (50) answers that record for a game id and, as the client
-//     writes it, takes no auth block. The GameSettings reader reads a type byte, then 80 fields: its own 17, the start
-//     settings' 4, then the 59 settings every template shares (src/templates.ts SETTINGS_FIELDS), the mods 38th of those
-//     — 58 in all. Checked OFFLINE ONLY: a synthetic reply in that layout decodes to the last byte through the cached
-//     real bundle's own reader with the mods at 58; no live reply has been read (UNVERIFIED live).
+//     writes it, takes no auth block. The GameSettings reader reads a type byte, then 81 fields (80 before 246): its own 17, the start
+//     settings' 5, then the 59 settings every template shares (src/templates.ts SETTINGS_FIELDS), the mods 38th of those
+//     — 59 in all. Checked OFFLINE ONLY: a synthetic reply in that layout decodes to the last byte through the cached
+//     real bundle's own reader with the mods at 59; no live reply has been read (UNVERIFIED live).
 //   - A mod's turn events: `warlight.shared.GameOrderEvent` among the last turn's orders (LatestGameInfo's GameTurn,
 //     src/turn-orders.ts). Its reader's fields, in read order: a dict, a list, the message (2), its metadata, the mod
 //     that posted it (4, optional), a list of unit GUIDs, a dict, the territory modifications (7: a list of
@@ -38,8 +38,8 @@ import { isInt } from './scalars.js';
 export const GAME_SETTINGS = 'warlight.shared.GameSettings';
 export const MOD_GAME = 'warlight.shared.mods.ModGame';
 /** GameSettings: its field count (after the type byte) and where the mods are (0-based, read order). */
-export const GAME_SETTINGS_FIELDS = 80;
-const GS_MODS = 58;
+export const GAME_SETTINGS_FIELDS = 81;
+const GS_MODS = 59;
 
 /** GameDetailsAndChat: where my mod data is (0-based, read order). */
 const GDC_PLAYER_MOD_DATA = 3;

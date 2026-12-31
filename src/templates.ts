@@ -68,6 +68,8 @@ interface Field {
 /** A GameTemplate's own fields after its type byte, in read order (the bundle's reader). */
 export const TEMPLATE_FIELDS: readonly Field[] = [
   { name: 'flag0', kind: 'bool' },
+  // New in protocol 246 (client 6.11): the number of random teams, offered instead of a team size.
+  { name: 'AtStartDivideIntoNumTeams', kind: 'int32' },
   { name: 'AtStartDivideIntoTeamsOf', kind: 'int32' },
   { name: 'flag2', kind: 'bool' },
   { name: 'text3', kind: 'string' },
@@ -283,9 +285,13 @@ export function checkGameName(name: string): string {
   return trimmed;
 }
 
+/** The template's number of random teams, which the start settings carry over (0: none). */
+const numTeamsOf = (walked: WalkedTemplate): number =>
+  typeof walked.template.AtStartDivideIntoNumTeams === 'number' ? walked.template.AtStartDivideIntoNumTeams : 0;
+
 /**
  * The GameStartSettings record a CreateGame sends, with no present flag (the caller writes it): the type byte
- * (2), the invite code (a string, null for none), the creator's player info (absent, as the client sends it),
+ * (2), since protocol 246 the template's AtStartDivideIntoNumTeams (int32, copied as the client copies it), the invite code (a string, null for none), the creator's player info (absent, as the client sends it),
  * the template id (present), the template name (null, as the client sends it), then the template's settings run
  * with only its Name replaced.
  */
@@ -293,6 +299,7 @@ export function buildStartSettings(walked: WalkedTemplate, input: StartSettingsI
   const name = checkGameName(input.name);
   const head = new Writer()
     .u8(SETTINGS_TAG.GameStartSettings)
+    .int32(numTeamsOf(walked))
     .string(input.inviteCode ?? null)
     .bool(false)
     .bool(true)
@@ -310,8 +317,8 @@ export function buildStartSettings(walked: WalkedTemplate, input: StartSettingsI
   return out;
 }
 
-/** The GameStartSettings' own fields before the settings (the invite code, the player info, the template id and name). */
-const START_SETTINGS_OWN_FIELDS = 4;
+/** The GameStartSettings' own fields before the settings (the number of random teams, the invite code, the player info, the template id and name). */
+const START_SETTINGS_OWN_FIELDS = 5;
 
 /**
  * Decode built start settings with the bundle's own reader: it must read to the last byte, carry every setting
@@ -335,7 +342,7 @@ export function verifyStartSettings(
   if (r.remaining !== 0) throw new TemplateFormatError(`${r.remaining} byte(s) of the start settings were not read back`);
   if (!isObj(own)) throw new TemplateFormatError('the start settings did not read back as a record');
   const got = fields(own);
-  const want = [input.inviteCode ?? null, null, input.templateId, null, ...Object.values(walked.settings)];
+  const want = [numTeamsOf(walked), input.inviteCode ?? null, null, input.templateId, null, ...Object.values(walked.settings)];
   want[START_SETTINGS_OWN_FIELDS + NAME_FIELD] = checkGameName(input.name);
   if (got.length !== want.length) throw new TemplateFormatError(`the start settings read back ${got.length} fields, not ${want.length}`);
   got.forEach((v, i) => {
@@ -440,6 +447,8 @@ export interface TemplateView {
   /** Seats the template invites: players, open seats and AIs (the creator's own list). */
   invitedSeats: number;
   teamsOf: number | undefined;
+  /** The number of random teams the players are dealt into (0: not dealt this way; protocol 246). */
+  numTeams: number | undefined;
   fixedTeams: number | undefined;
   /** The settings, read by the same normalizer GameFeed's are. */
   settings: Omit<GameSettings, 'raw' | 'overriddenBonuses'> & { overriddenBonuses: number };
@@ -478,6 +487,7 @@ export function templateView(w: WalkedTemplate): TemplateView {
     mapId: finiteNum(s.MapID),
     invitedSeats: len(t.InvitedPlayers),
     teamsOf: finiteNum(t.AtStartDivideIntoTeamsOf),
+    numTeams: finiteNum(t.AtStartDivideIntoNumTeams),
     fixedTeams: finiteNum(t.NumberOfFixedTeams),
     settings: { ...settings, overriddenBonuses: overriddenBonuses?.size ?? 0 },
     boot: { directMinutes: minutes(s.DirectBootTime), autoMinutes: minutes(s.AutoBootTime), bankMinutes: minutes(s.InitialBank) },
