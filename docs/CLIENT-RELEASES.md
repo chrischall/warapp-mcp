@@ -22,7 +22,8 @@ from cache, is gone: the old URL then serves the current build, and its digest n
 
 - keep every build the server sees; never count on downloading one later;
 - `KNOWN_GOOD_BUNDLE`'s download by version works only while that URL is cached. The recorded builds kept in
-  `<dataDir>/bundle/` are what the stand-in really rests on.
+  `<dataDir>/bundle/` are what the stand-in really rests on, and behind them the archive: hosted, mcp-host's blob
+  store, which outlives the data directory; locally, `<dataDir>/client-builds/`.
 
 ## When builds ship
 
@@ -114,6 +115,10 @@ methods by their role, class vars by their type name). `verifyDialect` still pro
 definitions against the built-ins, and a build whose names cannot be derived falls back to the built-in v6.07
 names, so a misreading build is refused, never decoded through. 6.07.0.1, 6.08.0.1 and 6.08.0.2 all derive.
 
+**Where the builds are.** The server saves every build it sees, refused ones included (the archive,
+`src/protocol/bundle-archive.ts`): `warapp_client_builds` lists them, and with `version` gives a download (gzip; check the
+SHA-256 it names). Keep copies outside the repo.
+
 **A protocol bump: this checklist.** A build whose readers default to another protocol than
 `PROTOCOL_VERSION` is refused at load (`protocol-mismatch`), and the last recorded build that speaks it stands
 in, so play continues while this is done.
@@ -144,4 +149,3 @@ in, so play continues while this is done.
 ## Possible follow-ups (not built)
 
 - Watch the blog's RSS feed so a release (and its feature list) is seen within minutes.
-- Keep every build the server sees rather than only the newest recorded ones, since none can be fetched later.

@@ -70,6 +70,7 @@ import { registerTemplateTools } from './templates.js';
 import { registerCloseFinishedGameTool } from './close-finished-game.js';
 import { registerWhereTool } from './where.js';
 import { registerStateTools } from './state.js';
+import { registerClientBuildsTool } from './client-builds.js';
 import { registerCalibrationTool } from './calibration.js';
 import { registerTurnHistoryTool } from './turn-history.js';
 import { blobStoreFromEnv, type BlobStore } from '@chrischall/mcp-utils/export';
@@ -79,6 +80,7 @@ import { pushWebSocketLeg } from '../push/websocket.js';
 import { readSession } from '../direct/session.js';
 import { createDirectFirstBridge, type DirectFetch } from '../direct/transport.js';
 import { isHosted } from '../hosted.js';
+import { archiveFor, type BundleArchive } from '../protocol/bundle-archive.js';
 import { registerSignInTool, type SignInToolDeps } from './sign-in.js';
 import { createWarappBridge, type WarappBridge } from '../transport-bridge.js';
 import { readTimezone, withLocalTimes } from '../local-time.js';
@@ -106,6 +108,8 @@ export type ToolDeps = Pick<WarappClientOptions, 'env' | 'fetchImpl' | 'sleep' |
   signIn?: SignInToolDeps['signIn'];
   /** The mcp-host blob store (default: from `MCP_BLOB_BASE_URL`; `null`: none). With one, warapp_upload_slots and warapp_import_state are registered. */
   blobStore?: BlobStore | null;
+  /** Test seam: where client builds are saved (default src/protocol/bundle-archive.ts `archiveFor`; `null`: nowhere). */
+  bundleArchive?: BundleArchive | null;
   /** #1048: log each call's start, end, duration and worst event-loop lag (src/call-timing.ts); index.ts sets it hosted. */
   callTiming?: Parameters<typeof withCallTiming>[1];
 };
@@ -149,9 +153,13 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
     ...(env ? { env } : {}),
     ...(deps.directFetch ? { directFetch: deps.directFetch } : {}),
   });
+  // Every client build seen is saved apart from the cache, since war.app's CDN never serves an old one again.
+  const bundleArchive =
+    deps.bundleArchive === undefined ? archiveFor(env ?? process.env, dataDir(deps.env), deps.fetchImpl) : (deps.bundleArchive ?? undefined);
   const live = createLiveContext({
     client,
     bridge,
+    bundleArchive,
     ...(deps.env ? { env: deps.env } : {}),
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     ...(deps.bundle ? { bundle: deps.bundle } : {}),
@@ -302,6 +310,7 @@ function registerEveryTool(server: McpServer, deps: ToolDeps): void {
   });
   // #569: the income estimates scored against finished games' truth — this server's state only, read-only.
   registerCalibrationTool(server, () => dataDir(deps.env));
+  registerClientBuildsTool(server, bundleArchive);
   // #570: a game turn by turn as I saw it, beside the plan and the orders sent (the decision log), read-only.
   registerTurnHistoryTool(server, live);
   // Hosted only: the war.app sign-in mcp-host's authFlow captures the AuthToken from (#333 part B).

@@ -568,6 +568,10 @@
       "description": "Score the opponent income estimates this server planned with against finished games' truth, by format, phase, coverage, source and more (read-only, no war.app request)"
     },
     {
+      "name": "warapp_client_builds",
+      "description": "The war.app client builds this server saved, and a download of one, for comparing protocols (read-only, no war.app request)"
+    },
+    {
       "name": "warapp_turn_history",
       "description": "A game turn by turn as you saw it: the board, every player's visible orders, the plan, the orders sent and the outcome"
     },

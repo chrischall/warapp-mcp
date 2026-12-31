@@ -96,6 +96,8 @@ export async function liveHarness(
     beforeFeed?: (url: string) => Promise<void>;
     /** The mcp-host blob store (upload slots, the state import); default none. */
     blobStore?: BlobStore;
+    /** Where client builds are saved (`null`: nowhere); default as the server decides. */
+    bundleArchive?: ToolDeps['bundleArchive'];
     /**
      * #875 A2: answer a GameFeed call with the `feed` body whose `id` is the URL's GameID (the first such, else the
      * call-order body), so a test whose tool skips some games' reads keeps each game's own answer.
@@ -138,6 +140,7 @@ export async function liveHarness(
       bundle: async () => bundle,
       ...(opts.directFetch ? { directFetch: opts.directFetch } : {}),
       blobStore: opts.blobStore ?? null,
+      ...(opts.bundleArchive !== undefined ? { bundleArchive: opts.bundleArchive } : {}),
       ...(opts.callTiming ? { callTiming: opts.callTiming } : {}),
     }),
     // The same instructions src/index.ts passes to runMcp.
