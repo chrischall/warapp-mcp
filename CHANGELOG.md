@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.50.0](https://github.com/chrischall/warapp-mcp/compare/v0.49.0...v0.50.0) (2026-12-31)
+
+
+### Features
+
+* keep every war.app client build in storage that outlives the data directory ([#1136](https://github.com/chrischall/warapp-mcp/issues/1136)) ([13a03ef](https://github.com/chrischall/warapp-mcp/commit/13a03eff78603ee0eae135a45fc976184716d3af))
+* **plan:** show how likely each attack on a player is once they may add armies ([#1145](https://github.com/chrischall/warapp-mcp/issues/1145)) ([a85461d](https://github.com/chrischall/warapp-mcp/commit/a85461d0490c09bc0f17286af12eb471a9e63ba6))
+
+
+### Bug Fixes
+
+* **calibration:** show what my Recon and Spy cards revealed when rebuilding a finished game's view ([#1143](https://github.com/chrischall/warapp-mcp/issues/1143)) ([3d65105](https://github.com/chrischall/warapp-mcp/commit/3d651052597bea23e6e651b13e6f7e7898e24419))
+* keep cached client builds compressed, and archive stand-in builds too ([#1142](https://github.com/chrischall/warapp-mcp/issues/1142)) ([9c3cf43](https://github.com/chrischall/warapp-mcp/commit/9c3cf434ff219e2c086f53c1ceea8d8d593fe3f6))
+* store decision logs and board caches packed, so the hosted server's data is saved again ([#1139](https://github.com/chrischall/warapp-mcp/issues/1139)) ([2246e0d](https://github.com/chrischall/warapp-mcp/commit/2246e0d394af2498dfb6ceb6a081d34a8a6346c7))
+
 ## [0.49.0](https://github.com/chrischall/warapp-mcp/compare/v0.48.0...v0.49.0) (2026-12-31)
 
 
