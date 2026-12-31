@@ -1,5 +1,5 @@
-// The clan writes (#639), each confirm-gated: warapp_answer_clan_invite (AcceptClanInvite 218 / RejectClanInvite
-// 217), warapp_join_open_clan (JoinOpenClan 229) and warapp_leave_clan (RemoveFromClan 221 with my own id: the
+// The clan writes (#639), each confirm-gated: warapp_answer_clan_invite (AcceptClanInvite 221 / RejectClanInvite
+// 217), warapp_join_open_clan (JoinOpenClan 232) and warapp_leave_clan (RemoveFromClan 224 with my own id: the
 // client's Leave button). Read from the 6.09 client bundle, UNVERIFIED live (docs/WEB-PROTOCOL.md, "Clans").
 //
 // Each plan reads the clan's page (GetClan) and the signed-in account, and refuses what the client would not offer:

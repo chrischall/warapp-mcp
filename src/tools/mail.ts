@@ -2,13 +2,13 @@
 //
 // Reads (read-only, hosted too): warapp_mail_inbox — the unread-mail signal war.app piggybacks on its replies, the mail
 // threads its in-app notifications link to, and (with a player) the threads shared with that player
-// (SearchPrivateDiscussions 196) — and warapp_get_mail_thread (GetDiscussion 200: the thread, its players and a page of
+// (SearchPrivateDiscussions 199) — and warapp_get_mail_thread (GetDiscussion 203: the thread, its players and a page of
 // posts). The 6.09 web client has no inbox list of its own (it never calls GetPrivateMessages, 204: the bundle holds no
 // request writer for it, so its parameters cannot be read and this server does not send it).
 //
-// Writes (confirm-gated): warapp_reply_mail (CreatePost 198), warapp_create_mail (CreatePrivateDiscussion 192, with
-// 6.09's allow-additions choice), warapp_add_mail_players (AddPlayersToPrivateDiscussion 193, new in 6.09),
-// warapp_delete_mail (DeletePrivateDiscussion 194) and warapp_mark_mail_unread (MarkPrivateDiscussionUnread 195, new in
+// Writes (confirm-gated): warapp_reply_mail (CreatePost 201), warapp_create_mail (CreatePrivateDiscussion 195, with
+// 6.09's allow-additions choice), warapp_add_mail_players (AddPlayersToPrivateDiscussion 196, new in 6.09),
+// warapp_delete_mail (DeletePrivateDiscussion 197) and warapp_mark_mail_unread (MarkPrivateDiscussionUnread 198, new in
 // 6.10). The three that reach other players follow warapp_send_chat's
 // automated-chat rule: `automated: true` is refused unless WARAPP_CHAT_AUTOMATION is on (src/chat-automation.ts).
 // Deleting and marking unread reach no other player. Every layout is read from the 6.09 and 6.10 bundles, UNVERIFIED live.

@@ -612,7 +612,7 @@ describe('readMyGames / summarizeMyGames', () => {
   const player = (name: unknown, id: unknown, state: unknown, committed: unknown, team: unknown = -1) =>
     ordered(GAME_INFO_PLAYER, [null, false, committed, 0, false, name, id, state, team, false]);
   const info = (over: Record<number, unknown> = {}) => {
-    const v: unknown[] = [1, 2, 's', 3, 4, 5, 1, 77, false, null, 39905, 0, null, 'N', 0, null, [], false, false, false, false, null, FINISHED, false, 0, null, 0];
+    const v: unknown[] = [0, 1, 2, 's', 3, 4, 5, 1, 77, false, null, 39905, 0, null, 'N', 0, null, [], false, false, false, false, null, FINISHED, false, 0, null, 0];
     for (const [i, x] of Object.entries(over)) v[Number(i)] = x;
     return ordered(GAME_INFO, v);
   };
@@ -622,18 +622,18 @@ describe('readMyGames / summarizeMyGames', () => {
     expect(readMyGames(stub(ordered(MY_GAMES_RETURN, [null, 0])), reader(true))).toEqual([]);
   });
 
-  it('reads GameInfo field 20, the seen-end-game-window flag (#523), only when set and a boolean', () => {
-    const [seen] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 20: true, 22: 4 })], 0])), reader(true));
+  it('reads GameInfo field 21, the seen-end-game-window flag (#523), only when set and a boolean', () => {
+    const [seen] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 21: true, 23: 4 })], 0])), reader(true));
     expect(seen!.seenEndGame).toBe(true);
-    const [unseen] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 20: false, 22: 4 })], 0])), reader(true));
+    const [unseen] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 21: false, 23: 4 })], 0])), reader(true));
     expect(unseen).not.toHaveProperty('seenEndGame');
-    const [odd] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 20: 1, 22: 4 })], 0])), reader(true));
+    const [odd] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 21: 1, 23: 4 })], 0])), reader(true));
     expect(odd).not.toHaveProperty('seenEndGame');
   });
 
   it('skips null list items and names unknown codes by number', () => {
     const games = readMyGames(
-      stub(ordered(MY_GAMES_RETURN, [[null, info({ 22: 42, 16: [null, player('Zed', 9, 77, false)] })], 0])),
+      stub(ordered(MY_GAMES_RETURN, [[null, info({ 23: 42, 17: [null, player('Zed', 9, 77, false)] })], 0])),
       reader(true),
     );
     expect(games).toEqual([
@@ -668,22 +668,29 @@ describe('readMyGames / summarizeMyGames', () => {
       VF: false,
       $ctorError: 'ignored',
     };
-    const [g] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 16: [live] })], 0])), reader(true));
+    const [g] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 17: [live] })], 0])), reader(true));
     expect(g!.players).toEqual([{ id: 123456, name: 'Ann', stateCode: 2, committed: true }]);
   });
 
-  it('#973: reads GameInfo field 0, the random-teams size, only when it divides players into teams of two or more', () => {
-    const read = (v: unknown) => readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 0: v })], 0])), reader(true))[0]!;
+  it('#973: reads GameInfo field 1, the random-teams size, only when it divides players into teams of two or more', () => {
+    const read = (v: unknown) => readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 1: v })], 0])), reader(true))[0]!;
     expect(read(2).randomTeamsOf).toBe(2);
     expect(read(3).randomTeamsOf).toBe(3);
     for (const v of [0, 1, -1, 'x', null]) expect(read(v)).not.toHaveProperty('randomTeamsOf');
+  });
+
+  it('protocol 246: reads GameInfo field 0, the number of random teams, only when it is two or more', () => {
+    const read = (v: unknown) => readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 0: v })], 0])), reader(true))[0]!;
+    expect(read(2)).toMatchObject({ randomNumTeams: 2 });
+    expect(read(2)).not.toHaveProperty('randomTeamsOf');
+    for (const v of [0, 1, -1, 'x', null]) expect(read(v)).not.toHaveProperty('randomNumTeams');
   });
 
   it("reads a player's team (C1), kept only when it carries one; a team that is not a number is left out", () => {
     const [g] = readMyGames(
       stub(
         ordered(MY_GAMES_RETURN, [
-          [info({ 16: [player('Ann', 1, 2, false, 0), player('Bob', 2, 2, false, 1), player('Cy', 3, 2, false), player('Di', 4, 2, false, 'x')] })],
+          [info({ 17: [player('Ann', 1, 2, false, 0), player('Bob', 2, 2, false, 1), player('Cy', 3, 2, false), player('Di', 4, 2, false, 'x')] })],
           0,
         ]),
       ),
@@ -702,8 +709,8 @@ describe('readMyGames / summarizeMyGames', () => {
     expect(myGamesTeams([g!], 78).size).toBe(0);
   });
 
-  it('reads the four unread-chat flags (fields 8, 17, 18, 23; #311) and leaves them out when one is not a boolean', () => {
-    const [g] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 8: true, 17: false, 18: true, 23: false })], 0])), reader(true));
+  it('reads the four unread-chat flags (fields 9, 18, 19, 24; #311) and leaves them out when one is not a boolean', () => {
+    const [g] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 9: true, 18: false, 19: true, 24: false })], 0])), reader(true));
     expect(g!.unreadChat).toEqual({ group: true, private: false, public: true, team: false });
     expect(unreadChatOf([g!], 77)).toEqual(g!.unreadChat);
     expect(unreadChatOf([g!], 78)).toBeUndefined();
@@ -711,7 +718,7 @@ describe('readMyGames / summarizeMyGames', () => {
     expect(anyUnreadChat({ group: false, private: false, public: false, team: false })).toBe(false);
     expect(anyUnreadChat(undefined)).toBe(false);
     // Read loosely: a field that is not a boolean leaves the flags unknown, and the list still reads.
-    const [odd] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 23: 1 })], 0])), reader(true));
+    const [odd] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 24: 1 })], 0])), reader(true));
     expect(odd).not.toHaveProperty('unreadChat');
     expect(odd!.id).toBe(77);
     // A finished game whose flags did not read is still a chat candidate (#311): the flags are UNVERIFIED live,
@@ -764,7 +771,7 @@ describe('readMyGames / summarizeMyGames', () => {
   });
 
   it('treats a null player list as no players and a null name as empty', () => {
-    const [g] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 16: null, 13: null })], 0])), reader(true));
+    const [g] = readMyGames(stub(ordered(MY_GAMES_RETURN, [[info({ 17: null, 14: null })], 0])), reader(true));
     expect(g).toMatchObject({ name: '', players: [] });
   });
 
@@ -773,10 +780,10 @@ describe('readMyGames / summarizeMyGames', () => {
     expect(bad('nope')).toThrow(MyGamesFormatError);
     expect(bad(ordered(MY_GAMES_RETURN, ['x']))).toThrow(/game list/);
     expect(bad(ordered(MY_GAMES_RETURN, [[{ $type: 'other' }]]))).toThrow(/GameInfo/);
-    expect(bad(ordered(MY_GAMES_RETURN, [[info({ 7: 'not an id' })]]))).toThrow(/GameInfo/);
+    expect(bad(ordered(MY_GAMES_RETURN, [[info({ 8: 'not an id' })]]))).toThrow(/GameInfo/);
     expect(bad(ordered(MY_GAMES_RETURN, [[ordered(GAME_INFO, [1, 2])]]))).toThrow(/GameInfo/);
-    expect(bad(ordered(MY_GAMES_RETURN, [[info({ 16: [player('A', 'x', 2, false)] })]]))).toThrow(/GameInfoPlayer/);
-    expect(bad(ordered(MY_GAMES_RETURN, [[info({ 16: ['p'] })]]))).toThrow(/GameInfoPlayer/);
+    expect(bad(ordered(MY_GAMES_RETURN, [[info({ 17: [player('A', 'x', 2, false)] })]]))).toThrow(/GameInfoPlayer/);
+    expect(bad(ordered(MY_GAMES_RETURN, [[info({ 17: ['p'] })]]))).toThrow(/GameInfoPlayer/);
   });
 
   it('throws a format error on a record with a field inserted, though every position read still type-checks (#133)', () => {
@@ -788,11 +795,11 @@ describe('readMyGames / summarizeMyGames', () => {
       return ordered(String($type), values);
     };
     // An int before the state: the state would silently read the inserted field.
-    expect(bad(ordered(MY_GAMES_RETURN, [[inserted(info(), 22, PLAYING)]]))).toThrow(MyGamesFormatError);
-    expect(bad(ordered(MY_GAMES_RETURN, [[inserted(info(), 22, PLAYING)]]))).toThrow(/GameInfo has 28 fields, not 27/);
+    expect(bad(ordered(MY_GAMES_RETURN, [[inserted(info(), 23, PLAYING)]]))).toThrow(MyGamesFormatError);
+    expect(bad(ordered(MY_GAMES_RETURN, [[inserted(info(), 23, PLAYING)]]))).toThrow(/GameInfo has 29 fields, not 28/);
     // An int before a player's state: the same for the player.
     const shiftedPlayer = inserted(player('A', 9, P_PLAYING, false), 7, P_ELIMINATED);
-    expect(bad(ordered(MY_GAMES_RETURN, [[info({ 16: [shiftedPlayer] })]]))).toThrow(/GameInfoPlayer has 11 fields, not 10/);
+    expect(bad(ordered(MY_GAMES_RETURN, [[info({ 17: [shiftedPlayer] })]]))).toThrow(/GameInfoPlayer has 11 fields, not 10/);
     // A field dropped from the end is as much a layout change.
     const short = ordered(GAME_INFO, Object.values(info()).slice(1, -1));
     expect(bad(ordered(MY_GAMES_RETURN, [[short]]))).toThrow(MyGamesFormatError);

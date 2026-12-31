@@ -2,14 +2,14 @@
 
 What is true of the client protocol, the bundle reader and its dialect. The repo-wide rules are in the root `CLAUDE.md`.
 
-- **The decoder speaks protocol 245 (client v6.10.0.2) and derives the client's names (#340).** Every build renames
+- **The decoder speaks protocol 246 (client v6.11.0.1) and derives the client's names (#340).** Every build renames
   the reader's methods and helpers, so `src/protocol/dialect.ts` derives them from the bundle (classes by registered
   type name, the haxe Input and BinaryReader methods by what they read, the Serializer/SharedUtility/MessagePump/
   Enumerable helpers by canonical form; never runs bundle code); `BundleInterpreter` uses the derived names, falling
   back to the built-in v6.07 ones when any role is missing, and `verifyDialect` still probes the derived helpers
   (`helperClass`, `requiredHelpers` by role). Two more names are found, not assumed, since 6.10 renamed both: the class table
-  (`parseBundle`: the one registering the most dotted type names; `W`, `X` in 6.10) and every class's reader static
-  (`bundleReader`: `Ha`, `Ka` in 6.10). A build whose board reader cannot be found is refused at load, so a recorded build
+  (`parseBundle`: the one registering the most dotted type names; `W`, `X` in 6.10, `W` again in 6.11) and every class's reader static
+  (`bundleReader`: `Ha`, `Ka` in 6.10, `La` in 6.11). A build whose board reader cannot be found is refused at load, so a recorded build
   stands in. A class's constructor is the last `function Cls(` before its registration (`definitions`): the client's bundled
   libraries reuse some 250 of its minified names ahead of it. The derivation's tables are keyed by the bundle's names: they
   are null-prototype, and a bundle naming a dialect class or member `constructor`/`__proto__`/`prototype` is refused
@@ -18,9 +18,9 @@ What is true of the client protocol, the bundle reader and its dialect. The repo
   parsed with `parseExpressionIn` (its own slice of the source, never acorn at an offset of the whole one-line bundle,
   which scans back to the line start on every parse); each read is also capped in what it allocates
   (`maxAllocations`, `DEFAULT_MAX_ALLOCATIONS`). Every hand-written encoder, the `Method` table (every bump renumbered it) and
-  the positional readers are 245's (244 and 245 changed no layout this server reads, only method ids); a bundle whose readers default to another protocol (`bundleProtocol`) is refused
+  the positional readers are 246's (246 put the number of random teams near the front of `GameInfo`, `GameTemplate` and the start, game and tournament settings; 244 and 245 changed no layout this server reads, only method ids); a bundle whose readers default to another protocol (`bundleProtocol`) is refused
   at load (`protocol-mismatch`, a stand-in refusal like a dialect one), since war.app answers in the protocol a
-  request declares. The pin (`KNOWN_GOOD_BUNDLE`) is 639328884270996375. war.app's CDN serves a build by version only
+  request declares. The pin (`KNOWN_GOOD_BUNDLE`) is 639337824281277863. war.app's CDN serves a build by version only
   while Cloudflare still caches its exact URL (the origin ignores `?v=`: `docs/CLIENT-RELEASES.md`).
   **The last build that worked stands in first (the owner, 2026-11-17: fall back gracefully).** A bundle is recorded in
   `<dataDir>/bundle/known-good.json` (version, digest, `verifiedAt`; newest first, `MAX_KNOWN_GOOD` (3); 0600, atomic,
@@ -39,4 +39,4 @@ What is true of the client protocol, the bundle reader and its dialect. The repo
   old build; #340), never a board. Hosted, `MCP_DATA_DIR` holds both files like the cache.
   How and when war.app ships clients, which protocols it still accepts (223–243 on 2026-11-17; older get error 48
   `ClientOutOfDate`, which `WarappRpc` throws as `ClientOutOfDateError`, as it does 49 `ClientVersionTooHigh`) and the checklist for a protocol bump are in `docs/CLIENT-RELEASES.md`; what each changed is
-  in `docs/WEB-PROTOCOL.md` "Protocol 243", "Protocol 244" and "Protocol 245".
+  in `docs/WEB-PROTOCOL.md` "Protocol 243" to "Protocol 246".

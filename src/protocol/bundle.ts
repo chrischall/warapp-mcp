@@ -297,15 +297,15 @@ export interface KnownGoodBundle {
 }
 
 /**
- * The pinned known-good client: v6.10.0.2, protocol 245, the release every hand-written encoder and
- * reader of this server is written for (before it v6.09.0, protocol 244, #626). It stands in for a current client refused at load when
+ * The pinned known-good client: v6.11.0.1, protocol 246, the release every hand-written encoder and
+ * reader of this server is written for (before it v6.10.0.2, protocol 245). It stands in for a current client refused at load when
  * no recorded build does, only with this digest. war.app's CDN ignores `?v=` and serves the current
  * build, so it can be downloaded by version only while Cloudflare still caches that URL
  * (docs/CLIENT-RELEASES.md): the copy kept in the data dir is what a stand-in really rests on.
  */
 export const KNOWN_GOOD_BUNDLE: KnownGoodBundle = {
-  version: '639328884270996375',
-  digest: '88f7054197c5e469176544c352d2c0ff60466f956be43648757662806f6d8c4b',
+  version: '639337824281277863',
+  digest: '8662817aaba689ada2efc282929012f3c1183ecb1f288f772cff0fd3738f9fe9',
 };
 
 /** The CDN URL of a client release, by version (the location {@link discoverBundleUrl} pins). */

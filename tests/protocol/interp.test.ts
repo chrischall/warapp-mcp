@@ -140,7 +140,7 @@ describe('BundleInterpreter', () => {
 
   it('accepts a var name and passes the protocol version', () => {
     const r = new Reader(new Writer().int32(4).bytes());
-    expect(interp().readClass('NE', r)).toEqual({ $type: 'warlight.shared.LatestGameInfo', turn: 4, ver: 245 });
+    expect(interp().readClass('NE', r)).toEqual({ $type: 'warlight.shared.LatestGameInfo', turn: 4, ver: 246 });
   });
 
   it('switches on a type tag with fall-through, break and instanceof', () => {

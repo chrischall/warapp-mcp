@@ -1,5 +1,5 @@
 // #630–#632: the end-of-game calls beside Surrender and AcceptSurrender. Each layout is read from the
-// client bundle's writer (protocol 245), UNVERIFIED live; the vectors use synthetic ids.
+// client bundle's writer (protocol 246), UNVERIFIED live; the vectors use synthetic ids.
 import { describe, expect, it } from 'vitest';
 import { toHex, Writer } from '../../src/protocol/codec.js';
 import {

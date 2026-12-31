@@ -249,14 +249,14 @@ describe('tournament parsers: malformed and edge records (#636)', () => {
   });
 
   it('template settings of the wrong kinds read as absent, and a missing entry fee as 0', () => {
-    const s: unknown[] = Array.from({ length: 65 }, () => null);
+    const s: unknown[] = Array.from({ length: 66 }, () => null);
     s[1] = 'host';
-    s[5] = '';
-    s[19] = 'cards';
-    s[39] = 'lucky';
-    s[59] = 'yes';
+    s[6] = '';
+    s[20] = 'cards';
+    s[40] = 'lucky';
+    s[60] = 'yes';
     // A mod dict entry that is not a pair is skipped.
-    s[43] = ['junk', [191, null]];
+    s[44] = ['junk', [191, null]];
     const t = details(rec(`${T}Tournament`, tnFields({ 16: rec(`${T}TournamentSettings`, s) })))!;
     expect(t.settings).toMatchObject({
       host: null,

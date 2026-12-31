@@ -115,7 +115,7 @@ describe('loadBundle', () => {
     expect(b.readClass('warlight.shared.LatestGameInfo', r)).toEqual({
       $type: 'warlight.shared.LatestGameInfo',
       turn: 12,
-      ver: 245,
+      ver: 246,
     });
     expect(b.has('warlight.shared.LatestGameInfo')).toBe(true);
     expect(b.has('warlight.shared.Nope')).toBe(false);
@@ -722,11 +722,11 @@ describe('a known-good bundle stands in when the current one is refused (2026-11
     expect(f.calls).toEqual([PAGE, CDN, GOOD_URL, PAGE]);
   });
 
-  it('pins the client release every encoder is written for (v6.10.0.2, protocol 245)', async () => {
+  it('pins the client release every encoder is written for (v6.11.0.1, protocol 246)', async () => {
     const { KNOWN_GOOD_BUNDLE } = await import('../../src/protocol/bundle.js');
     expect(KNOWN_GOOD_BUNDLE).toEqual({
-      version: '639328884270996375',
-      digest: '88f7054197c5e469176544c352d2c0ff60466f956be43648757662806f6d8c4b',
+      version: '639337824281277863',
+      digest: '8662817aaba689ada2efc282929012f3c1183ecb1f288f772cff0fd3738f9fe9',
     });
   });
 });

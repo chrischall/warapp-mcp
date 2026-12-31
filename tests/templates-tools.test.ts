@@ -255,6 +255,19 @@ describe('warapp_create_game', () => {
     expect(p).toMatchObject({ status: 'created', outcome: 'confirmed', gameId: NEW_GAME });
   });
 
+  it("carries the template's number of random teams (protocol 246) into the start settings, and shows it", async () => {
+    const s = server({ template: { AtStartDivideIntoNumTeams: 3 } });
+    h = await harness(s, [newGame()]);
+    const preview = textOf(await h.call('warapp_create_game', { template_id: TEMPLATE, open_seats: 3 }));
+    expect(preview).toContain('"numTeams":3');
+    const p = payload(await confirmed({ template_id: TEMPLATE, open_seats: 3 }));
+    const sent = createParams(s.sent.at(-1)!.body);
+    expect(sent.teamsOf).toBe(0);
+    // The type byte 2, then the int32 number of teams.
+    expect(sent.settings.toLowerCase()).toMatch(/^0203000000/);
+    expect(p).toMatchObject({ status: 'created', gameId: NEW_GAME });
+  });
+
   it('creates an invite-link game: the code first, then CreateGame with no players and the code in the settings', async () => {
     const s = server();
     h = await harness(s);
@@ -263,7 +276,7 @@ describe('warapp_create_game', () => {
     expect(s.sent[2]!.body.bool()).toBe(false);
     const sent = createParams(s.sent[3]!.body);
     expect(sent.players).toEqual([]);
-    expect(new Reader(Uint8Array.from(Buffer.from(sent.settings, 'hex')), 1).string()).toBe('Code-1234');
+    expect(new Reader(Uint8Array.from(Buffer.from(sent.settings, 'hex')), 5).string()).toBe('Code-1234');
     expect(p).toMatchObject({ status: 'created', inviteCode: 'Code-1234' });
   });
 

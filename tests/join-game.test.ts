@@ -583,12 +583,15 @@ describe('warapp_join_game', () => {
     expect(textOf(res)).toMatch(/sits on no team/i);
   });
 
-  it('with_player: refused with random teams (#769)', async () => {
-    const random: SyntheticGame = { ...TEAMS_3X2, id: 3011, randomTeamsOf: 2, players: [HOST], openSeats: [-1, -1, -1] };
+  it.each([{ randomTeamsOf: 2 }, { randomNumTeams: 3 }])('team and with_player: refused with random teams (#769) %o', async (deal) => {
+    const random: SyntheticGame = { ...TEAMS_3X2, id: 3011, ...deal, players: [HOST], openSeats: [-1, -1, -1] };
     h = await harness({ games: [random] });
     const res = await h.call('warapp_join_game', { game_id: 3011, with_player: HOST.id });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/random teams/i);
+    const team = await h.call('warapp_join_game', { game_id: 3011, team: 0 });
+    expect(team.isError).toBe(true);
+    expect(textOf(team)).toMatch(/random teams/i);
   });
 
   it('refuses a coin entry fee unless accept_entry_fee', async () => {

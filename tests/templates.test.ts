@@ -44,8 +44,8 @@ const RICH: SyntheticSettings = {
 };
 
 describe('the template layout', () => {
-  it('has the 18 template fields and the 59 settings fields, the name at 40', () => {
-    expect(TEMPLATE_FIELDS).toHaveLength(18);
+  it('has the 19 template fields and the 59 settings fields, the name at 40', () => {
+    expect(TEMPLATE_FIELDS).toHaveLength(19);
     expect(SETTINGS_FIELDS).toHaveLength(59);
     expect(SETTINGS_FIELDS[40]!.name).toBe('Name');
     // The client writes the settings sorted by name.
@@ -107,17 +107,28 @@ describe('buildStartSettings and verifyStartSettings', () => {
   it("copies the template's settings byte for byte, with only the name replaced, after the start settings' own fields", () => {
     const input = { templateId: 1234, name: 'My game' };
     const built = buildStartSettings(walked, input);
-    const expected = new Writer().u8(2).string(null).bool(false).bool(true).int32(1234).string(null);
+    const expected = new Writer().u8(2).int32(0).string(null).bool(false).bool(true).int32(1234).string(null);
     writeSyntheticSettings(expected, { ...RICH, Name: 'My game' });
     expect(toHex(built)).toBe(toHex(expected.bytes()));
     expect(() => verifyStartSettings(bundle, built, walked, input)).not.toThrow();
   });
 
-  it('carries an invite code as the first field', () => {
+  it('carries an invite code after the number of random teams', () => {
     const input = { templateId: 1234, name: 'My game', inviteCode: 'AbC-123' };
     const built = buildStartSettings(walked, input);
-    expect(new Reader(built, 1).string()).toBe('AbC-123');
+    expect(new Reader(built, 5).string()).toBe('AbC-123');
     expect(() => verifyStartSettings(bundle, built, walked, input)).not.toThrow();
+  });
+
+  it("copies the template's number of random teams (protocol 246), as the client does", () => {
+    const dealt = walkTemplate(bundle, reply({ AtStartDivideIntoNumTeams: 3 }, RICH))!;
+    expect(templateView(dealt)).toMatchObject({ numTeams: 3, teamsOf: 0 });
+    const input = { templateId: 1234, name: 'My game' };
+    const built = buildStartSettings(dealt, input);
+    expect(new Reader(built, 1).int32()).toBe(3);
+    expect(() => verifyStartSettings(bundle, built, dealt, input)).not.toThrow();
+    // Start settings that dropped it are refused.
+    expect(() => verifyStartSettings(bundle, buildStartSettings(walked, input), dealt, input)).toThrow(/field 0 reads back differently/);
   });
 
   it('refuses start settings that do not read back as built', () => {
@@ -224,7 +235,7 @@ describe('templates at their edges', () => {
 
   it("refuses a template whose own reader reads another field count, or a value of another kind", () => {
     const extra = variant('Tb.base(a,e,d);return e};', 'Tb.base(a,e,d);e.zz=0;return e};');
-    expect(() => walkTemplate(extra, reply())).toThrow(/the bundle reads 78 template fields, this server 77/);
+    expect(() => walkTemplate(extra, reply())).toThrow(/the bundle reads 79 template fields, this server 78/);
     const asByte = variant('e.t0=P.Yc(a);', 'e.t0=P.uq(a);');
     expect(() => walkTemplate(asByte, reply({}, { AllowAttackOnly: true }))).toThrow(/reads differently from the bundle's reader/);
   });
@@ -235,11 +246,11 @@ describe('templates at their edges', () => {
     const scalar = variant('case 2:return Tg.rd(a,b,d);', 'case 2:return P.Ya(a);');
     expect(() => verifyStartSettings(scalar, new Writer().u8(2).int32(7).bytes(), walked, input)).toThrow(/did not read back as a record/);
     const more = variant('e.g3=P.wc(a);Tb.base(a,e,d);', 'e.g3=P.wc(a);Tb.base(a,e,d);e.zz=0;');
-    expect(() => verifyStartSettings(more, buildStartSettings(walked, input), walked, input)).toThrow(/read back 64 fields, not 63/);
+    expect(() => verifyStartSettings(more, buildStartSettings(walked, input), walked, input)).toThrow(/read back 65 fields, not 64/);
   });
 
   it('refuses a listed template of another type, and one with no id', () => {
-    const other = variant('Tn.Ha=function(a,b,d){null==d&&(d=245);var e=new Tn;', 'Tn.Ha=function(a,b,d){return Tp.Ha(a,b,d)};Tn.rd=function(a,b,d){var e=new Tn;');
+    const other = variant('Tn.Ha=function(a,b,d){null==d&&(d=246);var e=new Tn;', 'Tn.Ha=function(a,b,d){return Tp.Ha(a,b,d)};Tn.rd=function(a,b,d){var e=new Tn;');
     const w = new Writer().bool(true).int32(1).bool(true).bool(false).int32(0).string('x');
     expect(() => readTemplateInfos(other, new Reader(w.bytes()))).toThrow(/not a GameTemplateInfo/);
     const noId = variant('e.n4=P.Ya(a);', 'e.n4=P.Yc(a);');

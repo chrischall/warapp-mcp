@@ -22,7 +22,7 @@ import { cardTypeName } from './cards.js';
 import { colorIndexOf } from './join-color.js';
 import type { ClassReader } from './live.js';
 import type { GameSettings } from './normalize.js';
-import { GAME_INFO, GAME_INFO_FIELDS, GAME_INFO_PLAYER, GAME_INFO_PLAYER_FIELDS } from './my-games.js';
+import { GAME_INFO, GAME_INFO_FIELDS, GAME_INFO_PLAYER, GAME_INFO_PLAYER_FIELDS, randomTeamsText, type RandomTeams } from './my-games.js';
 import { Reader } from './protocol/codec.js';
 import { fields, isObj, type DecodedRecord } from './protocol/decoded.js';
 import type { ReadBudget } from './protocol/interp.js';
@@ -43,19 +43,20 @@ export const MAX_OPEN_GAMES = 5_000;
 
 /** GameInfo field positions in read order. */
 const GI = {
-  randomTeamsOf: 0,
-  entryFee: 3,
-  prize: 4,
-  bootTime: 5,
-  gameId: 7,
-  mapId: 10,
-  maxPlayers: 12,
-  name: 13,
-  openSeats: 15,
-  players: 16,
-  realTime: 19,
-  settings: 21,
-  tournament: 25,
+  randomNumTeams: 0,
+  randomTeamsOf: 1,
+  entryFee: 4,
+  prize: 5,
+  bootTime: 6,
+  gameId: 8,
+  mapId: 11,
+  maxPlayers: 13,
+  name: 14,
+  openSeats: 16,
+  players: 17,
+  realTime: 20,
+  settings: 22,
+  tournament: 26,
 } as const;
 /**
  * GameInfoTournament (#423): the coin structure, a number, and the tournament's id (verified live 2026-11-22: the id of
@@ -147,6 +148,8 @@ export interface OpenGame {
   lotteryBasis?: string;
   /** Random teams of this size. */
   randomTeamsOf?: number;
+  /** This many random teams (protocol 246; the client offers it instead of a size). */
+  randomNumTeams?: number;
   /** The team of each open seat (team games only). */
   openSeatTeams?: number[];
   mapId: number;
@@ -390,13 +393,19 @@ function readOpenGame(record: unknown): { game: OpenGame; lobby: OpenLobby } | u
   const seated = all.filter((p) => p.seated);
   const invited = all.filter((p) => p.invited).length;
   const randomTeamsOf = f[GI.randomTeamsOf];
-  const random = isInt(randomTeamsOf) && randomTeamsOf > 0 ? randomTeamsOf : undefined;
+  const randomNumTeams = f[GI.randomNumTeams];
+  const random: RandomTeams | undefined =
+    isInt(randomNumTeams) && randomNumTeams > 0
+      ? { randomNumTeams }
+      : isInt(randomTeamsOf) && randomTeamsOf > 0
+        ? { randomTeamsOf }
+        : undefined;
   // The client's own test (its "Team Game" settings icon): random teams, or any player
   // record — whatever its state — or open seat carrying a team.
   const teamGame = random !== undefined || all.some((p) => carriesTeam(p.team)) || openSeatTeams.some(carriesTeam);
   const settings = readSettings(f[GI.settings]);
   const rules = [...(settings?.rules ?? [])];
-  if (teamGame) rules.push(random !== undefined ? `Team game (random teams of ${random})` : 'Team game');
+  if (teamGame) rules.push(random !== undefined ? `Team game (${randomTeamsText(random)})` : 'Team game');
 
   const game: OpenGame = {
     id,
@@ -420,7 +429,7 @@ function readOpenGame(record: unknown): { game: OpenGame; lobby: OpenLobby } | u
   }
   const max = f[GI.maxPlayers];
   if (isInt(max) && max > 0) game.maxPlayers = max;
-  if (random !== undefined) game.randomTeamsOf = random;
+  if (random !== undefined) Object.assign(game, random);
   if (teamGame) game.openSeatTeams = openSeatTeams;
   if (settings?.cards) game.cards = settings.cards;
   const tournamentId = tournamentOf(f[GI.tournament]);
@@ -492,7 +501,7 @@ export function withLottery(game: OpenGame, verdict: { lottery: true | null; lot
 
 const KEY_ORDER: Array<keyof OpenGame> = [
   'id', 'name', 'url', 'pace', 'bootTime', 'bootTimeMinutes', 'players', 'openSeats', 'seats', 'maxPlayers',
-  'teamGame', 'joined', 'tournamentId', 'lottery', 'lotteryBasis', 'randomTeamsOf', 'openSeatTeams', 'mapId', 'entryFeeCoins', 'prizeCoins', 'cards', 'rules', 'plannerGaps',
+  'teamGame', 'joined', 'tournamentId', 'lottery', 'lotteryBasis', 'randomTeamsOf', 'randomNumTeams', 'openSeatTeams', 'mapId', 'entryFeeCoins', 'prizeCoins', 'cards', 'rules', 'plannerGaps',
 ];
 function orderKeys(g: OpenGame): OpenGame {
   const out: Record<string, unknown> = {};

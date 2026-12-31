@@ -39,23 +39,23 @@ export const GAME_FINISHED = 4;
 export const PLAYER_PLAYING = 2;
 
 /** GameInfo field positions in read order, and its whole field count (src/open-games.ts reads the same record). */
-const GI = { randomTeamsOf: 0, gameId: 7, name: 13, lastTurn: 14, players: 16, state: 22 } as const;
+const GI = { randomNumTeams: 0, randomTeamsOf: 1, gameId: 8, name: 14, lastTurn: 15, players: 17, state: 23 } as const;
 /**
  * GameInfo's four "unread … messages" flags (#311, docs/WEB-PROTOCOL.md "Marking a game's chat read"): read from
  * the client bundle, UNVERIFIED live. The read-back for RegisterChatView.
  */
-const GI_UNREAD = { group: 8, private: 17, public: 18, team: 23 } as const;
+const GI_UNREAD = { group: 9, private: 18, public: 19, team: 24 } as const;
 /** GameInfo's boot-clock fields (pace; read from the bundle's GameInfo reader and game-list renderer). */
-const GI_BOOT = { boot: 5, realTime: 19, banked: 24, turnFor: 26 } as const;
+const GI_BOOT = { boot: 6, realTime: 20, banked: 25, turnFor: 27 } as const;
 /** The TimeSpan maximum (war.app's "never"), as a decoded number of milliseconds. */
 const NEVER_MS = 922_336_666_814_565;
-export const GAME_INFO_FIELDS = 27;
+export const GAME_INFO_FIELDS = 28;
 /**
- * #523: GameInfo field 20, the client's `SeenEndGameWindow` for my seat (the GameInfo reader's 21st read; GamePlayer
+ * #523: GameInfo field 21 (20 before protocol 246), the client's `SeenEndGameWindow` for my seat (the GameInfo reader's 22nd read; GamePlayer
  * names the same minified field `SeenEndGameWindow`). Read from the bundle; VERIFIED live 2026-11-23 as the read-back of
  * warapp_close_finished_game.
  */
-const GI_SEEN_END = 20;
+const GI_SEEN_END = 21;
 /** GameInfoPlayer field positions in read order, and its whole field count. */
 const GP = { committed: 2, name: 5, id: 6, state: 7, team: 8 } as const;
 export const GAME_INFO_PLAYER_FIELDS = 10;
@@ -76,12 +76,37 @@ export interface RawMyGame {
   /** The boot clock (pace), only when its fields read: see {@link BootClock}. */
   boot?: BootClock;
   /**
-   * #973: GameInfo field 0, the size of the random teams the game divides its players into at the start (the
+   * #973: GameInfo field 1 (0 before protocol 246), the size of the random teams the game divides its players into at the start (the
    * open-games list reads the same field), only when it is 2 or more: a team game whatever its seats show. Read
    * from the bundle; that the field keeps its value once the game has started is UNVERIFIED live.
    */
   randomTeamsOf?: number;
+  /**
+   * GameInfo field 0, new in protocol 246 (client 6.11, "N random teams"): how many random teams the game divides its
+   * players into at the start, only when it is 2 or more. The client offers it instead of {@link randomTeamsOf}, never
+   * beside it. A team game whatever its seats show. Read from the bundle, UNVERIFIED live.
+   */
+  randomNumTeams?: number;
 }
+
+/** How a game deals random teams: by size, or (protocol 246) by how many; neither when it does not. */
+export interface RandomTeams {
+  randomTeamsOf?: number;
+  randomNumTeams?: number;
+}
+
+/** Whether a game deals random teams, by either setting. */
+export const dealsRandomTeams = (g: RandomTeams | undefined): boolean => g?.randomTeamsOf !== undefined || g?.randomNumTeams !== undefined;
+
+/** The random-teams setting of `g` alone; `{}` when it deals none. */
+export const randomTeamsIn = (g: RandomTeams | undefined): RandomTeams => ({
+  ...(g?.randomTeamsOf !== undefined ? { randomTeamsOf: g.randomTeamsOf } : {}),
+  ...(g?.randomNumTeams !== undefined ? { randomNumTeams: g.randomNumTeams } : {}),
+});
+
+/** "random teams of 2" / "3 random teams", as the client words them. */
+export const randomTeamsText = (g: RandomTeams): string =>
+  g.randomNumTeams !== undefined ? `${g.randomNumTeams} random teams` : `random teams of ${g.randomTeamsOf}`;
 
 /**
  * A game's boot clock from GameInfo, as the web client's game list shows it (read from the bundle: the list's
@@ -90,13 +115,13 @@ export interface RawMyGame {
  * arithmetic (time left = boot + bank − time my turn has run) is UNVERIFIED live.
  */
 export interface BootClock {
-  /** Field 5: the game's boot time (`DirectBoot`); 0 or the TimeSpan maximum when the game has none. */
+  /** Field 6: the game's boot time (`DirectBoot`); 0 or the TimeSpan maximum when the game has none. */
   bootMs: number;
-  /** Field 24: my banked boot time (banking boot times; 0 without). */
+  /** Field 25: my banked boot time (banking boot times; 0 without). */
   bankedMs: number;
-  /** Field 26: how long my turn has run (the client's "Your turn for"). */
+  /** Field 27: how long my turn has run (the client's "Your turn for"). */
   turnForMs: number;
-  /** Field 19: a real-time game. */
+  /** Field 20: a real-time game. */
   realTime: boolean;
 }
 
@@ -175,7 +200,7 @@ export interface MyGame {
   phase: GamePhase;
   /**
    * #1088: an ended game — `closed`: the app's My Games no longer shows it (its Victory / Defeat window was seen,
-   * GameInfo field 20; warapp_close_finished_game closes it); the tool adds `collected` (its end-of-game pass kept
+   * GameInfo field 21; warapp_close_finished_game closes it); the tool adds `collected` (its end-of-game pass kept
    * the history and stats on this machine). Absent unless `phase` is `ended`.
    */
   ended?: { closed: boolean; collected?: boolean | null };
@@ -261,6 +286,7 @@ export function gameOf(g: unknown): RawMyGame {
   const boot = bootClockOf(f);
   // Read loosely, like the team: a value that is not a number of two or more is left out, never refusing the list.
   const randomTeamsOf = f[GI.randomTeamsOf];
+  const randomNumTeams = f[GI.randomNumTeams];
   return {
     id,
     name: name ?? '',
@@ -271,6 +297,7 @@ export function gameOf(g: unknown): RawMyGame {
     ...(f[GI_SEEN_END] === true ? { seenEndGame: true as const } : {}),
     ...(boot ? { boot } : {}),
     ...(isInt(randomTeamsOf) && randomTeamsOf >= 2 ? { randomTeamsOf } : {}),
+    ...(isInt(randomNumTeams) && randomNumTeams >= 2 ? { randomNumTeams } : {}),
   };
 }
 

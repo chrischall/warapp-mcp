@@ -51,7 +51,7 @@ Build vs blog post (UTC), since build times were read as Pacific:
 - **Every build re-minifies the code, hotfixes included.** The minified names of the binary reader's methods and
   of the reader helpers (`P.Ya`, …) change, so `DEFAULT_DIALECT` stops matching and the bundle is refused at
   load. The registered type names the decoder looks up (`GameMessage`, …) do not change. The class table's own name
-  (`W["…"]`) and the readers' (`.Ha`) had not either until 6.10, which calls them `X` and `.Ka`: both are now found in
+  (`W["…"]`) and the readers' (`.Ha`) had not either until 6.10, which calls them `X` and `.Ka` (6.11: `W` and `.La`): both are now found in
   the bundle (`parseBundle`, `bundleReader`), not assumed.
   This is what the stand-in (#341, #344) covers: the last build that worked decodes instead.
 - **Feature releases usually bump the protocol version by one**, and hotfixes never do:
@@ -63,6 +63,7 @@ Build vs blog post (UTC), since build times were read as Pacific:
   | 6.00 / 6.00.1 / 6.01 | 236 / 237 / 237 |
   | 6.02 / 6.03 / 6.04 / 6.05 / 6.05.1 | 238 / 239 / 240 / 241 / 241 |
   | 6.06 / 6.07 / 6.08 / 6.09 / 6.10 | 242 / 242 / 243 / 244 / 245 |
+  | 6.11 | 246 |
 
   6.01, 6.05.1 and 6.07 shipped without a bump. A bump comes with new features and new wire fields: 6.08
   (242 → 243) added message reactions, chat images, team surrender, cup tournaments and mod map layers (new
@@ -118,8 +119,9 @@ names, so a misreading build is refused, never decoded through. 6.07.0.1, 6.08.0
 in, so play continues while this is done.
 
 1. **Get the build** the day it ships and keep it (the CDN cannot serve it later).
-2. **Diff the wire, not the names.** Canonicalize both builds and compare, per class, the reader (`Ha`, or `Ka` in 6.10, and the
-   statics it calls) and the writer (the prototype method that defaults its version), and per method the
+2. **Diff the wire, not the names.** Canonicalize both builds and compare, per class, the reader (`Ha`, `Ka` in 6.10, `La` in 6.11, and the
+   statics it calls — a reader only delegates to one, so comparing it alone finds nothing: run a pair whose changes are
+   known through the same diff first) and the writer (the prototype method that defaults its version), and per method the
    request writer (the code after `za.qc(<size>,<method id>,…)` up to `za.SendMessage`). Compare the method
    table (`MessageType`) by name. For 243 that left: the method renumbering, two trailing request parameters
    (GameRefresh, SendChat), two `GameMessage` lists, one `GameDetailsAndChat` string and dict, one `GamePlayer`
@@ -128,6 +130,9 @@ in, so play continues while this is done.
    request changed, each positional reader whose class gained or moved a field (`src/chat.ts`,
    `src/surrender-pending.ts`, …: every one checks an exact field count, so a moved field reads as unknown,
    never wrong). Re-pin the goldens.
+   A field inserted into a shared record moves positions in every reader of it: 246's one new int32 moved `GameInfo`
+   (`src/my-games.ts`, `src/open-games.ts`), the templates and start settings (`src/templates.ts`), the game settings
+   (`src/mod-state.ts`) and the tournament settings (`src/tournaments.ts`).
 4. **Decode offline with both builds.** Read the same synthetic bytes with the old and the new build through
    `BundleInterpreter`, class by class, and compare the field values. 6.10 loaded with every helper verified and could
    still not read one class; the same run showed some 250 classes a build given a library function's constructor (the

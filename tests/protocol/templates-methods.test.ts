@@ -1,5 +1,5 @@
 // #635: the template and create-game encoders and readers, pinned to the bytes read from the client bundle's
-// writers (protocol 245). UNVERIFIED live. Synthetic values only.
+// writers (protocol 246). UNVERIFIED live. Synthetic values only.
 import { describe, expect, it } from 'vitest';
 import { Reader, toHex, Writer } from '../../src/protocol/codec.js';
 import {
@@ -29,10 +29,10 @@ const rd = (write: (w: Writer) => void) => {
   return new Reader(w.bytes());
 };
 
-describe('the method ids (protocol 245, MessageType)', () => {
+describe('the method ids (protocol 246, MessageType)', () => {
   it('names the template and create-game methods', () => {
-    expect([Method.CreateGame, Method.GetTemplates, Method.GetTemplatesByID, Method.GetTemplate, Method.GetFreeModGameStatus, Method.CreateGameInviteCode]).toEqual([34, 135, 136, 139, 268, 296]);
-    expect(methodName(268)).toBe('GetFreeModGameStatus');
+    expect([Method.CreateGame, Method.GetTemplates, Method.GetTemplatesByID, Method.GetTemplate, Method.GetFreeModGameStatus, Method.CreateGameInviteCode]).toEqual([34, 135, 136, 139, 272, 300]);
+    expect(methodName(272)).toBe('GetFreeModGameStatus');
   });
 
   it('sends GetTemplate with no auth block, and every other one with it', () => {

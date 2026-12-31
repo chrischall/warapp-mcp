@@ -1455,7 +1455,7 @@ function registerSendChatTool(server: McpServer, ctx: LiveContext, opts: { env?:
         const me = await requireMe(ctx);
         // The teams, only where they matter (the team channel, a promise's audience): GameFeed's, else the
         // game list's (asked once per game, kept).
-        const teams: Pick<ResolvedTeams, 'game' | 'source' | 'known' | 'randomTeamsOf'> =
+        const teams: Pick<ResolvedTeams, 'game' | 'source' | 'known' | 'randomTeamsOf' | 'randomNumTeams'> =
           channel === 'team' || promises ? await resolveTeams(ctx, feed) : { game: feed, source: 'none', known: true };
         const { game, known: teamsKnown } = teams;
         const account = String(me);

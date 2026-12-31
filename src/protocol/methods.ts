@@ -1,7 +1,8 @@
 // war.app web-client method ids (the int32 in every frame header) and the
-// parameter writers this server uses. The ids are protocol 245's (client 6.10): 245 inserted two methods
-// (SetLanguage 27, MarkPrivateDiscussionUnread 195), so an id from 27 on moved by one, from 195 on by two. Earlier bumps
-// moved them too (docs/WEB-PROTOCOL.md, "Protocol 243", "Protocol 244", "Protocol 245"). The name is also the `m=`
+// parameter writers this server uses. The ids are protocol 246's (client 6.11): 246 inserted four methods
+// (GetPopularTemplates 140, GetPopularTemplateDetails 141, SetPopularTemplateHidden 142, SetModFavorite 267), so an old id
+// from 140 on moved by three, from 264 on by four. Earlier bumps moved them too (docs/WEB-PROTOCOL.md, "Protocol 243" to
+// "Protocol 246"). The name is also the `m=`
 // query value of https://war.app/Services?m=<name>&js=1.
 
 import type { Reader, Writer } from './codec.js';
@@ -59,13 +60,13 @@ export const Method = {
    * #637, ladders: read from the 6.09 bundle's writers and readers, UNVERIFIED live. GetLadderSeasons, GetLadderPlayers
    * and GetLadderGames take no auth block (`methodTakesAuth`); the rest do.
    */
-  JoinLadder: 161,
-  LeaveLadder: 162,
-  GetLadderSeasons: 163,
-  GetLadderSeason: 164,
-  GetLadderPlayers: 165,
-  GetLadderGames: 166,
-  GetLadderPlayer: 167,
+  JoinLadder: 164,
+  LeaveLadder: 165,
+  GetLadderSeasons: 166,
+  GetLadderSeason: 167,
+  GetLadderPlayers: 168,
+  GetLadderGames: 169,
+  GetLadderPlayer: 170,
   /** #636, tournaments: read from the 6.09 bundle's writers, UNVERIFIED live. */
   GetMyTournaments: 91,
   GetOpenTournaments: 96,
@@ -74,15 +75,15 @@ export const Method = {
   DeclineTournament: 101,
   GetTournamentDetails: 105,
   /** #629, private mail (Discussions): read from the 6.09 bundle's writers, UNVERIFIED live. */
-  CreatePrivateDiscussion: 192,
-  AddPlayersToPrivateDiscussion: 193,
-  DeletePrivateDiscussion: 194,
+  CreatePrivateDiscussion: 195,
+  AddPlayersToPrivateDiscussion: 196,
+  DeletePrivateDiscussion: 197,
   /** New in protocol 245 (client 6.10): the mail thread's "Mark as Unread" (the bundle's writer; UNVERIFIED live). */
-  MarkPrivateDiscussionUnread: 195,
-  SearchPrivateDiscussions: 196,
+  MarkPrivateDiscussionUnread: 198,
+  SearchPrivateDiscussions: 199,
   /** A post to a thread: a mail reply is one (the client's Reply button on a mail thread). */
-  CreatePost: 198,
-  GetDiscussion: 200,
+  CreatePost: 201,
+  GetDiscussion: 203,
   /** #635: the account's own saved templates (the bundle's writer; UNVERIFIED live). */
   GetTemplates: 135,
   /** #635: templates by id (the bundle's writer; UNVERIFIED live). */
@@ -94,58 +95,58 @@ export const Method = {
    * block (the client writes nothing after the header); the rest take auth, then the int32s `writeClanIdParams`
    * and `writeRemoveFromClanParams` write. RemoveFromClan with my own id is the client's Leave button.
    */
-  GetClans: 210,
-  GetClan: 213,
-  AcceptClanInvite: 218,
-  RejectClanInvite: 219,
-  RemoveFromClan: 221,
-  GetOpenClans: 228,
-  JoinOpenClan: 229,
+  GetClans: 213,
+  GetClan: 216,
+  AcceptClanInvite: 221,
+  RejectClanInvite: 222,
+  RemoveFromClan: 224,
+  GetOpenClans: 231,
+  JoinOpenClan: 232,
   /** #640, forums (Discussions of the forum types): read from the 6.09 bundle's writers, UNVERIFIED live. */
-  GetForums: 190,
-  CreateForumThread: 191,
-  GetForumThreads: 201,
-  SearchForum: 203,
-  ForumVote: 206,
-  WatchForumThread: 330,
-  GetGroupForumThreads: 356,
+  GetForums: 193,
+  CreateForumThread: 194,
+  GetForumThreads: 204,
+  SearchForum: 206,
+  ForumVote: 209,
+  WatchForumThread: 334,
+  GetGroupForumThreads: 360,
   /** A game group: a private conversation of several players in one game (the bundle's writer; UNVERIFIED live). */
-  CreateGameGroup: 358,
-  Subscribe: 245,
+  CreateGameGroup: 362,
+  Subscribe: 248,
   /** #633: the client's "Game Invite Code" screen (`GameInviteCode` reply); read from the bundle, UNVERIFIED live. */
-  GetGameByInviteCode: 297,
+  GetGameByInviteCode: 301,
   /** #635, new in protocol 244: the member free-mod-game status (the bundle's writer; UNVERIFIED live). */
-  GetFreeModGameStatus: 268,
+  GetFreeModGameStatus: 272,
   /** #635: a code a game can be joined by (the bundle's writer; UNVERIFIED live). */
-  CreateGameInviteCode: 296,
-  GameUpdated: 248,
+  CreateGameInviteCode: 300,
+  GameUpdated: 251,
   /** #639, clan wars: GetClanWars takes no auth block; GetClanWar and GetClanWarGames do. UNVERIFIED live. */
-  GetClanWar: 315,
-  GetClanWarGames: 318,
-  GetClanWars: 326,
+  GetClanWar: 319,
+  GetClanWarGames: 322,
+  GetClanWars: 330,
   /**
-   * #638, quickmatch: read from the 6.09 bundle's writers, UNVERIFIED live. 270 (CheckQuickmatchMD) has no writer
-   * in the client and is never sent; the real-time queue (275, 278, 279) is out of scope.
+   * #638, quickmatch: read from the 6.09 bundle's writers, UNVERIFIED live. 276 (CheckQuickmatchMD) has no writer
+   * in the client and is never sent; the real-time queue (281, 284, 285) is out of scope.
    */
-  GetQuickmatchSettings: 270,
-  SetQuickmatchSettings: 271,
-  GetQuickmatchTemplates: 273,
-  GetQuickmatchTemplateVotes: 274,
-  SetQuickmatchTemplateVotes: 276,
+  GetQuickmatchSettings: 274,
+  SetQuickmatchSettings: 275,
+  GetQuickmatchTemplates: 277,
+  GetQuickmatchTemplateVotes: 278,
+  SetQuickmatchTemplateVotes: 280,
   /** No auth block: a list of template ids. */
-  GetTemplateLengths: 278,
+  GetTemplateLengths: 282,
   /** No auth block: a category, a start index and a count. */
-  GetQuickmatchLeaderboards: 282,
-  GetInAppNotifications: 327,
-  DeleteInAppNotification: 328,
-  AcknowledgeInAppNotifications: 329,
+  GetQuickmatchLeaderboards: 286,
+  GetInAppNotifications: 331,
+  DeleteInAppNotification: 332,
+  AcknowledgeInAppNotifications: 333,
   /** #634: add or remove my reaction on a message (the bundle's writer; UNVERIFIED live). */
-  SetReaction: 289,
+  SetReaction: 293,
   /** #637: the signed-in account's standing on each ladder it has played (auth only; a list of LadderStat). */
-  GetLadderStats: 335,
+  GetLadderStats: 339,
   /** #636: the tournaments I may show on my profile, and which I do (auth only). */
-  GetFavoriteTournaments: 333,
-  SetFavoriteTournament: 334,
+  GetFavoriteTournaments: 337,
+  SetFavoriteTournament: 338,
 } as const;
 
 type MethodName = keyof typeof Method;

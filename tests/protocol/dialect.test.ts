@@ -69,7 +69,7 @@ const B: Names = {
   varint: 'N6c', raw: 'bT', int32: 'Tg', bool: 'Ua', u8a: 'JIb', u8b: 'bc', str: 'WJ', rf64: 'b5a', rf32: 'Wm', ru16: 'KIb', ri16: 'X6c',
   h: { int32: 'Ya', string: 'tc', bool: '$c', u8: 'cq', f32: 'Go', f64: 'dk', ts: 'My', date: 'Wd', guid: 'LL', u16: 'G6', bytes: 'KL', listPush: 'Jd', listIdx: 'vs', listSet: 'ML', dict: 'ff' },
   date: 'S6c', guid: 'V6c', parseLong: 'vw',
-  nint: 'Zq', ts: 'dcT', dt: 'fcD', lgi: 'Lg9', table: 'X', read: 'Ka', protocol: 245,
+  nint: 'Zq', ts: 'dcT', dt: 'fcD', lgi: 'Lg9', table: 'X', read: 'Ka', protocol: 246,
 };
 
 /** A synthetic client in war.app's shape, with the given names. */
@@ -232,7 +232,7 @@ describe('deriveDialect (#340): names by structure, not by build', () => {
   it('is null when the BinaryReader cannot be found or a reader role is missing: the built-in names are used', () => {
     expect(deriveDialect(parseBundle(client(B, { dropReader: true })))).toBeNull();
     expect(deriveDialect(parseBundle(client(B, { dropBool: true })))).toBeNull();
-    const interp = new BundleInterpreter(parseBundle(client(B, { dropReader: true })), { version: 245 });
+    const interp = new BundleInterpreter(parseBundle(client(B, { dropReader: true })), { version: 246 });
     expect(interp.derived).toBe(false);
     expect(interp.helperClass).toBe('P');
   });
@@ -260,21 +260,21 @@ describe('a client speaking another protocol is refused at load (#340)', () => {
     })();
     expect(err).toBeInstanceOf(BundleError);
     expect((err as BundleError).kind).toBe('protocol-mismatch');
-    expect((err as Error).message).toMatch(/speaks protocol 243, and this server speaks 245/);
+    expect((err as Error).message).toMatch(/speaks protocol 243, and this server speaks 246/);
     expect((err as Error).message).toMatch(/older client/);
   });
 
   it('a build speaking this server protocol loads with its own derived names', () => {
-    const b = new WarappBundle(client(B), '245build');
-    expect(b.protocol).toBe(245);
+    const b = new WarappBundle(client(B), '246build');
+    expect(b.protocol).toBe(246);
     expect(b.derivedDialect).toBe(true);
-    expect(b.readClass('warlight.shared.LatestGameInfo', new Reader(board()))).toMatchObject({ turn: 7, name: 'north', ver: 245 });
+    expect(b.readClass('warlight.shared.LatestGameInfo', new Reader(board()))).toMatchObject({ turn: 7, name: 'north', ver: 246 });
   });
 
   it("finds every class's reader whatever the minifier called it (client 6.10 renamed `Ha` to `Ka`)", () => {
     expect(bundleReader(client(A))).toBe('Ha');
     expect(bundleReader(client(B))).toBe('Ka');
-    expect(bundleReader('W["a.B"]=Bb;Bb.zz=function(a,b,d){null==d&&(d=245);return null};')).toBeUndefined();
+    expect(bundleReader('W["a.B"]=Bb;Bb.zz=function(a,b,d){null==d&&(d=246);return null};')).toBeUndefined();
     const b = new WarappBundle(client(B), 'renamed');
     expect(b.fieldsReadAs('warlight.shared.LatestGameInfo', 'warlight.shared.Other1')).toEqual([]);
     const nested = client(B).replace('e.ver=d;return e}', 'e.sub=a.Ua()?Xa1.Ka(a,e,d):null;return e}');
@@ -296,7 +296,7 @@ describe('a client speaking another protocol is refused at load (#340)', () => {
   });
 
   it('a newer protocol says the server needs an update', () => {
-    expect(() => new WarappBundle(client({ ...B, protocol: 246 }), '246build')).toThrow(/needs an update/);
+    expect(() => new WarappBundle(client({ ...B, protocol: 247 }), '247build')).toThrow(/needs an update/);
   });
 });
 
@@ -413,10 +413,10 @@ describe('a bundle load is bounded in time', () => {
 
   it('ends the dialect check at the same deadline, counted from construction', () => {
     let clock = 0;
-    const interp = new BundleInterpreter(parseBundle(client(B)), { version: 245, now: () => clock, maxLoadMillis: 1000 });
+    const interp = new BundleInterpreter(parseBundle(client(B)), { version: 246, now: () => clock, maxLoadMillis: 1000 });
     clock = 1001;
     expect(() => interp.verifyDialect()).toThrow(/bundle load ran past 1000 ms/);
-    const ok = new BundleInterpreter(parseBundle(client(B)), { version: 245, now: () => 0, maxLoadMillis: 1000 });
+    const ok = new BundleInterpreter(parseBundle(client(B)), { version: 246, now: () => 0, maxLoadMillis: 1000 });
     expect(ok.verifyDialect().mismatched).toEqual([]);
   });
 });

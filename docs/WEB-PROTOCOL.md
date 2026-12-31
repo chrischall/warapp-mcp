@@ -6,8 +6,9 @@ talks to its server over a private binary RPC protocol instead. This document re
 that protocol as read from the client bundle (`warappcdn.com/js/Release/ujs.js`), first from
 client `v6.07.0.1` / protocol 242 and checked against captured traffic, since #340 for client
 `v6.08.0.2` / protocol 243 ([Protocol 243](#protocol-243-client-608)), since #626 for client `v6.09.0` /
-protocol 244 ([Protocol 244](#protocol-244-client-609)), and since 2026-12-15 for client `v6.10.0.2` /
-**protocol 245** (what changed is in [Protocol 245](#protocol-245-client-610)). How war.app releases new clients, and how to move
+protocol 244 ([Protocol 244](#protocol-244-client-609)), since 2026-12-15 for client `v6.10.0.2` /
+protocol 245 ([Protocol 245](#protocol-245-client-610)), and since 2026-12-31 for client `v6.11.0.1` /
+**protocol 246** (what changed is in [Protocol 246](#protocol-246-client-611)). How war.app releases new clients, and how to move
 this document and the decoder to one, is in [CLIENT-RELEASES.md](CLIENT-RELEASES.md).
 
 **Status (2026-11-12):** request framing fully decoded — 7/7 captured requests rebuilt
@@ -61,7 +62,7 @@ MessageExtrasUp             (below)
 params                      per method
 ```
 
-Every reader (the bundle's and `methods.ts`) reads protocol 245's layout, so `WarappRpc` refuses a
+Every reader (the bundle's and `methods.ts`) reads protocol 246's layout, so `WarappRpc` refuses a
 reply whose header names another version rather than decode it into wrong values (#131). war.app
 answers in the protocol a request declares, and the method ids are that protocol's (see below).
 
@@ -69,7 +70,7 @@ answers in the protocol a request declares, and the method ids are that protocol
 
 ```
 dict<int,string>  (present, here empty)
-string   clientVersion        "v6.10.0.2"
+string   clientVersion        "v6.11.0.1"
 int32    serverInfoVersionA   echoed from the last reply (348 observed)
 int32    serverInfoVersionB   echoed from the last reply (88732 observed)
 datetime fDb                  "no date" observed
@@ -90,12 +91,14 @@ string email                  the signed-in account's email
 
 ## Methods (from `warlight.shared.messages.MessageType`)
 
-Ids are protocol 245's. The 242 id each had is in brackets, with its 243 id after a `243:` where the row gives one.
+Ids are protocol 246's. The 242 id each had is in brackets, with its 243 id after a `243:` where the row gives one.
 Every bump so far inserted methods and renumbered everything after each, so a method id is only meaningful with its
 protocol (a 242 id sent as 243 asks for another method). By their ids at the time: 243 inserted six
 (ChangeCommitConfirmation 26, TeamSurrender 70, TournamentGroup 94, UploadSharedImage 129, ChatRoomReactionsChanged 247,
-SetReaction 285), 244 two (AddPlayersToPrivateDiscussion 192, GetFreeModGameStatus 266) and 245 two (SetLanguage 27,
-MarkPrivateDiscussionUnread 195), so in 245 an old id from 27 on moved by one and an old id from 194 on by two. A number
+SetReaction 285), 244 two (AddPlayersToPrivateDiscussion 192, GetFreeModGameStatus 266), 245 two (SetLanguage 27,
+MarkPrivateDiscussionUnread 198) and 246 four (GetPopularTemplates 140, GetPopularTemplateDetails 141,
+SetPopularTemplateHidden 142, SetModFavorite 267), so in 246 a 245 id from 140 to 263 moved by three and one from 264 on by
+four. A number
 beside a method's name elsewhere in this document may be an older protocol's: this table is the one to use.
 
 | Id | Name | Notes |
@@ -133,15 +136,16 @@ beside a method's name elsewhere in this document may be an older protocol's: th
 | 82 [79] | GetTerritoryPicks | params: int32 gameId, int32 in-game player id; verified for my own id. `warapp_get_team` also asks it with a teammate's id while picking (UNVERIFIED, V6); a refusal reads as unknown |
 | 83 [80] | **UnCommit** | params: int32 gameId — see [UnCommit](#uncommit) |
 | 84 [81] | **GetTurns** | params: int32 gameId, optional list of int32 turn indexes (0-based), bool (the client: true); reply `GetTurnsReturn`: the starting `GameStanding`(s), then each `GameTurn` — the history slider; see [My fogged view of every turn](#my-fogged-view-of-every-turn-568) (VERIFIED live 2026-12-01) |
-| 161 | **JoinLadder** | params: int32 ladder (`LadderEnum`), int32 games at once; result one bool (joining ended a vacation) — see [Ladders](#ladders) (read from the bundle, UNVERIFIED live) |
-| 162 | **LeaveLadder** | params: int32 ladder; no result — see [Ladders](#ladders) (UNVERIFIED live) |
-| 163 | **GetLadderSeasons** | **no auth**; no params; reply `GetLadderSeasonsReturn` (UNVERIFIED live) |
-| 164 | **GetLadderSeason** | params: int32 season id; reply `GetLadderSeasonReturn` (UNVERIFIED live) |
-| 165 | **GetLadderPlayers** | **no auth**; params: int32 season id, int32 start, int32 page size (50); reply `GetLadderPlayersReturn` (UNVERIFIED live) |
-| 166 | **GetLadderGames** | **no auth**; params: int32 season id, optional int32 player id, int32 start, int32 page size (50); reply `GetLadderGamesReturn` (UNVERIFIED live) |
-| 167 | **GetLadderPlayer** | params: int32 season id, int32 in-game player id, bool true; reply `GetLadderPlayerReturn` (UNVERIFIED live) |
-| 190 | **GetForums** | auth only; reply: optional list of optional `PublicForum` — see [Forums](#forums) (UNVERIFIED live) |
-| 191 | **CreateForumThread** | params: int32 forum id, string subject, string body, optional list of image strings (absent); reply: one int32, the new thread id (UNVERIFIED live) |
+| 140, 141, 142 (new in 246) | GetPopularTemplates, GetPopularTemplateDetails, SetPopularTemplateHidden | the client's popular-templates list; not used |
+| 164 | **JoinLadder** | params: int32 ladder (`LadderEnum`), int32 games at once; result one bool (joining ended a vacation) — see [Ladders](#ladders) (read from the bundle, UNVERIFIED live) |
+| 165 | **LeaveLadder** | params: int32 ladder; no result — see [Ladders](#ladders) (UNVERIFIED live) |
+| 166 | **GetLadderSeasons** | **no auth**; no params; reply `GetLadderSeasonsReturn` (UNVERIFIED live) |
+| 167 | **GetLadderSeason** | params: int32 season id; reply `GetLadderSeasonReturn` (UNVERIFIED live) |
+| 168 | **GetLadderPlayers** | **no auth**; params: int32 season id, int32 start, int32 page size (50); reply `GetLadderPlayersReturn` (UNVERIFIED live) |
+| 169 | **GetLadderGames** | **no auth**; params: int32 season id, optional int32 player id, int32 start, int32 page size (50); reply `GetLadderGamesReturn` (UNVERIFIED live) |
+| 170 | **GetLadderPlayer** | params: int32 season id, int32 in-game player id, bool true; reply `GetLadderPlayerReturn` (UNVERIFIED live) |
+| 193 | **GetForums** | auth only; reply: optional list of optional `PublicForum` — see [Forums](#forums) (UNVERIFIED live) |
+| 194 | **CreateForumThread** | params: int32 forum id, string subject, string body, optional list of image strings (absent); reply: one int32, the new thread id (UNVERIFIED live) |
 | 91 | **GetMyTournaments** | params: a present MyTournamentsFilter (int32 filter type, int32 count, int32 sort), then int32 start index; reply `MyTournamentsReturn` — see [Tournaments](#tournaments) (read from the bundle, UNVERIFIED live) |
 | 93 | OpenTournamentsStatus | **no auth**; params: one bool; reply one int32 — the create-tournament screen's check, not used |
 | 96 | **GetOpenTournaments** | params: none after the auth block; reply: optional list of optional `TournamentInfo` (UNVERIFIED live) |
@@ -149,58 +153,59 @@ beside a method's name elsewhere in this document may be an older protocol's: th
 | 100 | **GetTournamentChat** | params: int32 tournament id, string message id after which to read (decimal), int32 count; reply: optional list of optional `GameMessage` (UNVERIFIED live) |
 | 101 | **DeclineTournament** | params: int32 tournament id; no result (UNVERIFIED live) |
 | 105 | **GetTournamentDetails** | params: int32 tournament id, an optional nullable sent absent (one bool false); reply `GetTournamentDetailsReturn` (UNVERIFIED live) |
-| 192 | **CreatePrivateDiscussion** | params: string subject, present list of int32 recipient ids, string body, optional list of image strings (absent), bool allow additions (6.09); reply: one int32, the new thread id — see [Private mail](#private-mail) (UNVERIFIED live) |
-| 193 (new in 244) | **AddPlayersToPrivateDiscussion** | params: int32 thread id, present list of int32 player ids; no result (UNVERIFIED live) |
-| 194 | **DeletePrivateDiscussion** | params: int32 thread id, bool restore on reply; no result (UNVERIFIED live) |
-| 195 (new in 245) | **MarkPrivateDiscussionUnread** | params: int32 thread id; no result — the mail thread's "Mark as Unread" (UNVERIFIED live) |
-| 196 | **SearchPrivateDiscussions** | params: int32 player id; reply: optional list of optional `DiscussionInfo` (UNVERIFIED live) |
-| 198 | **CreatePost** | params: int32 thread id, string text, optional list of image strings (absent); no result — a mail reply (UNVERIFIED live) |
-| 200 | **GetDiscussion** | params: int32 thread id, int32 first post, int32 count, bool (header only); reply `DiscussionForClient` (UNVERIFIED live) |
-| 201 | **GetForumThreads** | params: optional int32 forum id (absent: every forum), int32 first thread, int32 count (the client sends 50); reply `DiscussionInfos` (UNVERIFIED live) |
-| 203 | **SearchForum** | params: optional int32 forum id, string query, int32 first thread, int32 count (50); reply `DiscussionInfos` (UNVERIFIED live) |
-| 204 | GetPrivateMessages | in the method table, but the 6.09 web client never calls it (no request writer): not sent |
-| 210 | **GetClans** | **no auth**, no params; reply: optional list of optional `Clan` — see [Clans](#clans) (read from the bundle, UNVERIFIED live) |
-| 213 | **GetClan** | params: int32 clan id; reply `ClanForClient` (UNVERIFIED live) |
-| 214 | GetClanInvites | in the method table, but the 6.09 web client never calls it (no request writer): not sent; an invite is read from the clan's `GetClan` instead |
-| 218 | **AcceptClanInvite** | params: int32 clan id; no result (UNVERIFIED live) |
-| 219 | **RejectClanInvite** | params: int32 clan id; no result (UNVERIFIED live) |
-| 221 | **RemoveFromClan** | params: int32 in-game player id; no result — with my own id, the Leave button (UNVERIFIED live) |
-| 228 | **GetOpenClans** | **no auth**, no params; reply: optional list of optional `ClanInfo` (UNVERIFIED live) |
-| 229 | **JoinOpenClan** | params: int32 clan id; no result (UNVERIFIED live) |
-| 315 | **GetClanWar** | params: optional int32 war id (absent: the current war); reply `GetClanWarReturn` (UNVERIFIED live) |
-| 318 | **GetClanWarGames** | params: int32 war id, optional int32 clan id, int32 offset, int32 count; reply `GetClanWarGamesReturn` (UNVERIFIED live) |
-| 326 | **GetClanWars** | **no auth**, no params; reply: optional list of optional `ClanWarInfo` (UNVERIFIED live) |
-| 270 | **GetQuickmatchSettings** | params: none after the auth block; reply `GetQuickmatchSettingsReturn` — see [Quickmatch](#quickmatch) (read from the bundle, UNVERIFIED live) |
-| 271 | **SetQuickmatchSettings** | params: int32 multi-day game count, int32 min coins, int32 max coins, optional dict template id → setting byte, bool new templates on by default, byte speed; no result (UNVERIFIED live) |
-| 272 | CheckQuickmatchMD | in the method table, but the 6.09 web client never calls it (no request writer): not sent — see [Quickmatch](#quickmatch) |
-| 273 | **GetQuickmatchTemplates** | params: bool (the voting screen sends false); reply `GetQuickmatchTemplatesReturn` (UNVERIFIED live) |
-| 274 | **GetQuickmatchTemplateVotes** | params: int32 template id; reply `GetQuickmatchTemplateVotesReturn` (UNVERIFIED live) |
-| 276 | **SetQuickmatchTemplateVotes** | params: int32 template id, int32 votes (0..3); no result (UNVERIFIED live) |
-| 277, 280, 281 | QuickmatchRTRequest, QuickmatchRTStillWaiting, QuickmatchRTCancel | the real-time queue: not used (multi-day only) |
-| 278 | **GetTemplateLengths** | **no auth**; params: optional int list of template ids; reply: optional dict template id → float64 minutes (UNVERIFIED live) |
-| 282 | **GetQuickmatchLeaderboards** | **no auth**; params: string category, int32 start index, int32 count (the client sends 50); reply `QuickmatchLeaderboard` (UNVERIFIED live) |
-| 206 | **ForumVote** | params: int32 thread id, int32 post id, int32 `DiscussionVote` (0 none, 1 up, 2 down); no result (UNVERIFIED live) |
-| 327 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
-| 328 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
-| 329 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
-| 289 [—] | **SetReaction** | params: byte target (0 a game message), string message id, int32 0, byte reaction kind, bool add; reply: present flag, list of optional `MessageReaction` — see [Chat reactions and shared images](#chat-reactions-and-shared-images) (read from the bundle; add and remove VERIFIED live 2026-12-11) |
+| 195 | **CreatePrivateDiscussion** | params: string subject, present list of int32 recipient ids, string body, optional list of image strings (absent), bool allow additions (6.09); reply: one int32, the new thread id — see [Private mail](#private-mail) (UNVERIFIED live) |
+| 196 (new in 244) | **AddPlayersToPrivateDiscussion** | params: int32 thread id, present list of int32 player ids; no result (UNVERIFIED live) |
+| 197 | **DeletePrivateDiscussion** | params: int32 thread id, bool restore on reply; no result (UNVERIFIED live) |
+| 198 (new in 245) | **MarkPrivateDiscussionUnread** | params: int32 thread id; no result — the mail thread's "Mark as Unread" (UNVERIFIED live) |
+| 199 | **SearchPrivateDiscussions** | params: int32 player id; reply: optional list of optional `DiscussionInfo` (UNVERIFIED live) |
+| 201 | **CreatePost** | params: int32 thread id, string text, optional list of image strings (absent); no result — a mail reply (UNVERIFIED live) |
+| 203 | **GetDiscussion** | params: int32 thread id, int32 first post, int32 count, bool (header only); reply `DiscussionForClient` (UNVERIFIED live) |
+| 204 | **GetForumThreads** | params: optional int32 forum id (absent: every forum), int32 first thread, int32 count (the client sends 50); reply `DiscussionInfos` (UNVERIFIED live) |
+| 206 | **SearchForum** | params: optional int32 forum id, string query, int32 first thread, int32 count (50); reply `DiscussionInfos` (UNVERIFIED live) |
+| 207 | GetPrivateMessages | in the method table, but the 6.09 web client never calls it (no request writer): not sent |
+| 213 | **GetClans** | **no auth**, no params; reply: optional list of optional `Clan` — see [Clans](#clans) (read from the bundle, UNVERIFIED live) |
+| 216 | **GetClan** | params: int32 clan id; reply `ClanForClient` (UNVERIFIED live) |
+| 217 | GetClanInvites | in the method table, but the 6.09 web client never calls it (no request writer): not sent; an invite is read from the clan's `GetClan` instead |
+| 221 | **AcceptClanInvite** | params: int32 clan id; no result (UNVERIFIED live) |
+| 222 | **RejectClanInvite** | params: int32 clan id; no result (UNVERIFIED live) |
+| 224 | **RemoveFromClan** | params: int32 in-game player id; no result — with my own id, the Leave button (UNVERIFIED live) |
+| 231 | **GetOpenClans** | **no auth**, no params; reply: optional list of optional `ClanInfo` (UNVERIFIED live) |
+| 232 | **JoinOpenClan** | params: int32 clan id; no result (UNVERIFIED live) |
+| 319 | **GetClanWar** | params: optional int32 war id (absent: the current war); reply `GetClanWarReturn` (UNVERIFIED live) |
+| 322 | **GetClanWarGames** | params: int32 war id, optional int32 clan id, int32 offset, int32 count; reply `GetClanWarGamesReturn` (UNVERIFIED live) |
+| 330 | **GetClanWars** | **no auth**, no params; reply: optional list of optional `ClanWarInfo` (UNVERIFIED live) |
+| 274 | **GetQuickmatchSettings** | params: none after the auth block; reply `GetQuickmatchSettingsReturn` — see [Quickmatch](#quickmatch) (read from the bundle, UNVERIFIED live) |
+| 275 | **SetQuickmatchSettings** | params: int32 multi-day game count, int32 min coins, int32 max coins, optional dict template id → setting byte, bool new templates on by default, byte speed; no result (UNVERIFIED live) |
+| 276 | CheckQuickmatchMD | in the method table, but the 6.09 web client never calls it (no request writer): not sent — see [Quickmatch](#quickmatch) |
+| 277 | **GetQuickmatchTemplates** | params: bool (the voting screen sends false); reply `GetQuickmatchTemplatesReturn` (UNVERIFIED live) |
+| 278 | **GetQuickmatchTemplateVotes** | params: int32 template id; reply `GetQuickmatchTemplateVotesReturn` (UNVERIFIED live) |
+| 280 | **SetQuickmatchTemplateVotes** | params: int32 template id, int32 votes (0..3); no result (UNVERIFIED live) |
+| 267 (new in 246) | SetModFavorite | the account's favourite mods; not used |
+| 281, 284, 285 | QuickmatchRTRequest, QuickmatchRTStillWaiting, QuickmatchRTCancel | the real-time queue: not used (multi-day only) |
+| 282 | **GetTemplateLengths** | **no auth**; params: optional int list of template ids; reply: optional dict template id → float64 minutes (UNVERIFIED live) |
+| 286 | **GetQuickmatchLeaderboards** | **no auth**; params: string category, int32 start index, int32 count (the client sends 50); reply `QuickmatchLeaderboard` (UNVERIFIED live) |
+| 209 | **ForumVote** | params: int32 thread id, int32 post id, int32 `DiscussionVote` (0 none, 1 up, 2 down); no result (UNVERIFIED live) |
+| 331 [317; 243: 323] | **GetInAppNotifications** | params: int32 start index, int32 page size (the client sends 30); reply `GetInAppNotificationsReturn` — see [Notifications and read marks](#notifications-and-read-marks) (VERIFIED live 2026-11-16, direct transport) |
+| 332 [318; 243: 324] | **DeleteInAppNotification** | params: string notification id (decimal text); no result (VERIFIED live 2026-11-16, direct transport) |
+| 333 [319; 243: 325] | **AcknowledgeInAppNotifications** | params: optional list of string notification ids (decimal text); no result — marks them read (VERIFIED live 2026-11-16, direct transport) |
+| 293 [—] | **SetReaction** | params: byte target (0 a game message), string message id, int32 0, byte reaction kind, bool add; reply: present flag, list of optional `MessageReaction` — see [Chat reactions and shared images](#chat-reactions-and-shared-images) (read from the bundle; add and remove VERIFIED live 2026-12-11) |
 | 130 [—] | UploadSharedImage | params: optional byte array (the image), optional int32; reply: string (the image key SendChat's last list carries) — not used, see [Chat reactions and shared images](#chat-reactions-and-shared-images) |
-| 335 | **GetLadderStats** | params: none after the auth block; reply an optional list of optional `LadderStat` — see [Ladders](#ladders) (UNVERIFIED live) |
-| 297 [243: 293] | **GetGameByInviteCode** | params: nullable string code; reply: result flag, then `GameInviteCode` — see [Invitations and invite codes](#invitations-and-invite-codes) (read from the bundle, UNVERIFIED live) |
+| 339 | **GetLadderStats** | params: none after the auth block; reply an optional list of optional `LadderStat` — see [Ladders](#ladders) (UNVERIFIED live) |
+| 301 [243: 293] | **GetGameByInviteCode** | params: nullable string code; reply: result flag, then `GameInviteCode` — see [Invitations and invite codes](#invitations-and-invite-codes) (read from the bundle, UNVERIFIED live) |
 | 135 | **GetTemplates** | #635: params: byte GetTemplatesType (2: my templates); reply: present list of optional GameTemplateInfo — UNVERIFIED live |
 | 136 | **GetTemplatesByID** | #635: params: present list of int32 template ids; reply as GetTemplates' — UNVERIFIED live |
 | 139 | **GetTemplate** | #635: **no auth**; params: int32 template id, bool level (false); reply: present GameTemplate — UNVERIFIED live |
-| 268 | **GetFreeModGameStatus** | #635, new in 244: no params; reply: present FreeModGameStatus — UNVERIFIED live |
-| 296 | **CreateGameInviteCode** | #635: params: optional int32; reply: present GameInviteCode — UNVERIFIED live |
-| 330 | **WatchForumThread** | params: int32 thread id, bool watch; no result (UNVERIFIED live) |
-| 356 | **GetGroupForumThreads** | params: int32 group id, int32 first thread, int32 count (50); reply `DiscussionInfos` (UNVERIFIED live) |
-| 358 | **CreateGameGroup** | params: int32 gameId, string name, int32 colour, present list of int32 member ids (not the creator); reply: one `GameMessage` whose game-group field is the new group — see [Chat](#chat) (UNVERIFIED live) |
-| 359 | LeaveGameGroup | in the method table; not sent |
-| 360 | AddToGameGroup | in the method table; not sent |
-| 333 | **GetFavoriteTournaments** | params: none after the auth block; reply `GetFavoriteTournamentsReturn` (UNVERIFIED live) |
-| 334 | **SetFavoriteTournament** | params: int32 tournament id, bool favourite; no result (UNVERIFIED live) |
-| 245 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
-| 248 [241; 243: 245] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
+| 272 | **GetFreeModGameStatus** | #635, new in 244: no params; reply: present FreeModGameStatus — UNVERIFIED live |
+| 300 | **CreateGameInviteCode** | #635: params: optional int32; reply: present GameInviteCode — UNVERIFIED live |
+| 334 | **WatchForumThread** | params: int32 thread id, bool watch; no result (UNVERIFIED live) |
+| 360 | **GetGroupForumThreads** | params: int32 group id, int32 first thread, int32 count (50); reply `DiscussionInfos` (UNVERIFIED live) |
+| 362 | **CreateGameGroup** | params: int32 gameId, string name, int32 colour, present list of int32 member ids (not the creator); reply: one `GameMessage` whose game-group field is the new group — see [Chat](#chat) (UNVERIFIED live) |
+| 363 | LeaveGameGroup | in the method table; not sent |
+| 364 | AddToGameGroup | in the method table; not sent |
+| 337 | **GetFavoriteTournaments** | params: none after the auth block; reply `GetFavoriteTournamentsReturn` (UNVERIFIED live) |
+| 338 | **SetFavoriteTournament** | params: int32 tournament id, bool favourite; no result (UNVERIFIED live) |
+| 248 [238; 243: 242] | Subscribe | push channel only, **no auth**; params: bool true, list of topic strings, string null; reply dict topic→int32 error |
+| 251 [241; 243: 245] | GameUpdated | server push, **no auth**; msgNum `0x80000000`, 61 bytes: the game id, then bools `chat` and `nonChat` (named by the client's own log line; UNVERIFIED live) and an optional dict — re-read GameFeed |
 
 Server error codes seen in the client: 11 = deployed armies ≠ income, 208 = game already
 advanced to the next turn, 88 = game deleted, 483 = game started without you.
@@ -676,7 +681,7 @@ bridged POSTs time out while GETs still work; reloading the tab clears it.
   but **UNVERIFIED live**: that `All` lists lobbies and finished games together and that a count
   above 10 is honoured. `MyGamesReturn` also carries an int32 after a bool behind the list (the
   `MyTournamentsReturn` analogue is a total used for paging); it is not read.
-- `GetFullProfile` (185): auth, int32 in-game player id. Reply
+- `GetFullProfile` (188): auth, int32 in-game player id. Reply
   `warlight.shared.FullProfileData`: name, level, member-since, per-format records
   (`{Wins, Games, NumTeams, TeamSize}`) and many counters. It also carries the player's
   self-reported location — a scouting tool must not surface it.
@@ -815,7 +820,7 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
   string metadata (`{}` on a new group), string name, string members (a JSON array of in-game ids, the creator
   included). The client applies the list on every GameRefresh; which read carries it is not known (live 2026-11-30 a
   details-only read carried none), so `warapp_send_chat` asks the chat read first, then the details read.
-  **`CreateGameGroup` (358):** auth, int32 gameId,
+  **`CreateGameGroup` (362):** auth, int32 gameId,
   string name (the client refuses an empty one), int32 colour (the client's default "Normal" is 13811880), then a
   present, counted list of the members' int32 in-game ids without the creator. Reply: a present flag, then one
   `GameMessage`, whose game-group field (2) is read as the new group's id. Errors the client words: 227 a member has
@@ -839,7 +844,7 @@ private channels (fields 2, 6 with a team, 7; a team message VERIFIED live 2026-
   the group histories, so never assume GameRefresh lists a group's messages.
 - **Other chat methods** (not used): 359 LeaveGameGroup, 360 AddToGameGroup. Push 249
   `ChatRoomNewMessage` is the site's chat rooms, not a game's chat.
-- **Push:** `GameUpdated` (248 in 245, 246 in 244, 245 in 243, 241 in 242) carries, after the game id, two bools the client's handler logs as
+- **Push:** `GameUpdated` (251 in 246, 248 in 245, 246 in 244, 245 in 243, 241 in 242) carries, after the game id, two bools the client's handler logs as
   `chat=` and `nonChat=`. `src/push/socketio.ts` reads the first when present: a push with it set is
   chat activity (`warapp_wait_for_turn` reports `chatActivity: true` for the game, no text), and
   the game is re-read as for any push.
@@ -876,7 +881,7 @@ either side of the text.
   live: `debug_reactions` reports the version alone and with the group views, so one live read settles which is needed
   and whether a view marks the group read. A reaction list or dict in another shape leaves
   that message's reactions out (`reactionsUnread`), never the chat.
-- **`SetReaction` (289)**, `POST /Services?m=SetReaction&js=1`. After the auth block: the target
+- **`SetReaction` (293)**, `POST /Services?m=SetReaction&js=1`. After the auth block: the target
   (`EnumSerialization_ReactionTarget`, one byte: the game chat sends 0, a chat room 1, a forum post 2), the target id
   as a string (the message id as decimal text; the client writes `"null"` for none), an int32 (0 from the game chat;
   a forum post sends its thread there), the kind (one byte), and a bool (true adds that reaction of mine, false
@@ -904,7 +909,7 @@ with the auth block first; field orders are the client writers' and readers' rea
 
 ### In-app notifications (the client's "In App Notifications" screen)
 
-- **List: `GetInAppNotifications` (327)**, `POST /Services?m=GetInAppNotifications&js=1`. After the auth
+- **List: `GetInAppNotifications` (331)**, `POST /Services?m=GetInAppNotifications&js=1`. After the auth
   block:
   1. `int32` start index — the paging offset (the first page is 0);
   2. `int32` page size — the client always sends 30.
@@ -929,13 +934,13 @@ with the auth block first; field orders are the client writers' and readers' rea
   The client orders the page by the sent date. The `data` JSON is third-party-shaped
   text: anything a tool shows from it must go through `untrustedText`/`untrustedBody`, and a
   `NotificationQuestion` answer (method 335, `NotificationQuestionResponse`) or a group join is out of scope.
-- **Mark read: `AcknowledgeInAppNotifications` (329)**, `POST /Services?m=AcknowledgeInAppNotifications&js=1`.
+- **Mark read: `AcknowledgeInAppNotifications` (333)**, `POST /Services?m=AcknowledgeInAppNotifications&js=1`.
   After the auth block: an optional list — present flag, `int32` count, then each id as a string
   (present flag + decimal text; the client writes `"null"` for none). The client sends it when a
   notification whose unread flag is set is opened, with a one-element list. **No result payload**,
   so success can only be read back from a later `GetInAppNotifications` (the unread flag cleared).
   The client throws on any error.
-- **Delete: `DeleteInAppNotification` (328)**, `POST /Services?m=DeleteInAppNotification&js=1`. After
+- **Delete: `DeleteInAppNotification` (332)**, `POST /Services?m=DeleteInAppNotification&js=1`. After
   the auth block: one string, the id as decimal text. **No result payload.** The client treats
   server error **699** `InAppNotificationKeyNotFound` as already deleted and throws on any other.
   Deleting is not marking read: marking read needs only 319.
@@ -1003,16 +1008,16 @@ GameRefresh; bonus links by a private message carrying `<a t=1>` and `<a b=1>`, 
   `GameRefresh` (39) takes as its "last seen" strings. So marking a channel read is: read the chat,
   take the newest message id on that channel, send it as that channel's mark (others `-1` or
   absent), then read back.
-- **Where the read state shows: `GetMyGames` (50)**, per game in `warlight.shared.GameInfo` (27 fields,
+- **Where the read state shows: `GetMyGames` (50)**, per game in `warlight.shared.GameInfo` (28 fields since protocol 246,
   0-based read positions, the same numbering as `src/my-games.ts`), four bools the dashboard prints as
   "Unread … messages":
 
   | # | Flag |
   |---|---|
-  | 8 | unread group (game-group) messages |
-  | 17 | unread private messages |
-  | 18 | unread public chat messages |
-  | 23 | unread team chat messages |
+  | 9 | unread group (game-group) messages |
+  | 18 | unread private messages |
+  | 19 | unread public chat messages |
+  | 24 | unread team chat messages |
 
   The open-games payload carries the same record, and a `GameInfo` the client builds for itself
   sets all four false. They are the read-back for `RegisterChatView`: after a mark, the game's
@@ -1044,22 +1049,22 @@ block first; player ids are in-game ids (the id space of the client's own accoun
 digits), thread ids war.app's discussion ids. Field orders below are the readers' read orders (0-based).
 
 - **Requests** (writers as read; golden-pinned in `tests/protocol/mail-methods.test.ts`):
-  - `CreatePrivateDiscussion` (192): string subject; a present flag and an int32-counted list of the recipients' int32
+  - `CreatePrivateDiscussion` (195): string subject; a present flag and an int32-counted list of the recipients' int32
     ids; string body; an optional list of shared-image strings (sent absent); bool, new in 6.09: the thread's players may
     add others. The reply is one int32 with no present flag, which the client reads as the result.
-  - `AddPlayersToPrivateDiscussion` (193, new in 244): int32 thread id, then a present, counted list of int32 ids.
+  - `AddPlayersToPrivateDiscussion` (196, new in 244): int32 thread id, then a present, counted list of int32 ids.
     No result. The client refuses it locally unless the thread allows additions and has fewer than 21 players.
-  - `DeletePrivateDiscussion` (194): int32 thread id, then a bool: true is the client's "Yes, I want to see replies"
+  - `DeletePrivateDiscussion` (197): int32 thread id, then a bool: true is the client's "Yes, I want to see replies"
     (a later reply restores the thread to the inbox), false "permanently remove me from this discussion". No result.
-  - `MarkPrivateDiscussionUnread` (195, new in 245): int32 thread id. No result. The client offers "Mark as Unread" on
+  - `MarkPrivateDiscussionUnread` (198, new in 245): int32 thread id. No result. The client offers "Mark as Unread" on
     private mail to a player in the thread who has not deleted it, then closes the thread.
-  - `SearchPrivateDiscussions` (196): one int32, the other player's id (the client's "Search Private Mail"). Reply: a
+  - `SearchPrivateDiscussions` (199): one int32, the other player's id (the client's "Search Private Mail"). Reply: a
     present flag, an int32 count, then each a present flag and a `DiscussionInfo`.
-  - `CreatePost` (198): int32 thread id, string text, an optional list of image strings. No result. The client offers
+  - `CreatePost` (201): int32 thread id, string text, an optional list of image strings. No result. The client offers
     it only on a thread that is not locked and whose last post is under 30 days old.
-  - `GetDiscussion` (200): int32 thread id, int32 first post, int32 count, bool. The thread view sends (id, start, 20,
+  - `GetDiscussion` (203): int32 thread id, int32 first post, int32 count, bool. The thread view sends (id, start, 20,
     false); the add-players screen, which reads only the players and settings, sends (id, 0, 1, true).
-  - `GetPrivateMessages` (204) has no request writer in the web client, so its parameters are unknown: not sent. The
+  - `GetPrivateMessages` (207) has no request writer in the web client, so its parameters are unknown: not sent. The
     web client has no inbox screen of its own.
 - **Replies:**
   - `DiscussionForClient`, 8 fields: 0 the `Discussion`; 1 an optional int; 2 an optional `PublicForum` (absent for
@@ -1084,30 +1089,30 @@ digits), thread ids war.app's discussion ids. Field orders below are the readers
 - **Refusals the client names:** 33 too long, 421 locked, 424 not in the thread, 426 yourself, 427 more than 21
   players, 428 not found, 431 a blocklister, 642 level too low for mail, 777 already in the thread, 778 additions
   not allowed.
-- **How this server uses them:** `warapp_mail_inbox` (one notifications page, plus 196 with a player),
-  `warapp_get_mail_thread` (200, the newest page), and the confirm-gated `warapp_reply_mail` (198),
-  `warapp_create_mail` (192), `warapp_add_mail_players` (193) and `warapp_delete_mail` (194), each read back with 200,
-  and `warapp_mark_mail_unread` (195), never read back: reading a thread may mark it read again.
+- **How this server uses them:** `warapp_mail_inbox` (one notifications page, plus 199 with a player),
+  `warapp_get_mail_thread` (203, the newest page), and the confirm-gated `warapp_reply_mail` (201),
+  `warapp_create_mail` (195), `warapp_add_mail_players` (196) and `warapp_delete_mail` (197), each read back with 203,
+  and `warapp_mark_mail_unread` (198), never read back: reading a thread may mark it read again.
 
 ## Forums
 
 **Read from the 6.09 client bundle (protocol 244, 2026-11-28, issue #640); UNVERIFIED live.** A forum thread is a
 Discussion like a mail thread, of `DiscussionType` 0 (public forum), 3 (clan forum) or 5 (group forum): it is read
-with `GetDiscussion` (200) and replied to with `CreatePost` (198), as in [Private mail](#private-mail). Every call takes
+with `GetDiscussion` (203) and replied to with `CreatePost` (201), as in [Private mail](#private-mail). Every call takes
 the auth block first (the thread lists send it when signed in, absent otherwise). Field orders are 0-based read orders.
 
 - **Requests** (writers as read; golden-pinned in `tests/protocol/forum-methods.test.ts`):
-  - `GetForums` (190): nothing after the auth block. Reply: a present flag, an int32-counted list (-1 none), each a
+  - `GetForums` (193): nothing after the auth block. Reply: a present flag, an int32-counted list (-1 none), each a
     present flag and a `PublicForum`.
-  - `GetForumThreads` (201): an optional int32 forum id (a present flag, then the id; absent is the client's "All
+  - `GetForumThreads` (204): an optional int32 forum id (a present flag, then the id; absent is the client's "All
     Forums"), int32 first thread, int32 count — the client always sends 50 and pages by 50.
-  - `SearchForum` (203): the optional forum id as above, the string search text, int32 first thread, int32 count (50).
-  - `GetGroupForumThreads` (356): int32 group id, int32 first thread, int32 count (50).
-  - `CreateForumThread` (191): int32 forum id, string subject, string body, an optional list of image strings (sent
+  - `SearchForum` (206): the optional forum id as above, the string search text, int32 first thread, int32 count (50).
+  - `GetGroupForumThreads` (360): int32 group id, int32 first thread, int32 count (50).
+  - `CreateForumThread` (194): int32 forum id, string subject, string body, an optional list of image strings (sent
     absent). The reply is one int32, the new thread id, read like CreatePrivateDiscussion's.
-  - `ForumVote` (206): int32 thread id, int32 post id, then the vote, an int32 `DiscussionVote`. The post's up button
+  - `ForumVote` (209): int32 thread id, int32 post id, then the vote, an int32 `DiscussionVote`. The post's up button
     sends 1 (0 when it is already the vote), the down button 2 (0 likewise). No result.
-  - `WatchForumThread` (330): int32 thread id, bool (the thread's Watch toggle). No result.
+  - `WatchForumThread` (334): int32 thread id, bool (the thread's Watch toggle). No result.
 - **Replies:**
   - `PublicForum`, 8 fields: 0 a string; 1 an optional int, the permission posting needs (0 a high enough level, 1
     ladder play, by the client's own refusal text); 2–5 strings the client does not show; 6 the forum id; 7 the name.
@@ -1126,14 +1131,14 @@ the auth block first (the thread lists send it when signed in, absent otherwise)
 - **Refusals the client names:** 33 too long, 152 forum not found ("Sorry, that forum has been deleted"), 153 thread
   not found, 154 post not found, 424 a private discussion you are not part of, 425 not allowed to post to this forum,
   430 too old to bump.
-- **Left out:** clan forums (228 GetClanForumThreads, 229 CreateClanForumThread), group-forum threads
-  (353 CreateGroupForumThread), editing a post (197 EditPost) and the Feature Requests votes (205 FQVote, 206
-  GetFQVotes). A group id has no reader here yet (GetMyGroups 347 is not sent): `group_id` is the id war.app's group
+- **Left out:** clan forums (233 GetClanForumThreads, 234 CreateClanForumThread), group-forum threads
+  (359 CreateGroupForumThread), editing a post (202 EditPost) and the Feature Requests votes (210 FQVote, 206
+  GetFQVotes). A group id has no reader here yet (GetMyGroups 351 is not sent): `group_id` is the id war.app's group
   pages show.
-- **How this server uses them:** `warapp_list_forums` (190), `warapp_forum_threads` (201, 203 with a query, 356 with a
-  group), `warapp_get_forum_thread` (200), and the confirm-gated `warapp_create_forum_thread` (191),
-  `warapp_reply_forum_thread` (198), `warapp_vote_forum_post` (206) and `warapp_watch_forum_thread` (330), each read
-  back with 200.
+- **How this server uses them:** `warapp_list_forums` (193), `warapp_forum_threads` (204, 206 with a query, 360 with a
+  group), `warapp_get_forum_thread` (203), and the confirm-gated `warapp_create_forum_thread` (194),
+  `warapp_reply_forum_thread` (201), `warapp_vote_forum_post` (209) and `warapp_watch_forum_thread` (334), each read
+  back with 203.
 
 ## Open games
 
@@ -1174,11 +1179,12 @@ what was read. A missing tag or bad hex is an empty list with a note.
 
 **Team games** (verified from the bundle; the live "…-Teams V4" lobby that read as no-team is not
 yet explained). The client's own "Team Game" test, the one behind its settings icon, uses exactly
-three signals of `GameInfo`: the random-teams size (first field) above zero, **any** player record
+these signals of `GameInfo`: the random-teams size (second field) or, since protocol 246, the number of random teams
+(first field: "N random teams", which the client offers instead of a size) above zero, **any** player record
 carrying a team other than `-1` (whatever its state — declined and removed players count), or any
 open seat carrying one. There is no other team field: neither `GameInfo` nor `GameInfoSettings`
-has a teams-per-game or team-size field besides the random-teams size. A random-teams lobby's seats
-carry `-1` until the game starts, so the random-teams size is what marks it. `src/open-games.ts`
+has a teams-per-game or team-size field besides those two. A random-teams lobby's seats
+carry `-1` until the game starts, so the random-teams size or number is what marks it. `src/open-games.ts`
 applies the same test (it used to skip declined players' teams).
 
 **Already joined.** `warapp_list_open_games` marks `joined: true` on a lobby where the signed-in
@@ -1481,7 +1487,7 @@ prerequisites, 254, 473, 750); 121 (already in the game) is a success. The invit
 whose `GameInfo` is the record the open-games page carries, so the tool shows it and checks the joining policy
 the way the open-games list and `warapp_join_game` do.
 
-**Reading a code is `GetGameByInviteCode` (297)**, the client's "Game Invite Code" screen. After the auth block one
+**Reading a code is `GetGameByInviteCode` (301)**, the client's "Game Invite Code" screen. After the auth block one
 nullable string, the code as typed. Server error **651** (`GameInviteCodeKeyNotFound`) is the client's "Invalid
 code!". The reply is a present flag, then `warlight.shared.GameInviteCode`, five fields in read order:
 
@@ -1625,7 +1631,7 @@ golden test built from synthetic ids.
 ## Ladders
 
 Read from the 6.09 client bundle (#637), **UNVERIFIED live**. Every call is a `/Services` POST like any other;
-`GetLadderSeasons` (163), `GetLadderPlayers` (165) and `GetLadderGames` (166) carry **no auth block** (the client
+`GetLadderSeasons` (166), `GetLadderPlayers` (168) and `GetLadderGames` (169) carry **no auth block** (the client
 sends them signed out too); the rest send the usual one. Records are decoded by the client's readers by type name;
 positions below are read order (0-based).
 
@@ -1656,22 +1662,22 @@ positions below are read order (0-based).
 - **`GetLadderPlayerReturn`** (9): 0 rating history (`LadderHistoryReturnItem` 3: an ordering int, rank, rating), 1 a
   date, 2 `LadderPlayer` list (the player and teammates), 3 notable wins (`GetLadderPlayerNotableWin` 3: date, game
   id, the opponent's `LadderPlayer`), 4 players dict, 5 games, 6 the season, 7 a date, 8 teammate ids.
-- **`GetLadderStats`** (335): an optional list of optional `LadderStat` (3: ladder, optional `LadderPlayer`, season
+- **`GetLadderStats`** (339): an optional list of optional `LadderStat` (3: ladder, optional `LadderPlayer`, season
   number) — the account's standing per ladder played.
-- **Join and leave.** `JoinLadder` (161) returns one bool, no present flag: whether joining ended a vacation (the
-  client then warns the player becomes bootable in an hour). `LeaveLadder` (162) has no result; the client ignores
+- **Join and leave.** `JoinLadder` (164) returns one bool, no present flag: whether joining ended a vacation (the
+  client then warns the player becomes bootable in an hour). `LeaveLadder` (165) has no result; the client ignores
   error 287 (`CannotLeaveLadderNotIn`). Errors the client names: 280 `LadderKeyNotFound`, 281
   `LadderPlayerKeyNotFound`, 289 `CannotJoinLadderIfNotSignedUp`, 295 `JoiningThisLadderLocked`, 340
   `LadderSeasonKeyNotFound`, 570 `CannotJoinLadderWhileTeammateOnVacation`. **Leaving is not a loss:** the client's
   own help text says leaving keeps every ladder game already running (the rating still updates from them) and only
   stops new ones; a player who leaves and rejoins misses that week's rank reward. Ladder games cannot be declined
-  (error `CannotDeclineTournamentOrLadderGame`). `SetLadderShowOnProfile` (336) is not used.
+  (error `CannotDeclineTournamentOrLadderGame`). `SetLadderShowOnProfile` (340) is not used.
 
 ## Clans
 
 **Read from client 6.09 (bundle 639313901457980872), UNVERIFIED live (#639).**
 
-`GetClans` (210), `GetOpenClans` (228) and `GetClanWars` (326) carry **no auth block**: the client writes nothing
+`GetClans` (213), `GetOpenClans` (231) and `GetClanWars` (330) carry **no auth block**: the client writes nothing
 after the frame header. Every other clan method sends the auth block first. Each reply below starts with the
 usual result-present flag; lists are the usual optional lists of optional records. Fields are by read-order index.
 
@@ -1692,8 +1698,8 @@ titles, 6 string the tagline. `PlayerMetadataForClan` (7): 0 bool, 1 TimeSpan si
 6.10), and never the time itself or the rest (`src/clans.ts`); the invited list is
 read only to say whether the signed-in account is on it.
 
-**Writes.** `AcceptClanInvite` (218) and `RejectClanInvite` (219) take the **clan id** (the client has no invite
-id); `JoinOpenClan` (229) the clan id; `RemoveFromClan` (221) a player id, and the client's Leave button sends the
+**Writes.** `AcceptClanInvite` (221) and `RejectClanInvite` (222) take the **clan id** (the client has no invite
+id); `JoinOpenClan` (232) the clan id; `RemoveFromClan` (224) a player id, and the client's Leave button sends the
 signed-in account's own. None has a result. The client's error handling, by meaning (our wording): **440** the
 invite was revoked (a decline ignores it); **688** the clan is full; **690** (join) full or no longer open;
 **227** (join) the clan's creator has blocked you; **442** (leave) you are the only manager; **443** (leave) you are
@@ -1720,9 +1726,9 @@ optional int32 the day, 4 int32, 5 int32 the template id, 6 int32, 7 optional in
 
 **Read from client 6.09 (bundle 639313901457980872), UNVERIFIED live (#638).** Replies are decoded by the bundle's
 own readers by type name (`warlight.shared.quickmatch.*`), fields by read order; `src/quickmatch.ts` keeps an
-allowlist of them. The real-time queue (277, 280, 281) is not used.
+allowlist of them. The real-time queue (281, 284, 285) is not used.
 
-**Settings.** `GetQuickmatchSettings` (270, auth only) answers `GetQuickmatchSettingsReturn`, 3 fields: a bool (show
+**Settings.** `GetQuickmatchSettings` (274, auth only) answers `GetQuickmatchSettingsReturn`, 3 fields: a bool (show
 the introduction dialog), the optional `QuickmatchPlayerSettings`, and an optional list of the templates I have
 unlocked (`GameTemplateInfo`, 14 fields: the id at 4, the map id at 6, the name at 8). `QuickmatchPlayerSettings` has
 15 fields, by position: 0 quickmatch wins; 1 a date; 2 the maximum coin wager; 3 **the multi-day game count** (the
@@ -1736,7 +1742,7 @@ the template rank (templates unlocked); 12 the templates I play as JSON text (te
 (`QuickmatchPlayerTemplateSetting`) is 1 on, 2 off, 3 real-time only, 4 multi-day only; a template the dict does not
 list is off.
 
-`SetQuickmatchSettings` (271) sends, after the auth block: int32 multi-day game count, int32 minimum coins, int32
+`SetQuickmatchSettings` (275) sends, after the auth block: int32 multi-day game count, int32 minimum coins, int32
 maximum coins (the client raises it to the minimum first), the template dict (present flag, int32 count, then an
 int32 id and the setting as one byte each; the client leaves off templates out), bool new templates on by default,
 byte speed. No result. The client saves only when at least one template is on, at least one plays real-time and at
@@ -1744,26 +1750,26 @@ least one plays multi-day; `warapp_set_quickmatch_settings` refuses the same and
 change as read. With a game count above 0 war.app starts multi-day quickmatch games for the player on its own (the
 client's introduction dialog tells a player who opts in that a first multi-day game follows soon); how it spaces them is war.app's, unread here.
 
-**CheckQuickmatchMD (272).** It is in the method table, but the 6.09 client has no request writer for it and no
+**CheckQuickmatchMD (276).** It is in the method table, but the 6.09 client has no request writer for it and no
 code that sends it: nothing in the client calls it. By its name it checks the multi-day quickmatch, most likely the
 server's own pass that pairs players into multi-day games, so it is not something a player's client asks. No read
 is built on it.
 
-**Templates and votes.** `GetQuickmatchTemplates` (273: auth, a bool — the voting screen sends false, the
+**Templates and votes.** `GetQuickmatchTemplates` (277: auth, a bool — the voting screen sends false, the
 create-game and tournament template pickers true) answers `GetQuickmatchTemplatesReturn`, 4 fields: a list of
 `GameTemplateInfo` (names and maps), a list of `QuickmatchTemplate`, my optional `QuickmatchPlayerSettings`, and a
 list of my `QuickmatchTemplateVote`s. `QuickmatchTemplate` has 11 fields: 0 votes; 1 an int; 2 a date (created); 3
 and 4 optional dates; 5 a bool; 6 an int; 7 the optional rank; 8 whether the rank is fixed (war.app puts one
 template from ranks 41–60 at rank 41 each week; the client offers no vote on a fixed one); 9 an optional date (that
 award); 10 the template id. `QuickmatchTemplateVote` is votes, player id, template id. My available votes are the
-votes unlocked less the votes I have placed. `GetQuickmatchTemplateVotes` (274: auth, int32 template id) answers a
+votes unlocked less the votes I have placed. `GetQuickmatchTemplateVotes` (278: auth, int32 template id) answers a
 dict player id → `PlayerInfo2` (only the name is read) and the list of votes on it. `SetQuickmatchTemplateVotes`
 (276: auth, int32 template id, int32 votes) sets my votes on one template; the client offers 0 to 3, and war.app
 answers **614** (`NotEnoughQuickmatchVotes`) when I have too few available. No result.
 
-**Lengths and leaderboards (no auth block).** `GetTemplateLengths` (278) takes an optional int list of template
+**Lengths and leaderboards (no auth block).** `GetTemplateLengths` (282) takes an optional int list of template
 ids and answers an optional dict template id → float64, the average game length in minutes (the client shows
-"Average game length"). `GetQuickmatchLeaderboards` (282) takes a nullable string category (as the ratings' keys),
+"Average game length"). `GetQuickmatchLeaderboards` (286) takes a nullable string category (as the ratings' keys),
 an int32 start index and an int32 count (the client sends 50); it answers `QuickmatchLeaderboard`: int32 the rank
 before the first row (the client numbers rows from it + 1), a list of `QuickmatchLeaderboardPlayer` (an optional
 `PlayerInfo2`, the player id, a float64 rating) and int32 the board's player count.
@@ -1803,12 +1809,12 @@ takes the auth block. Reply bodies sit at the result-present flag, as usual.
   `TournamentPlayer` (12): the player (optional `PlayerInfo2`) at 4, the account id at 5, the state (int32) at 8, the
   team at 9. `TournamentGame` (8): a bye (optional int) at 0, the war.app game id (optional) at 1, a
   `TournamentGameInfo` (a dict account id → player-state byte, then the game state) at 2, its own id at 3.
-- **`TournamentSettings`.** The settings base's type tag (4), then six fields of its own (a date, the host's account
-  id, a string, the creator, the template id (optional), the template name), then the 59 fields of
-  `GameSettingsBase` in its reader's order — so the base's positions are offset by six: auto boot 12, banking boot
-  times 14, cards 19 (a dict card id → record), entry fee 21, commanders 22, direct boot 27, local deployments 38,
-  luck 39, map id 40, mods 43 (a dict mod id → record), multi-attack 45, name 46, the host's message 55, private
-  messaging 56, ranked 58, real time 59. These names come from the client's own settings-to-JSON table.
+- **`TournamentSettings`.** The settings base's type tag (4), then seven fields of its own (a date, the host's account
+  id, since protocol 246 the number of random teams, a string, the creator, the template id (optional), the template name), then the 59 fields of
+  `GameSettingsBase` in its reader's order — so the base's positions are offset by seven: auto boot 13, banking boot
+  times 15, cards 20 (a dict card id → record), entry fee 22, commanders 23, direct boot 28, local deployments 39,
+  luck 40, map id 41, mods 44 (a dict mod id → record), multi-attack 46, name 47, the host's message 56, private
+  messaging 57, ranked 59, real time 60. These names come from the client's own settings-to-JSON table.
 - **GetTournamentChat (100).** The int32 id, a present string holding a message id in decimal (the messages after
   it; the client opens with its last-read id or 0), an int32 count (21 on opening, 2,000,000,000 for all). The reply
   reads as SendChat's: an optional list of optional `GameMessage`.
@@ -1817,7 +1823,7 @@ takes the auth block. Reply bodies sit at the result-present flag, as usual.
   invited, 35/142 team full, 129/518 full or started, 239 prerequisites, 227 the host blocks me, 135 deleted, 473
   coins.
 - **DeclineTournament (101).** The int32 id. The client reads 129 (already started) back as if accepted; 135 deleted.
-- **GetFavoriteTournaments (333) / SetFavoriteTournament (334).** The past tournaments my profile may show: an
+- **GetFavoriteTournaments (337) / SetFavoriteTournament (338).** The past tournaments my profile may show: an
   optional dict id → name, an optional set of the favourite ids, an optional dict id → my placing. Set takes the
   int32 id and a bool; 701 is too many favourites.
 - **OpenTournamentsStatus (93)** takes no auth and one bool and returns an int32; it is the create screen's check and
@@ -1908,6 +1914,33 @@ synthetic bytes read by both builds through this server's interpreter, class by 
   6.10's page, and one notification, the 6.10 blog notice, which war.app sends only to a 245 client. No write has been
   sent in 245, so every write, `MarkPrivateDiscussionUnread` included, is UNVERIFIED live.
 
+## Protocol 246 (client 6.11)
+
+Read from client `v6.11.0.1` (bundle 639337824281277863) against `v6.10.0.2` (bundle 639328884270996375, protocol 245) on
+2026-12-31, by two independent offline checks that agree: every registered class's reader and every request writer in
+canonical form, and the same seeded values read by both builds through this server's interpreter, class by class. The
+244 → 245 pair was run through both as a control and gave exactly the three readers known to have changed.
+
+- **The bundle itself:** each class's reader static is now `<Cls>.La`, the class table `W[…]` again. Both are found, not
+  assumed, and every reader helper derives and verifies, so nothing in the interpreter changed.
+- **Header:** version 246 (`F6 00` / `F6 80`); the client string is `v6.11.0.1`. `MessageExtrasUp` and
+  `MessageExtrasDown` are unchanged.
+- **Method ids:** 246 inserted GetPopularTemplates (140), GetPopularTemplateDetails (141), SetPopularTemplateHidden (142)
+  and SetModFavorite (267), and removed none: a 245 id from 140 to 263 moved by three, one from 264 on by four.
+- **The new wire field, `AtStartDivideIntoNumTeams`** (int32): deal the players into this many random teams, which the
+  client offers instead of a team size (AtStartDivideIntoTeamsOf). It was inserted near the front of four records:
+  - `GameInfo` (28 fields, was 27): first, so every other position moved by one;
+  - `GameTemplate`: second of its own fields (19, were 18), before AtStartDivideIntoTeamsOf;
+  - `GameStartSettings`: first of its own (5, were 4), and so inside `GameSettings` (81 fields, were 80; the mods at 59)
+    and `TournamentSettings` (66, were 65; every position from the third on moved by one).
+- **Requests:** every request this server sends is written exactly as in 245 but for its id, except `CreateGame`, whose
+  `GameStartSettings` starts with the new int32. Its separate AtStartDivideIntoTeamsOf argument is unchanged.
+- **Replies not used here:** `mods.ModInfo` gained an optional bool (a favourite mod) and `FullProfileData` changed.
+- **Unchanged:** the board (`LatestGameInfo`, `GameStanding`, territories, armies), every order, card and special-unit
+  type, `GameMessage`, `GameDetailsAndChat`, `GameWL`, `GamePlayer`, `GameInfoPlayer`, `GameInfoSettings`,
+  `InAppNotification`, `MapDetails`, `Player`, `Clan`, the ladder and the Discussion records.
+- **UNVERIFIED live:** everything. No request has been sent to war.app in 246.
+
 ## Templates and creating games (#635)
 
 Read from the client bundle (protocol 244, client 6.09), **UNVERIFIED live**: no request below has been sent to
@@ -1929,24 +1962,26 @@ The client writes and reads those 59 in the same order, sorted by their names (A
 AllowAttackOnly, … Name at 40 … WastelandSize); `SETTINGS_FIELDS` in `src/templates.ts` lists them with their kinds.
 Nested records among them are the cards (a dict of card type id → a `CardGame`, itself a type byte and that card's
 own fields), the custom scenario, the mods (id → `ModGame`: the id and its settings text), the open-seat rules and the
-overridden bonuses (id → value). A template's own fields, before the settings, are 18: a bool, AtStartDivideIntoTeamsOf,
-a bool, a string, a date, the id, the invited players (a list of `PlayerInvite`), a date, two int32s, a date, the number
+overridden bonuses (id → value). A template's own fields, before the settings, are 19: a bool, AtStartDivideIntoNumTeams
+(an int32, new in protocol 246: how many random teams, 0 for none; the client offers it instead of a team size),
+AtStartDivideIntoTeamsOf, a bool, a string, a date, the id, the invited players (a list of `PlayerInvite`), a date, two int32s, a date, the number
 of fixed teams, the single-player level data, the category byte, the description, the template name, the owner's id
 and the owner's `PlayerInfo2`.
 
 **`CreateGame` (34)** sends, after the auth block: a present list of present `PlayerInvite` records (the invite as a
 string, an optional int32 start slot, the int32 team), the int32 AtStartDivideIntoTeamsOf, then a present
-`GameStartSettings`: the type byte 2, the invite code (a string, null for none), the creator's `PlayerInfo2` (absent, as
+`GameStartSettings`: the type byte 2, since protocol 246 the template's AtStartDivideIntoNumTeams (int32, copied as the client copies it), the
+invite code (a string, null for none), the creator's `PlayerInfo2` (absent, as
 the client sends it), the template id (present), the template name (null, as the client sends it), then the 59
 settings. An invite is a player's id as decimal text — the id the client's own signed-in player record and a game's players
 carry, which this server takes to be the **in-game id** (the GameFeed id less its check digits; UNVERIFIED) — or the markers `OpenSeat@warlight.net` and `AI@warlight.net`; the creator is one of the invites. With an invite
 code the client sends no invites at all. The reply is a present `CreateGameReturn`: the int32 game id and a bool (the
 creation ended the account's vacation).
 
-**`CreateGameInviteCode` (296)** sends an optional int32 (the client passes a template's invite count from its
+**`CreateGameInviteCode` (300)** sends an optional int32 (the client passes a template's invite count from its
 template page, and nothing from its create-game screen) and answers a present `GameInviteCode`: the code (a string),
-a date, an optional game id and two int32s the client does not show. The code goes into the start settings' first
-field.
+a date, an optional game id and two int32s the client does not show. The code goes into the start settings, after
+the number of random teams.
 
 **How the server creates a game.** The settings a template carries are the bytes a `CreateGame` sends, so
 `warapp_create_game` never re-encodes a setting: it walks the template field by field (every nested record read by
@@ -1956,7 +1991,7 @@ the bundle's own reader, so it knows where each setting starts), checks the walk
 mismatch refuses before anything is sent. No other setting can be changed: each would need its own writer. Templates
 with a custom scenario (start slots), a coin entry fee or prize, or a single-player level are refused.
 
-**`GetFreeModGameStatus` (268, new in 244)** takes nothing after the auth block and answers a present
+**`GetFreeModGameStatus` (272, new in 244)** takes nothing after the auth block and answers a present
 `FreeModGameStatus`: an optional date (when the free game comes back), the int32 coins per invited player, an optional
 int32 game id, that game's name and the int32 `FreeModGameState` (1 `Available`, 2 `Reserved`: held by a game that has
 not started, 3 `Used`). It is a member's perk: one mod game a week that non-members join free; any other costs its creator

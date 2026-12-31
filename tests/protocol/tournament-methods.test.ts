@@ -20,8 +20,8 @@ const hex = (write: (w: Writer) => void) => {
   return toHex(w.bytes()).toUpperCase();
 };
 
-describe('tournament methods (protocol 245)', () => {
-  it('have the 6.10 method-table ids and take the auth block', () => {
+describe('tournament methods (protocol 246)', () => {
+  it('have the 6.11 method-table ids and take the auth block', () => {
     expect(Method).toMatchObject({
       GetMyTournaments: 91,
       GetOpenTournaments: 96,
@@ -29,8 +29,8 @@ describe('tournament methods (protocol 245)', () => {
       GetTournamentChat: 100,
       DeclineTournament: 101,
       GetTournamentDetails: 105,
-      GetFavoriteTournaments: 333,
-      SetFavoriteTournament: 334,
+      GetFavoriteTournaments: 337,
+      SetFavoriteTournament: 338,
     });
     for (const id of [91, 96, 98, 100, 101, 105, 333, 334]) {
       expect(methodName(id)).toBeDefined();

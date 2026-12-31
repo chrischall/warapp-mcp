@@ -7,7 +7,7 @@
 // Trust: the list's answer is checked against GameFeed's seats before it is used (`judgeList`). Trusted
 // are only an answer that gives every seat a team with at least two distinct teams among them, and one
 // that lists every seat with no team at all (a free-for-all) in a game the list does not say divides its
-// players into random teams (#973: GameInfo field 0; such a game with no seat's team read is incomplete,
+// players into random teams (#973: GameInfo field 1, a team size, or since protocol 246 field 0, a number of teams; such a game with no seat's team read is incomplete,
 // never a free-for-all). Every seat on one team, or one team only
 // among them, is not trusted (a misread team field would read that way): the teams stay unknown and
 // nothing is kept, so the next call asks again. An answer that leaves a seat out, or gives some seats a
@@ -31,7 +31,7 @@ import { McpToolError } from '@chrischall/mcp-utils';
 import { join } from 'node:path';
 import { playersByInGameId } from '../live.js';
 import { writeJsonAtomic } from '../map-store.js';
-import { myGamesTeams, type RawMyGame } from '../my-games.js';
+import { dealsRandomTeams, myGamesTeams, randomTeamsIn, randomTeamsText, type RandomTeams, type RawMyGame } from '../my-games.js';
 import type { Game, Player } from '../normalize.js';
 import { carriesTeam, isTeamGame } from '../teams.js';
 import type { LiveContext } from './live-context.js';
@@ -55,9 +55,9 @@ type Rec = Record<string, unknown>;
 
 /**
  * A kept record: the game's teams (in-game id → team; empty: none), or the turn a list left a seat out — or
- * (#973) named no seat's team in a game of random teams, `randomTeamsOf` its size.
+ * (#973) named no seat's team in a game of random teams, {@link RandomTeams} how.
  */
-export type TeamRecord = { teams: Map<number, number> } | { incompleteTurn: number; randomTeamsOf?: number };
+export type TeamRecord = { teams: Map<number, number> } | ({ incompleteTurn: number } & RandomTeams);
 
 /** The kept record of `gameId`; `undefined` when none is kept, it is malformed or from another version. Never throws. */
 export async function readTeamFile(dir: string, gameId: number): Promise<TeamRecord | undefined> {
@@ -66,7 +66,10 @@ export async function readTeamFile(dir: string, gameId: number): Promise<TeamRec
     if (!isRecord(r) || r.version !== TEAM_RECORD_VERSION || r.gameId !== gameId) return undefined;
     if (!('teams' in r)) {
       if (!isInt(r.incompleteTurn)) return undefined;
-      return { incompleteTurn: r.incompleteTurn, ...(isInt(r.randomTeamsOf) && r.randomTeamsOf >= 2 ? { randomTeamsOf: r.randomTeamsOf } : {}) };
+      return { incompleteTurn: r.incompleteTurn, ...randomTeamsIn({
+        ...(isInt(r.randomTeamsOf) && r.randomTeamsOf >= 2 ? { randomTeamsOf: r.randomTeamsOf } : {}),
+        ...(isInt(r.randomNumTeams) && r.randomNumTeams >= 2 ? { randomNumTeams: r.randomNumTeams } : {}),
+      }) };
     }
     if (!Array.isArray(r.teams)) return undefined;
     const out = new Map<number, number>();
@@ -119,10 +122,10 @@ export function writeTeamRecord(dir: string, gameId: number, teams: ReadonlyMap<
 
 /**
  * Keep only that the list left a seat of `gameId` out on `turn`, or named no seat's team in a game of random
- * teams of `randomTeamsOf` (no teams). Best effort, never throws.
+ * teams, dealt as `random` says (no teams). Best effort, never throws.
  */
-export function writeIncompleteMarker(dir: string, gameId: number, turn: number, randomTeamsOf?: number): Promise<void> {
-  return writeRecord(dir, gameId, { incompleteTurn: turn, ...(randomTeamsOf !== undefined ? { randomTeamsOf } : {}) });
+export function writeIncompleteMarker(dir: string, gameId: number, turn: number, random?: RandomTeams): Promise<void> {
+  return writeRecord(dir, gameId, { incompleteTurn: turn, ...randomTeamsIn(random) });
 }
 
 /** The game list; `undefined` when the read fails or the list does not hold the game. */
@@ -154,7 +157,7 @@ export function judgeList(games: readonly RawMyGame[], gameId: number, seats: re
   if (!seats.every((id) => listed.has(id))) return { kind: 'incomplete' };
   const teams = myGamesTeams(games, gameId);
   const withTeam = seats.filter((id) => teams.has(id));
-  if (!withTeam.length) return game?.randomTeamsOf !== undefined ? { kind: 'incomplete' } : { kind: 'trusted', teams: new Map() };
+  if (!withTeam.length) return dealsRandomTeams(game) ? { kind: 'incomplete' } : { kind: 'trusted', teams: new Map() };
   if (withTeam.length < seats.length) return { kind: 'incomplete' };
   if (new Set(withTeam.map((id) => teams.get(id))).size < 2) return { kind: 'untrusted' };
   return { kind: 'trusted', teams };
@@ -197,6 +200,8 @@ export interface ResolvedTeams {
    * team: a team game whose teams are unknown (`known` false). Absent otherwise.
    */
   randomTeamsOf?: number;
+  /** The same for a game dealt into this many random teams (protocol 246). */
+  randomNumTeams?: number;
 }
 
 /** `myGames`: the game list the caller already read in this call (GetMyGames is then not asked again). */
@@ -220,7 +225,7 @@ export async function resolveTeams(ctx: LiveContext, game: Game, opts: TeamReadO
   const turn = game.numberOfTurns;
   // The list left a seat out on this turn already: not asked again until the next.
   if (kept && 'incompleteTurn' in kept && turn !== undefined && kept.incompleteTurn === turn) {
-    return kept.randomTeamsOf !== undefined ? { ...none, randomTeamsOf: kept.randomTeamsOf } : none;
+    return { ...none, ...randomTeamsIn(kept) };
   }
   let teams = kept && 'teams' in kept && coversSeats(game, kept.teams) ? kept.teams : undefined;
   if (!teams) {
@@ -229,11 +234,11 @@ export async function resolveTeams(ctx: LiveContext, game: Game, opts: TeamReadO
     const verdict = judgeList(games, game.id, [...playersByInGameId(game.players).keys()]);
     // Kept only once the seats are settled: a lobby can still fill.
     const keep = ctx.dataDir && game.state !== LOBBY_STATE ? ctx.dataDir : undefined;
-    // #973: a game of random teams whose seats show none — the size goes into the marker and the answer.
+    // #973: a game of random teams whose seats show none — how they are dealt goes into the marker and the answer.
     const random =
-      verdict.kind === 'incomplete' && myGamesTeams(games, game.id).size === 0 ? games.find((g) => g.id === game.id)?.randomTeamsOf : undefined;
+      verdict.kind === 'incomplete' && myGamesTeams(games, game.id).size === 0 ? randomTeamsIn(games.find((g) => g.id === game.id)) : {};
     if (verdict.kind === 'incomplete' && keep && turn !== undefined) await writeIncompleteMarker(keep, game.id, turn, random);
-    if (verdict.kind !== 'trusted') return random !== undefined ? { ...none, randomTeamsOf: random } : none;
+    if (verdict.kind !== 'trusted') return { ...none, ...random };
     teams = verdict.teams;
     if (keep) await writeTeamRecord(keep, game.id, teams);
   }
@@ -262,13 +267,13 @@ export async function keptTeams(dataDir: string | undefined, game: Game): Promis
  * game may well be a team game, and nothing here reads its name (free text) to guess. `what` names what was
  * not done, `next` the hint's own advice.
  */
-export function noTeamError(gameId: number, teams: Pick<ResolvedTeams, 'source' | 'known' | 'randomTeamsOf'>, what: string, next: string): McpToolError {
+export function noTeamError(gameId: number, teams: Pick<ResolvedTeams, 'source' | 'known' | 'randomTeamsOf' | 'randomNumTeams'>, what: string, next: string): McpToolError {
   if (teams.known && teams.source === 'none') {
     return new McpToolError(`Game ${gameId} is not a team game, so ${what}.`, { hint: next });
   }
   const why =
-    teams.randomTeamsOf !== undefined
-      ? `your game list says it divides players into random teams of ${teams.randomTeamsOf} but names no player's team`
+    dealsRandomTeams(teams)
+      ? `your game list says it divides players into ${randomTeamsText(teams)} but names no player's team`
       : teams.source === 'none'
         ? 'GameFeed sent no team and your game list did not name one (unreadable, without the game, or incomplete)'
         : 'GameFeed or your game list gave some players a team but not you';
