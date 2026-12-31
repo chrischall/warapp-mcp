@@ -7,9 +7,11 @@ import { toolAnnotations } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { incomeCalibration, incomeSamples, type CalibrationGame } from '../analysis/income-calibration.js';
-import { addAttack, CHANCE_BANDS, type AttackBand, type ChanceBand } from '../analysis/decision-truth.js';
+import { attackOdds } from '../analysis/attack-odds.js';
+import { addAttack, addTarget, CHANCE_BANDS, type AttackBand, type AttackTally, type ChanceBand } from '../analysis/decision-truth.js';
 import { profileFormatOf } from '../analysis/opponent-profile.js';
-import { listDecisionLogs, readDecisionLog, type DecisionLog } from '../decision-log.js';
+import { plannerSettings } from '../analysis/planner-settings.js';
+import { boardAt, listDecisionLogs, readDecisionLog, type DecisionLog } from '../decision-log.js';
 import { holdsSeat } from '../player-states.js';
 import { readGameRecord } from '../replay.js';
 import { HARNESS_APPROXIMATIONS } from './calibration-harness.js';
@@ -52,11 +54,17 @@ export const CALIBRATION_NOTE =
 /** Every finished decision log in `dir` as the scoring reads it, in game-id order; lotteries counted apart. Never throws. */
 const ATTACKS_NOTE =
   "#698: each planned attack by the plan's win chance: `n` ran as attacks, `expected` the chances summed (captures the " +
-  'plan expected), `captured` what took; `notRun` moved nothing (its source emptied) or found the target already mine.';
+  'plan expected), `captured` what took; `notRun` moved nothing (its source emptied) or found the target already mine. ' +
+  '#1144: `byTarget` counts those that ran on players and on neutrals apart; its `likely` sums the chance that counts what the ' +
+  'owner may add first (`likelyChance`), over the attacks that have one.';
 
-export async function calibrationGames(dir: string): Promise<{ games: CalibrationGame[]; logs: number; lotteries: number; withoutTruth: number }> {
+/** A scored game with its attacks on players and on neutrals (#1144). */
+export type ScoredGame = CalibrationGame & { attacks: Attempt[] };
+type Attempt = Parameters<typeof addTarget> extends [unknown, ...infer A] ? A : never;
+
+export async function calibrationGames(dir: string): Promise<{ games: ScoredGame[]; logs: number; lotteries: number; withoutTruth: number }> {
   const listed = (await listDecisionLogs(dir)).filter((l) => l.status !== 'active');
-  const games: CalibrationGame[] = [];
+  const games: ScoredGame[] = [];
   let lotteries = 0;
   let withoutTruth = 0;
   for (const l of listed) {
@@ -70,16 +78,33 @@ export async function calibrationGames(dir: string): Promise<{ games: Calibratio
       withoutTruth++;
       continue;
     }
-    games.push({ ...(await formatOf(dir, log)), turns: log.turns });
+    const { offensiveKillRate, ...format } = await formatOf(dir, log);
+    games.push({ ...format, turns: log.turns, attacks: attacksOf(log, offensiveKillRate) });
   }
   return { games, logs: listed.length, lotteries, withoutTruth };
 }
 
-async function formatOf(dir: string, log: DecisionLog): Promise<{ format: string; seats: number | null }> {
+/** #1144: each scored attack with who held its target on the board planned from, and its likely chance. */
+function attacksOf(log: DecisionLog, offensiveKillRate: number | undefined): Attempt[] {
+  const out: Attempt[] = [];
+  for (const [k, e] of Object.entries(log.turns)) {
+    if (!e.accuracy?.attacks?.length || !e.decision) continue;
+    const board = boardAt(log, Number(k));
+    if (!board) continue;
+    const owner = new Map(board.territories.map((t) => [t.territoryId, t.owner.kind]));
+    const odds = attackOdds({ board, moves: e.decision.moves, estimates: new Map((e.decision.estimates ?? []).map((x) => [x.player, x.estimate])), offensiveKillRate });
+    // A softener (a chance of 0) is meant to fail: only the plan's captures are likely or not.
+    for (const a of e.accuracy.attacks) out.push([a, owner.get(a.to), a.winChance ? odds.get(a.to)?.likelyChance : undefined]);
+  }
+  return out;
+}
+
+async function formatOf(dir: string, log: DecisionLog): Promise<{ format: string; seats: number | null; offensiveKillRate?: number }> {
   const game = await readGameRecord(dir, log.gameId);
+  const offensiveKillRate = plannerSettings(game?.settings).offensiveKillRate;
   if (game?.players.length) {
     const seated = game.players.filter((p) => holdsSeat(p.state));
-    return { format: profileFormatOf(seated), seats: seated.length };
+    return { format: profileFormatOf(seated), seats: seated.length, offensiveKillRate };
   }
   if (log.join) return { format: log.join.flags.format, seats: log.join.flags.seats };
   const seats = log.seats ? Object.keys(log.seats).length : null;
@@ -134,6 +159,8 @@ export function registerCalibrationTool(server: McpServer, dataDir: () => string
       const bands: Partial<Record<ChanceBand, AttackBand>> = {};
       for (const g of games) for (const e of Object.values(g.turns)) for (const a of e.accuracy?.attacks ?? []) addAttack(bands, a);
       const attacks = CHANCE_BANDS.filter((b) => bands[b]).map((b) => ({ band: b, ...bands[b]! }));
+      const byTarget: Partial<Record<'players' | 'neutrals', AttackTally>> = {};
+      for (const g of games) for (const a of g.attacks) addTarget(byTarget, ...a);
       const job = harness ? await harnessView(dir!, rerun === true) : undefined;
       return respond(undefined, ['compact'], () => ({
         readAs: CALIBRATION_NOTE,
@@ -152,7 +179,7 @@ export function registerCalibrationTool(server: McpServer, dataDir: () => string
                 'No finished game with the end-of-game truth in its decision log yet: the truth is written when a finished ' +
                 "game's history is read (warapp_backfill_history, warapp_my_games' sweep, warapp_get_game on it).",
             }),
-        ...(attacks.length ? { attacks: { readAs: ATTACKS_NOTE, byChance: attacks } } : {}),
+        ...(attacks.length ? { attacks: { readAs: ATTACKS_NOTE, byChance: attacks, byTarget } } : {}),
         ...(samples ? { samples: rows.slice(0, MAX_SAMPLES), ...(rows.length > MAX_SAMPLES ? { samplesLeftOut: rows.length - MAX_SAMPLES } : {}) } : {}),
         ...(job ? { harness: harnessOut(job) } : {}),
       }));

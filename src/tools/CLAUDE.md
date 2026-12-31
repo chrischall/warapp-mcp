@@ -2401,6 +2401,11 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   `historyAttacksOf`) puts on every logged turn my attacks as the history ran them beside the plan's `winChance`
   (`accuracy.attacks`), and the game's summary counts the planned ones by win-chance band (`n` ran, `expected` the
   chances summed, `captured`, `notRun`); `warapp_calibration` reports them over every finished log (`attacks.byChance`).
+  **#1144: the likely chance of an attack on a player** (`attackOdds`, `src/analysis/attack-odds.ts`): `winChance` counts
+  only the defenders there now, and its owner may add armies first. `warapp_plan_turn` gives `likelyChance` on each such
+  move (full and prose views) and `attackOdds` (lean: `targets`, `likelyTaken`, the `least` likely), and
+  `warapp_calibration` counts attacks on players and neutrals apart (`attacks.byTarget`). Report only: sizing attacks for
+  it was replayed and made plans worse (`docs/RESEARCH.md`).
   **What is captured live, and what is asked only when missing (data audit 2026-12-01).** `GetTurns` is asked only for
   turns whose resulting board the decision log does not keep (`missingTurns`' `logged`, `exactBoards`: every logged board
   but an observation filled from GameFeed's history): a game planned every turn asks nothing. The capture's replay

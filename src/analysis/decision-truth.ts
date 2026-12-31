@@ -184,6 +184,34 @@ export function chanceBand(c: number): ChanceBand {
   return c >= 1 ? 'certain' : c >= 0.9 ? '90-99' : c >= 0.7 ? '70-90' : c >= 0.5 ? '50-70' : 'under-50';
 }
 
+/** #1144: planned attacks on one kind of target: how many ran, what the plan expected, what the likely chances expected, and captures. */
+export interface AttackTally {
+  n: number;
+  expected: number;
+  captured: number;
+  /** Of `n`, the attacks with a likely chance (`attackOdds`), those chances summed, and what of them took. */
+  likely: { n: number; expected: number; captured: number };
+}
+
+/** #1144: attacks on players and on neutrals apart, over the attacks that ran; a target whose owner did not read is left out. */
+export function addTarget(
+  by: Partial<Record<'players' | 'neutrals', AttackTally>>,
+  a: AttackOutcome,
+  owner: string | undefined,
+  likely: number | undefined,
+): void {
+  if (a.winChance === null || !a.attack || a.actual === 0 || (owner !== 'player' && owner !== 'neutral')) return;
+  const r = (x: number) => Math.round(x * 1e6) / 1e6;
+  const b = (by[owner === 'player' ? 'players' : 'neutrals'] ??= { n: 0, expected: 0, captured: 0, likely: { n: 0, expected: 0, captured: 0 } });
+  b.n++;
+  b.expected = r(b.expected + a.winChance);
+  if (a.captured) b.captured++;
+  if (likely === undefined) return;
+  b.likely.n++;
+  b.likely.expected = r(b.likely.expected + likely);
+  if (a.captured) b.likely.captured++;
+}
+
 /** Count one attack in its win-chance band (a planned one only; one that never ran as an attack as `notRun`). */
 export function addAttack(bands: Partial<Record<ChanceBand, AttackBand>>, a: AttackOutcome): void {
   if (a.winChance === null) return;

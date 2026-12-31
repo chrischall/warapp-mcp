@@ -159,6 +159,19 @@ const TWELVE_SEAT_BOUND = 15_800;
 const FOLD_BOUND = 24_000;
 
 describe('warapp_plan_turn answers with the lean structured view by default', () => {
+  it('#1144: says how likely the attacks on players are once their owner may add armies', async () => {
+    const rich = SMALL_BOARD.map((t) => (t.id === 159 ? { ...t, armies: 40 } : t));
+    h = await harnessFor(smallGame(), rich, [ANN.inGame, BOB.inGame]);
+    const full = payload<{ moves: { to: { id: number }; kind: string; winChance?: number; likelyChance?: number }[] }>(await call({ view: 'full' }));
+    const hit = full.moves.find((m) => m.kind === 'attack' && m.to.id === 158)!;
+    expect(hit.likelyChance).toBeGreaterThan(0.5);
+    expect(hit.likelyChance).toBeLessThanOrEqual(hit.winChance!);
+    // Neutrals add nothing, so their chance stands.
+    for (const m of full.moves.filter((x) => x.to.id === 157)) expect(m).not.toHaveProperty('likelyChance');
+    const lean = payload<{ attackOdds: Rec }>(await call());
+    expect(lean.attackOdds).toMatchObject({ targets: 1, least: [{ to: { id: 158 }, likelyChance: hit.likelyChance }] });
+  });
+
   it('carries every field the play loop reads, the same orders as every other view, and a pointer to the rest', async () => {
     h = await harnessFor(smallGame(), SMALL_BOARD, [ANN.inGame, BOB.inGame]);
     await h.call('warapp_set_game_note', { game_id: GAME, note: 'hold the north' });

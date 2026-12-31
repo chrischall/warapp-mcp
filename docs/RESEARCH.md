@@ -111,6 +111,22 @@ and read what it writes after the auth; its caller shows where each argument com
   the one board after the turn played (every card lasted 1 turn). A teammate's Spy shows its target's land to me too.
   `cardVision` models my own plays. Still unseen: a card lasting 2 turns or more, my own Surveillance, ModerateFog,
   VeryFoggy, ExtremeFog, vision mods.
+- **Attacks on players fail when their owner adds armies there, and sending more is not the answer (#1144), 2026-12-31.**
+  Of 1,272 such attacks planned at 90% or more, 655 of the 656 whose target got nothing took it, 241 of the 616 whose target
+  did. Then 1,352 logged turns of 95 games were planned again under each rule and resolved (`simulateTurn`) against the orders
+  the others really gave, which could not depend on mine (one turn ahead only; orders I could not see are missing in every
+  arm alike). Check: my sent orders took 63% of a player's territories in the simulator, 61% in fact. Against the planner
+  as it is (2,183 of 2,896 such targets taken; 95% intervals over whole games):
+
+  | Attacks sized for | Players' territories taken | My land | My bonus income |
+  |---|---|---|---|
+  | +10% of the owner's estimated income, every attack | −1,017 (−1,823 to −377) | −1,542 | −556 (−1,053 to −165) |
+  | +25%, every attack | −1,332 (−2,309 to −613) | −1,699 | −743 (−1,348 to −273) |
+  | +10%, only breaking a bonus its owner holds | −20 (−36 to −8) | −83 (−253 to +52) | +3 (−55 to +86) |
+  | +25%, only those | −39 (−72 to −16) | −11 (−59 to +44) | −4 (−56 to +64) |
+  | idle armies on the attack's source only | +21 (+7 to +37) | +3 (−12 to +18) | −58 (−131 to −8) |
+
+  A cheap attack that fails two times in five still beats the attacks a margin gives up, so no rule changed.
 - **Opening losses (#506), harness of 2026-11-30.** Current era (12 games): I lost land to a player in turns 1–4 in 5,
   the winner in 4; territories lost 22 against 5, mostly in FFAs. Pre-tool era: 15 of 36 against 7. Still short of
   the ~10 more current-era games #506 asks for.

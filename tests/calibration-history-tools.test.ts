@@ -238,10 +238,31 @@ describe('warapp_calibration (#569)', () => {
       { band: 'under-50', n: 0, expected: 0, captured: 0, notRun: 1 },
       { band: '70-90', n: 1, expected: 0.8, captured: 1, notRun: 0 },
     ]);
+
     expect(r.samples).toEqual([expect.objectContaining({ game: 1, turn: 3, ratio: 0.25, method: 'rise-capped', leader: true })]);
     expect(JSON.stringify(r)).not.toContain(String(GAME));
     expect(JSON.stringify(r)).not.toContain(String(BOB));
     expect(h.calls).toHaveLength(0);
+  });
+
+  it('#1144: counts attacks on players and on neutrals apart, with the chance that counts what the owner may add', async () => {
+    h = await liveHarness();
+    await seed(h.dataDir);
+    const path = decisionLogPath(h.dataDir, GAME);
+    const log = JSON.parse(storedText(path));
+    const t3 = log.turns['3'];
+    t3.decision.moves = [{ from: 1, to: 3, armies: 8, kind: 'attack', reason: '', winChance: 0.9 }];
+    t3.accuracy.attacks = [
+      { from: 1, to: 3, winChance: 0.9, armies: 8, actual: 8, attack: true, captured: false },
+      { from: 1, to: 3, winChance: null, armies: 8, actual: 8, attack: true, captured: false }, // sent by hand
+      { from: 1, to: 4, winChance: 1, armies: 2, actual: 2, attack: true, captured: true }, // its owner did not read
+    ];
+    writeFileSync(path, JSON.stringify(log));
+    const { byTarget } = payload<any>(await h.call('warapp_calibration', {})).attacks;
+    expect(Object.keys(byTarget)).toEqual(['players']);
+    expect(byTarget.players).toMatchObject({ n: 1, expected: 0.9, captured: 0, likely: { n: 1, captured: 0 } });
+    expect(byTarget.players.likely.expected).toBeGreaterThan(0);
+    expect(byTarget.players.likely.expected).toBeLessThan(0.9);
   });
 
   it('says so when no finished game carries the truth yet', async () => {
