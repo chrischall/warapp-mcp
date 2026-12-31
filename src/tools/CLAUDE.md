@@ -2078,7 +2078,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (read fresh before any page, and after each): another account, whenever it is found, means no note and no count, while an account that
   did not read (failed, or past the budget) counts every player still in the game as `unread`, never as having no note. **Chat carries the pointer only:** `advice.yourNoteOn`, the sender's player id, never the text, since the
   advice also holds a reply's draft.
-- **A distribution mode's starting territories come from `GetMapDetails` (73, no auth; #328)**, never GameFeed
+- **A distribution mode's starting territories come from `GetMapDetails` (76, no auth; #328)**, never GameFeed
   (which names the modes only): `src/map-details.ts` decodes `MapDetails` → its mode dict (fourth field) →
   `NormalDistribution` (its id list) / `ScenarioDistribution` (its territory → slot dict's keys) by type name
   with the bundle's readers, and drops (with a warning) any id that is not a territory of the map.
@@ -2663,7 +2663,7 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
 - **Clans (#639; `src/clans.ts`, `src/tools/clans.ts`, `src/tools/clan-writes.ts`; docs/WEB-PROTOCOL.md "Clans"; read
   from the 6.09 bundle, UNVERIFIED live).** Reads (read-only): `warapp_list_clans` (`GetClans` 213, or `GetOpenClans`
   228 with member counts; both **no auth**, in `NO_AUTH_METHODS`; name filter and paging done here), `warapp_get_clan`
-  (`GetClan` 213 → `ClanForClient`), `warapp_get_clan_wars` (`GetClanWars` 330, no auth; or `GetClanWar` 319 with an
+  (`GetClan` 216 → `ClanForClient`), `warapp_get_clan_wars` (`GetClanWars` 330, no auth; or `GetClanWar` 319 with an
   optional war id) and `warapp_get_clan_war_games` (`GetClanWarGames` 322: war id, optional clan id, offset, count).
   The parsers project an allowlist: a member is its id, name, level, clan title, manager flag and online flag (the client's 6.10 green
   dot, seen under 5 minutes ago; owner decision 2026-12-15) — never its last-seen time or the record's other fields (a test feeds them and asserts they are absent); the invited list is read only for

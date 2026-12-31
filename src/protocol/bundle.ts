@@ -4,14 +4,14 @@
 // The bundle's generated readers are the authority on every wire class layout, and those
 // layouts (and the minified names) change between client releases, so this module:
 //   1. fetches a war.app page and discovers the current bundle URL and version,
-//   2. reuses `<dataDir>/bundle/<version>.<sha256>.js` if present and its bytes still hash to the
+//   2. reuses `<dataDir>/bundle/<version>.<sha256>.js.br` if present and its unpacked bytes still hash to the
 //      digest in its name, else downloads and caches it,
 //   3. exposes `readClass(typeName | var, reader)` keyed by the stable registered type
 //      name (e.g. `warlight.shared.LatestGameInfo`), evaluated by `BundleInterpreter`.
 // Fetching is injected so the transport (and tests) decide how pages are retrieved.
 //
 // The cache is content-addressed, because several processes share one cache directory. A cached
-// bundle is ONE file whose name carries the SHA-256 of its bytes, written to a private temporary
+// bundle is ONE brotli file whose name carries the SHA-256 of its unpacked bytes, written to a private temporary
 // file and renamed into place in one step. So there is no moment at which another process can see a
 // bundle without its digest (and delete it as unverified), and pruning cannot remove half of a pair:
 // there is no pair. A file whose bytes do not hash to its name (a truncated write, a disk error, a
@@ -20,10 +20,16 @@
 // pruned. Pruning follows #140: an unfinished download (`….tmp-<pid>[-<random>]`) is removed only when
 // this process wrote it, its writer is gone, or it is stale — never while another live process may
 // still rename it into place.
+//
+// Packed since #1140: the host saves a hosted data directory only up to 256 MiB, and a plain build is 17 MB. Brotli at
+// quality 9 made the 6.11 client 3.15 MB (gzip 4.09, zstd at 15 3.20), 0.6 s to pack once, 22 ms to unpack. A plain
+// `<version>.<sha256>.js` of the layout before is still read, and packed by the first load that keeps it.
 
 import { createHash } from 'node:crypto';
-import { readdir, readFile, rm, stat, unlink } from 'node:fs/promises';
+import { readdir, readFile, rm, stat, unlink, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { brotliCompress, brotliDecompress, constants } from 'node:zlib';
 import { withTimeout } from '@chrischall/mcp-utils';
 import { withPathLock } from '../path-lock.js';
 import { saveBuild, type BuildId, type BundleArchive } from './bundle-archive.js';
@@ -325,18 +331,32 @@ export const KNOWN_GOOD_BUNDLE: KnownGoodBundle = {
 /** The CDN URL of a client release, by version (the location {@link discoverBundleUrl} pins). */
 const bundleUrlOf = (version: string) => `https://${BUNDLE_HOST}${BUNDLE_PATH}?v=${version}`;
 
-/** A cached bundle: `<version>.<sha256 of its bytes>.js`. */
-const BUNDLE_FILE = /^([A-Za-z0-9._-]{1,64})\.([0-9a-f]{64})\.js$/;
+/** A cached bundle: `<version>.<sha256 of its unpacked bytes>.js.br`, or `.js` for a plain copy of the layout before. */
+const BUNDLE_FILE = /^([A-Za-z0-9._-]{1,64})\.([0-9a-f]{64})\.js(?:\.br)?$/;
+/** What the packed copy's name adds to the plain one's. */
+const PACKED = '.br';
+/** The most a packed copy may unpack to (a client is ~17 MB): a corrupt file cannot exhaust memory. */
+const MAX_UNPACKED_BYTES = 64 * 1024 * 1024;
+const compress = promisify(brotliCompress);
+const decompress = promisify(brotliDecompress);
+const packBundle = (bytes: Buffer): Promise<Buffer> =>
+  compress(bytes, {
+    params: {
+      [constants.BROTLI_PARAM_QUALITY]: 9,
+      [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
+      [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length,
+    },
+  });
 /** A cache file of the earlier layouts, never read, only pruned: `<version>.js` and `<version>.js.sha256`. */
 const LEGACY_FILE = /^[A-Za-z0-9._-]{1,64}\.js(?:\.sha256)?$/;
 /**
- * A write that never finished: `<version>[.<sha256>].js[.sha256].tmp-<pid>`, optionally followed by
+ * A write that never finished: `<version>[.<sha256>].js[.br|.sha256].tmp-<pid>`, optionally followed by
  * `-<random>` (what {@link writePrivateAtomic} writes; the shorter forms are the earlier layouts').
  */
-const PARTIAL_FILE = /^[A-Za-z0-9._-]{1,64}(?:\.[0-9a-f]{64})?\.js(?:\.sha256)?\.tmp-(\d+)(?:-[0-9a-f]+)?$/;
+const PARTIAL_FILE = /^[A-Za-z0-9._-]{1,64}(?:\.[0-9a-f]{64})?\.js(?:\.sha256|\.br)?\.tmp-(\d+)(?:-[0-9a-f]+)?$/;
 
 /** The cache file name of `version` with these bytes' digest. */
-const bundleName = (version: string, digest: string) => `${version}.${digest}.js`;
+const bundleName = (version: string, digest: string) => `${version}.${digest}.js${PACKED}`;
 /** A partial download older than this is abandoned, whoever wrote it (a pid can be reused). */
 const STALE_PARTIAL_MS = 10 * 60_000;
 
@@ -366,13 +386,17 @@ async function abandoned(file: string, pid: number): Promise<boolean> {
 }
 
 /**
- * Delete every cached bundle but `keep` (each is ~16 MB, one per client release), every file of an
- * earlier cache layout and any abandoned unfinished download. Best effort: never throws.
+ * Delete every cached bundle but `keep` (one per client release), every file of an earlier cache layout and any
+ * abandoned unfinished download. A kept bundle whose copy is still plain is packed first, and its plain copy goes only
+ * once the packed one is written. Best effort: never throws.
  */
 async function pruneBundles(dir: string, keep: readonly string[]): Promise<void> {
   try {
-    for (const name of await readdir(dir)) {
+    const names = await readdir(dir);
+    for (const name of names) {
       if (keep.includes(name)) continue;
+      const kept = `${name}${PACKED}`;
+      if (keep.includes(kept) && !names.includes(kept) && !(await packPlain(dir, name))) continue;
       const partial = PARTIAL_FILE.exec(name);
       if (!partial && !BUNDLE_FILE.test(name) && !LEGACY_FILE.test(name)) continue;
       if (partial && !(await abandoned(join(dir, name), Number(partial[1])))) continue;
@@ -383,10 +407,28 @@ async function pruneBundles(dir: string, keep: readonly string[]): Promise<void>
   }
 }
 
+/** Write the packed copy of the plain bundle `name`; false when that failed (the plain copy is then the only one). */
+async function packPlain(dir: string, name: string): Promise<boolean> {
+  const digest = BUNDLE_FILE.exec(name)?.[2];
+  if (digest === undefined) return false;
+  const file = join(dir, name);
+  const src = await readVerified(file, digest);
+  // Gone, or rejected and deleted: there is nothing left to pack or keep.
+  if (src === null) return true;
+  try {
+    const { atime, mtime } = await stat(file);
+    await writePrivateAtomic(`${file}${PACKED}`, await packBundle(Buffer.from(src, 'utf8')));
+    // The copies are ordered by age when war.app's page cannot name the current one.
+    await utimes(`${file}${PACKED}`, atime, mtime);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface CachedBundle {
   version: string;
   digest: string;
-  name: string;
   file: string;
 }
 
@@ -399,7 +441,7 @@ async function cachedNewestFirst(dir: string, version?: string): Promise<CachedB
       if (!m || (version !== undefined && m[1] !== version)) continue;
       const file = join(dir, name);
       try {
-        found.push({ version: m[1]!, digest: m[2]!, name, file, mtime: (await stat(file)).mtimeMs });
+        found.push({ version: m[1]!, digest: m[2]!, file, mtime: (await stat(file)).mtimeMs });
       } catch {
         // Gone since the listing (pruned by another process).
       }
@@ -414,10 +456,10 @@ async function cachedNewestFirst(dir: string, version?: string): Promise<CachedB
  * The newest cached bundle (of `version`, when given) that passes {@link readVerified} (the digest in
  * its name and the content check), or undefined. A copy that fails is deleted by that check, never loaded.
  */
-async function newestVerified(dir: string, version?: string): Promise<{ version: string; name: string; src: string } | undefined> {
+async function newestVerified(dir: string, version?: string): Promise<{ version: string; digest: string; src: string } | undefined> {
   for (const c of await cachedNewestFirst(dir, version)) {
     const src = await readVerified(c.file, c.digest);
-    if (src !== null) return { version: c.version, name: c.name, src };
+    if (src !== null) return { version: c.version, digest: c.digest, src };
   }
   return undefined;
 }
@@ -425,7 +467,7 @@ async function newestVerified(dir: string, version?: string): Promise<{ version:
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 /**
- * The cached bundle's text when its bytes still hash to `digest` (the one in its name) and it still
+ * The cached bundle's text when its (unpacked) bytes still hash to `digest` (the one in its name) and it still
  * passes the content check; `null` (gone, or the copy was rejected and deleted).
  *
  * This guards against later corruption of, or tampering with, the cache — a truncated write,
@@ -437,16 +479,25 @@ const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex
  * one extra download, never an unverified load.
  */
 async function readVerified(file: string, digest: string): Promise<string | null> {
-  let bytes: Buffer;
+  let stored: Buffer;
   try {
-    bytes = await readFile(file);
+    stored = await readFile(file);
   } catch {
     return null;
   }
-  const src = bytes.toString('utf8');
-  if (sha256(bytes) === digest && registersClasses(src)) return src;
+  const bytes = file.endsWith(PACKED) ? await decompress(stored, { maxOutputLength: MAX_UNPACKED_BYTES }).catch(() => undefined) : stored;
+  if (bytes && sha256(bytes) === digest) {
+    const src = bytes.toString('utf8');
+    if (registersClasses(src)) return src;
+  }
   await rm(file, { force: true });
   return null;
+}
+
+/** The cached text of one build, packed or plain, verified; `null` when the cache has no good copy. */
+async function readCached(dir: string, { version, digest }: BuildId): Promise<string | null> {
+  const packed = join(dir, bundleName(version, digest));
+  return (await readVerified(packed, digest)) ?? (await readVerified(packed.slice(0, -PACKED.length), digest));
 }
 
 /**
@@ -480,14 +531,14 @@ const isDialectRefusal = (e: unknown): e is BundleError =>
   e instanceof BundleError && (e.kind === 'dialect-mismatch' || e.kind === 'dialect-unverified' || e.kind === 'protocol-mismatch');
 
 /**
- * Write `src` into the cache as `name` (`0700` directories, an atomic `0600` file). Best effort: a full or
+ * Write `src` packed into the cache as `name` (`0700` directories, an atomic `0600` file). Best effort: a full or
  * unwritable disk costs the next load a download, never this one its client.
  */
 async function cacheBundle(dataDir: string, dir: string, name: string, src: string): Promise<void> {
   try {
     await ensurePrivateDir(dataDir);
     await ensurePrivateDir(dir);
-    await writePrivateAtomic(join(dir, name), Buffer.from(src, 'utf8'));
+    await writePrivateAtomic(join(dir, name), await packBundle(Buffer.from(src, 'utf8')));
   } catch {
     // Loaded from memory this time.
   }
@@ -537,6 +588,9 @@ function inBackground(opts: BundleLoaderOptions, what: string, work: () => Promi
   opts.background?.(p);
 }
 
+/** The pinned build this loader falls back to, or null for none. */
+const pinOf = (opts: BundleLoaderOptions): KnownGoodBundle | null => (opts.knownGood === undefined ? KNOWN_GOOD_BUNDLE : opts.knownGood);
+
 /** Save a build the server has just seen, used or refused, without holding up the load. */
 function archiveBuild(opts: BundleLoaderOptions, id: BuildId, src: string, kg: KnownGoodBundle | null | undefined): void {
   const { archive } = opts;
@@ -549,7 +603,7 @@ function archiveBuild(opts: BundleLoaderOptions, id: BuildId, src: string, kg: K
 export const KNOWN_GOOD_FILE = 'known-good.json';
 /** The open stand-in window (the refused client and when it was first refused), in `<dataDir>/bundle/`. */
 export const STAND_IN_FILE = 'stand-in.json';
-/** How many recorded builds are kept, newest first (each keeps its ~16 MB copy on disk). */
+/** How many recorded builds are kept, newest first (each keeps its ~3 MB packed copy on disk). */
 export const MAX_KNOWN_GOOD = 3;
 
 /** A client build that decoded a live board here: its version, the SHA-256 of its bytes, and when. */
@@ -656,7 +710,8 @@ async function closeWindow(dir: string): Promise<void> {
 
 /**
  * A build pinned by version and digest, from the cache, the archive or (unless `saved` says it is only there) a
- * download by version, kept only when its bytes hash to that digest, loaded; `undefined` when it cannot be had or this server refuses it too.
+ * download by version, used only when its bytes hash to that digest, loaded; `undefined` when it cannot be had or this server refuses it too. Only a build that loads is written to disk (a refused one would only fill the data directory), and it is
+ * saved to the archive unless it came from there (#1140).
  */
 async function loadPinned(
   opts: BundleLoaderOptions,
@@ -666,28 +721,28 @@ async function loadPinned(
   { saved = false }: { saved?: boolean } = {},
 ): Promise<{ bundle: WarappBundle; name: string } | undefined> {
   const name = bundleName(kg.version, kg.digest);
-  let src = await readVerified(join(dir, name), kg.digest);
-  if (src === null) {
-    let found = await reads.get(kg);
-    if (found === undefined) {
-      if (saved) return undefined;
-      try {
-        found = await opts.fetchText(bundleUrlOf(kg.version));
-      } catch {
-        return undefined;
-      }
-      if (sha256(Buffer.from(found, 'utf8')) !== kg.digest || !registersClasses(found)) return undefined;
+  const onDisk = await readCached(dir, kg);
+  const archived = onDisk === null ? await reads.get(kg) : undefined;
+  let src = onDisk ?? archived;
+  if (src === undefined) {
+    if (saved) return undefined;
+    try {
+      src = await opts.fetchText(bundleUrlOf(kg.version));
+    } catch {
+      return undefined;
     }
-    await cacheBundle(opts.dataDir, dir, name, found);
-    src = found;
+    if (sha256(Buffer.from(src, 'utf8')) !== kg.digest || !registersClasses(src)) return undefined;
   }
+  let bundle: WarappBundle;
   try {
-    const bundle = new WarappBundle(src, kg.version, opts.interp);
-    bundle.digest = kg.digest;
-    return { bundle, name };
+    bundle = new WarappBundle(src, kg.version, opts.interp);
   } catch {
     return undefined;
   }
+  bundle.digest = kg.digest;
+  if (onDisk === null) await cacheBundle(opts.dataDir, dir, name, src);
+  if (archived === undefined) archiveBuild(opts, kg, src, pinOf(opts));
+  return { bundle, name };
 }
 
 /** Wire `bundle` to record itself once a live board decodes with it. */
@@ -757,7 +812,7 @@ async function standInFor(
 export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundle> {
   const pageUrl = opts.pageUrl ?? DEFAULT_PAGE_URL;
   const dir = join(opts.dataDir, 'bundle');
-  const kg = opts.knownGood === undefined ? KNOWN_GOOD_BUNDLE : opts.knownGood;
+  const kg = pinOf(opts);
   const now = opts.now ?? Date.now;
   const reads = new ArchiveReads(opts);
   let source: BundleSource;
@@ -775,6 +830,7 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
         const b = new WarappBundle(src, c.version, opts.interp);
         b.fallback = true;
         b.digest = c.digest;
+        archiveBuild(opts, c, src, kg);
         return withRecorder(opts, b);
       } catch (err) {
         if (!isDialectRefusal(err)) throw err;
@@ -792,9 +848,9 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
   const { url, version } = source;
   const cached = await newestVerified(dir, version);
   let src: string;
-  let name: string;
+  let digest: string;
   if (cached) {
-    ({ src, name } = cached);
+    ({ src, digest } = cached);
   } else {
     try {
       src = await opts.fetchText(url);
@@ -815,10 +871,10 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
       throw refusal;
     }
     // One file, its digest in its name, made visible by one rename: never a bundle without its digest.
-    name = bundleName(version, sha256(Buffer.from(src, 'utf8')));
-    await cacheBundle(opts.dataDir, dir, name, src);
+    digest = sha256(Buffer.from(src, 'utf8'));
+    await cacheBundle(opts.dataDir, dir, bundleName(version, digest), src);
   }
-  const digest = name.slice(version.length + 1, -'.js'.length);
+  const name = bundleName(version, digest);
   // Saved before anything judges it: a build this server refuses is the one the next protocol diff needs.
   archiveBuild(opts, { version, digest }, src, kg);
   const keepKnownGood = kg ? [bundleName(kg.version, kg.digest)] : [];

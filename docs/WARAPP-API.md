@@ -57,8 +57,8 @@ game `2147483647`, and `ServerGameKeyNotFound` from that request shows the crede
   only when every GameFeed seat has a team and at least two distinct teams show, or when every seat is
   listed without one (a free-for-all); every seat on one team is treated as unknown and never kept, and a
   seat left out (or teams on some seats only) leaves the teams unknown and is asked again at most once
-  per turn; so does (#973) a list whose GameInfo field 0 says the game divides into random teams while no seat
-  shows a team (read from the bundle; whether that field keeps its value once the game has started, and whether
+  per turn; so does (#973) a list whose GameInfo fields 0 and 1 (their number and their size) say the game divides into random teams while no seat
+  shows a team (read from the bundle; whether those fields keep their values once the game has started, and whether
   GameFeed or the list then names each seat's team, is UNVERIFIED live). The tools then say the teams could not be
   read, never "not a team game". A trusted answer is asked once per game and kept at `<dataDir>/teams/<gameId>.json` (ids and
   team numbers only, versioned: a record from another decoder version is ignored); a failed read is not kept.

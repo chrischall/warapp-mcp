@@ -239,7 +239,7 @@ describe('loading with an archive', () => {
     expect(b.version).toBe('100');
     expect(b.report().standIn).toMatchObject({ version: '100', refusedVersion: '200' });
     // It is back on disk, and the refused build is saved too, for the next protocol diff.
-    expect(readdirSync(join(dataDir, 'bundle'))).toContain(`100.${sha(build(1))}.js`);
+    expect(readdirSync(join(dataDir, 'bundle'))).toContain(`100.${sha(build(1))}.js.br`);
     expect(await g.archive().get('200', sha(NEWER))).toBe(NEWER);
   });
 
@@ -312,6 +312,51 @@ describe('loading with an archive', () => {
     await load({ dataDir, fetchText });
     await load({ dataDir, fetchText: pages({ [PAGE]: html('100') }), archive: g.archive() });
     expect(await g.archive().get('100', sha(build(1)))).toBe(build(1));
+  });
+
+  it('a stand-in from the disk cache is saved when the archive lacks it (#1140)', async () => {
+    const g = gateway();
+    const dataDir = tempDir();
+    const before = await load({ dataDir, fetchText: pages({ [PAGE]: html('100'), [cdn('100')]: build(1) }) });
+    await before.markDecoded();
+    const b = await load({ dataDir, fetchText: pages({ [PAGE]: html('200'), [cdn('200')]: NEWER }), archive: g.archive() });
+    expect(b.version).toBe('100');
+    expect(await g.archive().get('100', sha(build(1)))).toBe(build(1));
+    expect(await g.archive().get('200', sha(NEWER))).toBe(NEWER);
+  });
+
+  it('a stand-in downloaded by version is saved too (#1140)', async () => {
+    const g = gateway();
+    const knownGood = { version: '100', digest: sha(build(1)) };
+    const fetchText = pages({ [PAGE]: html('200'), [cdn('200')]: NEWER, [cdn('100')]: build(1) });
+    const b = await load({ dataDir: tempDir(), fetchText, knownGood, archive: g.archive() });
+    expect(b.version).toBe('100');
+    expect(await g.archive().get('100', sha(build(1)))).toBe(build(1));
+  });
+
+  it('a disk copy used while no page names the version is saved too (#1140)', async () => {
+    const g = gateway();
+    const dataDir = tempDir();
+    await load({ dataDir, fetchText: pages({ [PAGE]: html('100'), [cdn('100')]: build(1) }) });
+    const b = await load({ dataDir, fetchText: pages({}), archive: g.archive() });
+    expect(b.fallback).toBe(true);
+    expect(await g.archive().get('100', sha(build(1)))).toBe(build(1));
+  });
+
+  it('a stand-in that came from the archive is not sent back to it (#1140)', async () => {
+    const g = gateway();
+    await g.archive().put('100', sha(build(1)), build(1));
+    await load({ dataDir: tempDir(), fetchText: pages({ [PAGE]: html('200'), [cdn('200')]: NEWER }), archive: g.archive() });
+    expect(g.calls.filter((c) => c.startsWith('PUT') && c.includes('100.'))).toHaveLength(1);
+  });
+
+  it('saved builds this server refuses are not left on disk (#1140)', async () => {
+    const g = gateway();
+    const older = `${NEWER}\n// older\n`;
+    await g.archive().put('150', sha(older), older);
+    const dataDir = tempDir();
+    await expect(load({ dataDir, fetchText: pages({ [PAGE]: html('200'), [cdn('200')]: NEWER }), archive: g.archive() })).rejects.toThrow(/protocol 999/);
+    expect(readdirSync(join(dataDir, 'bundle')).filter((f) => f.startsWith('150.') || f.startsWith('200.'))).toEqual([`200.${sha(NEWER)}.js.br`]);
   });
 });
 

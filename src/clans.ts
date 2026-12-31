@@ -145,7 +145,7 @@ export function readClans(bundle: ClassReader, body: Reader): ClanSummary[] {
   return readList(bundle, body, CLAN, clanOf);
 }
 
-/** An open clan (GetOpenClans, 228): the clan and its member count (war.app caps a clan at 50). */
+/** An open clan (GetOpenClans, 231): the clan and its member count (war.app caps a clan at 50). */
 export interface OpenClan extends ClanSummary {
   members: number | null;
 }
@@ -176,7 +176,7 @@ export interface ClanMember {
   online: boolean | null;
 }
 
-/** A clan's own page (GetClan, 213), allowlisted. */
+/** A clan's own page (GetClan, 216), allowlisted. */
 export interface ClanDetail extends ClanSummary {
   tagline: string | null;
   bio: string | null;
@@ -230,7 +230,7 @@ export function readClan(bundle: ClassReader, body: Reader): ClanDetail | null {
   };
 }
 
-/** A clan-war season (GetClanWars, 326). */
+/** A clan-war season (GetClanWars, 330). */
 export interface ClanWarSeason {
   /** The war's id, which the client shows as "Season <id>". */
   warId: number;
@@ -268,7 +268,7 @@ export interface ClanWarStanding {
   finalRank: number | null;
 }
 
-/** A war (GetClanWar, 315). */
+/** A war (GetClanWar, 319). */
 export interface ClanWarDetail {
   warId: number;
   ended: string | null;

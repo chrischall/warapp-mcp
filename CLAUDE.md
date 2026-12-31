@@ -86,7 +86,7 @@ threat-aware planner), `docs/PLAN-PLANNER-2.md` (phase 6, a smarter planner, fro
   discovers the current `ujs.js?v=<n>` from a war.app page (through the bridge), downloads it
   from exactly `https://warappcdn.com/js/Release/ujs.js` (any other host or path is refused; a
   timeout and a byte cap bound the download) and caches it at
-  `<dataDir>/bundle/<version>.<sha256>.js` (`MCP_DATA_DIR`, else `~/.config/warapp-mcp`), deleting
+  `<dataDir>/bundle/<version>.<sha256>.js.br` (brotli; the digest is of the unpacked bytes) (`MCP_DATA_DIR`, else `~/.config/warapp-mcp`), deleting
   older versions once the current one loads. A cached copy is loaded only when its bytes still hash
   to the digest in its name; when the page naming the version cannot be read, the newest copy that
   verifies stands in for 5 minutes. Loading checks the built-in reader helpers against every

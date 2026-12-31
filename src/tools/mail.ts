@@ -3,7 +3,7 @@
 // Reads (read-only, hosted too): warapp_mail_inbox — the unread-mail signal war.app piggybacks on its replies, the mail
 // threads its in-app notifications link to, and (with a player) the threads shared with that player
 // (SearchPrivateDiscussions 199) — and warapp_get_mail_thread (GetDiscussion 203: the thread, its players and a page of
-// posts). The 6.09 web client has no inbox list of its own (it never calls GetPrivateMessages, 204: the bundle holds no
+// posts). The 6.09 web client has no inbox list of its own (it never calls GetPrivateMessages, 207: the bundle holds no
 // request writer for it, so its parameters cannot be read and this server does not send it).
 //
 // Writes (confirm-gated): warapp_reply_mail (CreatePost 201), warapp_create_mail (CreatePrivateDiscussion 195, with
