@@ -1,4 +1,4 @@
-// warapp_mark_chat_read (#311): marks a game's chat read on war.app itself, RegisterChatView (43), which takes
+// warapp_mark_chat_read (#311): marks a game's chat read on war.app itself, RegisterChatView (45), which takes
 // per channel the highest message id read (docs/WEB-PROTOCOL.md, "Marking a game's chat read"). It has no
 // result payload, so the effect is read back from GetMyGames' unread-chat flags. Both read from the client
 // bundle, UNVERIFIED live.

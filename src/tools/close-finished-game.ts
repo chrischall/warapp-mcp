@@ -7,7 +7,7 @@
 // from the bundle's writer; VERIFIED live 2026-11-23 (a finished game closed: confirmed by the games-list read-back; a second call
 // found it already closed, nothing sent — now answered `already-closed`, a non-error with no confirmation step).
 //
-// It reaches no other player. Read back from GetMyGames (All): GameInfo field 20, `seenEndGame` (`closed`, confirmed);
+// It reaches no other player. Read back from GetMyGames (All): GameInfo field 21, `seenEndGame` (`closed`, confirmed);
 // still clear or not listed is `unconfirmed`; no answer `unknown`, never resent.
 import { CONFIRM_INJECTION_RULE, McpToolError, toolAnnotations, type WritePlan } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';

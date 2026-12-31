@@ -39,7 +39,7 @@ What is true of the client protocol, the bundle reader and its dialect. The repo
   old build; #340), never a board. Hosted, `MCP_DATA_DIR` holds both files like the cache.
   **The archive (2026-12-31, `bundle-archive.ts`).** mcp-host saves a hosted data directory as one snapshot and refuses it over
   256 MiB; the child can then go back to an old one, its builds gone, and the CDN never serves an old build. So every build seen,
-  refused ones and ones that fail the content check included (not an HTML page), is saved in the background, gzip, as
+  refused ones and ones that fail the content check included (not an HTML page), is saved in the background (a stand-in too, unless it came from the archive), gzip, as
   `client-builds/<version>.<sha256>.js.gz`: hosted in mcp-host's blob store (written `retain=permanent`, signed here because
   mcp-utils' `put` expires after 30 days and cannot list), locally in the data directory; a host with no blob store keeps none.
   A `.decoded` marker says a live board decoded with it. There is no index file: the listing is the index. Kept: the current

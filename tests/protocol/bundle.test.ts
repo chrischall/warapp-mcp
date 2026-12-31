@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DATE_EPOCH_MS, Reader, Writer } from '../../src/protocol/codec.js';
 import { BundleError, BundleProvider, discoverBundleUrl, loadBundle, WarappBundle } from '../../src/protocol/bundle.js';
@@ -13,7 +14,10 @@ const html = (src: string) => `<html><head><script type="text/javascript" src="$
 
 const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 /** The cache file of `version` holding `body`: its digest is part of its name. */
-const cacheName = (version: string, body: string = MINI_BUNDLE) => `${version}.${sha256(body)}.js`;
+const cacheName = (version: string, body: string = MINI_BUNDLE) => `${version}.${sha256(body)}.js.br`;
+/** Write a cache file as the server stores it: packed when its name says so. */
+const writeCache = (file: string, body: string) => writeFileSync(file, file.endsWith('.br') ? brotliCompressSync(body) : body);
+const readCache = (file: string) => brotliDecompressSync(readFileSync(file)).toString('utf8');
 /** The cache files in `<dataDir>/bundle`, sorted (none when it does not exist); the two JSON records are left out. */
 const RECORDS = new Set(['known-good.json', 'stand-in.json']);
 const listCache = (dataDir: string) =>
@@ -103,14 +107,14 @@ describe('discoverBundleUrl', () => {
 });
 
 describe('loadBundle', () => {
-  it('downloads, caches under <dataDir>/bundle/<version>.<sha256>.js and reads by stable type name', async () => {
+  it('downloads, caches under <dataDir>/bundle/<version>.<sha256>.js.br and reads by stable type name', async () => {
     const dataDir = tempDir();
     const f = fakeFetch({ [PAGE]: html(CDN), [CDN]: MINI_BUNDLE });
     const b = await loadBundle({ dataDir, fetchText: f.fetchText, pageUrl: PAGE });
     expect(f.calls).toEqual([PAGE, CDN]);
     expect(b.version).toBe('987');
     expect(listCache(dataDir)).toEqual([cacheName('987')]);
-    expect(readFileSync(join(dataDir, 'bundle', cacheName('987')), 'utf8')).toBe(MINI_BUNDLE);
+    expect(readCache(join(dataDir, 'bundle', cacheName('987')))).toBe(MINI_BUNDLE);
     const r = new Reader(new Writer().int32(12).bytes());
     expect(b.readClass('warlight.shared.LatestGameInfo', r)).toEqual({
       $type: 'warlight.shared.LatestGameInfo',
@@ -163,16 +167,16 @@ describe('loadBundle cache integrity (content-addressed)', () => {
     const dataDir = tempDir();
     await load(dataDir);
     expect(listCache(dataDir)).toEqual([cacheName('987')]);
-    expect(sha256(readFileSync(bundleFile(dataDir), 'utf8'))).toBe(sha256(MINI_BUNDLE));
+    expect(sha256(readCache(bundleFile(dataDir)))).toBe(sha256(MINI_BUNDLE));
   });
 
   it('does not use a cached file changed after it was written: it downloads it again', async () => {
     const dataDir = tempDir();
     await load(dataDir);
-    writeFileSync(bundleFile(dataDir), MINI_BUNDLE.replace('turn', 'tvrn'));
+    writeCache(bundleFile(dataDir), MINI_BUNDLE.replace('turn', 'tvrn'));
     const { b, calls } = await load(dataDir);
     expect(calls).toEqual([PAGE, CDN]);
-    expect(readFileSync(bundleFile(dataDir), 'utf8')).toBe(MINI_BUNDLE);
+    expect(readCache(bundleFile(dataDir))).toBe(MINI_BUNDLE);
     expect(b.readClass('NE', new Reader(new Writer().int32(3).bytes()))).toMatchObject({ turn: 3 });
   });
 
@@ -180,7 +184,7 @@ describe('loadBundle cache integrity (content-addressed)', () => {
     const dataDir = tempDir();
     const fake = '<html>not a bundle</html>';
     mkdirSync(join(dataDir, 'bundle'), { recursive: true });
-    writeFileSync(join(dataDir, 'bundle', cacheName('987', fake)), fake);
+    writeCache(join(dataDir, 'bundle', cacheName('987', fake)), fake);
     expect((await load(dataDir)).calls).toEqual([PAGE, CDN]);
     expect(listCache(dataDir)).toEqual([cacheName('987')]);
   });
@@ -192,7 +196,7 @@ describe('loadBundle cache integrity (content-addressed)', () => {
     ]) {
       const dataDir = tempDir();
       mkdirSync(join(dataDir, 'bundle'), { recursive: true });
-      for (const [name, body] of Object.entries(legacy)) writeFileSync(join(dataDir, 'bundle', name), body);
+      for (const [name, body] of Object.entries(legacy)) writeCache(join(dataDir, 'bundle', name), body);
       const { b, calls } = await load(dataDir);
       expect(calls).toEqual([PAGE, CDN]);
       expect(b.readClass('NE', new Reader(new Writer().int32(3).bytes()))).toMatchObject({ turn: 3 });
@@ -201,10 +205,52 @@ describe('loadBundle cache integrity (content-addressed)', () => {
     }
   });
 
+  it('stores the bundle packed, much smaller than its text', async () => {
+    const dataDir = tempDir();
+    const big = `${MINI_BUNDLE}\n${'// the same line again\n'.repeat(5000)}`;
+    await load(dataDir, { [PAGE]: html(CDN), [CDN]: big });
+    expect(listCache(dataDir)).toEqual([cacheName('987', big)]);
+    expect(statSync(join(dataDir, 'bundle', cacheName('987', big))).size).toBeLessThan(big.length / 10);
+  });
+
+  it('a plain copy from before packing is used without a download, then packed with its date kept', async () => {
+    const dataDir = tempDir();
+    const plain = join(dataDir, 'bundle', cacheName('987').slice(0, -'.br'.length));
+    mkdirSync(join(dataDir, 'bundle'), { recursive: true });
+    writeFileSync(plain, MINI_BUNDLE);
+    utimesSync(plain, 1_700_000_000, 1_700_000_000);
+    expect((await load(dataDir, { [PAGE]: html(CDN) })).calls).toEqual([PAGE]);
+    expect(listCache(dataDir)).toEqual([cacheName('987')]);
+    expect(readCache(bundleFile(dataDir))).toBe(MINI_BUNDLE);
+    expect(statSync(bundleFile(dataDir)).mtimeMs).toBe(1_700_000_000_000);
+    expect((await load(dataDir, { [PAGE]: html(CDN) })).calls).toEqual([PAGE]);
+  });
+
+  it('a plain copy kept for a later stand-in is packed; a changed one is deleted, never packed', async () => {
+    const dataDir = tempDir();
+    const { recordKnownGood } = await import('../../src/protocol/bundle.js');
+    const [good, bad] = [`${MINI_BUNDLE}// good`, `${MINI_BUNDLE}// bad`];
+    mkdirSync(join(dataDir, 'bundle'), { recursive: true });
+    for (const [version, body, stored] of [['100', good, good], ['101', bad, `${bad} changed`]] as const) {
+      writeFileSync(join(dataDir, 'bundle', cacheName(version, body).slice(0, -'.br'.length)), stored);
+      await recordKnownGood(dataDir, { version, digest: sha256(body), verifiedAt: '2026-12-01T00:00:00.000Z' });
+    }
+    await load(dataDir);
+    expect(listCache(dataDir)).toEqual([cacheName('100', good), cacheName('987')].sort());
+  });
+
+  it('a packed copy that cannot be unpacked is deleted and downloaded again', async () => {
+    const dataDir = tempDir();
+    await load(dataDir);
+    writeFileSync(bundleFile(dataDir), 'not brotli');
+    expect((await load(dataDir)).calls).toEqual([PAGE, CDN]);
+    expect(readCache(bundleFile(dataDir))).toBe(MINI_BUNDLE);
+  });
+
   it('deletes a cached file that fails verification even when the download then fails', async () => {
     const dataDir = tempDir();
     await load(dataDir);
-    writeFileSync(bundleFile(dataDir), MINI_BUNDLE + '// changed');
+    writeCache(bundleFile(dataDir), MINI_BUNDLE + '// changed');
     await expect(load(dataDir, { [PAGE]: html(CDN) })).rejects.toThrow(/unexpected fetch/);
     expect(listCache(dataDir)).toEqual([]);
   });
@@ -457,7 +503,7 @@ describe('the bundle cache is pruned and survives a failed version lookup (#131)
     mkdirSync(join(dataDir, 'bundle'), { recursive: true });
     const names: Record<string, string> = {};
     for (const [version, body] of Object.entries(bundles)) names[cacheName(version, body)] = body;
-    for (const [name, body] of Object.entries({ ...names, ...raw })) writeFileSync(join(dataDir, 'bundle', name), body);
+    for (const [name, body] of Object.entries({ ...names, ...raw })) writeCache(join(dataDir, 'bundle', name), body);
     for (const [version, t] of Object.entries(mtimeSec)) {
       const name = Object.hasOwn(bundles, version) ? cacheName(version, bundles[version]) : version;
       utimesSync(join(dataDir, 'bundle', name), t, t);
@@ -537,7 +583,7 @@ describe('the bundle cache is pruned and survives a failed version lookup (#131)
       '444.js': 1_700_002_000,
     });
     // The newest copy changed after it was written: deleted, never loaded. The old-layout copy is ignored.
-    writeFileSync(join(dataDir, 'bundle', cacheName('333')), MINI_BUNDLE + '// changed');
+    writeCache(join(dataDir, 'bundle', cacheName('333')), MINI_BUNDLE + '// changed');
     utimesSync(join(dataDir, 'bundle', cacheName('333')), 1_700_001_000, 1_700_001_000);
     const fetchText = async () => {
       throw new Error('offline');
@@ -687,7 +733,7 @@ describe('a known-good bundle stands in when the current one is refused (2026-11
   it('a current bundle that loads keeps the known-good copy on disk, and is the one used', async () => {
     const dataDir = tempDir();
     mkdirSync(join(dataDir, 'bundle'), { recursive: true });
-    writeFileSync(join(dataDir, 'bundle', cacheName(GOOD_V)), MINI_BUNDLE);
+    writeCache(join(dataDir, 'bundle', cacheName(GOOD_V)), MINI_BUNDLE);
     const other = MINI_BUNDLE + '// current';
     const b = await loadBundle({ dataDir, fetchText: fakeFetch({ [PAGE]: html(CDN), [CDN]: other }).fetchText, pageUrl: PAGE, knownGood });
     expect(b.version).toBe('987');
@@ -698,8 +744,8 @@ describe('a known-good bundle stands in when the current one is refused (2026-11
   it('when the version cannot be looked up, a refused cached copy is skipped for one that loads', async () => {
     const dataDir = tempDir();
     mkdirSync(join(dataDir, 'bundle'), { recursive: true });
-    writeFileSync(join(dataDir, 'bundle', cacheName('987', REFUSED)), REFUSED);
-    writeFileSync(join(dataDir, 'bundle', cacheName(GOOD_V)), MINI_BUNDLE);
+    writeCache(join(dataDir, 'bundle', cacheName('987', REFUSED)), REFUSED);
+    writeCache(join(dataDir, 'bundle', cacheName(GOOD_V)), MINI_BUNDLE);
     utimesSync(join(dataDir, 'bundle', cacheName(GOOD_V)), 1_600_000_000, 1_600_000_000);
     const fetchText = async () => {
       throw new Error('offline');
@@ -851,7 +897,7 @@ describe('the last client build that decoded a live board stands in, and the win
     const dataDir = tempDir();
     const { recordKnownGood } = await import('../../src/protocol/bundle.js');
     mkdirSync(join(dataDir, 'bundle'), { recursive: true });
-    writeFileSync(join(dataDir, 'bundle', cacheName(LAST_V, LAST_BODY)), LAST_BODY);
+    writeCache(join(dataDir, 'bundle', cacheName(LAST_V, LAST_BODY)), LAST_BODY);
     await recordKnownGood(dataDir, { version: LAST_V, digest: sha256(LAST_BODY), verifiedAt: new Date(T0).toISOString() });
     await loadBundle({ dataDir, fetchText: fakeFetch({ [PAGE]: html(CDN), [CDN]: MINI_BUNDLE }).fetchText, pageUrl: PAGE, knownGood: pin, now: () => T0 });
     expect(listCache(dataDir)).toContain(cacheName(LAST_V, LAST_BODY));

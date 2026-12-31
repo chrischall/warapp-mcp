@@ -96,7 +96,7 @@ Every bump so far inserted methods and renumbered everything after each, so a me
 protocol (a 242 id sent as 243 asks for another method). By their ids at the time: 243 inserted six
 (ChangeCommitConfirmation 26, TeamSurrender 70, TournamentGroup 94, UploadSharedImage 129, ChatRoomReactionsChanged 247,
 SetReaction 285), 244 two (AddPlayersToPrivateDiscussion 192, GetFreeModGameStatus 266), 245 two (SetLanguage 27,
-MarkPrivateDiscussionUnread 198) and 246 four (GetPopularTemplates 140, GetPopularTemplateDetails 141,
+MarkPrivateDiscussionUnread 195) and 246 four (GetPopularTemplates 140, GetPopularTemplateDetails 141,
 SetPopularTemplateHidden 142, SetModFavorite 267), so in 246 a 245 id from 140 to 263 moved by three and one from 264 on by
 four. A number
 beside a method's name elsewhere in this document may be an older protocol's: this table is the one to use.
