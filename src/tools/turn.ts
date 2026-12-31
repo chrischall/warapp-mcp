@@ -65,6 +65,7 @@ import {
   type PlanInput,
 } from '../analysis/index.js';
 import { poolOverspend, type PoolOverspend } from '../analysis/local-deploy.js';
+import { attackOdds, leanAttackOdds, roundOdds } from '../analysis/attack-odds.js';
 import { statedShifts, statedShiftWarning } from '../analysis/plan/estimates.js';
 import { parseGameId } from '../client.js';
 import { COMMANDER_STRENGTH, type CombatSettings, luckFraction, straightKills } from '../analysis/combat.js';
@@ -3387,7 +3388,7 @@ function registerPlanTurnTool(server: McpServer, ctx: LiveContext, opts: { env?:
           '`opponents` (deploy `estimate`, its `source`, a thin-evidence `range`, the share of its frontier read as ' +
           '`coverage`); `weakBorders` (not holdable against the whole deploy: `short`, `holdable`, null when hidden armies ' +
           'border it); `freeCaptures` (what one stack plus your income takes, with the bonuses it `completes`); `bonusHolds` ' +
-          '(completing this turn, or held and not holdable); `skippedCompletions` (completions in reach not made: why in the rationale); `strikes` (enemy stacks a stack of yours takes: `need`, ' +
+          '(completing this turn, or held and not holdable); `skippedCompletions` (completions in reach not made); `attackOdds`; `strikes` (enemy stacks a stack of yours takes: `need`, ' +
           '`needIfReinforced`, `sure`, `eliminates`); `bonusesAtRisk`, `conceded`; `commander` in a Commanders game ' +
           '(`safe`, `needs`); `outlook` (`state` winning/losing/even/stalemate, `lean`, your income against the ' +
           '`strongest` estimate, and `surrenderLine`: advice only; `thin`: not judged; `surrenderBecomes` AI: never surrender); in a free-for-all past that line, ' +
@@ -3899,6 +3900,13 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             })
           : [];
       const shownHand = await nameModCards(ctx, game, hand);
+      // #1144: how likely each attack on a player is once its owner may add armies there. Report only: no order reads it.
+      const odds = attackOdds({
+        board: seen,
+        moves: plan.moves,
+        estimates: new Map(estimates.map((e) => [e.playerId, e.estimate])),
+        offensiveKillRate: setup.settings.offensiveKillRate,
+      });
       // #860: every mod's settings and public data, shown beside its note (no request in a game without mods). Report
       // only: the planner reads none of it.
       const modsBlock = structured || lean ? {} : await readModsView(ctx, game);
@@ -4428,6 +4436,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           const intelLean = leanIntel(intel.report);
           const modsLean = leanMods(game.settings?.modIds);
           const skippedLean = leanSkipped(plan.skippedCompletions);
+          const oddsLean = leanAttackOdds(odds, name);
           // A player named once in the game resolves to its id; a name two players share stays a name.
           const idOfName = (n: string) => {
             const hits = game.players.filter((p) => p.name === n);
@@ -4455,6 +4464,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
             ...lists,
             // Live-play item 6: the completions within reach not made, one line (the rationale says why for each).
             ...(skippedLean ? { skippedCompletions: skippedLean } : {}),
+            ...(oddsLean ? { attackOdds: oddsLean } : {}),
             firstMover: mover.view ? { who: mover.view.who, source: mover.view.source, verified: mover.view.verified } : null,
             ...(mover.view ? {} : { firstMoverWhy: mover.why }),
             ...(coalition ? { coalition } : {}),
@@ -4781,6 +4791,7 @@ async function planTurnInScope(ctx: LiveContext, opts: { env?: EnvSource }, { ga
           kind: m.kind,
           ...(m.commander ? { commander: true } : {}),
           ...(m.winChance !== undefined ? { winChance: Math.round(m.winChance * 1000) / 1000 } : {}),
+          ...(m.kind === 'attack' && odds.has(m.to) ? { likelyChance: roundOdds(odds.get(m.to)!.likelyChance) } : {}),
           ...(rung === 'full' ? { reason: m.reason } : {}),
         })),
         expected: {
