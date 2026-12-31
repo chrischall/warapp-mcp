@@ -2,7 +2,7 @@
 // the boot deadlines, the first mover, my hand and the card advice; warapp_check_plan its summary (the
 // latest per turn); warapp_submit_turn sentAt, the cards played and its checks. Synthetic ids; the fixture's
 // players carry names only to prove none is ever written.
-import { readFileSync } from 'node:fs';
+import { storedText } from './stored-text.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecodedRequest, ReplyFrame } from '../src/protocol/codec.js';
 import { Method } from '../src/protocol/methods.js';
@@ -75,7 +75,7 @@ interface PlanPayload {
 }
 
 const log = () => readDecisionLog(h!.dataDir, GAME);
-const fileText = () => readFileSync(decisionLogPath(h!.dataDir, GAME), 'utf8');
+const fileText = () => storedText(decisionLogPath(h!.dataDir, GAME));
 
 async function submit(args: Record<string, unknown>) {
   const preview = payload(await h!.call('warapp_submit_turn', args));

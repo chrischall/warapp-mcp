@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { storedText } from './stored-text.js';
+import { mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -128,7 +129,7 @@ describe('decision log store (#412 task 1)', () => {
       outlook: 'even',
     });
     // What the planner sets itself, and the graph, are not kept.
-    const raw = JSON.parse(await readFile(path, 'utf8'));
+    const raw = JSON.parse(storedText(path));
     // My income as the plan read it (card armies out) sits in the decision, which compaction never drops.
     expect(e.decision!.income).toBe(5);
     expect(raw.turns['1'].input.graph).toBeUndefined();
@@ -164,7 +165,7 @@ describe('decision log store (#412 task 1)', () => {
 
   it('delta-encodes boards against the previous logged turn, with a full board at the first turn and every FULL_BOARD_EVERY turns', async () => {
     for (let turn = 1; turn <= 23; turn++) await record(turn);
-    const raw = JSON.parse(await readFile(decisionLogPath(dir, GAME), 'utf8'));
+    const raw = JSON.parse(storedText(decisionLogPath(dir, GAME)));
     const kinds = Object.fromEntries(Object.entries(raw.turns as Record<string, { board: { kind: string } }>).map(([k, v]) => [k, v.board.kind]));
     expect(kinds['1']).toBe('full');
     expect(kinds['2']).toBe('delta');
@@ -212,7 +213,7 @@ describe('decision log store (#412 task 1)', () => {
     const b = { ...boardOn(1), teammateOrders } as unknown as BoardState;
     await recordDecision(dir, GAME, ME, { turn: 1, board: b, input: input(1, { board: b }), plan: plan(1) });
     const log = (await readDecisionLog(dir, GAME))!;
-    const raw = JSON.parse(await readFile(decisionLogPath(dir, GAME), 'utf8'));
+    const raw = JSON.parse(storedText(decisionLogPath(dir, GAME)));
     expect(raw.turns['1'].board.teammateOrders).toBeUndefined();
     expect(raw.turns['1'].input.teammateOrders).toEqual(teammateOrders);
     const back = decodeInput(log.turns['1']!.input!, boardAt(log, 1)!, { map: { id: 1 } } as unknown as PlanInput['graph']);
@@ -273,7 +274,7 @@ describe('decision log store (#412 task 1)', () => {
       plan: { warnings: ['Zebulon Quux may deploy 5.'], rationale: ['Watch Zebulon Quux.'] },
       input: { game: { players: [{ id: ME }, { id: FOE, name: 'Zebulon Quux' } as never] } },
     });
-    const text = await readFile(decisionLogPath(dir, GAME), 'utf8');
+    const text = storedText(decisionLogPath(dir, GAME));
     expect(text).not.toMatch(/Zebulon|Quux/i);
     const e = (await readDecisionLog(dir, GAME))!.turns['1']!;
     expect(e.decision?.warnings[0]).toBe(`Player ${FOE} may deploy 5.`);
@@ -298,7 +299,7 @@ describe('decision log store (#412 task 1)', () => {
     await writeFile(decisionLogPath(dir, GAME), '{ not json');
     expect(await record(1)).toBe(false);
     expect(await recordSent(dir, GAME, ME, 1, { deploys: [], moves: [] })).toBe(false);
-    expect(await readFile(decisionLogPath(dir, GAME), 'utf8')).toBe('{ not json');
+    expect(storedText(decisionLogPath(dir, GAME))).toBe('{ not json');
     expect(await readDecisionLog(dir, GAME)).toBeUndefined();
   });
 
@@ -314,19 +315,19 @@ describe('decision log store (#412 task 1)', () => {
     expect(await recordOutcome(dir, GAME, ME, 1, { income: 5, gained: [], lost: [], capturesMade: [], capturesMissed: [], bonusesHeld: [], eliminated: false })).toBe(false);
     expect(await updateDecisionLog(dir, GAME, ME, (l) => l)).toBe(false);
     expect(await recordSent(dir, GAME + 1, ME, 2, { deploys: [], moves: [] })).toBe(false);
-    expect(await readFile(decisionLogPath(dir, GAME), 'utf8')).toBe(other);
-    expect(await readFile(decisionLogPath(dir, GAME + 1), 'utf8')).toBe(none);
+    expect(storedText(decisionLogPath(dir, GAME))).toBe(other);
+    expect(storedText(decisionLogPath(dir, GAME + 1))).toBe(none);
     expect(await readDecisionLog(dir, GAME)).toBeUndefined();
     expect(await listDecisionLogs(dir)).toEqual([]);
     expect(await pruneDecisionLogs(dir, { maxGames: 0, maxBytes: 0 })).toEqual([]);
-    expect(await readFile(decisionLogPath(dir, GAME), 'utf8')).toBe(other);
+    expect(storedText(decisionLogPath(dir, GAME))).toBe(other);
   });
 
   it('scrubs player names from an override reason', async () => {
     const players = [{ id: FOE, name: 'Zebulon Quux' }];
     const sent = { deploys: [{ territoryId: 2, armies: 5 }], moves: [] };
     expect(await recordSent(dir, GAME, ME, 3, sent, { by: 'agent', reason: 'Held back: zebulon quux is bluffing.' }, { players })).toBe(true);
-    const text = await readFile(decisionLogPath(dir, GAME), 'utf8');
+    const text = storedText(decisionLogPath(dir, GAME));
     expect(text).not.toMatch(/Zebulon|Quux/i);
     expect((await readDecisionLog(dir, GAME))!.turns['3']!.override).toEqual({ by: 'agent', reason: `Held back: Player ${FOE} is bluffing.` });
   });
@@ -417,9 +418,9 @@ describe('observation entries (#412 no-gaps rule (a))', () => {
 });
 
 describe('listing and pruning decision logs', () => {
-  it('keeps generous caps by default: 1000 games and 500 MB (no-gaps rule (d))', () => {
+  it('keeps generous caps by default: 1000 games, and 64 MiB packed, more than the 500 MB plain it was (no-gaps rule (d))', () => {
     expect(MAX_DECISION_GAMES).toBe(1000);
-    expect(MAX_DECISION_BYTES).toBe(500 * 1024 * 1024);
+    expect(MAX_DECISION_BYTES).toBe(64 * 1024 * 1024);
   });
 
   const game = async (gameId: number, status: 'active' | 'finished' | 'compacted', ageDays: number) => {
@@ -463,19 +464,20 @@ describe('listing and pruning decision logs', () => {
     await updateDecisionLog(dir, 1, ME, (l) => ({ ...l, turns: { ...l.turns, '2': { kind: 'observed', source: 'live', pad: 'x'.repeat(200_000) } as never } }));
     const list = await listDecisionLogs(dir);
     expect(list).toMatchObject([{ gameId: 1, playerId: ME, status: 'finished' }]);
-    expect(list[0]!.bytes).toBeGreaterThan(200_000);
+    expect(storedText(decisionLogPath(dir, 1)).length).toBeGreaterThan(200_000);
+    expect(list[0]!.bytes).toBeLessThan(10_000); // as stored: packed
     // The header is written first, whatever order the mutate returned its keys in.
     await updateDecisionLog(dir, 1, ME, (l) => ({ turns: l.turns, status: l.status, playerId: l.playerId, gameId: l.gameId, version: l.version }));
-    expect((await readFile(decisionLogPath(dir, 1), 'utf8')).indexOf('"turns"')).toBeGreaterThan((await readFile(decisionLogPath(dir, 1), 'utf8')).indexOf('"status"'));
+    expect((storedText(decisionLogPath(dir, 1))).indexOf('"turns"')).toBeGreaterThan((storedText(decisionLogPath(dir, 1))).indexOf('"status"'));
   });
 
   it('never prunes a file whose head lists but whose whole does not parse', async () => {
     await game(1, 'finished', 10);
-    const whole = await readFile(decisionLogPath(dir, 1), 'utf8');
+    const whole = storedText(decisionLogPath(dir, 1));
     const cut = whole.slice(0, whole.length - 3);
     await writeFile(decisionLogPath(dir, 1), cut);
     expect(await pruneDecisionLogs(dir, { maxGames: 0 })).toEqual([]);
-    expect(await readFile(decisionLogPath(dir, 1), 'utf8')).toBe(cut);
+    expect(storedText(decisionLogPath(dir, 1))).toBe(cut);
   });
 
   it('drops the oldest finished games past the byte cap', async () => {
@@ -738,7 +740,7 @@ describe('the chat block (#415 task 3)', () => {
   it('keeps ids and labels only: a stray text or name field is never written', async () => {
     await record(1);
     await recordChat(dir, GAME, ME, 1, [{ ...msg(), text: 'secret words', name: 'Somebody' } as unknown as LoggedChatMessage]);
-    const raw = await readFile(decisionLogPath(dir, GAME), 'utf8');
+    const raw = storedText(decisionLogPath(dir, GAME));
     expect(raw).not.toMatch(/secret words|Somebody/);
   });
 });

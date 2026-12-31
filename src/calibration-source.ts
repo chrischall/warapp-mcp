@@ -24,8 +24,9 @@ import { fogView } from './analysis/fog-view.js';
 import { fogBoards, readFogHistory, wallMultipliers } from './fog-history.js';
 import { exactBoards, ordersOfSent, readDecisionLog, type LoggedSent } from './decision-log.js';
 export { ordersOfSent };
-import { open, readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readHead, readStoredText } from './packed-file.js';
 
 /** One finished game to score. */
 export interface CalibrationInput {
@@ -217,15 +218,7 @@ const HEADER_BYTES = 4096;
  * `turns`). Throws when neither parses.
  */
 async function headerOf(path: string): Promise<unknown> {
-  const fh = await open(path, 'r');
-  let head: string;
-  try {
-    const buf = Buffer.alloc(HEADER_BYTES);
-    const { bytesRead } = await fh.read(buf, 0, HEADER_BYTES, 0);
-    head = buf.subarray(0, bytesRead).toString('utf8');
-  } finally {
-    await fh.close();
-  }
+  const head = await readHead(path, HEADER_BYTES);
   const at = head.indexOf('"turns":');
   if (at > 0) {
     try {
@@ -235,7 +228,7 @@ async function headerOf(path: string): Promise<unknown> {
       // not a header: read it whole
     }
   }
-  return JSON.parse(await readFile(path, 'utf8'));
+  return JSON.parse(await readStoredText(path));
 }
 
 async function settingsRecordIds(dir: string): Promise<number[]> {

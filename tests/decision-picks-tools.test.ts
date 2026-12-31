@@ -2,7 +2,7 @@
 // warapp_submit_picks logs the list sent and read back once confirmed (a preview logs nothing), and the turn
 // tools' award read on turn 1 is logged once. Synthetic ids; the fixture's players carry names only to prove
 // none is ever written.
-import { readFileSync } from 'node:fs';
+import { storedText } from './stored-text.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { decisionLogPath, readDecisionLog } from '../src/decision-log.js';
 import { writePickList } from '../src/pick-list.js';
@@ -75,7 +75,7 @@ function server(territories: SyntheticTerritory[]) {
 }
 
 const log = () => readDecisionLog(h!.dataDir, GAME);
-const text = () => readFileSync(decisionLogPath(h!.dataDir, GAME), 'utf8');
+const text = () => storedText(decisionLogPath(h!.dataDir, GAME));
 
 describe('warapp_plan_picks logs its summary (#437 task 3)', () => {
   for (const hosted of [false, true]) {

@@ -2466,7 +2466,8 @@ What is true of the tools, the stores they keep and the protocol calls behind ea
   (interesting: an override, an outlook change, the first `KEEP_FIRST` = 3, the last `KEEP_BEFORE_LOSS` = 5 before an
   elimination or loss, next income ≥ 20% short of expected, an estimate off by > 1.5× or < 0.5×). A pass that captured
   no history, or none run (`WARAPP_PLAYER_PROFILE=off`), marks the log `finished` uncompacted (`finishDecisionLogs`).
-  Caps: `MAX_DECISION_GAMES` = 1000 games and `MAX_DECISION_BYTES` = 500 MB (`pruneDecisionLogs`, after a write at most
+  Caps: `MAX_DECISION_GAMES` = 1000 games and `MAX_DECISION_BYTES` = 64 MiB as stored (was 500 MB plain; logs and board caches are brotli-packed under their old `.json` names by
+  `src/packed-file.ts`, whose head line keeps the header readable; always read them with `readStoredText`/`readHead`; plain ones are packed before the first prune, never deleted for their plain size; exports stay plain JSON) (`pruneDecisionLogs`, after a write at most
   once per `DECISION_PRUNE_INTERVAL_MS`: oldest finished games first, a game only ever whole, never one still running;
   listing reads only each file's head). `WARAPP_DECISION_LOG=off` writes nothing; `full` skips compaction. 0600 in
   0700, atomic under the path lock, best effort; a file that does not parse or carries another `version` is never

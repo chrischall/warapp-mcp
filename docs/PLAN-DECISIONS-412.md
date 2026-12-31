@@ -11,7 +11,7 @@ Owner decisions on the issue's open questions (2026-11-19):
   offence candidates with `taken`/`why`/`cost`/`value`, conceded, expected). No player name is ever written.
 - **Replay:** a LOCAL dev script (`scripts/replay-decisions.mjs`, like `scripts/calibrate.mjs`), never a
   tool, never run in CI; its pure logic lives in `src/analysis/` and is unit-tested.
-- **Caps:** at most `MAX_DECISION_GAMES = 1000` games and `MAX_DECISION_BYTES = 500 MB` in total; oldest
+- **Caps:** at most `MAX_DECISION_GAMES = 1000` games and `MAX_DECISION_BYTES` in total (500 MB plain until 2026-12-31, since then 64 MiB brotli-packed, about 1.3 GB plain: `src/packed-file.ts`); oldest
   *finished* games dropped first, never a game still running. `WARAPP_DECISION_LOG=off` switches capture
   off; `WARAPP_DECISION_LOG=full` skips compaction (keep everything while collecting data on purpose).
 - **No analysis gaps (owner requirement 2026-11-19).** The log exists so every game can later be analysed

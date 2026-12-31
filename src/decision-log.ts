@@ -15,6 +15,7 @@
 // input is kept without what the map store and the board give back (the graph, the board) and without
 // what `planTurn` sets itself; Maps and Sets are tagged so `decodeInput` restores them.
 //
+// Stored packed (brotli, src/packed-file.ts; a log written plain before that is packed after a later write).
 // 0600 in a 0700 folder, written atomically under the in-process path lock; best effort (never throws
 // into a tool); a file that exists but does not parse, or carries another `version` (or none: a newer
 // build's, say, sharing the data dir), is never overwritten, listed or pruned. The header (`version`,
@@ -54,7 +55,7 @@
 // replaces it, `advices` counting the plans), the list warapp_submit_picks sent and war.app read back
 // (`submitted`, the latest send wins, `submits` counting them) and the award read on turn 1 (`award`, written
 // once). All ids and numbers, kept through compaction.
-import { open, readdir, readFile, stat, unlink } from 'node:fs/promises';
+import { readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type AccuracySummary, estimateOff, type LoggedTurn, type TruthResult, type TurnAccuracy, type TurnTruth } from './analysis/decision-truth.js';
 import { leaderFloor, loggedLeader, type LeaderRead, type LoggedLeaderRead } from './analysis/leader-read.js';
@@ -62,7 +63,8 @@ import type { OutlookLean, OutlookReading, OutlookState } from './analysis/outlo
 import type { IncomeJump, IncomeRise, IncomeTrip, MyOrders, ObservedLow, OpponentTrack } from './analysis/opponents.js';
 import type { EnemyDeployEstimate, PlanInput, TurnPlan } from './analysis/plan/shared.js';
 import type { BoardState, TerritoryState } from './board.js';
-import { unpinGames, writeJsonAtomic } from './map-store.js';
+import { unpinGames } from './map-store.js';
+import { packExisting, readHead, readStoredText, writePackedJson } from './packed-file.js';
 import { withPathLock } from './path-lock.js';
 import { serverBuild } from './build-id.js';
 import type { SeenOrder, SeenTurn } from './turn-orders.js';
@@ -72,8 +74,11 @@ import { isRecord, isSafeInt } from './scalars.js';
 export const DECISION_LOG_VERSION = 1;
 /** Games whose decision logs are kept at most. */
 export const MAX_DECISION_GAMES = 1000;
-/** Bytes of decision logs kept at most, all games together. */
-export const MAX_DECISION_BYTES = 500 * 1024 * 1024;
+/**
+ * Bytes of decision logs kept at most, all games together, as stored (packed about 20×, src/packed-file.ts): some 1.3 GB
+ * of plain logs. It was 500 MB plain, over the 256 MiB mcp-host saves of a hosted data directory in all.
+ */
+export const MAX_DECISION_BYTES = 64 * 1024 * 1024;
 /** A full board at least this many turns after the last full one (and at the first logged turn). */
 export const FULL_BOARD_EVERY = 10;
 /** The post-write prune runs at most once per this interval per data dir. */
@@ -1046,7 +1051,7 @@ export const hasContent = (log: Pick<DecisionLog, 'turns' | 'events' | 'seats' |
 async function readRaw(dir: string, gameId: number): Promise<Read> {
   let text: string;
   try {
-    text = await readFile(decisionLogPath(dir, gameId), 'utf8');
+    text = await readStoredText(decisionLogPath(dir, gameId));
   } catch (e) {
     return (e as NodeJS.ErrnoException)?.code === 'ENOENT' ? { kind: 'absent' } : { kind: 'unreadable' };
   }
@@ -1090,7 +1095,7 @@ export async function updateDecisionLog(
       if (!next) return false;
       // The header first: listing reads only the head of the file.
       const { version: _v, gameId: _g, playerId: _p, status, turns, ...rest } = next;
-      await writeJsonAtomic(path, decisionsDir(dir), { version: DECISION_LOG_VERSION, gameId, playerId, status, turns, ...rest });
+      await writePackedJson(path, { version: DECISION_LOG_VERSION, gameId, playerId, status, turns, ...rest });
       return true;
     });
     // Outside the lock: the prune takes each log's own lock.
@@ -1104,14 +1109,22 @@ export async function updateDecisionLog(
 /** When each data dir's post-write prune last ran (this process). */
 const lastPrune = new Map<string, number>();
 
-/** {@link pruneDecisionLogs} at most once per {@link DECISION_PRUNE_INTERVAL_MS} per data dir. Never throws. */
+/** Pack every log still plain (src/packed-file.ts); a file that is not a log is left alone. `false` when one could not be. Never throws. */
+export async function packDecisionLogs(dir: string): Promise<boolean> {
+  let ok = true;
+  for (const l of await listDecisionLogs(dir)) if ((await packExisting(decisionLogPath(dir, l.gameId))) === 'failed') ok = false;
+  return ok;
+}
+
+/** {@link packDecisionLogs}, then {@link pruneDecisionLogs}, at most once per {@link DECISION_PRUNE_INTERVAL_MS} per data dir. Never throws. */
 async function prunedAfterWrite(dir: string, caps: DecisionLogOptions['caps']): Promise<void> {
   const now = Date.now();
   const last = lastPrune.get(dir);
   if (last !== undefined && now - last < DECISION_PRUNE_INTERVAL_MS) return;
   lastPrune.set(dir, now);
   if (lastPrune.size > 100) lastPrune.delete(lastPrune.keys().next().value as string);
-  await pruneDecisionLogs(dir, caps).catch(() => undefined);
+  // Packed first: plain logs from before packing would count whole against the cap and be deleted for it.
+  if (await packDecisionLogs(dir)) await pruneDecisionLogs(dir, caps).catch(() => undefined);
 }
 
 /**
@@ -2132,15 +2145,7 @@ export interface DecisionLogListing {
  * text up to `"turns":` closed with an empty `turns`. `undefined` when the head holds no header.
  */
 async function headOf(path: string, gameId: number): Promise<DecisionLog | undefined> {
-  const fh = await open(path, 'r');
-  let head: string;
-  try {
-    const buf = Buffer.alloc(HEAD_BYTES);
-    const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0);
-    head = buf.subarray(0, bytesRead).toString('utf8');
-  } finally {
-    await fh.close();
-  }
+  const head = await readHead(path, HEAD_BYTES);
   const at = head.indexOf('"turns":');
   if (at < 0) return undefined;
   return logOf(JSON.parse(`${head.slice(0, at)}"turns":{}}`), gameId);

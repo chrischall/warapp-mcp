@@ -2,7 +2,8 @@
 // every territory my board hid (`truth.opponents[].hidden`): on a 1,200-territory map a 20-turn window ran to hundreds
 // of thousands of characters. Compact summarises them (counts, armies, the hidden territories that matter) and pages
 // by size; `board: true` or view "full" keeps the whole arrays.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { storedText } from './stored-text.js';
+import { writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BoardState } from '../src/board.js';
 import { decisionLogPath, recordObservations } from '../src/decision-log.js';
@@ -63,7 +64,7 @@ async function seed(dir: string, withMap: boolean): Promise<void> {
     Array.from({ length: TURNS }, (_, i) => ({ turn: i + 1, board: boardOf(i + 1), source: 'live' as const })),
   );
   const path = decisionLogPath(dir, GAME);
-  const log = JSON.parse(readFileSync(path, 'utf8'));
+  const log = JSON.parse(storedText(path));
   log.status = 'finished';
   if (withMap) {
     log.mapId = MAP_ID;
@@ -119,7 +120,7 @@ describe('warapp_turn_history on a large map (#757)', () => {
     h = await liveHarness();
     await seed(h.dataDir, true);
     const path = decisionLogPath(h.dataDir, GAME);
-    const log = JSON.parse(readFileSync(path, 'utf8'));
+    const log = JSON.parse(storedText(path));
     // Bulky per-turn content compact keeps whole: 400 owner changes a turn would pass the budget over 20 turns.
     for (let turn = 1; turn <= TURNS; turn++)
       log.turns[String(turn)].next = { income: 12, gained: Array.from({ length: 400 }, (_, i) => 100000 + i), lost: [], capturesMade: [], capturesMissed: [], bonusesHeld: [], eliminated: false };

@@ -1,6 +1,7 @@
 // #569 warapp_calibration and #570 warapp_turn_history over a synthetic data directory (decision logs written
 // through the real writers, then given a plan, orders, an outcome and the end-of-game truth by hand).
-import { readFileSync, writeFileSync } from 'node:fs';
+import { storedText } from './stored-text.js';
+import { writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BoardState } from '../src/board.js';
 import { decisionLogPath, readDecisionLog, recordObservations } from '../src/decision-log.js';
@@ -50,7 +51,7 @@ async function seed(dir: string): Promise<void> {
   // A GameTurn that is not the turn just before the one played is not kept.
   expect(await captureSeenTurn({ dataDir: dir }, { id: GAME, players }, ANN, turnInfo(0, [deploy(1, 3, 123456)]), 4)).toBe(false);
   const path = decisionLogPath(dir, GAME);
-  const log = JSON.parse(readFileSync(path, 'utf8'));
+  const log = JSON.parse(storedText(path));
   log.status = 'finished';
   log.seats = { [ANN]: { state: 'Lost' }, [BOB]: { state: 'Won' } };
   const t3 = log.turns['3'];
@@ -122,7 +123,7 @@ describe('warapp_turn_history (#570)', () => {
     h = await liveHarness();
     await seed(h.dataDir);
     const path = decisionLogPath(h.dataDir, GAME);
-    const log = JSON.parse(readFileSync(path, 'utf8'));
+    const log = JSON.parse(storedText(path));
     // Written before the tally: the turn and the summary carry the strict grade only. Behind against losing
     // is a strict miss pointing the right way.
     log.turns['3'].accuracy.outlook = { logged: 'behind', truth: 'losing', right: false };
@@ -138,7 +139,7 @@ describe('warapp_turn_history (#570)', () => {
     h = await liveHarness({ feed: [lobbyFixture()] });
     await seed(h.dataDir);
     const path = decisionLogPath(h.dataDir, GAME);
-    const log = JSON.parse(readFileSync(path, 'utf8'));
+    const log = JSON.parse(storedText(path));
     log.events = [{ turn: 4, kind: 'booted', player: BOB, at: '2026-11-24T00:00:00.000Z' }];
     writeFileSync(path, JSON.stringify(log));
     const r = payload<{ turns: Array<Record<string, any>> }>(await h.call('warapp_turn_history', { game_id: GAME }));
@@ -254,7 +255,7 @@ describe('warapp_calibration (#569)', () => {
     h = await liveHarness();
     await seed(h.dataDir);
     const path = decisionLogPath(h.dataDir, GAME);
-    const seeded = JSON.parse(readFileSync(path, 'utf8'));
+    const seeded = JSON.parse(storedText(path));
     const flags = { format: 'ffa', seats: 4 };
     const policy = { broke: [], passed: [], unchecked: [] };
     const write = (id: number, log: Record<string, unknown>) => writeFileSync(decisionLogPath(h!.dataDir, id), JSON.stringify({ ...seeded, gameId: id, ...log }));

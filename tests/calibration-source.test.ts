@@ -1,6 +1,7 @@
 // What the calibration harness (#318, scripts/calibrate.mjs) scores: the end-of-game records alone, the
 // one history read per finished game (P2), matched to the game's settings record when it is still kept,
 // read on their own (their own settings, the stored map) when it aged out. Synthetic only.
+import { storedText } from './stored-text.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -298,7 +299,7 @@ describe('calibrationSources (#318)', () => {
     const { recordObservations } = await import('../src/decision-log.js');
     const many = Array.from({ length: 120 }, (_, i) => ({ turn: i + 1, board: board(i % 2 ? ANN : BOB), source: 'live' as const }));
     await recordObservations(dir, ids[0]!, ANN, many);
-    expect(readFileSync(join(dir, 'decisions', `${ids[0]}.json`), 'utf8').length).toBeGreaterThan(4096);
+    expect(storedText(join(dir, 'decisions', `${ids[0]}.json`)).length).toBeGreaterThan(4096);
     // A board cache whose header comes after its turns: read whole.
     mkdirSync(join(dir, 'boards'), { recursive: true });
     writeFileSync(join(dir, 'boards', `${ids[1]}.json`), JSON.stringify({ turns: { '1': board(BOB) }, gameId: ids[1], playerId: ANN }));

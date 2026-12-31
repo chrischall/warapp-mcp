@@ -2,7 +2,8 @@
 // every turn gets its truth from the FULL history, every logged turn its accuracy against what it logged,
 // the game its summary, and the log is compacted. Re-running the pass changes nothing. Synthetic GameFeed
 // answers only; no war.app traffic.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { storedText } from './stored-text.js';
+import { existsSync, mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -132,7 +133,7 @@ describe('the decision log at the end-of-game pass (#412 task 3)', () => {
       expect(log.turns[k]!.decision).toBeDefined();
       expect(log.turns[k]!.input).toBeDefined();
     }
-    const text = readFileSync(decisionLogPath(dir, GAME), 'utf8');
+    const text = storedText(decisionLogPath(dir, GAME));
     for (const s of ['Alpha', 'Beta', 'Named Game']) expect(text).not.toContain(s);
 
     // The pass again (its record and lasting mark gone, so it runs from the caller's history): the same log.
@@ -140,7 +141,7 @@ describe('the decision log at the end-of-game pass (#412 task 3)', () => {
     unlinkSync(finishedPath(dir, salt, ME, GAME));
     unlinkSync(join(finishedDir(dir), 'processed.json'));
     expect((await pass(dir)).status).toBe('captured');
-    expect(readFileSync(decisionLogPath(dir, GAME), 'utf8')).toBe(text);
+    expect(storedText(decisionLogPath(dir, GAME))).toBe(text);
   });
 
   it('starts no log for a game played without one (no truth-only file to crowd out real logs)', async () => {

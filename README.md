@@ -443,7 +443,7 @@ turn 2), `legacy` (played before this server kept a log or board cache) and `tea
 games are counted apart in `lessons.json` and the map record and fold no opponent profile.
 
 Player ids and the map's own territory and bonus names only: no player name is ever written (one in an
-`override_reason` is scrubbed). Files are `0600` in a `0700` folder. At most 1000 games and 500 MB are kept
+`override_reason` is scrubbed). Files are `0600` in a `0700` folder. At most 1000 games and 64 MB are kept, stored brotli-packed (about 20 times smaller, so some 1.3 GB of logs)
 in all; past that the oldest finished games are deleted whole, never a game still running.
 `WARAPP_DECISION_LOG=off` turns capture off; `WARAPP_DECISION_LOG=full` keeps everything (no compaction),
 for collecting data on purpose.

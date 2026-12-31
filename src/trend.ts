@@ -21,9 +21,10 @@
 // And (#275 b) the survival side store: by turn, the deploy estimate each opponent was planned
 // against (`estimates`), and the opponents whose estimate a tripwire marked untrusted
 // (`tripwires`, src/analysis/tripwire.ts). Player ids and numbers only, never a name.
-import { readdir, readFile, stat, unlink } from 'node:fs/promises';
+import { readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { updateJson } from './map-store.js';
+import { packExisting, readStoredText } from './packed-file.js';
 import { boardFromStanding, type BoardState, type TerritoryState } from './board.js';
 import { playersByInGameId } from './live.js';
 import type { MyOrders } from './analysis/opponents.js';
@@ -341,7 +342,7 @@ const BOARD_FILE = /^\d+\.json$/;
 /** Board directories pruned by this process: once is enough. */
 const pruned = new Set<string>();
 
-/** Delete the board caches of games not written for {@link BOARD_CACHE_MAX_AGE_MS}. Best effort. */
+/** Delete the board caches of games not written for {@link BOARD_CACHE_MAX_AGE_MS}, and pack those still plain. Best effort. */
 async function pruneBoardCaches(dir: string): Promise<void> {
   const boards = join(dir, 'boards');
   if (pruned.has(boards)) return;
@@ -353,6 +354,7 @@ async function pruneBoardCaches(dir: string): Promise<void> {
       const file = join(boards, name);
       try {
         if ((await stat(file)).mtimeMs < cutoff) await unlink(file);
+        else await packExisting(file);
       } catch {
         // Gone already, or unreadable: leave it.
       }
@@ -392,7 +394,7 @@ const EMPTY = (): RawCache => ({ turns: {}, orders: {}, expected: {}, estimates:
 /** The raw cache for `gameId` as `playerId` saw it: boards, orders and expected incomes by turn; empty when absent or unusable. */
 async function readCache(dir: string, gameId: number, playerId: number): Promise<RawCache> {
   try {
-    return cacheOf(JSON.parse(await readFile(boardCachePath(dir, gameId), 'utf8')), gameId, playerId);
+    return cacheOf(JSON.parse(await readStoredText(boardCachePath(dir, gameId))), gameId, playerId);
   } catch {
     return EMPTY();
   }
@@ -456,7 +458,7 @@ async function updateCache(
   await updateJson(boardCachePath(dir, gameId), join(dir, 'boards'), (raw) => {
     const body = change(cacheOf(raw, gameId, playerId));
     return body && ({ gameId, playerId, ...body } satisfies CachedBoards);
-  });
+  }, { packed: true });
   await pruneBoardCaches(dir);
 }
 
@@ -655,7 +657,7 @@ export async function writeBoardCache(
  */
 export async function readCachedPlayer(dir: string, gameId: number): Promise<number | undefined> {
   try {
-    const c: unknown = JSON.parse(await readFile(boardCachePath(dir, gameId), 'utf8'));
+    const c: unknown = JSON.parse(await readStoredText(boardCachePath(dir, gameId)));
     return isRecord(c) && c.gameId === gameId && typeof c.playerId === 'number' ? c.playerId : undefined;
   } catch {
     return undefined;

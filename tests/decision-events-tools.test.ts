@@ -2,7 +2,7 @@
 // (the account the log belongs to, else the signed-in one already known: never an extra request), a pending
 // surrender read is logged once per player, and the hosted path reads and writes the same way. Synthetic ids;
 // the fixture's players carry names only to prove none is ever written.
-import { readFileSync } from 'node:fs';
+import { storedText } from './stored-text.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BoardState } from '../src/board.js';
 import { decisionLogPath, readDecisionLog, recordObservation } from '../src/decision-log.js';
@@ -44,7 +44,7 @@ function feed(numberOfTurns: string): { body: Record<string, unknown>; set: (id:
 
 const board: BoardState = { source: 'gamefeed', verified: true, territories: [{ territoryId: 159, owner: { kind: 'player', playerId: Number(ANN) }, armies: 3 }] };
 const log = () => readDecisionLog(h!.dataDir, GAME);
-const text = () => readFileSync(decisionLogPath(h!.dataDir, GAME), 'utf8');
+const text = () => storedText(decisionLogPath(h!.dataDir, GAME));
 
 describe('seat events from every game read (#437 task 2)', () => {
   for (const hosted of [false, true]) {
