@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0](https://github.com/chrischall/warapp-mcp/compare/v0.48.0...v0.49.0) (2026-12-31)
+
+
+### Features
+
+* speak war.app's 6.11 client (protocol 246) ([#1135](https://github.com/chrischall/warapp-mcp/issues/1135)) ([c3d1eca](https://github.com/chrischall/warapp-mcp/commit/c3d1eca5ab78bdc133aa8747cc992c58ae3925b8))
+
 ## [0.48.0](https://github.com/chrischall/warapp-mcp/compare/v0.47.1...v0.48.0) (2026-12-30)
 
 
