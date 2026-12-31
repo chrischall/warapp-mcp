@@ -21,10 +21,12 @@
 // this process wrote it, its writer is gone, or it is stale — never while another live process may
 // still rename it into place.
 
-import { createHash, randomBytes } from 'node:crypto';
-import { chmod, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readdir, readFile, rm, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { withTimeout } from '@chrischall/mcp-utils';
 import { withPathLock } from '../path-lock.js';
+import { saveBuild, type BuildId, type BundleArchive } from './bundle-archive.js';
 import { PROTOCOL_VERSION, type Reader } from './codec.js';
 import {
   BundleInterpreter,
@@ -35,6 +37,7 @@ import {
   type InterpOptions,
   type ReadBudget,
 } from './interp.js';
+import { ensurePrivateDir, isBeingWritten, writePrivateAtomic } from './private-files.js';
 
 /** A page that loads the game client (the homepage does not). */
 const DEFAULT_PAGE_URL = 'https://war.app/MultiPlayer';
@@ -285,7 +288,18 @@ interface BundleLoaderOptions {
    * `null`: none, the refusal stands).
    */
   knownGood?: KnownGoodBundle | null;
+  /** Where every build seen is kept, apart from the cache (src/protocol/bundle-archive.ts); none: only the cache. */
+  archive?: BundleArchive | undefined;
+  /** How long one read of the archive may hold up a load (default {@link ARCHIVE_TIMEOUT_MS}). */
+  archiveTimeoutMs?: number;
+  /** Handed each piece of work left running after the load (saving to the archive), which never rejects. */
+  background?: (work: Promise<void>) => void;
+  /** One line about a build that could not be saved (default stderr). */
+  log?: (line: string) => void;
 }
+
+/** How long one read of the archive may hold up a load. */
+const ARCHIVE_TIMEOUT_MS = 20_000;
 
 /** The class a live board is decoded as: a build that cannot read it is refused at load. */
 const BOARD_TYPE = 'warlight.shared.LatestGameInfo';
@@ -336,16 +350,13 @@ function alive(pid: number): boolean {
   }
 }
 
-/** This process's unfinished writes (temporary files not yet renamed into place). */
-const writing = new Set<string>();
-
 /**
  * A partial download may be pruned when this process wrote it and is no longer writing it, its
  * writer is gone, or it is stale; never while a live process — another one, or a concurrent load
  * in this one — may still rename it into place (#140).
  */
 async function abandoned(file: string, pid: number): Promise<boolean> {
-  if (pid === process.pid) return !writing.has(file);
+  if (pid === process.pid) return !isBeingWritten(file);
   if (!alive(pid)) return true;
   try {
     return Date.now() - (await stat(file)).mtimeMs > STALE_PARTIAL_MS;
@@ -414,33 +425,6 @@ async function newestVerified(dir: string, version?: string): Promise<{ version:
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 /**
- * Create `dir` (and missing parents) `0700`; when it already exists with group/other bits
- * and this process owns it, tighten it to `0700` (a `mkdir` mode never changes an existing
- * directory). No-op on Windows, which has no POSIX modes.
- */
-async function ensurePrivateDir(dir: string): Promise<void> {
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  if (process.platform === 'win32' || typeof process.getuid !== 'function') return;
-  const st = await stat(dir);
-  if ((st.mode & 0o077) !== 0 && st.uid === process.getuid()) await chmod(dir, 0o700);
-}
-
-/** Write `data` to `file` `0600` through a fresh temporary file and a rename. */
-async function writePrivateAtomic(file: string, data: Buffer | string): Promise<void> {
-  const tmp = `${file}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`;
-  writing.add(tmp);
-  try {
-    await writeFile(tmp, data, { mode: 0o600, flag: 'wx' });
-    await rename(tmp, file);
-  } catch (e) {
-    await rm(tmp, { force: true });
-    throw e;
-  } finally {
-    writing.delete(tmp);
-  }
-}
-
-/**
  * The cached bundle's text when its bytes still hash to `digest` (the one in its name) and it still
  * passes the content check; `null` (gone, or the copy was rejected and deleted).
  *
@@ -495,11 +479,70 @@ function loadRefusing<T>(version: string, step: () => T): T {
 const isDialectRefusal = (e: unknown): e is BundleError =>
   e instanceof BundleError && (e.kind === 'dialect-mismatch' || e.kind === 'dialect-unverified' || e.kind === 'protocol-mismatch');
 
-/** Write `src` into the cache as `name` (`0700` directories, an atomic `0600` file). */
+/**
+ * Write `src` into the cache as `name` (`0700` directories, an atomic `0600` file). Best effort: a full or
+ * unwritable disk costs the next load a download, never this one its client.
+ */
 async function cacheBundle(dataDir: string, dir: string, name: string, src: string): Promise<void> {
-  await ensurePrivateDir(dataDir);
-  await ensurePrivateDir(dir);
-  await writePrivateAtomic(join(dir, name), Buffer.from(src, 'utf8'));
+  try {
+    await ensurePrivateDir(dataDir);
+    await ensurePrivateDir(dir);
+    await writePrivateAtomic(join(dir, name), Buffer.from(src, 'utf8'));
+  } catch {
+    // Loaded from memory this time.
+  }
+}
+
+/**
+ * The archive as one load reads it: each read bounded, and nothing more asked of it after a failure, so a store that
+ * is down holds a live call up once at most. Never throws.
+ */
+class ArchiveReads {
+  private readonly archive: BundleArchive | undefined;
+  private readonly timeoutMs: number;
+  private failed = false;
+
+  constructor(opts: BundleLoaderOptions) {
+    this.archive = opts.archive;
+    this.timeoutMs = opts.archiveTimeoutMs ?? ARCHIVE_TIMEOUT_MS;
+  }
+
+  private async ask<T>(read: (a: BundleArchive) => Promise<T>): Promise<T | undefined> {
+    if (!this.archive || this.failed) return undefined;
+    try {
+      return await withTimeout(read(this.archive), this.timeoutMs);
+    } catch {
+      this.failed = true;
+      return undefined;
+    }
+  }
+
+  /** The saved build's text, its digest checked. */
+  async get({ version, digest }: BuildId): Promise<string | undefined> {
+    const src = await this.ask((a) => a.get(version, digest));
+    return src !== undefined && sha256(Buffer.from(src, 'utf8')) === digest && registersClasses(src) ? src : undefined;
+  }
+
+  /** The saved builds in the order they may stand in: those that decoded a board first, then newest first. */
+  async candidates(): Promise<BuildId[]> {
+    const all = (await this.ask((a) => a.list())) ?? [];
+    return [...all.filter((b) => b.decoded), ...all.filter((b) => !b.decoded)].map(({ version, digest }) => ({ version, digest }));
+  }
+}
+
+/** Leave `work` running after the load; a failure is one log line. */
+function inBackground(opts: BundleLoaderOptions, what: string, work: () => Promise<void>): void {
+  const log = opts.log ?? ((line: string) => void process.stderr.write(`${line}\n`));
+  const p = work().catch((e: unknown) => log(`[warapp-mcp] ${what}: ${e instanceof Error ? e.message : String(e)}`));
+  opts.background?.(p);
+}
+
+/** Save a build the server has just seen, used or refused, without holding up the load. */
+function archiveBuild(opts: BundleLoaderOptions, id: BuildId, src: string, kg: KnownGoodBundle | null | undefined): void {
+  const { archive } = opts;
+  // An error page is not a build; a script that merely fails the content check may be one (2026-12-15).
+  if (!archive || /^\s*</.test(src)) return;
+  inBackground(opts, `client build ${id.version} was not saved to the archive`, () => saveBuild(archive, id, src, kg ? [kg] : []));
 }
 
 /** The record of client builds that decoded a live board, in `<dataDir>/bundle/`. */
@@ -612,30 +655,31 @@ async function closeWindow(dir: string): Promise<void> {
 }
 
 /**
- * A build pinned by version and digest, from the cache or downloaded by version and kept only when its bytes
- * hash to that digest, loaded; `undefined` when it cannot be had or this server refuses it too.
+ * A build pinned by version and digest, from the cache, the archive or (unless `saved` says it is only there) a
+ * download by version, kept only when its bytes hash to that digest, loaded; `undefined` when it cannot be had or this server refuses it too.
  */
 async function loadPinned(
   opts: BundleLoaderOptions,
   dir: string,
   kg: KnownGoodBundle,
+  reads: ArchiveReads,
+  { saved = false }: { saved?: boolean } = {},
 ): Promise<{ bundle: WarappBundle; name: string } | undefined> {
   const name = bundleName(kg.version, kg.digest);
   let src = await readVerified(join(dir, name), kg.digest);
   if (src === null) {
-    let fetched: string;
-    try {
-      fetched = await opts.fetchText(bundleUrlOf(kg.version));
-    } catch {
-      return undefined;
+    let found = await reads.get(kg);
+    if (found === undefined) {
+      if (saved) return undefined;
+      try {
+        found = await opts.fetchText(bundleUrlOf(kg.version));
+      } catch {
+        return undefined;
+      }
+      if (sha256(Buffer.from(found, 'utf8')) !== kg.digest || !registersClasses(found)) return undefined;
     }
-    if (sha256(Buffer.from(fetched, 'utf8')) !== kg.digest || !registersClasses(fetched)) return undefined;
-    try {
-      await cacheBundle(opts.dataDir, dir, name, fetched);
-    } catch {
-      return undefined;
-    }
-    src = fetched;
+    await cacheBundle(opts.dataDir, dir, name, found);
+    src = found;
   }
   try {
     const bundle = new WarappBundle(src, kg.version, opts.interp);
@@ -650,8 +694,11 @@ async function loadPinned(
 function withRecorder(opts: BundleLoaderOptions, bundle: WarappBundle): WarappBundle {
   const now = opts.now ?? Date.now;
   bundle.recorder = async () => {
-    if (!bundle.digest) return 'unchanged';
-    return recordKnownGood(opts.dataDir, { version: bundle.version, digest: bundle.digest, verifiedAt: new Date(now()).toISOString() });
+    const { version, digest } = bundle;
+    if (!digest) return 'unchanged';
+    const { archive } = opts;
+    if (archive) inBackground(opts, `client build ${version} was not marked in the archive`, () => archive.markDecoded(version, digest));
+    return recordKnownGood(opts.dataDir, { version, digest, verifiedAt: new Date(now()).toISOString() });
   };
   return bundle;
 }
@@ -664,7 +711,9 @@ async function recordedNames(dir: string): Promise<string[]> {
 
 /**
  * The build that stands in for a refused client `version`, best first: every build that decoded a live board here
- * (newest first), then the pin; `undefined` when none loads. It opens the stand-in window and prunes the cache down to
+ * (newest first), then the pin, then any other copy on disk, then
+ * every other build the archive holds (those that decoded a board first);
+ * `undefined` when none loads. It opens the stand-in window and prunes the cache down to
  * `keep` (the refused copy, when it is kept), the stand-in in use and every recorded build.
  */
 async function standInFor(
@@ -675,20 +724,31 @@ async function standInFor(
   now: () => number,
   kg: KnownGoodBundle | null | undefined,
   keep: readonly string[],
+  reads: ArchiveReads,
 ): Promise<WarappBundle | undefined> {
   const recorded = await readKnownGood(dir);
   const candidates: KnownGoodBundle[] = [
     ...(recorded === 'unreadable' ? [] : recorded.map(({ version: v, digest }) => ({ version: v, digest }))),
     ...(kg ? [kg] : []),
   ].filter((c, i, all) => c.version !== version && all.findIndex((o) => o.version === c.version && o.digest === c.digest) === i);
-  for (const c of candidates) {
-    const standIn = await loadPinned(opts, dir, c);
-    if (!standIn) continue;
+  const use = async (c: KnownGoodBundle, saved: boolean): Promise<WarappBundle | undefined> => {
+    const standIn = await loadPinned(opts, dir, c, reads, { saved });
+    if (!standIn) return undefined;
     const since = await openWindow(opts.dataDir, dir, version, refusal.message, now());
     standIn.bundle.standInFor = { version, reason: refusal.message };
     standIn.bundle.standIn = { version: c.version, refusedVersion: version, since, reason: refusal.message };
     await pruneBundles(dir, [...keep, standIn.name, ...(kg ? [bundleName(kg.version, kg.digest)] : []), ...(await recordedNames(dir))]);
     return withRecorder(opts, standIn.bundle);
+  };
+  for (const c of candidates) {
+    const b = await use(c, false);
+    if (b) return b;
+  }
+  // A good copy whose record was lost, then the archive's.
+  for (const c of [...(await cachedNewestFirst(dir)), ...(await reads.candidates())]) {
+    if (c.version === version || candidates.some((o) => o.version === c.version && o.digest === c.digest)) continue;
+    const b = await use(c, true);
+    if (b) return b;
   }
   return undefined;
 }
@@ -699,6 +759,7 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
   const dir = join(opts.dataDir, 'bundle');
   const kg = opts.knownGood === undefined ? KNOWN_GOOD_BUNDLE : opts.knownGood;
   const now = opts.now ?? Date.now;
+  const reads = new ArchiveReads(opts);
   let source: BundleSource;
   try {
     source = discoverBundleUrl(await opts.fetchText(pageUrl), pageUrl);
@@ -719,6 +780,13 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
         if (!isDialectRefusal(err)) throw err;
       }
     }
+    // Nothing usable on disk (an empty data directory): the archive's copies, the same way.
+    for (const c of await reads.candidates()) {
+      const saved = await loadPinned(opts, dir, c, reads, { saved: true });
+      if (!saved) continue;
+      saved.bundle.fallback = true;
+      return withRecorder(opts, saved.bundle);
+    }
     throw e;
   }
   const { url, version } = source;
@@ -728,13 +796,21 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
   if (cached) {
     ({ src, name } = cached);
   } else {
-    src = await opts.fetchText(url);
+    try {
+      src = await opts.fetchText(url);
+    } catch (e) {
+      const id = (await reads.candidates()).find((c) => c.version === version);
+      const saved = id && (await reads.get(id));
+      if (saved === undefined) throw e;
+      src = saved;
+    }
     if (!registersClasses(src)) {
+      archiveBuild(opts, { version, digest: sha256(Buffer.from(src, 'utf8')) }, src, kg);
       const refusal = new BundleError('bad-bundle', `${url} does not look like the war.app client bundle`);
       // A client this server cannot even recognise is refused like one it cannot read (2026-12-15: a new build
       // failed this check and every live tool failed with it): the last build that worked stands in, never cached
       // over, and the current one is looked up again when the stand-in's window ends.
-      const standIn = await standInFor(opts, dir, version, refusal, now, kg, []);
+      const standIn = await standInFor(opts, dir, version, refusal, now, kg, [], reads);
       if (standIn) return standIn;
       throw refusal;
     }
@@ -742,6 +818,9 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
     name = bundleName(version, sha256(Buffer.from(src, 'utf8')));
     await cacheBundle(opts.dataDir, dir, name, src);
   }
+  const digest = name.slice(version.length + 1, -'.js'.length);
+  // Saved before anything judges it: a build this server refuses is the one the next protocol diff needs.
+  archiveBuild(opts, { version, digest }, src, kg);
   const keepKnownGood = kg ? [bundleName(kg.version, kg.digest)] : [];
   const keepRecorded = await recordedNames(dir);
   let bundle: WarappBundle;
@@ -750,11 +829,11 @@ export async function loadBundle(opts: BundleLoaderOptions): Promise<WarappBundl
   } catch (e) {
     if (!isDialectRefusal(e)) throw e;
     // The refused copy stays, so the next lookup does not download it again.
-    const standIn = await standInFor(opts, dir, version, e, now, kg, [name]);
+    const standIn = await standInFor(opts, dir, version, e, now, kg, [name], reads);
     if (standIn) return standIn;
     throw e;
   }
-  bundle.digest = name.slice(version.length + 1, -'.js'.length);
+  bundle.digest = digest;
   await closeWindow(dir);
   await pruneBundles(dir, [name, ...keepKnownGood, ...keepRecorded]);
   return withRecorder(opts, bundle);

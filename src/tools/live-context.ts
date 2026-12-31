@@ -9,6 +9,7 @@ import { type DecisionLogMode, decisionLogMode } from '../decision-log.js';
 import { inGameId, LiveBoardFormatError, readLatestGameInfo, standingFromInfo, type ClassReader, type LiveTerritory } from '../live.js';
 import type { Game } from '../normalize.js';
 import { BUNDLE_FETCH_TIMEOUT_MS, BUNDLE_MAX_BYTES, BundleProvider, type DecoderReport, type StandInWindow } from '../protocol/bundle.js';
+import type { BundleArchive } from '../protocol/bundle-archive.js';
 import { ProtocolError } from '../protocol/codec.js';
 import { InterpError } from '../protocol/interp.js';
 import {
@@ -106,6 +107,8 @@ interface LiveContextOptions {
   env?: EnvSource;
   /** Used for the bundle download from War.app's CDN (not a war.app page). */
   fetchImpl?: typeof fetch;
+  /** Where every client build seen is saved (src/protocol/bundle-archive.ts); none: only the cache keeps them. */
+  bundleArchive?: BundleArchive | undefined;
   /** Test seam: the bundle, instead of discovering and downloading it. */
   bundle?: () => Promise<ClassReader>;
   /**
@@ -252,6 +255,7 @@ export function createLiveContext(opts: LiveContextOptions): LiveContext {
   const dir = dataDir(opts.env);
   const provider = new BundleProvider({
     dataDir: dir,
+    archive: opts.bundleArchive,
     fetchText: bundleFetcher(opts.bridge, opts.fetchImpl),
   });
   const load = opts.bundle ?? (() => provider.get());

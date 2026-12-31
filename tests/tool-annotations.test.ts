@@ -100,6 +100,7 @@ describe('tool annotations', () => {
       'warapp_cancel_job',
       'warapp_chat_inbox',
       'warapp_check_plan',
+      'warapp_client_builds',
       'warapp_close_finished_game',
       'warapp_confirm',
       'warapp_create_forum_thread',
@@ -269,7 +270,7 @@ describe('tool annotations', () => {
 
   it('marks every game tool open-world (all reach war.app)', () => {
     // warapp_calibration reads only this server's own state (#569): never war.app.
-    const game = Object.entries(ann).filter(([n]) => !['warapp_healthcheck', 'warapp_calibration', 'warapp_job_status', 'warapp_cancel_job'].includes(n));
+    const game = Object.entries(ann).filter(([n]) => !['warapp_healthcheck', 'warapp_calibration', 'warapp_client_builds', 'warapp_job_status', 'warapp_cancel_job'].includes(n));
     expect(game.filter(([, a]) => a?.openWorldHint !== true).map(([n]) => n)).toEqual([]);
     expect(ann.warapp_calibration?.openWorldHint).toBe(false);
   });

@@ -37,6 +37,17 @@ What is true of the client protocol, the bundle reader and its dialect. The repo
   warnings with `standInLine`. While one stands in, a reply that does not decode with it (bytes left over, a frame or layout
   error) or comes in another protocol version (`ProtocolVersionError`) is `StandInClosedError` (war.app no longer answers the
   old build; #340), never a board. Hosted, `MCP_DATA_DIR` holds both files like the cache.
+  **The archive (2026-12-31, `bundle-archive.ts`).** mcp-host saves a hosted data directory as one snapshot and refuses it over
+  256 MiB; the child can then go back to an old one, its builds gone, and the CDN never serves an old build. So every build seen,
+  refused ones and ones that fail the content check included (not an HTML page), is saved in the background, gzip, as
+  `client-builds/<version>.<sha256>.js.gz`: hosted in mcp-host's blob store (written `retain=permanent`, signed here because
+  mcp-utils' `put` expires after 30 days and cannot list), locally in the data directory; a host with no blob store keeps none.
+  A `.decoded` marker says a live board decoded with it. There is no index file: the listing is the index. Kept: the current
+  build, the pin and the last `KEEP_DECODED_BUILDS` (3) that decoded, then the newest up to `MAX_ARCHIVED_BUILDS` (8) and
+  `MAX_ARCHIVE_BYTES` (48 MiB). Stand-in order: recorded builds, the pin, any other verified copy on disk, then the archive
+  (decoded first); the archive also serves when the page or the CDN cannot be read. Every copy is loaded only when it hashes to its digest.
+  A read waits at most `ARCHIVE_TIMEOUT_MS` (20 s) and the first failure ends the archive's part in that load; a failed save is one stderr
+  line and is tried again by the next load. The blob store is shared by the registration's users: a build is public, and names no account.
   How and when war.app ships clients, which protocols it still accepts (223–243 on 2026-11-17; older get error 48
   `ClientOutOfDate`, which `WarappRpc` throws as `ClientOutOfDateError`, as it does 49 `ClientVersionTooHigh`) and the checklist for a protocol bump are in `docs/CLIENT-RELEASES.md`; what each changed is
   in `docs/WEB-PROTOCOL.md` "Protocol 243", "Protocol 244" and "Protocol 245".
