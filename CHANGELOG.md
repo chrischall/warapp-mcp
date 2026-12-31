@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.48.0](https://github.com/chrischall/warapp-mcp/compare/v0.47.1...v0.48.0) (2026-12-30)
+
+
+### Features
+
+* **chat:** check a promise against the orders you mean to submit, before the turn is committed ([#1133](https://github.com/chrischall/warapp-mcp/issues/1133)) ([3d305df](https://github.com/chrischall/warapp-mcp/commit/3d305df750aa3d813a7bbff3e43a181bcdf05311))
+
+
+### Bug Fixes
+
+* **deps:** Bump @fetchproxy/server from 3.9.0 to 3.10.0 in the production-dependencies group ([#1131](https://github.com/chrischall/warapp-mcp/issues/1131)) ([cdacc3c](https://github.com/chrischall/warapp-mcp/commit/cdacc3cf723666c4f6c76ed67cf060ab6bb838b7))
+
 ## [0.47.1](https://github.com/chrischall/warapp-mcp/compare/v0.47.0...v0.47.1) (2026-12-23)
 
 
